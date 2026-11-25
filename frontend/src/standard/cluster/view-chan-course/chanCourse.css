@@ -1,0 +1,18 @@
+.course-file-workspace { min-width: 0; }
+.course-file-workspace > p { margin: 10px 16px; }
+.course-toolbar-host { min-width: 0; max-width: 100%; }
+.course-clip-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: min(520px, 100%); }
+.course-clip-controls button {
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-bg-color, #fff);
+  color: inherit;
+  min-height: 26px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.course-clip-controls button.course-clip-new { background: var(--el-color-primary, #409eff); color: #fff; }
+.course-clip-controls button:disabled { opacity: .6; cursor: default; }
+.course-clip-current { min-width: 0; overflow: hidden; color: var(--el-text-color-secondary, #606266); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

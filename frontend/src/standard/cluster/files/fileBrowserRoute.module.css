@@ -1,0 +1,40 @@
+.workspace {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.sidebar,
+.error button,
+.empty button {
+  border: 1px solid var(--el-border-color);
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  border-radius: 5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.sidebar {
+  justify-self: start;
+}
+
+.media {
+  min-width: 0;
+}
+
+.media :global(.device-file-page) {
+  min-height: 0;
+  padding: 0;
+}
+
+.empty {
+  margin: 16px;
+  padding: 16px;
+}
+
+.error {
+  margin: 0;
+  color: var(--el-color-danger);
+}

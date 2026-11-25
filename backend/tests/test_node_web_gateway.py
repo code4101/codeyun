@@ -1,0 +1,193 @@
+from contextlib import contextmanager
+from http.client import HTTPConnection
+import json
+import secrets
+import socket
+from threading import Thread
+import time
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import StreamingResponse
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session
+import uvicorn
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.sync.client import connect
+
+from backend.api.routes.access import access as access_api
+from backend.core.access import auth
+from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
+from backend.models import AppSetting, FeatureAccessPolicy, User
+from scripts.deploy import node_web_candidate as candidate
+from scripts.deploy.node_web_release import ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL, release_content
+
+
+@contextmanager
+def serve(app):
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level='error', access_log=False))
+        thread = Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
+        thread.start()
+        try:
+            until = time.monotonic() + 5
+            while not server.started and thread.is_alive() and time.monotonic() < until:
+                time.sleep(0.02)
+            assert server.started
+            yield port
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+
+
+def http(port, method, path, **kwargs):
+    conn = HTTPConnection('127.0.0.1', port, timeout=5)
+    try:
+        conn.request(method, path, **kwargs)
+        response = conn.getresponse()
+        return response.status, response.headers, response.read()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize('default_api', [False, True])
+def test_gateway_retains_python_permissions_and_relays_live_events(monkeypatch, default_api):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    AppSetting.__table__.create(engine)
+    FeatureAccessPolicy.__table__.create(engine)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        user = User(username='gateway-fixture', email='gateway@example.test', hashed_password='unused', is_active=True)
+        session.add(user)
+        session.commit()
+        token = auth.create_user_access_token(user)
+
+    app = FastAPI()
+    app.include_router(access_api.router, prefix='/api/access')
+
+    def session_dependency():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[access_api.get_session] = session_dependency
+    app.add_api_websocket_route('/api/fixture/events', access_api.access_context_events)
+
+    @app.get('/api/auth/me')
+    def profile(user: User = Depends(auth.get_current_active_user)):
+        return {'username': user.username}
+
+    @app.get('/api/fixture/identity/')
+    def identity(request: Request):
+        return {'scheme': request.url.scheme, 'client': request.client.host, 'host': request.url.hostname}
+
+    @app.post('/api/fixture/stream')
+    @app.post(ACCESS_REVISION_URL)
+    async def stream_fixture(request: Request):
+        assert request.scope['query_string'] == b'key=%2F&key=two'
+        assert request.headers['authorization'] == f'Bearer {token}'
+        assert request.headers['range'] == 'bytes=1-4'
+        assert {'x-forwarded-for', 'x-real-ip', 'forwarded', 'x-hop'}.isdisjoint(request.headers)
+        await broadcast_feature_access_revision('fixture-changed')
+        body = await request.body()
+        response = StreamingResponse(iter((body[:2], body[2:])), status_code=206,
+                                     headers={'Content-Range': 'bytes 1-4/5'})
+        response.set_cookie('first', 'one')
+        response.set_cookie('second', 'two')
+        return response
+
+    version, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    process = None
+    try:
+        with serve(app) as upstream:
+            release = candidate.SlotRelease(version, node, {}, python_port=upstream, default_api=default_api)
+            with socket.socket() as address:
+                address.bind(('127.0.0.1', 0))
+                port = address.getsockname()[1]
+            process = candidate.start_worker(release, candidate.ROOT, port, preflight=True)
+            check_gateway(port, upstream, token, default_api)
+            events = '/api/fixture/events' if default_api else ACCESS_EVENTS_URL
+            with connect(f'ws://127.0.0.1:{port}{events}', subprotocols=[token], open_timeout=4) as ws:
+                assert json.loads(ws.recv(timeout=4))['type'] == 'access-context-revision'
+                assert process.stdin is not None
+                process.stdin.close()
+                assert process.wait(timeout=3) == 0
+                with pytest.raises(ConnectionClosed):
+                    ws.recv(timeout=4)
+            candidate.stop_worker(process)
+            process = candidate.start_worker(release, candidate.ROOT, port, preflight=True)
+        assert http(port, 'GET', ACCESS_REVISION_URL)[0] == 502
+        assert http(port, 'GET', GUIDE_URL)[0] == 200
+    finally:
+        if process is not None:
+            candidate.stop_worker(process)
+        engine.dispose()
+
+
+def check_gateway(port, upstream, token, default_api):
+    headers = {'Authorization': f'Bearer {token}'}
+    for access_headers, subject in (({}, 'anonymous'), (headers, 'user')):
+        original_context = http(upstream, 'GET', ACCESS_CONTEXT_URL, headers=access_headers)
+        relayed_context = http(port, 'GET', ACCESS_CONTEXT_URL, headers=access_headers)
+        assert relayed_context[0] == original_context[0] == 200
+        assert relayed_context[2] == original_context[2]
+        assert relayed_context[1]['Cache-Control'] == 'private, no-store'
+        assert json.loads(relayed_context[2])['subject']['kind'] == subject
+    original = http(upstream, 'GET', ACCESS_REVISION_URL, headers=headers)
+    actual = http(port, 'GET', ACCESS_REVISION_URL, headers=headers)
+    assert actual[0] == original[0] == 200
+    assert actual[2] == original[2]
+    assert actual[1]['Cache-Control'] == 'private, no-store'
+    assert actual[1]['X-CodeYun-Web-Runtime'] == 'nodejs'
+    assert http(port, 'GET', '/api/unmigrated')[0] == 404
+    assert http(port, 'GET', GUIDE_URL)[0] == 200
+    if default_api:
+        verify_default_api(port, headers)
+    else:
+        assert http(port, 'GET', '/api/auth/me', headers=headers)[0] == 404
+    events_path = '/api/fixture/events' if default_api else ACCESS_EVENTS_URL
+    events = f'ws://127.0.0.1:{port}{events_path}'
+    with pytest.raises(InvalidStatus) as rejected:
+        with connect(events, subprotocols=['invalid-fixture'], open_timeout=4):
+            pytest.fail('Invalid credentials reached the permission event stream')
+    assert rejected.value.response.status_code == 403
+
+    with connect(events, subprotocols=[token], open_timeout=4, close_timeout=2) as ws:
+        assert ws.subprotocol == token
+        assert ws.response.headers['x-codeyun-web-runtime'] == 'nodejs'
+        initial = json.loads(ws.recv(timeout=4))
+        assert initial == {'type': 'access-context-revision', 'revision': json.loads(original[2])['revision']}
+        ws.send('keep the client-to-Python direction open')
+        stream = '/api/fixture/stream' if default_api else ACCESS_REVISION_URL
+        status, reply, body = http(port, 'POST', stream + '?key=%2F&key=two',
+                                   headers={**headers, 'Range': 'bytes=1-4', 'X-Real-IP': '192.0.2.4',
+                                            'Forwarded': 'for=192.0.2.4',
+                                            'Connection': 'X-Hop', 'X-Hop': 'fixture'},
+                                   body=iter((b'st', b're')), encode_chunked=True)
+        assert (status, body, reply['Content-Range']) == (206, b'stre', 'bytes 1-4/5')
+        assert [item.split(';')[0] for item in reply.get_all('Set-Cookie')] == ['first=one', 'second=two']
+        assert json.loads(ws.recv(timeout=4)) == {'type': 'access-context-changed', 'revision': 'fixture-changed'}
+
+    end = time.monotonic() + 2
+    while FEATURE_ACCESS_REVISION_ROOM in access_api.ws_manager.rooms and time.monotonic() < end:
+        time.sleep(0.02)
+    assert FEATURE_ACCESS_REVISION_ROOM not in access_api.ws_manager.rooms
+
+
+def verify_default_api(port, authorization):
+    status, headers, body = http(port, 'GET', '/api/auth/me', headers=authorization)
+    assert status == 200 and json.loads(body) == {'username': 'gateway-fixture'}
+    assert headers['X-CodeYun-Web-Runtime'] == 'nodejs'
+    assert http(port, 'GET', '/api/auth/me')[0] == 401
+    forwarded = {'Host': 'public.test', 'X-Forwarded-Proto': 'https',
+                 'X-Forwarded-For': '192.0.2.7, 203.0.113.9'}
+    status, headers, _ = http(port, 'GET', '/api/fixture/identity', headers=forwarded)
+    assert status == 307 and headers['Location'] == 'https://public.test/api/fixture/identity/'
+    status, _, body = http(port, 'GET', '/api/fixture/identity/', headers=forwarded)
+    assert status == 200
+    assert json.loads(body) == {'scheme': 'https', 'host': 'public.test', 'client': '203.0.113.9'}

@@ -115,7 +115,9 @@ def test_sync_payment_refund_state_to_local_history_is_idempotent():
 
 
 def test_load_submitted_refund_amounts_requires_submit_marker(tmp_path, monkeypatch):
-    refund_dir = tmp_path / "data" / "m2112kq5034" / "返款表" / "2099年01月"
+    work_root = tmp_path / "attendance"
+    monkeypatch.setenv("KQ_WORK_ROOT", str(work_root))
+    refund_dir = work_root / "返款表" / "2099年01月"
     refund_dir.mkdir(parents=True)
     unsubmitted = refund_dir / "unsubmitted.csv"
     submitted = refund_dir / "submitted.csv"
@@ -126,8 +128,6 @@ def test_load_submitted_refund_amounts_requires_submit_marker(tmp_path, monkeypa
         encoding="utf-8",
     )
     document = type("Doc", (), {"document_json": {"date": "2099-01-01"}})()
-    monkeypatch.setattr(attendance_api.Path, "home", classmethod(lambda cls: tmp_path))
-
     amounts = attendance_api._load_submitted_refund_amounts_from_csv(document)
 
     assert amounts == {"TH-B": 90.0}

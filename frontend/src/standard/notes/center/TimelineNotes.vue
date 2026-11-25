@@ -68,7 +68,7 @@ import { buildScanNoteProgramRequest, createIncludeAllProgram, useNoteStore, typ
 import { ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getNoteFormConfig } from '@/features/notes/nodeConfig';
 import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineTrackHeight } from '@/features/notes/noteTimeline';
 
-const props = defineProps<{ tabId: string; active?: boolean }>();
+const props = defineProps<{ tabId: string; active?: boolean; lifecycleSignal?: AbortSignal }>();
 const store = useNoteStore();
 const DAY = 86400000;
 const axisY = 110;
@@ -186,7 +186,7 @@ async function reload() {
   try {
     const result = await store.queryNoteProgramForTab(props.tabId, buildScanNoteProgramRequest(createIncludeAllProgram(), {
       limit: 50000, order_by: 'start_at', order_desc: true, include_edges: false, include_custom_fields: false,
-    }));
+    }), { signal: props.lifecycleSignal });
     if (!result) { failed.value = true; return; }
     total.value = result.data.total_nodes;
     if (!initialized) { focusContent(); initialized = true; }

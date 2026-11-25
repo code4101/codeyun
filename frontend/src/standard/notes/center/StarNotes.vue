@@ -126,6 +126,7 @@ const NOTES_STAR_GRAPH_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
 const props = defineProps<{
     tabId: string;
     active?: boolean;
+    lifecycleSignal?: AbortSignal;
     filterTarget?: HTMLElement | null;
     targetNoteId?: string;
     graphMode?: 'global' | 'planetary' | 'satellite';
@@ -1352,15 +1353,16 @@ const refreshGraph = async (
     if (isGlobalGraph.value) {
       const normalizedProgram = normalizeNoteProgramChannel(program);
       const request = buildGlobalGraphRequest(normalizedProgram);
+      const requestOptions = { signal: props.lifecycleSignal };
       if (options.background && canUseCachedGlobalGraph(normalizedProgram)) {
-        void noteStore.queryNoteProgramForTab(props.tabId, request).then(result => {
+        void noteStore.queryNoteProgramForTab(props.tabId, request, requestOptions).then(result => {
           if (result?.data) {
             writeStarGraphQueryCache(request, result.data);
           }
         });
         deferredStoreRefresh = true;
       } else {
-        const result = await noteStore.queryNoteProgramForTab(props.tabId, request);
+        const result = await noteStore.queryNoteProgramForTab(props.tabId, request, requestOptions);
         if (result?.data) {
           writeStarGraphQueryCache(request, result.data);
         }

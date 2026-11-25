@@ -390,9 +390,11 @@ export async function refreshRimeContextPredictionTree(
 
 export async function fetchRimeRuntimeConfig(
   entryId: string,
+  signal?: AbortSignal,
 ): Promise<RimeRuntimeConfigResponse> {
   const response = await api.get<RimeRuntimeConfigResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/runtime-config'),
+    { signal },
   );
   return response.data;
 }
@@ -400,28 +402,35 @@ export async function fetchRimeRuntimeConfig(
 export async function updateRimeRuntimeConfig(
   entryId: string,
   payload: RimeRuntimeConfigUpdatePayload,
+  signal?: AbortSignal,
 ): Promise<RimeRuntimeConfigResponse> {
   const response = await api.patch<RimeRuntimeConfigResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/runtime-config'),
     payload,
+    { signal },
   );
   return response.data;
 }
 
 export async function fetchRimePerformanceStats(
   entryId: string,
+  signal?: AbortSignal,
 ): Promise<RimePerformanceResponse> {
   const response = await api.get<RimePerformanceResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/performance'),
+    { signal },
   );
   return response.data;
 }
 
 export async function resetRimePerformanceStats(
   entryId: string,
+  signal?: AbortSignal,
 ): Promise<RimePerformanceResponse> {
   const response = await api.post<RimePerformanceResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/performance/reset'),
+    undefined,
+    { signal },
   );
   return response.data;
 }

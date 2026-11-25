@@ -1,0 +1,124 @@
+import { request, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
+import { isIP } from 'node:net'
+import { pipeline } from 'node:stream'
+import type { Duplex } from 'node:stream'
+
+const hopHeaders = new Set([
+  'connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization',
+  'te', 'trailer', 'transfer-encoding', 'upgrade', 'forwarded', 'x-real-ip',
+  'x-codeyun-web-runtime', 'x-codeyun-web-revision',
+])
+
+function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
+  const nominated = new Set(headers.connection?.toLowerCase().split(',').map(value => value.trim()))
+  return Object.fromEntries(Object.entries(headers).filter(([name, value]) =>
+    value !== undefined && !hopHeaders.has(name) && !nominated.has(name) && !name.startsWith('x-forwarded-'),
+  ))
+}
+
+function upstreamHeaders(headers: IncomingHttpHeaders, fromIngress: boolean) {
+  const result = forwardedHeaders(headers)
+  if (fromIngress) {
+    // Nginx overwrites the scheme and appends the actual peer to X-Forwarded-For.
+    const scheme = headers['x-forwarded-proto']
+    const peer = String(headers['x-forwarded-for'] || '').split(',').at(-1)?.trim()
+    if (scheme === 'http' || scheme === 'https') result['x-forwarded-proto'] = scheme
+    if (peer && isIP(peer)) result['x-forwarded-for'] = peer
+  }
+  return result
+}
+
+function writeUpgradeReply(socket: Duplex, reply: IncomingMessage, headers: OutgoingHttpHeaders) {
+  const lines = [`HTTP/1.1 ${reply.statusCode} ${reply.statusMessage || ''}`]
+  for (const [name, values] of Object.entries(headers)) {
+    for (const value of [values].flat()) lines.push(`${name}: ${value}`)
+  }
+  socket.write(lines.join('\r\n') + '\r\n\r\n')
+}
+
+/** A single attempt to the fixed loopback upstream. Python owns authorization and application responses. */
+export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttpHeaders) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid Python gateway port')
+  const upstream = { hostname: '127.0.0.1', port }
+  const webSockets = new Set<Duplex>()
+
+  function relayHttp(incoming: IncomingMessage, outgoing: ServerResponse, fromIngress = false) {
+    const relay = request({ ...upstream, method: incoming.method, path: incoming.url,
+      headers: upstreamHeaders(incoming.headers, fromIngress) })
+    // The public default location already enforces its established upload and response deadlines.
+    const timer = fromIngress ? undefined : setTimeout(() => relay.destroy(new Error('Python gateway header timeout')), 10_000)
+    function stop() {
+      clearTimeout(timer)
+      if (!outgoing.writableFinished) relay.destroy()
+    }
+    outgoing.once('close', stop)
+    incoming.once('error', stop)
+    relay.once('error', () => {
+      clearTimeout(timer)
+      if (outgoing.destroyed) return
+      if (outgoing.headersSent) outgoing.destroy()
+      else {
+        outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
+        outgoing.end()
+      }
+    })
+    relay.once('response', reply => {
+      clearTimeout(timer)
+      if (outgoing.destroyed) { reply.destroy(); return }
+      outgoing.writeHead(reply.statusCode ?? 502, { ...forwardedHeaders(reply.headers), ...runtimeHeaders })
+      pipeline(reply, outgoing, () => {})
+    })
+    incoming.pipe(relay)
+  }
+
+  function relayWebSocket(incoming: IncomingMessage, client: Duplex, head: Buffer, fromIngress = false) {
+    const relay = request({ ...upstream, method: 'GET', path: incoming.url, agent: false, headers: {
+      ...upstreamHeaders(incoming.headers, fromIngress), Connection: 'Upgrade', Upgrade: 'websocket',
+    } })
+    const timer = setTimeout(() => relay.destroy(new Error('Python WebSocket handshake timeout')), 10_000)
+    let peer: Duplex | undefined
+    webSockets.add(client)
+    client.once('error', () => client.destroy())
+    client.once('close', () => {
+      webSockets.delete(client)
+      clearTimeout(timer)
+      if (peer) peer.destroy()
+      else relay.destroy()
+    })
+    relay.once('error', () => {
+      clearTimeout(timer)
+      if (!client.destroyed) client.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    })
+    relay.once('response', reply => {
+      clearTimeout(timer)
+      if (client.destroyed) { reply.destroy(); return }
+      writeUpgradeReply(client, reply, { ...forwardedHeaders(reply.headers), ...runtimeHeaders, Connection: 'close' })
+      pipeline(reply, client, () => {})
+    })
+    relay.once('upgrade', (reply, socket, upstreamHead) => {
+      clearTimeout(timer)
+      if (client.destroyed || reply.headers.upgrade?.toLowerCase() !== 'websocket') {
+        socket.destroy()
+        client.destroy()
+        return
+      }
+      peer = socket
+      socket.once('error', () => socket.destroy())
+      socket.once('close', () => { if (!socket.readableEnded) client.destroy() })
+      writeUpgradeReply(client, reply, {
+        ...forwardedHeaders(reply.headers), ...runtimeHeaders, Connection: 'Upgrade', Upgrade: 'websocket',
+      })
+      if (head.length) peer.write(head)
+      if (upstreamHead.length) client.write(upstreamHead)
+      client.pipe(peer).pipe(client)
+    })
+    relay.end()
+  }
+
+  function closeWebSockets() {
+    // Upgraded sockets are outside HTTP server.close and otherwise keep an old worker alive.
+    for (const socket of webSockets) socket.destroy()
+  }
+
+  return { relayHttp, relayWebSocket, closeWebSockets }
+}

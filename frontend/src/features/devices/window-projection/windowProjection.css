@@ -1,0 +1,127 @@
+.projection {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #181818;
+  color: #ddd;
+  font: 13px 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+.projection-toolbar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  height: 32px;
+  border-bottom: 1px solid var(--reader-border);
+  background: var(--reader-panel);
+}
+.projection-menu { flex: none; height: 100%; }
+.projection-menu summary { cursor: pointer; list-style: none; padding: 0 10px; line-height: 32px; }
+.projection-menu summary::-webkit-details-marker { display: none; }
+.projection-menu summary:hover, .projection-menu[open] summary { background: var(--reader-hover); }
+.projection-menu-items {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  background: var(--reader-panel);
+  box-shadow: 0 3px 10px #0004;
+}
+.projection-menu-items :is(label, span, button) { display: block; padding: 4px 8px; }
+.projection-menu-items span { color: var(--reader-muted); }
+.projection-menu-items label { cursor: pointer; }
+.projection-menu-items :is(label, button):hover { background: var(--reader-hover); }
+.projection-toolbar-actions {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  gap: 8px;
+  padding-inline: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.projection-toolbar-actions::-webkit-scrollbar { display: none; }
+.projection :is(.projection-toolbar, .window-search, .window-list) button {
+  color: inherit;
+  background: var(--reader-content);
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+}
+.projection button:disabled { opacity: .4; cursor: default; }
+.projection-toolbar .menu-refresh { flex: none; padding: 2px 8px; height: 24px; border-color: transparent; background: transparent; }
+.projection-toolbar .menu-refresh:hover { background: var(--reader-hover); }
+.projection :is(.update-modes, .period-setting, .zoom-toolbar) { display: flex; flex: none; align-items: center; gap: 3px; white-space: nowrap; }
+.projection .update-modes { gap: 8px; font-size: 12px; }
+.projection .update-modes label { display: flex; align-items: center; gap: 3px; }
+.projection .period-setting :is(input, select) {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 2px 4px;
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  background: var(--reader-content);
+  color: inherit;
+}
+.projection .period-setting input { width: 58px; }
+.projection .zoom-toolbar button { height: 24px; padding: 2px 6px; font-size: 12px; }
+.projection .zoom-toolbar button[aria-pressed='true'] { background: #3b3b3b; border-color: #777; }
+.projection .zoom-value { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; font-size: 12px; }
+.projection .status-bar { display: flex; flex: 1; align-items: center; gap: 8px; min-width: min(70px, 100%); color: var(--reader-muted); font-size: 11px; white-space: nowrap; }
+.projection .status-bar span { overflow: hidden; text-overflow: ellipsis; }
+.projection .sync-stats { flex: none; font-variant-numeric: tabular-nums; }
+.projection .error { color: #f5b888; padding: 10px 18px; margin: 0; }
+
+.projection .window-search { display: flex; gap: 6px; padding: 10px; }
+.projection .window-search input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #444; border-radius: 4px; background: #181818; color: inherit; }
+.projection .window-search button { padding: 0 8px; }
+.projection .window-list { padding: 0 6px; }
+.projection .window-list button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 7px 10px;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+.projection .window-list button:hover { background: #292929; }
+.projection .window-list button[aria-pressed='true'] { background: #303030; border-color: #555; }
+.projection .window-icon { display: block; flex: none; width: 18px; height: 18px; color: #aaa; }
+.projection .window-icon svg { display: block; width: 100%; height: 100%; }
+.projection img.window-icon { object-fit: contain; background: #f5f5f5; border-radius: 3px; }
+.projection .window-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.projection .editor-tabs { display: flex; flex-wrap: wrap; flex: none; min-width: 0; background: var(--reader-panel); border-bottom: 1px solid var(--reader-border); }
+.projection .editor-tab { display: flex; flex: none; min-width: 0; max-width: 100%; border-right: 1px solid var(--reader-border); border-top: 2px solid transparent; }
+.projection .editor-tab.selected { background: var(--reader-content); border-top-color: var(--reader-active-text); }
+.projection .editor-tab button { color: var(--reader-text); background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+.projection .editor-tab button:hover { background: var(--reader-hover); }
+.projection .editor-tab button:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: -2px; }
+.projection .editor-tab [role='tab'] { min-width: 0; padding: 9px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projection .editor-tab .close-tab { flex: none; padding: 0 8px; font-size: 17px; }
+
+.projection .stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #111; }
+.projection .canvas-surface { position: relative; min-width: 100%; min-height: 100%; }
+.projection .stage canvas { position: absolute; display: block; cursor: pointer; touch-action: none; user-select: none; }
+.projection .stage canvas[hidden] { display: none; }
+.projection .stage canvas:focus { outline: none; }
+.projection .typing-input { position: absolute; left: 12px; top: 12px; width: 1px; height: 1px; opacity: 0; pointer-events: none; padding: 0; border: 0; font-size: 16px; resize: none; }
+.projection .empty-stage { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; white-space: nowrap; }

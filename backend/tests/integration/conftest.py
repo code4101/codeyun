@@ -134,6 +134,24 @@ def fixture_auth_user(session, client):
         del app.dependency_overrides[get_optional_current_user_from_token]
 
 
+@pytest.fixture
+def local_device_entry_id(client, auth_user, test_device, monkeypatch) -> str:
+    """Register an owned device during setup, then run the test as its regular account."""
+    payload = {"mode": "local", "token": test_device["token"], "alias": "当前机器"}
+    assert client.post("/api/devices/add", json=payload).status_code == 403
+    setup_user = auth_user.model_copy(update={"is_superuser": True})
+    with monkeypatch.context() as setup:
+        setup.setattr("backend.api.routes.devices.device.get_device_token", lambda: test_device["token"])
+        setup.setitem(client.app.dependency_overrides, get_current_user_from_token, lambda: setup_user)
+        response = client.post("/api/devices/add", json=payload)
+        assert response.status_code == 200, response.text
+
+    entry_id = response.json()["id"]
+    assert not auth_user.is_superuser
+    assert client.get(f"/api/devices/{entry_id}/token").status_code == 403
+    return entry_id
+
+
 @pytest.fixture(scope="session", autouse=True)
 def cleanup_test_data_dir():
     yield

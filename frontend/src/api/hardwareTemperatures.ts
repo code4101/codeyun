@@ -28,11 +28,12 @@ export interface TemperatureSnapshot {
   message: string
 }
 
-export async function getHardwareTemperatures(): Promise<TemperatureSnapshot> {
-  const response = await api.get<TemperatureSnapshot>('/hardware-temperatures')
+export async function getHardwareTemperatures(signal?: AbortSignal): Promise<TemperatureSnapshot> {
+  const response = await api.get<TemperatureSnapshot>('/hardware-temperatures', { signal })
   return response.data
 }
 
-export async function requestFullHardwareTemperatures(): Promise<void> {
-  await api.post('/hardware-temperatures/elevate')
+export async function requestFullHardwareTemperatures(signal?: AbortSignal): Promise<{ message: string }> {
+  const response = await api.post<{ message: string }>('/hardware-temperatures/elevate', undefined, { signal })
+  return response.data
 }

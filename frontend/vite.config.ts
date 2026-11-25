@@ -12,6 +12,13 @@ import { publicViewportFallback } from './tooling/publicViewportFallback'
 import { stableSharedChunks } from './tooling/stableSharedChunks'
 
 const devBackendTarget = process.env.CODEYUN_DEV_BACKEND_TARGET || 'http://127.0.0.1:8000'
+const lingnet2Target = process.env.LINGNET2_PREVIEW_TARGET
+const explicitLoopback = (value = '') => /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value)
+  && Number(value.split(':').at(-1)) <= 65535
+if (lingnet2Target && (!explicitLoopback(lingnet2Target) || !explicitLoopback(process.env.CODEYUN_DEV_BACKEND_TARGET)
+  || lingnet2Target === devBackendTarget)) {
+  throw new Error('灵网二代预演要求 LINGNET2_PREVIEW_TARGET 和 CODEYUN_DEV_BACKEND_TARGET 使用不同的显式回环 HTTP 端口')
+}
 // 灵网前端是独立仓库里的源码组件，与后端 editable 依赖（backend/pyproject.toml）同一份检出。
 const lingnetWeb = path.resolve(__dirname, process.env.CODEYUN_LINGNET_WEB || '../../lingnet/lingnet/web')
 
@@ -62,6 +69,7 @@ const devOptimizedDeps = [
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => ({
+  define: { __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target) },
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
@@ -131,7 +139,7 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     // CodeYun is used from other devices on the LAN; keep the dev entry reachable by IPv4.
-    host: '0.0.0.0',
+    host: lingnet2Target ? '127.0.0.1' : '0.0.0.0',
     port: 5173,
     strictPort: true,
     allowedHosts: ['code4101.com'],
@@ -146,6 +154,7 @@ export default defineConfig(({ command }) => ({
       ],
     },
     proxy: {
+      ...(lingnet2Target ? { '^/cluster/lingnet-preview(?:[/?]|$)': { target: lingnet2Target, changeOrigin: true } } : {}),
       '/api': {
         target: devBackendTarget,
         changeOrigin: true,

@@ -175,3 +175,12 @@
 }
 .tableViewport td:last-child { white-space: nowrap; }
 .tableViewport a { color: var(--el-color-primary, #2563eb); }
+
+.reference { display: flex; flex-direction: column; gap: 8px; color: #475569; }
+.reference h1 { margin: 0; font-size: 20px; line-height: 1.4; }
+.reference p { margin: 4px 0; }
+.reference a { color: #2563eb; }
+.referenceBadges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.referenceBadges span { border-radius: 4px; padding: 2px 5px; background: #edf3fa; color: #284362; font-size: 12px; }
+.referenceBadges [data-kind='award'], .referenceBadges [data-kind='top'] { background: #fce8e6; color: #9c2527; }
+.referenceAbstract { max-width: 960px; color: #374151; line-height: 1.7; }

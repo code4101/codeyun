@@ -16,6 +16,8 @@ export interface RouteNavigation {
   push: (path: string) => void
   replace: (path: string) => void
   resolve: (path: string) => string
+  /** Return false to retain the current view and address. */
+  beforeLeave?: (guard: (destination: string) => boolean | Promise<boolean>) => () => void
 }
 
 export interface ReactRouteServices {

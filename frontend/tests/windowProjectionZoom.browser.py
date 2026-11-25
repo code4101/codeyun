@@ -4,25 +4,23 @@ import base64
 import json
 import os
 import re
-import urllib.request
 from pathlib import Path
 
 from playwright.async_api import async_playwright
 
 ORIGIN = os.getenv('CODEYUN_BROWSER_TEST_URL', 'http://127.0.0.1:5173').rstrip('/')
 ENGINE = os.getenv('CODEYUN_BROWSER_TEST_ENGINE', 'chromium')
-FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE')
+FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE', '/cluster/window-control')
+API = re.compile(r'^(?:https?|wss?)://[^/]+/api(?:/|$)')
+LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|vue-route-registry|vue(?:-router)?|pinia)[-./]')
 
 
 async def main():
-    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/features/devices/window-projection/WindowProjectionWorkspace.vue').read().decode()
-    vue = '' if FULL_ROUTE else re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
-    html = f'''<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#app{{height:100%;margin:0;overflow:hidden}}</style><div id="app"></div><script type="module">
-    import {{createApp,h}} from '{vue}'; import Projection from '/src/features/devices/window-projection/WindowProjectionWorkspace.vue';
-    import '/src/style.css';const app=createApp({{render:()=>h(Projection)}});app.directive('context-menu',{{}});app.mount('#app');</script>'''
     inputs = []
     frame_width = 1600
     frame_count = 0
+    is_admin = True
+    desktop_requests = []
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#245367"/><path d="M800 0V1000M0 500H1600" stroke="#ccc" stroke-width="4"/><text x="700" y="460" font-size="36" fill="white">Remote window</text></svg>'
     image = 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode()).decode()
     windows = [{'id': 'zoom-1', 'title': '测试窗口', 'application': 'codex.exe', 'width': 1600, 'height': 1000},
@@ -31,6 +29,8 @@ async def main():
     async def api(route):
         nonlocal frame_count
         path = route.request.url.split('/api/')[-1].split('?')[0]
+        if path.startswith('desktop-windows'):
+            desktop_requests.append(path)
         if path == 'desktop-windows':
             data = {'windows': windows}
         elif path.endswith('/frame'):
@@ -43,15 +43,20 @@ async def main():
             data = {}
         elif path.endswith('/activate'):
             data = {}
-        elif FULL_ROUTE and path == 'auth/me':
-            data = {'id':1,'username':'fixture','nickname':'fixture','is_superuser':True}
-        elif FULL_ROUTE and path == 'access/context':
-            data = {'registry_version':1,'subject':{'kind':'user','is_authenticated':True,'is_superuser':True,'user_id':1,'username':'fixture'},
-                    'overrides':{},'items':[],'flat_items':{},'effective_keys':['cluster.window-control']}
-        elif FULL_ROUTE:
-            data = []
+        elif path == 'desktop-windows/stream/status':
+            data = {'available': False}
+        elif path == 'auth/me':
+            data = {'id':1,'username':'fixture','nickname':'fixture','is_superuser':is_admin}
+        elif path == 'access/context/revision':
+            data = {'revision': 'fixture', 'user_id': 1}
+        elif path == 'access/context':
+            data = {'registry_version':2,'navigation_revision':'fixture',
+                    'subject':{'kind':'user','is_authenticated':True,'is_superuser':is_admin,'user_id':1,'username':'fixture'},
+                    'overrides':{},'items':[],'flat_items':{'cluster.window-control':{'effective_value':True,'visible':True}},
+                    'effective_keys':['cluster.window-control']}
         else:
-            raise AssertionError(f'Unexpected API: {path}')
+            assert not path.startswith('desktop-windows'), path
+            data = []
         await route.fulfill(content_type='application/json', body=json.dumps(data))
 
     async with async_playwright() as playwright:
@@ -60,12 +65,13 @@ async def main():
             for width, height in [(1440, 900), (820, 1180), (390, 844), (320, 600), (844, 390)]:
                 page = await browser.new_page(viewport={'width': width, 'height': height}, device_scale_factor=2)
                 errors = []
+                legacy = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
-                await page.route(ORIGIN + '/api/**', api)
-                if FULL_ROUTE:
-                    await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
-                await page.route('**/__window-zoom-test', lambda r: r.fulfill(content_type='text/html', body=html))
-                await page.goto(ORIGIN + (FULL_ROUTE or '/__window-zoom-test'))
+                page.on('request', lambda request: legacy.append(request.url) if LEGACY.search(request.url) else None)
+                await page.route(API, api)
+                await page.route_web_socket(API, lambda _: None)
+                await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
+                await page.goto(ORIGIN + FULL_ROUTE)
                 await page.wait_for_function("document.querySelector('canvas')?.width===1600 && document.querySelector('.status-bar')?.textContent.includes('画面已更新')")
                 canvas, stage = page.locator('canvas'), page.locator('.stage')
                 await page.wait_for_timeout(100)
@@ -73,6 +79,16 @@ async def main():
                 viewport = await stage.bounding_box()
                 assert before['width'] <= viewport['width'] and before['height'] <= viewport['height'], 'fit'
                 if width == 1440:
+                    await page.locator('.projection-menu summary').click()
+                    await page.get_by_role('group', name='区域').get_by_role('checkbox', name='左侧', exact=True).uncheck()
+                    await page.get_by_role('button', name='本机应用窗口', exact=True).wait_for(state='hidden')
+                    await page.locator('.projection-menu summary').click()
+                    await page.get_by_role('button', name='恢复默认布局').click()
+                    await page.get_by_role('button', name='本机应用窗口', exact=True).wait_for(state='visible')
+                    search = page.get_by_role('textbox', name='搜索本机窗口')
+                    await search.fill('nemu.exe')
+                    assert await page.locator('.window-list button').count() == 1
+                    await search.clear()
                     # An actual asynchronous decoder must not expose a blank resized canvas.
                     await page.evaluate('''() => {
                       window.originalDecode=Image.prototype.decode;
@@ -127,8 +143,10 @@ async def main():
                 expected = ((x - rect['x']) / rect['width'], (y - rect['y']) / rect['height'])
                 count = len(inputs)
                 await page.mouse.click(x, y)
-                await page.wait_for_timeout(850)
-                assert len(inputs) == count + 1, 'single native click'
+                for _ in range(120):
+                    if len(inputs) > count: break
+                    await page.wait_for_timeout(25)
+                assert len(inputs) == count + 1, ('single native click', await page.locator('.status-bar').inner_text())
                 assert abs(inputs[-1]['x'] - expected[0]) < .002 and abs(inputs[-1]['y'] - expected[1]) < .002, 'scaled click coordinates'
                 count = len(inputs)
                 await page.mouse.move(x, y)
@@ -162,11 +180,17 @@ async def main():
                     await page.get_by_role('button', name='本机应用窗口', exact=True).click()
                 await page.locator('.window-list button').filter(has_text='只读窗口').click()
                 await page.wait_for_timeout(150)
+                count = len(inputs)
+                await canvas.click()
+                await page.keyboard.press('Enter')
+                await page.wait_for_timeout(550)
+                assert len(inputs) == count, 'read-only window blocks pointer and keyboard input'
                 await page.get_by_role('button', name='放大画面', exact=True).click()
                 await page.locator('.window-list button').filter(has_text='测试窗口').click()
                 await page.wait_for_timeout(150)
                 assert abs((await canvas.bounding_box())['width'] - 1600) < 1, 'per-window zoom remembered'
                 assert not errors, errors
+                assert not legacy, legacy
                 if width == 390:
                     await page.get_by_role('button', name='本机应用窗口', exact=True).click()
                     await page.get_by_role('button', name='适应窗口', exact=True).click()
@@ -178,11 +202,10 @@ async def main():
                 await page.close()
             if ENGINE == 'chromium':
                 page = await browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
-                await page.route(ORIGIN + '/api/**', api)
-                if FULL_ROUTE:
-                    await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
-                await page.route('**/__window-zoom-test', lambda r: r.fulfill(content_type='text/html', body=html))
-                await page.goto(ORIGIN + (FULL_ROUTE or '/__window-zoom-test'))
+                await page.route(API, api)
+                await page.route_web_socket(API, lambda _: None)
+                await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
+                await page.goto(ORIGIN + FULL_ROUTE)
                 await page.wait_for_function("document.querySelector('canvas')?.width===1600")
                 await page.get_by_role('button',name='100%',exact=True).click()
                 await page.wait_for_timeout(100)
@@ -211,6 +234,17 @@ async def main():
                 assert len(inputs)==count, 'real touch pinch never sends native actions'
                 print('PASS chromium native mobile touch: two-finger pan and pinch without remote input')
                 await page.close()
+            is_admin = False
+            desktop_requests.clear()
+            denied = await browser.new_page()
+            await denied.route(API, api)
+            await denied.route_web_socket(API, lambda _: None)
+            await denied.add_init_script("localStorage.setItem('token','isolated-test-token')")
+            await denied.goto(ORIGIN + '/tools/window-projection')
+            await denied.locator('[data-page-access=denied]').wait_for()
+            assert not desktop_requests, desktop_requests
+            print('PASS non-admin legacy URL resolves to permission gate without requesting desktop APIs')
+            await denied.close()
         finally:
             await browser.close()
 

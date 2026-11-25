@@ -1,0 +1,103 @@
+.pool, .list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.list { margin: 0; padding: 0; list-style: none; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgb(148 163 184 / 18%);
+  border-radius: 12px;
+  background: rgb(248 250 252 / 84%);
+}
+
+.row[data-drop] { border-color: #409eff; }
+
+.model {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  min-width: 0;
+  color: #475569;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.model strong { color: #0f172a; }
+.separator { color: #64748b; }
+
+.actions, .controls {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  padding: 2px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #475569;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tag[data-stream="true"] { color: #27733f; border-color: #a6d8b4; }
+
+.handle, .remove, .primary, .button {
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.handle { color: #475569; cursor: grab; touch-action: none; }
+.handle:active { cursor: grabbing; }
+.remove { color: #b33140; }
+.primary { color: #1766b6; border-color: #90c2f4; background: #eef6ff; }
+.button { color: #475569; }
+.button:hover, .remove:hover { background: #eaf0f6; }
+.primary:hover { background: #dceeff; }
+.handle:disabled, .primary:disabled { opacity: 0.5; cursor: default; }
+
+.picker { display: grid; gap: 7px; }
+.picker input, .picker select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: white;
+  font: inherit;
+}
+
+.emptyPool, .emptySelection {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed #bfcbd9;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.emptyPool p { margin: 0 0 10px; }
+.noMatch { margin: 0; color: #64748b; }
+
+@media (max-width: 620px) {
+  .row { flex-wrap: wrap; }
+  .actions { flex-basis: 100%; }
+}

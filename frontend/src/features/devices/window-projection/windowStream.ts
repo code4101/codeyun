@@ -107,6 +107,7 @@ export class WindowStream {
       if(!this.firstFrame && performance.now()-this.opened>18000) {this.fail('实时画面连接超时'); return}
       if(this.pc && this.firstFrame) {
         const stats=await this.pc.getStats()
+        if(this.stopped) return
         let inbound:any, transport:any
         stats.forEach(row=>{if(row.type==='inbound-rtp' && row.kind==='video') inbound=row; if(row.type==='transport') transport=row})
         if(inbound) {

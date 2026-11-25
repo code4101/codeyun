@@ -6,10 +6,11 @@
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from lingnet import Host, Lingnet
 from sqlmodel import Session
 
@@ -23,6 +24,12 @@ from backend.models import User
 # 旧 Device Agent 的节点配置；灵网首次启动时沿用为默认值，之后以灵网配置页为准。
 LEGACY_DEVICE_AGENT_CONFIG_KEY = "system:device_agent:config"
 LEGACY_CONFIG_FIELDS = ("enabled", "display_name", "device_role", "local_context", "responsibilities")
+PREVIEW_IDENTITY_PATH = "/api/lingnet-host/preview-identity"
+
+
+def require_preview_identity_enabled() -> None:
+    if os.environ.get("LINGNET2_PREVIEW_IDENTITY") != "1":
+        raise HTTPException(404, "灵网二代身份预演未启用")
 
 
 def require_lingnet_admin(
@@ -161,4 +168,12 @@ def _legacy_device_agent_config() -> dict[str, Any]:
 
 def register(app: FastAPI) -> None:
     from backend.core.runtime.lingnet_service import register_runtime_proxy
+    app.add_api_route(PREVIEW_IDENTITY_PATH, preview_identity, methods=["GET"],
+                      dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     register_runtime_proxy(app)
+
+
+def preview_identity(response: Response, user: User = Depends(require_lingnet_admin)):
+    response.headers["Cache-Control"] = "no-store"
+    identity = CodeYunHost().describe_admin(user)
+    return {**(identity or {}), "issuer": "codeyun"}

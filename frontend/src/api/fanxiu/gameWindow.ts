@@ -307,9 +307,9 @@ export interface FanxiuGameWindow2ScreenshotDeleteResponse {
   deleted: string[];
 }
 
-export const createFanxiuGameWindow2StreamToken = (entryId: string) => {
+export const createFanxiuGameWindow2StreamToken = (entryId: string, signal?: AbortSignal) => {
   return api
-    .post<FanxiuGameWindow2StreamToken>('/fanxiu/game-window2/stream-token', { entry_id: entryId })
+    .post<FanxiuGameWindow2StreamToken>('/fanxiu/game-window2/stream-token', { entry_id: entryId }, { signal })
     .then(res => res.data);
 };
 

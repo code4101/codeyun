@@ -7,8 +7,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from sqlmodel import Session, select
 
+from backend.core.ai.app_config import AI_APP_CODEX_DAILY_SUMMARY, AI_APP_OPENAI_MODEL, AI_APP_OPENAI_PROVIDER
 from backend.core.notes.semantics import build_note_category_palette_setting_key
 from backend.models import (
     AppSetting,
@@ -21,17 +23,22 @@ from backend.models import (
 )
 
 
-def _create_local_entry(client) -> str:
-    response = client.post(
-        "/api/devices/add",
-        json={
-            "mode": "local",
-            "token": "local-entry-token",
-            "alias": "当前机器",
-        },
-    )
-    assert response.status_code == 200
-    return response.json()["id"]
+@pytest.fixture
+def install_summary_provider(auth_user, monkeypatch):
+    from backend.core.codex import sessions
+
+    user_id = auth_user.id
+
+    def resolve_provider(*, session, current_user, app_id):
+        assert app_id == AI_APP_CODEX_DAILY_SUMMARY
+        assert current_user and current_user.id == user_id and not current_user.is_superuser
+        return {"provider": AI_APP_OPENAI_PROVIDER, "model": AI_APP_OPENAI_MODEL}
+
+    def install(respond):
+        monkeypatch.setattr(sessions, "resolve_ai_app_runtime_config", resolve_provider)
+        monkeypatch.setattr(sessions, "chat_with_provider", respond)
+
+    return install
 
 
 def _write_thread_jsonl(
@@ -180,6 +187,9 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
         final_timestamp="2026-04-22T10:10:00.000Z",
     )
 
+    def epoch(day, hour, minute=0):
+        return int(datetime(2026, 4, day, hour, minute, tzinfo=timezone.utc).timestamp())
+
     with sqlite3.connect(codex_root / "state_5.sqlite") as conn:
         conn.execute(
             """
@@ -199,8 +209,8 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
             (
                 "thread-22a",
                 str(thread_22a_path),
-                100,
-                120,
+                epoch(22, 2, 10),
+                epoch(22, 2, 25),
                 str(codeyun_root),
                 "Codex 日报页",
                 0,
@@ -209,8 +219,8 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
             (
                 "thread-22b",
                 str(thread_22b_path),
-                130,
-                160,
+                epoch(22, 8),
+                epoch(22, 8, 16),
                 str(codeyun_root),
                 "Attendance 菜单语义",
                 0,
@@ -219,8 +229,8 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
             (
                 "thread-23",
                 str(thread_23_path),
-                170,
-                190,
+                epoch(23, 3),
+                epoch(23, 3, 10),
                 str(fx_root),
                 "次日任务",
                 0,
@@ -229,8 +239,8 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
             (
                 "memory-agent",
                 str(memory_agent_path),
-                200,
-                220,
+                epoch(22, 9),
+                epoch(22, 9, 10),
                 str(memories_root),
                 "## Memory Writing Agent: Phase 2 (Consolidation)",
                 0,
@@ -239,8 +249,8 @@ def _create_codex_root_for_daily_summary(tmp_path: Path) -> Path:
             (
                 "codex-cli-workspace-thread",
                 str(codex_cli_workspace_path),
-                230,
-                250,
+                epoch(22, 10),
+                epoch(22, 10, 10),
                 str(codex_cli_workspace_root),
                 "你正在通过 CodeYun 调用本机 Codex CLI 响应请求。",
                 0,
@@ -406,8 +416,8 @@ def _create_codex_root(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
 
 
-def test_local_device_entry_reads_codex_overview_and_thread_detail(client, session: Session, auth_user, test_device, tmp_path):
-    entry_id = _create_local_entry(client)
+def test_local_device_entry_reads_codex_overview_and_thread_detail(client, session: Session, local_device_entry_id, tmp_path):
+    entry_id = local_device_entry_id
     codex_root, paths = _create_codex_root(tmp_path)
 
     overview_response = client.get(
@@ -635,8 +645,10 @@ def test_local_device_entry_reads_codex_overview_and_thread_detail(client, sessi
     assert unchanged_thread_two_messages[2].text == "cluster 页面在这里。"
 
 
-def test_local_device_entry_persists_codex_daily_summary_runs(client, session: Session, auth_user, test_device, tmp_path, monkeypatch):
-    entry_id = _create_local_entry(client)
+def test_local_device_entry_persists_codex_daily_summary_runs(
+    client, session: Session, auth_user, local_device_entry_id, tmp_path, install_summary_provider,
+):
+    entry_id = local_device_entry_id
     codex_root = _create_codex_root_for_daily_summary(tmp_path)
     session.add(
         AppSetting(
@@ -671,7 +683,7 @@ def test_local_device_entry_persists_codex_daily_summary_runs(client, session: S
             "done_reason": "stop",
         }
 
-    monkeypatch.setattr("backend.core.codex.sessions.chat_with_provider", fake_chat_with_provider)
+    install_summary_provider(fake_chat_with_provider)
 
     start_response = client.post(
         f"/api/device-entries/{entry_id}/codex/daily-summary/runs",
@@ -687,10 +699,10 @@ def test_local_device_entry_persists_codex_daily_summary_runs(client, session: S
     assert first_run["reused_existing_run"] is False
 
     completed_payload = _wait_for_daily_summary_run(client, entry_id, first_run["id"])
-    assert completed_payload["status"] == "completed"
+    assert completed_payload["status"] == "completed", completed_payload["error_message"]
     assert completed_payload["stage"] == "completed"
-    assert completed_payload["generated_by"] == "deepseek"
-    assert completed_payload["model"] == "deepseek-v4-pro"
+    assert completed_payload["generated_by"] == "openai"
+    assert completed_payload["model"] == AI_APP_OPENAI_MODEL
     assert completed_payload["thread_count"] == 2
     assert completed_payload["turn_count"] == 2
     assert completed_payload["user_message_count"] == 2
@@ -751,8 +763,8 @@ def test_local_device_entry_persists_codex_daily_summary_runs(client, session: S
     assert "缺陷（key=bug）" not in prompt
     assert "一级分类不得使用这些名称：任务、重点、项目、模块、缺陷" in captured[0]["system_prompt"]
     assert "2026年4月22日" in captured[0]["system_prompt"]
-    assert captured[0]["provider_id"] == "deepseek"
-    assert captured[0]["model"] == "deepseek-v4-pro"
+    assert captured[0]["provider_id"] == AI_APP_OPENAI_PROVIDER
+    assert captured[0]["model"] == AI_APP_OPENAI_MODEL
 
     session.expire_all()
     run_rows = session.exec(
@@ -770,13 +782,14 @@ def test_multi_device_daily_summary_merges_local_and_remote_sources(
     client,
     session: Session,
     auth_user,
-    test_device,
+    local_device_entry_id,
     tmp_path,
     monkeypatch,
+    install_summary_provider,
 ):
     from backend.core.devices import codex_summary as codex_device_summary
 
-    local_entry_id = _create_local_entry(client)
+    local_entry_id = local_device_entry_id
     local_codex_root = _create_codex_root_for_daily_summary(tmp_path)
     monkeypatch.setattr("backend.core.codex.sessions._default_codex_root_dir", lambda: local_codex_root)
 
@@ -889,7 +902,7 @@ def test_multi_device_daily_summary_merges_local_and_remote_sources(
             "done_reason": "stop",
         }
 
-    monkeypatch.setattr("backend.core.codex.sessions.chat_with_provider", fake_chat_with_provider)
+    install_summary_provider(fake_chat_with_provider)
 
     start_response = client.post(
         "/api/device-entries/codex/daily-summary/runs",
@@ -903,7 +916,7 @@ def test_multi_device_daily_summary_merges_local_and_remote_sources(
     assert run_payload["root_dir"] == "2 台设备各自默认 .codex"
 
     completed_payload = _wait_for_multi_daily_summary_run(client, run_payload["id"])
-    assert completed_payload["status"] == "completed"
+    assert completed_payload["status"] == "completed", completed_payload["error_message"]
     assert completed_payload["thread_count"] == 3
     assert completed_payload["turn_count"] == 3
     assert completed_payload["result"]["root_dir"] == "2 台设备各自默认 .codex"

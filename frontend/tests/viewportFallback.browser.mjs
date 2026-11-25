@@ -82,7 +82,7 @@ test('all feature viewport expressions keep their sizes in the legacy CSS path',
 })
 
 test('window projection fills its workspace including a parent header at every viewport', async () => {
-  const source = css + '\n' + await styles('../../lingnet/lingnet/web/workbench/WorkbenchPane.vue') + '\n' + await styles('src/features/devices/window-projection/WindowProjectionWorkspace.vue')
+  const source = css + '\n' + await styles('../../lingnet/lingnet/web/workbench/WorkbenchPane.vue') + '\n' + await read('src/features/devices/window-projection/windowProjection.css')
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CODEYUN_CHROME_EXECUTABLE })
   try {
     const page = await browser.newPage()

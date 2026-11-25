@@ -422,20 +422,21 @@ export async function fetchWeChatArchiveStatus() {
   return response.data
 }
 
-export async function fetchWeChatDbDevices() {
-  const response = await api.get<{ items: WeChatDbDevice[] }>('/wechat-archive/db-devices')
+export async function fetchWeChatDbDevices(signal?: AbortSignal) {
+  const response = await api.get<{ items: WeChatDbDevice[] }>('/wechat-archive/db-devices', { signal })
   return response.data
 }
 
-export async function fetchWeChatDbStatus(params: { device_id?: string } = {}) {
-  const response = await api.get<WeChatDbStatus>('/wechat-archive/db-status', { params })
+export async function fetchWeChatDbStatus(params: { device_id?: string } = {}, signal?: AbortSignal) {
+  const response = await api.get<WeChatDbStatus>('/wechat-archive/db-status', { params, signal })
   return response.data
 }
 
-export async function syncWeChatDbFromLive(params: { device_id?: string } = {}) {
+export async function syncWeChatDbFromLive(params: { device_id?: string } = {}, signal?: AbortSignal) {
   const response = await api.post<WeChatDbLiveSyncResult>('/wechat-archive/db-sync-live', undefined, {
     params,
     timeout: 5 * 60 * 1000,
+    signal,
   })
   return response.data
 }
@@ -454,11 +455,11 @@ export async function fetchWeChatDbChats(params: {
   limit?: number
   offset?: number
   scope?: 'main' | 'folded' | 'all'
-} = {}) {
+} = {}, signal?: AbortSignal) {
   const response = await api.get<{ items: WeChatDbChat[]; total: number; db_storage_path: string }>(
     '/wechat-archive/db-chats',
     {
-      params,
+      params, signal,
     },
   )
   return response.data
@@ -474,9 +475,9 @@ export async function fetchWeChatDbMessages(params: {
   order?: 'asc' | 'desc'
   include_resources?: boolean
   known_total?: number
-}) {
+}, signal?: AbortSignal) {
   const response = await api.get<WeChatDbMessagePage>('/wechat-archive/db-messages', {
-    params,
+    params, signal,
     timeout: params.include_resources === false ? 15000 : 2 * 60 * 1000,
   })
   return response.data
@@ -487,30 +488,30 @@ export async function fetchWeChatDbMessageCount(params: {
   chat_username: string
   q?: string
   message_type?: string
-}) {
+}, signal?: AbortSignal) {
   const response = await api.get<{ total: number; table_name: string; db_storage_path: string }>(
     '/wechat-archive/db-message-count',
     {
-      params,
+      params, signal,
     },
   )
   return response.data
 }
 
-export async function fetchWeChatDbMessageTypes(params: { device_id?: string; chat_username?: string } = {}) {
+export async function fetchWeChatDbMessageTypes(params: { device_id?: string; chat_username?: string } = {}, signal?: AbortSignal) {
   const response = await api.get<{ items: WeChatDbMessageType[] }>('/wechat-archive/db-message-types', {
-    params,
+    params, signal,
   })
   return response.data
 }
 
-export async function fetchWeChatChatBookStatus(params: { device_id?: string; chat_username: string }) {
+export async function fetchWeChatChatBookStatus(params: { device_id?: string; chat_username: string }, signal?: AbortSignal) {
   const response = await api.get<{
     cache_key: string
     chat_name: string
     snapshot: WeChatChatBookSnapshot | null
     task: WeChatChatBookTask | null
-  }>('/wechat-archive/db-chat-book/status', { params })
+  }>('/wechat-archive/db-chat-book/status', { params, signal })
   return response.data
 }
 
@@ -520,28 +521,30 @@ export async function startWeChatChatBook(payload: {
   title?: string
   bookshelf_id?: string
   force?: boolean
-}) {
+}, signal?: AbortSignal) {
   const response = await api.post<{
     cached: boolean
     cache_key: string
     snapshot: WeChatChatBookSnapshot | null
     task: WeChatChatBookTask | null
-  }>('/wechat-archive/db-chat-book/start', payload)
+  }>('/wechat-archive/db-chat-book/start', payload, { signal })
   return response.data
 }
 
-export async function fetchWeChatChatBookTask(taskId: string) {
+export async function fetchWeChatChatBookTask(taskId: string, signal?: AbortSignal) {
   const response = await api.get<WeChatChatBookTask>(
     `/wechat-archive/db-chat-book/tasks/${encodeURIComponent(taskId)}`,
+    { signal },
   )
   return response.data
 }
 
-export async function downloadWeChatDbMedia(item: WeChatDbResourceExport, deviceId?: string) {
+export async function downloadWeChatDbMedia(item: WeChatDbResourceExport, deviceId?: string, signal?: AbortSignal) {
   const [kind, storedName] = item.download_name.split('/')
   const response = await api.get<Blob>(`/wechat-archive/db-media/${kind}/${encodeURIComponent(storedName)}`, {
     params: deviceId ? { device_id: deviceId } : undefined,
     responseType: 'blob',
+    signal,
   })
   return response.data
 }

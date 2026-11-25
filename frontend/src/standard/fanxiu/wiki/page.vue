@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Directive } from 'vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
+import { isAuxiliaryWikiTab, normalizeWikiTab, PAGE_CONFIG_STORAGE_KEY, WIKI_TABS, type WikiTab } from './wikiTabs'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Close, QuestionFilled, Search, TopRight } from '@element-plus/icons-vue'
@@ -28,7 +30,6 @@ import {
 } from '../resourceRenderer'
 import FanxiuResourceHoverScope from '../FanxiuResourceHoverScope.vue'
 import FanxiuLinkedItemChip from '../FanxiuLinkedItemChip.vue'
-import LingquanQuestionBank from './LingquanQuestionBank.vue'
 import XianyuanAtlas from './XianyuanAtlas.vue'
 import GuideVideoCatalog from './GuideVideoCatalog.vue'
 import {
@@ -217,6 +218,11 @@ import {
   type FanxiuTimelineHint,
 } from '@/api/fanxiu/catalogCommon';
 
+const props = defineProps<{
+  signal: AbortSignal
+  publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void
+}>()
+
 type PlayerProfileSortKey =
   | 'battle_desc'
   | 'battle_asc'
@@ -224,7 +230,6 @@ type PlayerProfileSortKey =
   | 'name_asc'
   | 'cultivation_asc'
 
-const PAGE_CONFIG_STORAGE_KEY = 'fanxiu:wiki:object-page-config'
 const SEARCH_HISTORY_STORAGE_KEY = 'fanxiu:wiki:search-history'
 const STORAGE_BAG_FILTER_STORAGE_KEY = 'fanxiu:wiki:storage-bag-runtime-filter:v1'
 const MAIL_STATUS_FILTER_STORAGE_KEY = 'fanxiu:wiki:mail-status-filter'
@@ -255,58 +260,7 @@ const STORAGE_BAG_RESOURCE_GROUPS = ['仙花', '炼丹', '淬体', '灵兽', '�
 const STORAGE_BAG_ACTIVITY_GROUPS = ['魔道', '云梦', '兽渊', '虚天', '下棋'] as const
 const NON_LIST_ACTIVITY_PAGE_SIZE = 5000
 const ACTIVITY_CALENDAR_WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
-const WIKI_TABS = [
-  { key: 'storage_bag', label: '储物袋' },
-  { key: 'mail', label: '邮件' },
-  { key: 'player_profile', label: '面板' },
-  { key: 'lingquan_quiz', label: '灵泉题库' },
-  { key: 'item', label: '道具' },
-  { key: 'visual', label: '图片' },
-  { key: 'asset', label: '素材' },
-  { key: 'audio', label: '音乐' },
-  { key: 'activity', label: '活动' },
-  { key: 'gongfa', label: '功法' },
-  { key: 'xianyuan', label: '仙缘' },
-  { key: 'guide_video', label: '攻略视频' },
-  { key: 'lingjie', label: '灵界词条' },
-  { key: 'digitdoor', label: '数字门角色' },
-  { key: 'digitdoor_level', label: '数字门关卡' },
-  { key: 'digitdoor_enhance', label: '数字门强化' },
-  { key: 'doupotd', label: '斗破角色' },
-  { key: 'doupotd_reward', label: '斗破奖励' },
-  { key: 'protocol', label: '协议' },
-] as const
-
-type WikiTab = typeof WIKI_TABS[number]['key']
 const RUNTIME_OR_BUSINESS_WIKI_TABS = new Set<WikiTab>(['storage_bag', 'mail', 'player_profile'])
-
-const AUXILIARY_TOP_TAB_KEY = 'reverse'
-const AUXILIARY_WIKI_TABS: Array<{ key: WikiTab; label: string }> = [
-  { key: 'visual', label: '图片' },
-  { key: 'asset', label: '素材' },
-  { key: 'audio', label: '音乐' },
-  { key: 'digitdoor', label: '数字门角色' },
-  { key: 'digitdoor_level', label: '数字门关卡' },
-  { key: 'digitdoor_enhance', label: '数字门强化' },
-  { key: 'doupotd', label: '斗破角色' },
-  { key: 'doupotd_reward', label: '斗破奖励' },
-  { key: 'protocol', label: '协议' },
-]
-const AUXILIARY_WIKI_TAB_KEYS = new Set<WikiTab>(AUXILIARY_WIKI_TABS.map(tab => tab.key))
-const TOP_WIKI_TABS = [
-  { key: 'storage_bag', label: '储物袋' },
-  { key: 'mail', label: '邮件' },
-  { key: 'player_profile', label: '面板' },
-  { key: 'lingquan_quiz', label: '灵泉题库' },
-  { key: 'item', label: '道具' },
-  { key: 'activity', label: '活动' },
-  { key: 'gongfa', label: '功法' },
-  { key: 'xianyuan', label: '仙缘' },
-  { key: 'guide_video', label: '攻略视频' },
-  { key: 'lingjie', label: '灵界词条' },
-  { key: AUXILIARY_TOP_TAB_KEY, label: '逆向资料' },
-] as const
-type TopWikiTab = typeof TOP_WIKI_TABS[number]['key']
 
 const DEFAULT_PROTOCOL_FEATURES: FanxiuProtocolSemanticFeature[] = [
   { key: 'bluestarsea', title: 'BlueStarSea' },
@@ -529,15 +483,6 @@ type ActivityPeriodRow = {
 const activeTab = ref<WikiTab>('item')
 const noteStore = useNoteStore()
 const selectedAuxiliaryTab = ref<WikiTab>('visual')
-const activeTopTab = computed<TopWikiTab>({
-  get() {
-    return isAuxiliaryWikiTab(activeTab.value) ? AUXILIARY_TOP_TAB_KEY : activeTab.value as TopWikiTab
-  },
-  set(value) {
-    activeTab.value = value === AUXILIARY_TOP_TAB_KEY ? selectedAuxiliaryTab.value : value as WikiTab
-  },
-})
-const showAuxiliaryTabs = computed(() => isAuxiliaryWikiTab(activeTab.value))
 const query = ref('')
 const searchHistory = ref<Record<WikiTab, string[]>>({
   storage_bag: [],
@@ -560,7 +505,6 @@ const searchHistory = ref<Record<WikiTab, string[]>>({
   doupotd_reward: [],
   protocol: [],
 })
-const searchHistoryVisible = ref(false)
 const gongfaQualityGradeFilter = ref('')
 const gongfaQualityFamilyFilter = ref('')
 const gongfaSkillTypeFilter = ref('')
@@ -805,19 +749,8 @@ let wikiLinkTargetRequestSeq = 0
 let resolvedWikiLinkTargetSignature = ''
 let applyingRouteState = false
 let internalTabNavigation = false
-let searchHistoryHideTimer: ReturnType<typeof setTimeout> | null = null
 let storageBagRefreshTimer: ReturnType<typeof setInterval> | null = null
 let businessRefreshTimer: ReturnType<typeof setInterval> | null = null
-
-function isAuxiliaryWikiTab(tab: WikiTab) {
-  return AUXILIARY_WIKI_TAB_KEYS.has(tab)
-}
-
-function normalizeWikiTab(value: unknown): WikiTab | null {
-  const text = Array.isArray(value) ? String(value[0] ?? '') : String(value ?? '')
-  if (text === AUXILIARY_TOP_TAB_KEY) return selectedAuxiliaryTab.value
-  return text !== 'packet' && WIKI_TABS.some(tab => tab.key === text) ? text as WikiTab : null
-}
 
 function queryValue(value: unknown) {
   if (Array.isArray(value)) return String(value[0] ?? '').trim()
@@ -840,7 +773,7 @@ function normalizeRouteObjectId(tab: WikiTab | null, value: unknown) {
 }
 
 function applyRouteState() {
-  const routeTab = normalizeWikiTab(route.query.tab)
+  const routeTab = normalizeWikiTab(route.query.tab, selectedAuxiliaryTab.value)
   const hasRouteId = Object.prototype.hasOwnProperty.call(route.query, 'id')
   const routeId = normalizeRouteObjectId(routeTab, route.query.id)
   const routeSearch = queryValue(route.query.q)
@@ -1004,7 +937,7 @@ function normalizeStaticAssetCatalogView(value: unknown): StaticAssetCatalogView
 }
 
 function createEmptySearchHistory(): Record<WikiTab, string[]> {
-  return Object.fromEntries(WIKI_TABS.map(tab => [tab.key, []])) as Record<WikiTab, string[]>
+  return Object.fromEntries(WIKI_TABS.map(tab => [tab.key, [] as string[]])) as Record<WikiTab, string[]>
 }
 
 function normalizeSearchQuery(value: unknown) {
@@ -1065,34 +998,11 @@ function recordSearchHistory(value = query.value) {
   persistSearchHistory()
 }
 
-function openSearchHistory() {
-  if (searchHistoryHideTimer) {
-    clearTimeout(searchHistoryHideTimer)
-    searchHistoryHideTimer = null
-  }
-  searchHistoryVisible.value = visibleSearchHistory.value.length > 0
-}
-
-function scheduleCloseSearchHistory() {
-  if (searchHistoryHideTimer) clearTimeout(searchHistoryHideTimer)
-  searchHistoryHideTimer = setTimeout(() => {
-    searchHistoryHideTimer = null
-    searchHistoryVisible.value = false
-  }, 120)
-}
-
-function chooseSearchHistory(text: string) {
-  query.value = text
-  searchHistoryVisible.value = false
-  executeSearchFromFirstPage()
-}
-
 function clearCurrentSearchHistory() {
   searchHistory.value = {
     ...searchHistory.value,
     [activeTab.value]: [],
   }
-  searchHistoryVisible.value = false
   persistSearchHistory()
 }
 
@@ -10288,6 +10198,7 @@ async function refreshVisibleWikiLinkTargets() {
 }
 
 function loadCurrentCards(options: { keepSelection?: boolean } = {}) {
+  if (props.signal.aborted) return Promise.resolve()
   if (activeTab.value === 'lingquan_quiz' || activeTab.value === 'xianyuan' || activeTab.value === 'guide_video') {
     return Promise.resolve()
   }
@@ -10880,28 +10791,6 @@ function searchWikiObject(tab: WikiTab, text: string) {
   }
 }
 
-function getWikiTabFromTabElement(element: HTMLElement | null) {
-  if (!element) return null
-  const idValue = element.id.startsWith('tab-') ? element.id.slice(4) : ''
-  const controlsValue = element.getAttribute('aria-controls') ?? ''
-  const paneValue = controlsValue.startsWith('pane-') ? controlsValue.slice(5) : ''
-  const rawValue = idValue || paneValue
-  if (rawValue === AUXILIARY_TOP_TAB_KEY) return selectedAuxiliaryTab.value
-  return normalizeWikiTab(rawValue)
-}
-
-function buildWikiTabHref(tab: WikiTab) {
-  const nextQuery = { ...route.query, tab }
-  delete nextQuery.id
-  return router.resolve({ path: route.path, query: nextQuery }).href
-}
-
-function buildStandaloneWikiTabHref(tab: WikiTab) {
-  const nextQuery = { ...route.query, tab }
-  delete nextQuery.id
-  return router.resolve({ path: '/fanxiu/wiki', query: { ...nextQuery, ui: '1' } }).href
-}
-
 function buildStorageBagItemHref(row: Record<string, any>) {
   const itemId = storageBagItemId(row)
   return itemId ? buildFanxiuResourceHref('item', itemId) : ''
@@ -10939,27 +10828,6 @@ function openContextMenuTarget() {
 
 function handleGlobalContextMenuKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') closeContextMenu()
-}
-
-function handleWikiTabHeaderClick(event: MouseEvent) {
-  if (event.button !== 0 || (!event.ctrlKey && !event.metaKey)) return
-  const tabElement = event.target instanceof Element
-    ? event.target.closest<HTMLElement>('.el-tabs__item')
-    : null
-  const tab = getWikiTabFromTabElement(tabElement)
-  if (!tab) return
-  event.preventDefault()
-  event.stopPropagation()
-  window.open(buildWikiTabHref(tab), '_blank', 'noopener')
-}
-
-function handleWikiTabHeaderContextMenu(event: MouseEvent) {
-  const tabElement = event.target instanceof Element
-    ? event.target.closest<HTMLElement>('.el-tabs__item')
-    : null
-  const tab = getWikiTabFromTabElement(tabElement)
-  if (!tab) return
-  showContextMenu(event, buildStandaloneWikiTabHref(tab))
 }
 
 function handleObjectContextMenu(event: MouseEvent, objectId: string | number) {
@@ -11084,7 +10952,6 @@ function applyVisualSimilarityImage(file: File) {
   visualSimilarityFile.value = file
   visualSimilaritySourceName.value = file.name
   visualSimilarityPreviewUrl.value = URL.createObjectURL(file)
-  searchHistoryVisible.value = false
   page.value = 1
   loadCurrentCards()
 }
@@ -11119,7 +10986,6 @@ function executeSearchFromFirstPage() {
   }
   recordSearchHistory()
   reloadFromFirstPage()
-  searchHistoryVisible.value = false
 }
 
 function handleQueryClear() {
@@ -11127,7 +10993,6 @@ function handleQueryClear() {
     clearVisualSimilaritySearch({ reload: false })
   }
   reloadFromFirstPage()
-  void nextTick(() => openSearchHistory())
 }
 
 function handlePageChange(nextPage: number) {
@@ -11177,10 +11042,6 @@ function handleTabChange() {
   selectedDoupoTDPartner.value = null
   selectedDoupoTDReward.value = null
   loadCurrentCards()
-}
-
-function handleTopTabChange() {
-  handleTabChange()
 }
 
 function selectProtocolRow(row: FanxiuProtocolSemanticRow) {
@@ -11518,6 +11379,52 @@ function handleWindowResize() {
   }
 }
 
+const catalogActions: WikiCatalogActions = {
+  chooseTab(tab) {
+    if (props.signal.aborted || tab === activeTab.value) return
+    activeTab.value = tab
+    handleTabChange()
+  },
+  setQuery(text) { query.value = text },
+  search(text) {
+    query.value = text
+    executeSearchFromFirstPage()
+  },
+  clearQuery() {
+    query.value = ''
+    handleQueryClear()
+  },
+  clearHistory: clearCurrentSearchHistory,
+  nextSort: cycleSortMode,
+  selectStage(stage) {
+    digitDoorStageFilter.value = stage
+    reloadFromFirstPage()
+  },
+}
+
+watchEffect(() => {
+  if (props.signal.aborted) return
+  props.publish({
+    tab: activeTab.value,
+    query: query.value,
+    history: visibleSearchHistory.value,
+    placeholder: searchPlaceholder.value,
+    loading: loadingList.value,
+    total: displayTotal.value,
+    resultUnit: resultCountUnit.value,
+    sort: ['item', 'activity', 'gongfa'].includes(activeTab.value)
+      ? { label: activeSortModeLabel.value, next: nextSortModeLabel.value, active: sortMode.value !== 'default' }
+      : null,
+    stages: activeTab.value === 'digitdoor_level' ? {
+      items: digitDoorStageOptions.value.map(option => ({
+        id: String(option.id),
+        label: `${option.name || option.id}${option.level_count ? ` (${option.level_count})` : ''}`,
+      })),
+      selected: digitDoorStageFilter.value,
+    } : null,
+  }, catalogActions)
+}, { flush: 'post' })
+
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalContextMenuKeydown)
   window.addEventListener('paste', handleVisualSimilarityPaste)
@@ -11536,6 +11443,17 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ++listRequestSeq
+  ++detailRequestSeq
+  ++activityNoteRequestSeq
+  ++activityDocumentRequestSeq
+  ++staticAssetPreviewRequestSeq
+  ++homeMakeStaticDetailRequestSeq
+  ++homeMakeBuffParameterSemanticsRequestSeq
+  ++homeMakeFormulaCatalogRequestSeq
+  ++specialFazeCatalogRequestSeq
+  ++homeMakeBuffOverviewRequestSeq
+  ++wikiLinkTargetRequestSeq
   stopStorageBagAutoRefresh()
   stopBusinessAutoRefresh()
   stopActivityPeriodPaneResizing()
@@ -11555,95 +11473,8 @@ onBeforeUnmount(() => {
 <template>
   <FanxiuResourceHoverScope>
   <div class="fanxiu-wiki-page" :class="{ 'xianyuan-mode': activeTab === 'xianyuan' }" @click="closeContextMenu">
-    <header class="page-header">
-      <div>
-        <h2>凡修图鉴</h2>
-      </div>
-    </header>
-
-    <div @click.capture="handleWikiTabHeaderClick" v-context-menu.capture="handleWikiTabHeaderContextMenu">
-      <el-tabs v-model="activeTopTab" class="wiki-tabs" @tab-change="handleTopTabChange">
-        <el-tab-pane v-for="tab in TOP_WIKI_TABS" :key="tab.key" :label="tab.label" :name="tab.key" />
-      </el-tabs>
-    </div>
-
-    <div
-      v-if="showAuxiliaryTabs"
-      @click.capture="handleWikiTabHeaderClick"
-      v-context-menu.capture="handleWikiTabHeaderContextMenu"
-    >
-      <el-tabs v-model="activeTab" class="wiki-tabs wiki-secondary-tabs" @tab-change="handleTabChange">
-        <el-tab-pane v-for="tab in AUXILIARY_WIKI_TABS" :key="tab.key" :label="tab.label" :name="tab.key" />
-      </el-tabs>
-    </div>
-
-    <LingquanQuestionBank v-if="activeTab === 'lingquan_quiz'" />
-    <XianyuanAtlas v-else-if="activeTab === 'xianyuan'" />
+    <XianyuanAtlas v-if="activeTab === 'xianyuan'" />
     <GuideVideoCatalog v-else-if="activeTab === 'guide_video'" />
-
-    <div v-if="activeTab !== 'lingquan_quiz' && activeTab !== 'xianyuan' && activeTab !== 'guide_video'" class="toolbar">
-      <el-popover
-        v-model:visible="searchHistoryVisible"
-        trigger="manual"
-        placement="bottom-start"
-        :width="420"
-        popper-class="fanxiu-search-history-popover"
-      >
-        <template #reference>
-          <el-input
-            v-model="query"
-            class="query-input"
-            clearable
-            :placeholder="searchPlaceholder"
-            :prefix-icon="Search"
-            @focus="openSearchHistory"
-            @click="openSearchHistory"
-            @blur="scheduleCloseSearchHistory"
-            @input="openSearchHistory"
-            @keyup.enter="executeSearchFromFirstPage"
-            @clear="handleQueryClear"
-          />
-        </template>
-        <div class="search-history-panel" @mousedown.prevent>
-          <div class="search-history-header">
-            <span>最近搜索</span>
-            <button type="button" @click="clearCurrentSearchHistory">清空</button>
-          </div>
-          <button
-            v-for="text in visibleSearchHistory"
-            :key="text"
-            class="search-history-item"
-            type="button"
-            @click="chooseSearchHistory(text)"
-          >{{ text }}</button>
-        </div>
-      </el-popover>
-      <el-button type="primary" :icon="Search" :loading="loadingList" @click="executeSearchFromFirstPage">搜索</el-button>
-      <el-select
-        v-if="activeTab === 'digitdoor_level'"
-        v-model="digitDoorStageFilter"
-        class="stage-filter-select"
-        clearable
-        placeholder="全部章节"
-        @change="reloadFromFirstPage"
-        @clear="reloadFromFirstPage"
-      >
-        <el-option
-          v-for="option in digitDoorStageOptions"
-          :key="String(option.id)"
-          :label="`${option.name || option.id} ${option.level_count ? `(${option.level_count})` : ''}`"
-          :value="String(option.id)"
-        />
-      </el-select>
-      <el-button
-        v-if="activeTab !== 'storage_bag' && activeTab !== 'mail' && activeTab !== 'player_profile' && activeTab !== 'visual' && activeTab !== 'asset' && activeTab !== 'audio' && activeTab !== 'lingjie' && activeTab !== 'digitdoor' && activeTab !== 'digitdoor_level' && activeTab !== 'digitdoor_enhance' && activeTab !== 'doupotd' && activeTab !== 'doupotd_reward' && activeTab !== 'protocol'"
-        class="sort-mode-button"
-        :class="{ active: sortMode !== 'default' }"
-        :title="`点击切换到 ${nextSortModeLabel}`"
-        @click="cycleSortMode"
-      >{{ activeSortModeLabel }}</el-button>
-      <span class="result-count">{{ displayTotal }} {{ resultCountUnit }}</span>
-    </div>
 
     <div v-if="activeTab === 'visual' && visualSimilarityFile" class="visual-similarity-strip">
       <el-image
@@ -16011,53 +15842,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  padding: 18px 22px;
   box-sizing: border-box;
   color: #172033;
   background: #fff;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #dfe4ec;
-}
-
-.page-header h2 {
-  margin: 0;
-  color: #0f1f35;
-  font-size: 24px;
-  line-height: 1.2;
-}
-
-.wiki-tabs {
-  flex: 0 0 auto;
-}
-
-.wiki-tabs :deep(.el-tabs__header) {
-  margin: 0;
-}
-
-.wiki-tabs :deep(.el-tabs__nav-wrap::after) {
-  height: 1px;
-  background: #dfe4ec;
-}
-
-.wiki-secondary-tabs {
-  padding-top: 5px;
-}
-
-.wiki-secondary-tabs :deep(.el-tabs__item) {
-  height: 34px;
-  line-height: 34px;
-  font-size: 13px;
-}
-
-.wiki-secondary-tabs :deep(.el-tabs__nav-wrap::after) {
-  background: #edf0f5;
 }
 
 .wiki-context-menu {
@@ -16086,18 +15873,6 @@ onBeforeUnmount(() => {
 .wiki-context-menu button:hover {
   color: #0b63ce;
   background: #eef5ff;
-}
-
-.toolbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 0 8px;
-}
-
-.query-input {
-  width: min(420px, 42vw);
 }
 
 .visual-similarity-strip {
@@ -16156,71 +15931,6 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 0;
   cursor: pointer;
-}
-
-.stage-filter-select {
-  width: 168px;
-}
-
-:global(.fanxiu-search-history-popover) {
-  padding: 6px !important;
-}
-
-.search-history-panel {
-  display: grid;
-  gap: 2px;
-}
-
-.search-history-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 6px 6px;
-  color: #667085;
-  font-size: 12px;
-}
-
-.search-history-header button {
-  padding: 0;
-  border: 0;
-  color: #8a6728;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.search-history-header button:hover {
-  color: #5e461b;
-}
-
-.search-history-item {
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 4px;
-  color: #344054;
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.search-history-item:hover {
-  background: #fff6dc;
-}
-
-.sort-mode-button {
-  flex: 0 0 auto;
-  width: 72px;
-}
-
-.sort-mode-button.active {
-  color: #1677ff;
-  border-color: rgba(22, 119, 255, 0.45);
-  background: #f0f7ff;
 }
 
 .facet-panel {
@@ -16350,10 +16060,6 @@ onBeforeUnmount(() => {
   background: rgba(255, 238, 190, 0.92);
 }
 
-.result-count {
-  color: #667085;
-  font-size: 13px;
-}
 
 .homemake-overview {
   flex: 0 0 auto;
@@ -20663,9 +20369,6 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
   }
 
-  .query-input {
-    width: min(100%, 320px);
-  }
 
   .facet-row {
     grid-template-columns: 58px minmax(0, 1fr);

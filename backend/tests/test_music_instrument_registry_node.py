@@ -19,6 +19,7 @@ from backend.core.services.launcher import popen_service, run_quiet
 
 ROUTE = '/api/music-tools/instrument-registry'
 OPEN_SCORE_ROUTE = '/api/music-tools/open-scores'
+MULTITRACK_ROUTE = '/api/music-tools/multitrack-library'
 PROJECTION = 'X-CodeYun-Music-Instruments'
 
 
@@ -84,11 +85,15 @@ def test_node_music_catalogs_preserve_public_fastapi_reads(tmp_path, monkeypatch
                 for method in ('HEAD', 'POST', 'OPTIONS'):
                     assert compare(method).status_code == 405
                     assert compare(method, OPEN_SCORE_ROUTE).status_code == 405
+                    assert compare(method, MULTITRACK_ROUTE).status_code == 405
 
                 works = compare(route=OPEN_SCORE_ROUTE, headers={'Authorization': 'Bearer invalid-token'}).json()['works']
                 assert works and len({work['id'] for work in works}) == len(works)
                 assert all(work['part_count'] > 0 and 'part_names' not in work and 'part_roles' not in work for work in works)
                 assert client.get(origin + OPEN_SCORE_ROUTE + '/' + works[0]['id'], timeout=3).status_code == 404
+                sources = compare(route=MULTITRACK_ROUTE, headers={'Authorization': 'Bearer invalid-token'}).json()['sources']
+                assert sources and len({source['id'] for source in sources}) == len(sources)
+                assert client.post(origin + '/api/music-tools/multitrack-import-url', timeout=3).status_code == 404
 
                 payload['generated_at'] = 'updated'
                 write(payload)

@@ -5,7 +5,7 @@ import { isSnapshot, project } from './exchange_rates.mts'
 type SendJson = (response: ServerResponse, status: number, body: unknown, headers?: OutgoingHttpHeaders) => void
 type CacheConfig = { path: string; refreshSeconds: number; retrySeconds: number }
 
-const route = '/api/exchange-rates'
+export const exchangeRatesPath = '/api/exchange-rates'
 const basePattern = /^[A-Za-z]{3}$/
 const projectionHeaders = { 'X-CodeYun-Exchange-Rates-Projection': 'typescript' }
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
@@ -31,7 +31,7 @@ function readCache(path: string): unknown {
 /** Serve the shared cache when Python has no refresh to schedule. A 503 triggers gateway replay through FastAPI. */
 export function createExchangeRatesHandler({ path, refreshSeconds, retrySeconds }: CacheConfig) {
   return (request: IncomingMessage, response: ServerResponse, decodedPath: string, sendJson: SendJson): boolean => {
-    if (decodedPath !== route) return false
+    if (decodedPath !== exchangeRatesPath) return false
     if (request.method !== 'GET') {
       sendJson(response, 405, { detail: 'Method Not Allowed' }, { Allow: 'GET' })
       return true

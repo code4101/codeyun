@@ -2,10 +2,11 @@ import re
 
 import pytest
 
-from scripts.deploy.node_web_ingress import active_port, active_routes, route_config
+from scripts.deploy.node_web_ingress import active_default_api, active_port, active_routes, route_config
 from scripts.deploy.node_web_release import (
-    AUDIO_ENTRY_PATTERN, AUDIO_URL, EXCHANGE_URL, MUSIC_INSTRUMENTS_URL, MYSTIA_ASSET_PREFIX, MYSTIA_URL,
-    OPEN_SCORES_URL, ROUTES, THEATER_URL,
+    ACCESS_EVENTS_URL, ACCESS_ROUTES, AUDIO_ENTRY_PATTERN, AUDIO_URL, EXCHANGE_URL, MUSIC_INSTRUMENTS_URL,
+    MYSTIA_ASSET_PREFIX, MYSTIA_URL,
+    MULTITRACK_LIBRARY_URL, OPEN_SCORES_URL, ROUTES, THEATER_URL,
 )
 
 
@@ -30,8 +31,14 @@ def test_node_slot_is_exact_and_round_trips_to_the_original_site():
     assert f'location = {THEATER_URL}/access {{' not in candidate
     assert f'location = {AUDIO_URL}/meta {{' in candidate
     assert f'location = {EXCHANGE_URL} {{' in candidate
+    for route in ACCESS_ROUTES:
+        access = candidate.split(f'location = {route} {{', 1)[1].split('}', 1)[0]
+        assert 'proxy_next_upstream off;' in access
+        assert 'error_page' not in access
+        assert ('proxy_set_header Upgrade $http_upgrade;' in access) == (route == ACCESS_EVENTS_URL)
     music_locations = [line.strip() for line in candidate.splitlines() if line.strip().startswith('location') and '/api/music-tools' in line]
-    assert music_locations == [f'location = {MUSIC_INSTRUMENTS_URL} {{', f'location = {OPEN_SCORES_URL} {{']
+    assert music_locations == [f'location = {path} {{' for path in
+                               (MUSIC_INSTRUMENTS_URL, OPEN_SCORES_URL, MULTITRACK_LIBRARY_URL)]
     assert f'location ~ {AUDIO_ENTRY_PATTERN} {{' in candidate
     assert re.fullmatch(AUDIO_ENTRY_PATTERN, f'{AUDIO_URL}/4027')
     for sibling in (f'{AUDIO_URL}/4027/more', '/api/volcano-princess/access/audio',
@@ -59,3 +66,23 @@ def test_conflicting_or_corrupt_sites_are_rejected():
         route_config(SITE, 80)
     with pytest.raises(ValueError):
         route_config(route_config(SITE, 18081).replace('# END codeyun-node-web', '# incomplete'), None)
+
+
+def test_default_api_switch_preserves_the_original_location_options_and_can_roll_back():
+    base = SITE.replace('    location /api {', '''    location /api {
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_read_timeout 300s;''')
+    selected = route_config(base, 18081, default_api=True)
+    assert active_default_api(selected)
+    assert active_routes(selected) == ROUTES
+    assert route_config(selected, 18081, default_api=True) == selected
+    assert route_config(selected, 18082) == route_config(base, 18082)
+    assert route_config(selected, None) == base
+    assert 'proxy_read_timeout 300s;' in selected
+    default_location = selected.rsplit('location /api {', 1)[1]
+    assert 'proxy_next_upstream off;' in default_location
+    assert 'error_page' not in default_location
+    with pytest.raises(ValueError, match='trusted forwarding headers'):
+        route_config(SITE, 18081, default_api=True)

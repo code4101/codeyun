@@ -161,6 +161,19 @@ export function createTheaterCatalogReader(path: string): () => unknown {
   return catalogReader(path, theaterProjection, content => JSON.parse(content.replace(/^\uFEFF/, '')))
 }
 
+export function createTheaterImageIndex(path: string) {
+  return catalogReader(path, catalog => {
+    if (!Array.isArray(catalog.questions) || !Array.isArray(catalog.dramas)) throw new Error('Invalid theater catalog')
+    const images = new Map<string, string>()
+    for (const row of list(catalog.images)) {
+      if (!isRecord(row)) continue
+      const id = text(row.id)
+      if (id && !images.has(id)) images.set(id, text(row.media_path).trim().replaceAll('\\', '/'))
+    }
+    return images
+  }, content => JSON.parse(content.replace(/^\uFEFF/, '')))
+}
+
 function parseAudioCatalog(content: string): unknown {
   return JSON.parse(content, (key: string, value: unknown, context?: { source?: string }) => {
     if (typeof value === 'number' && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {

@@ -1,0 +1,11 @@
+.react-workspace-commands { display: flex; flex-wrap: wrap; flex: none; align-items: center; min-height: 26px; background: var(--reader-panel, #f5f7fa); border-bottom: 1px solid var(--reader-border, #e4e7ed); }
+.react-workspace-commands > div { position: relative; }
+.react-workspace-commands button, .react-workspace-commands summary {
+  color: var(--reader-text, #303133); background: transparent; border: 0; padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.react-workspace-commands :is(button:hover, summary:hover, button[aria-expanded='true']) { background: var(--reader-hover, #eef2f7); }
+.react-workspace-commands button:disabled { opacity: .55; cursor: default; }
+.react-workspace-command-popup { position: absolute; z-index: 30; inset-block-start: 100%; inset-inline-start: 0; width: max-content; max-width: calc(100vw - 24px); padding: 4px; border: 1px solid var(--reader-border, #e4e7ed); border-radius: 5px; box-shadow: 0 6px 16px #16304d22; background: var(--reader-content, white); }
+.react-workspace-command-popup button { display: block; width: 100%; text-align: left; }
+.react-workspace-command-popup details > div { padding-inline-start: 12px; }
+.react-workspace-command-popup hr { margin: 3px 0; border: 0; border-top: 1px solid var(--reader-border, #e4e7ed); }

@@ -49,8 +49,8 @@ export interface AttendanceConfigsBootstrapResponse {
   devices: AttendanceConfigBootstrapDevice[]
 }
 
-export async function fetchAttendanceConfigsBootstrap() {
-  const response = await api.get<AttendanceConfigsBootstrapResponse>('/attendance/config/bootstrap')
+export async function fetchAttendanceConfigsBootstrap(signal?: AbortSignal) {
+  const response = await api.get<AttendanceConfigsBootstrapResponse>('/attendance/config/bootstrap', { signal })
   return response.data
 }
 
@@ -64,13 +64,15 @@ export async function fetchAttendanceCourseDataFlowConfig() {
   return response.data
 }
 
-export async function updateAttendanceConfig(payload: AttendanceConfigUpdateRequest) {
-  const response = await api.put<AttendanceConfigResponse>('/attendance/config', payload)
+export async function updateAttendanceConfig(payload: AttendanceConfigUpdateRequest, signal?: AbortSignal) {
+  const response = await api.put<AttendanceConfigResponse>('/attendance/config', payload, { signal })
   return response.data
 }
 
-export async function updateAttendanceCourseDataFlowConfig(payload: AttendanceCourseDataFlowConfigUpdateRequest) {
-  const response = await api.put<AttendanceCourseDataFlowConfigResponse>('/attendance/course-data-flow/config', payload)
+export async function updateAttendanceCourseDataFlowConfig(
+  payload: AttendanceCourseDataFlowConfigUpdateRequest, signal?: AbortSignal,
+) {
+  const response = await api.put<AttendanceCourseDataFlowConfigResponse>('/attendance/course-data-flow/config', payload, { signal })
   return response.data
 }
 
@@ -82,19 +84,19 @@ export async function fetchAttendanceAccounts() {
 export async function createAttendanceAccount(payload: {
   login_username: string
   password: string
-}) {
-  const response = await api.post<AttendanceAccount>('/attendance/accounts', payload)
+}, signal?: AbortSignal) {
+  const response = await api.post<AttendanceAccount>('/attendance/accounts', payload, { signal })
   return response.data
 }
 
 export async function updateAttendanceAccount(accountId: string, payload: {
   login_username?: string
   password?: string
-}) {
-  const response = await api.put<AttendanceAccount>(`/attendance/accounts/${accountId}`, payload)
+}, signal?: AbortSignal) {
+  const response = await api.put<AttendanceAccount>(`/attendance/accounts/${accountId}`, payload, { signal })
   return response.data
 }
 
-export async function deleteAttendanceAccount(accountId: string) {
-  await api.delete(`/attendance/accounts/${accountId}`)
+export async function deleteAttendanceAccount(accountId: string, signal?: AbortSignal) {
+  await api.delete(`/attendance/accounts/${accountId}`, { signal })
 }

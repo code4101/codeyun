@@ -1,0 +1,110 @@
+.attendance-orders {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.attendance-orders .order-tabs {
+  display: flex;
+  gap: 24px;
+  padding-left: 12px;
+}
+
+.attendance-orders .order-tabs button {
+  padding: 4px 0 10px;
+  color: #7a5d38;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attendance-orders .order-tabs [aria-selected='true'] {
+  border-bottom-color: #cb8f34;
+  color: #322719;
+}
+
+.attendance-orders .order-views { display: grid; gap: 20px; min-width: 0; }
+.attendance-orders [hidden] { display: none; }
+.attendance-orders .order-panel {
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid #e9ded0;
+  border-radius: 22px;
+  background: #fffaf2;
+  box-shadow: 0 12px 28px rgb(68 48 26 / 8%);
+}
+
+.attendance-orders .order-panel h2, .attendance-orders .order-dialog h2 { margin: 0; color: #322719; font-size: 22px; }
+.attendance-orders .order-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.attendance-orders .order-status { color: #795b36; }
+.attendance-orders .order-error { color: #a7352e; }
+.attendance-orders :is(.order-status, .order-error) { margin-block: 8px 0; }
+
+.attendance-orders .detail-search { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.attendance-orders .detail-search label { display: grid; gap: 8px; min-width: 0; flex: 1 1 230px; color: #7a5d38; font-weight: 600; }
+.attendance-orders .detail-search input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: normal;
+  color: #322719;
+  border: 1px solid #decfbc;
+  border-radius: 5px;
+  background: #fff;
+}
+
+.attendance-orders .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attendance-orders :is(.detail-actions, .order-error) button {
+  border: 1px solid #decfbc;
+  border-radius: 5px;
+  padding: 8px 14px;
+  background: #fffdf7;
+  color: #322719;
+  font: inherit;
+  cursor: pointer;
+}
+.attendance-orders .detail-actions .order-primary { background: #2665bd; color: #fff; border-color: #2665bd; }
+.attendance-orders .detail-actions button:disabled { cursor: default; opacity: .5; }
+.attendance-orders :is(button, input):focus-visible { outline: 2px solid #2665bd; outline-offset: 2px; }
+
+.attendance-orders .order-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px; margin-bottom: 0; }
+.attendance-orders .order-metrics div { border: 1px solid #e9ded0; border-radius: 16px; padding: 13px; background: #fffcf5; }
+.attendance-orders .order-metrics dt { color: #795b36; }
+.attendance-orders .order-metrics dd { margin: 6px 0 0; font-size: 21px; font-weight: 700; color: #322719; }
+
+.attendance-orders .order-table-scroll { overflow: auto; margin-top: 16px; border: 1px solid #e9ded0; border-radius: 16px; }
+.attendance-orders .order-table { width: 100%; border-collapse: collapse; background: #fffdf7; white-space: nowrap; text-align: left; }
+.attendance-orders .order-table :is(th, td) { padding: 10px 12px; border-bottom: 1px solid #eee5d9; }
+.attendance-orders .order-table th { color: #614624; background: #f8f0e3; }
+.attendance-orders .order-table tr:last-child td { border-bottom: 0; }
+.attendance-orders .order-table td.order-wrap { min-width: 130px; max-width: 240px; white-space: normal; overflow-wrap: anywhere; }
+.attendance-orders .order-code { font-variant-numeric: tabular-nums; }
+.attendance-orders .order-empty { color: #795b36; text-align: center; }
+.attendance-orders .order-pagination { display: flex; justify-content: end; margin-top: 12px; }
+.attendance-orders .order-mobile-records { display: none; }
+.attendance-orders .order-mobile-card { padding-block: 12px; border-bottom: 1px solid #e9ded0; }
+.attendance-orders .order-mobile-card header { display: flex; justify-content: space-between; gap: 12px; }
+.attendance-orders .order-mobile-card span { color: #795b36; }
+.attendance-orders .order-mobile-card dl { display: grid; gap: 5px; margin: 10px 0 0; }
+.attendance-orders .order-mobile-card dl div { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
+.attendance-orders .order-mobile-card dd { margin: 0; overflow-wrap: anywhere; }
+.attendance-orders .order-dialog { padding: 20px; max-width: calc(100% - 30px); border: 1px solid #decfbc; border-radius: 12px; }
+.attendance-orders .order-dialog::backdrop { background: rgb(27 20 18 / 40%); }
+
+@container (max-width: 960px) {
+  .attendance-orders :is(.order-history-table, .order-detail-table) { display: none; }
+  .attendance-orders .order-mobile-records { display: block; }
+}
+
+@container (max-width: 640px) {
+  .attendance-orders .order-panel { padding: 14px; border-radius: 15px; }
+  .attendance-orders .order-panel h2 { font-size: 19px; }
+  .attendance-orders .order-pagination { justify-content: start; }
+}

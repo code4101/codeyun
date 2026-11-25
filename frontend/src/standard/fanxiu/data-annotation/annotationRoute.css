@@ -1,0 +1,23 @@
+.annotation-route { min-height: 100%; background: #f6f8fb; color: #1f2937; }
+.annotation-route > p { margin: 12px 16px; }
+.annotation-toolbar { display: grid; gap: 8px; padding: 10px 16px 12px; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.annotation-toolbar h1 { margin: 0; color: #111827; font-size: 20px; line-height: 1.25; }
+.annotation-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; font-size: 13px; }
+.annotation-toolbar label { display: inline-flex; align-items: center; gap: 5px; }
+.annotation-toolbar input, .annotation-toolbar select, .annotation-toolbar button {
+  min-height: 28px;
+  border: 1px solid #d9dee6;
+  border-radius: 4px;
+  background: #fff;
+  padding: 2px 7px;
+  color: inherit;
+  font: inherit;
+}
+.annotation-toolbar input[type="number"] { width: 4.8em; }
+.annotation-toolbar .annotation-trim { width: min(8em, 40vw); }
+.annotation-toolbar select { max-width: min(220px, 55vw); }
+.annotation-toolbar button { cursor: pointer; }
+.annotation-toolbar button:hover, .annotation-toolbar button[aria-pressed="true"] { color: #1d4ed8; border-color: #93b6ef; }
+.annotation-toolbar [data-connected="true"] { color: #16714c; }
+.annotation-toolbar [data-connecting="true"] { color: #805500; }
+.annotation-editor-host { min-width: 0; }

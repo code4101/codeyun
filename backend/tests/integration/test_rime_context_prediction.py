@@ -6,18 +6,6 @@ import backend.core.ai.rime_context_prediction as rime_context_prediction
 from backend.models import UserDevice
 
 
-def _create_local_entry(client):
-    response = client.post(
-        "/api/devices/add",
-        json={
-            "mode": "local",
-            "token": "local-entry-token",
-            "alias": "当前机器",
-        },
-    )
-    assert response.status_code == 200
-    return response.json()["id"]
-
 
 def _rank_context_prediction_candidates(rime_dir, history: list[str], prefix: str) -> list[tuple[str, float]]:
     index = defaultdict(lambda: defaultdict(list))
@@ -50,9 +38,9 @@ def _load_rime_context_prediction_cases() -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_local_entry_reports_missing_rime_context_prediction(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reports_missing_rime_context_prediction(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(tmp_path / "missing-rime"))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(f"/api/device-entries/{entry_id}/rime/context-prediction/tree")
 
@@ -63,7 +51,7 @@ def test_local_entry_reports_missing_rime_context_prediction(client, auth_user, 
     assert payload["summary"]["row_count"] == 0
 
 
-def test_local_entry_reads_rime_context_prediction_snapshot(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reads_rime_context_prediction_snapshot(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_snapshot.tsv").write_text(
@@ -73,7 +61,7 @@ def test_local_entry_reads_rime_context_prediction_snapshot(client, auth_user, t
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(f"/api/device-entries/{entry_id}/rime/context-prediction/tree")
 
@@ -87,7 +75,7 @@ def test_local_entry_reads_rime_context_prediction_snapshot(client, auth_user, t
     assert payload["rows"][0]["candidate"] == "符号"
 
 
-def test_local_entry_reads_selected_rime_context_prediction_source(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reads_selected_rime_context_prediction_source(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_snapshot.tsv").write_text(
@@ -100,7 +88,7 @@ def test_local_entry_reads_selected_rime_context_prediction_source(client, auth_
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(
         f"/api/device-entries/{entry_id}/rime/context-prediction/tree",
@@ -115,7 +103,7 @@ def test_local_entry_reads_selected_rime_context_prediction_source(client, auth_
     assert payload["rows"][0]["prefix"] == "ss"
 
 
-def test_local_entry_compares_rime_candidate_weights(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_compares_rime_candidate_weights(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_snapshot.tsv").write_text(
@@ -125,7 +113,7 @@ def test_local_entry_compares_rime_candidate_weights(client, auth_user, test_dev
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/weight-compare",
@@ -164,7 +152,7 @@ def test_local_entry_compares_rime_candidate_weights(client, auth_user, test_dev
     assert "__global\tcaiyong\t才用\t6\t手动规则" in (rime_dir / "context_prediction.tsv").read_text(encoding="utf-8")
 
 
-def test_local_entry_reads_and_updates_rime_runtime_config(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reads_and_updates_rime_runtime_config(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     rime_lua = rime_dir / "rime.lua"
@@ -188,7 +176,7 @@ def test_local_entry_reads_and_updates_rime_runtime_config(client, auth_user, te
         return {"ok": True, "status": "deployed", "message": "小狼毫已重新部署。"}
 
     monkeypatch.setattr("backend.core.ai.rime_context_prediction.deploy_rime_weasel", fake_deploy)
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     read_response = client.get(f"/api/device-entries/{entry_id}/rime/context-prediction/runtime-config")
 
@@ -226,7 +214,7 @@ def test_local_entry_reads_and_updates_rime_runtime_config(client, auth_user, te
     assert "flush_interval_seconds = 60," in lua_text
 
 
-def test_local_entry_hot_index_keeps_manual_single_char_only(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_hot_index_keeps_manual_single_char_only(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction.tsv").write_text(
@@ -241,7 +229,7 @@ def test_local_entry_hot_index_keeps_manual_single_char_only(client, auth_user, 
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -254,7 +242,7 @@ def test_local_entry_hot_index_keeps_manual_single_char_only(client, auth_user, 
     assert "__global\tyue\t余额\t10\t输入历史" not in hot_text
 
 
-def test_local_entry_refreshes_compact_context_hot_index(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_refreshes_compact_context_hot_index(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_pending.tsv").write_text(
@@ -266,7 +254,7 @@ def test_local_entry_refreshes_compact_context_hot_index(client, auth_user, test
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -288,6 +276,7 @@ def test_local_entry_refreshes_compact_context_hot_index(client, auth_user, test
 
 
 def test_local_entry_context_prediction_learns_char_ngram_without_segmentation(
+    local_device_entry_id,
     client,
     auth_user,
     test_device,
@@ -297,7 +286,7 @@ def test_local_entry_context_prediction_learns_char_ngram_without_segmentation(
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -320,7 +309,7 @@ def test_local_entry_context_prediction_learns_char_ngram_without_segmentation(
         assert ranked[0][0] == case["expected_top"], case["name"]
 
 
-def test_local_entry_refreshes_rime_context_prediction_from_pending(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_refreshes_rime_context_prediction_from_pending(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_pending.tsv").write_text(
@@ -329,7 +318,7 @@ def test_local_entry_refreshes_rime_context_prediction_from_pending(client, auth
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -344,7 +333,7 @@ def test_local_entry_refreshes_rime_context_prediction_from_pending(client, auth
     assert (rime_dir / "context_prediction_runtime.tsv").exists()
 
 
-def test_local_entry_reads_rime_context_history_as_article(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reads_rime_context_history_as_article(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -359,7 +348,7 @@ def test_local_entry_reads_rime_context_history_as_article(client, auth_user, te
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(f"/api/device-entries/{entry_id}/rime/context-prediction/history-article")
 
@@ -372,7 +361,7 @@ def test_local_entry_reads_rime_context_history_as_article(client, auth_user, te
     assert payload["content"] == "你好\n\n世界"
 
 
-def test_local_entry_paginates_rime_context_history_article(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_paginates_rime_context_history_article(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -383,7 +372,7 @@ def test_local_entry_paginates_rime_context_history_article(client, auth_user, t
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(
         f"/api/device-entries/{entry_id}/rime/context-prediction/history-article",
@@ -408,7 +397,7 @@ def test_local_entry_paginates_rime_context_history_article(client, auth_user, t
     }
 
 
-def test_local_entry_refresh_rebuilds_prediction_from_history(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_refresh_rebuilds_prediction_from_history(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -422,7 +411,7 @@ def test_local_entry_refresh_rebuilds_prediction_from_history(client, auth_user,
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -460,7 +449,7 @@ def test_local_entry_refresh_rebuilds_prediction_from_history(client, auth_user,
     }
 
 
-def test_local_entry_rebuilds_compound_phrase_from_adjacent_history_events(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_rebuilds_compound_phrase_from_adjacent_history_events(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -470,7 +459,7 @@ def test_local_entry_rebuilds_compound_phrase_from_adjacent_history_events(clien
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -483,7 +472,7 @@ def test_local_entry_rebuilds_compound_phrase_from_adjacent_history_events(clien
     assert "__global\tsheji\t设计\t" in hot_text
 
 
-def test_local_entry_rebuilds_phrase_without_redundant_particle(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_rebuilds_phrase_without_redundant_particle(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -493,7 +482,7 @@ def test_local_entry_rebuilds_phrase_without_redundant_particle(client, auth_use
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -505,7 +494,7 @@ def test_local_entry_rebuilds_phrase_without_redundant_particle(client, auth_use
     assert "我的的" not in hot_text
 
 
-def test_local_entry_rebuild_filters_suspicious_jiu_typo_phrases(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_rebuild_filters_suspicious_jiu_typo_phrases(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -518,7 +507,7 @@ def test_local_entry_rebuild_filters_suspicious_jiu_typo_phrases(client, auth_us
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -529,7 +518,7 @@ def test_local_entry_rebuild_filters_suspicious_jiu_typo_phrases(client, auth_us
     assert "好久" in counts_text
 
 
-def test_local_entry_rebuild_filters_impossible_duplicate_shi_phrase(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_rebuild_filters_impossible_duplicate_shi_phrase(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -540,7 +529,7 @@ def test_local_entry_rebuild_filters_impossible_duplicate_shi_phrase(client, aut
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(f"/api/device-entries/{entry_id}/rime/context-prediction/tree/refresh")
 
@@ -551,7 +540,7 @@ def test_local_entry_rebuild_filters_impossible_duplicate_shi_phrase(client, aut
     assert "是是" not in hot_text
 
 
-def test_local_entry_saves_edited_history_article_for_prediction(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_saves_edited_history_article_for_prediction(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -560,7 +549,7 @@ def test_local_entry_saves_edited_history_article_for_prediction(client, auth_us
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     save_response = client.put(
         f"/api/device-entries/{entry_id}/rime/context-prediction/history-article",
@@ -579,7 +568,7 @@ def test_local_entry_saves_edited_history_article_for_prediction(client, auth_us
     assert all(row["candidate"] != "符号" for row in rows)
 
 
-def test_local_entry_checks_rime_context_corpus(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_checks_rime_context_corpus(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -588,7 +577,7 @@ def test_local_entry_checks_rime_context_corpus(client, auth_user, test_device, 
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     import_response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -611,7 +600,7 @@ def test_local_entry_checks_rime_context_corpus(client, auth_user, test_device, 
     assert texts["iashiyaoyou"]["type"] == "异常片段"
 
 
-def test_local_entry_deletes_rime_context_prediction_candidate(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_deletes_rime_context_prediction_candidate(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction.tsv").write_text(
@@ -621,7 +610,7 @@ def test_local_entry_deletes_rime_context_prediction_candidate(client, auth_user
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.request(
         "DELETE",
@@ -641,7 +630,7 @@ def test_local_entry_deletes_rime_context_prediction_candidate(client, auth_user
     assert all(row["candidate"] != "符号" for row in rebuilt_response.json()["rows"])
 
 
-def test_local_entry_updates_rime_context_prediction_candidate(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_updates_rime_context_prediction_candidate(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_snapshot.tsv").write_text(
@@ -650,7 +639,7 @@ def test_local_entry_updates_rime_context_prediction_candidate(client, auth_user
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.patch(
         f"/api/device-entries/{entry_id}/rime/context-prediction/candidates",
@@ -673,7 +662,7 @@ def test_local_entry_updates_rime_context_prediction_candidate(client, auth_user
     assert "占位\tfu\t服务" in (rime_dir / "context_prediction_deleted_candidates.tsv").read_text(encoding="utf-8")
 
 
-def test_local_entry_updates_rime_context_prediction_candidate_weight_only(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_updates_rime_context_prediction_candidate_weight_only(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_model_counts.tsv").write_text(
@@ -682,7 +671,7 @@ def test_local_entry_updates_rime_context_prediction_candidate_weight_only(clien
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.patch(
         f"/api/device-entries/{entry_id}/rime/context-prediction/candidates",
@@ -704,11 +693,11 @@ def test_local_entry_updates_rime_context_prediction_candidate_weight_only(clien
     assert not deleted_path.exists() or "占位\tfu\t服务" not in deleted_path.read_text(encoding="utf-8")
 
 
-def test_local_entry_imports_article_into_rime_context_prediction(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_imports_article_into_rime_context_prediction(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -733,7 +722,7 @@ def test_local_entry_imports_article_into_rime_context_prediction(client, auth_u
     assert any(row["context"] == "占位" and row["prefix"] == "fuhao" and row["candidate"] == "符号" for row in rows)
 
 
-def test_local_entry_lists_input_history_as_readonly_corpus_source(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_lists_input_history_as_readonly_corpus_source(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction_history.log").write_text(
@@ -747,7 +736,7 @@ def test_local_entry_lists_input_history_as_readonly_corpus_source(client, auth_
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.get(f"/api/device-entries/{entry_id}/rime/context-prediction/articles")
 
@@ -773,7 +762,7 @@ def test_local_entry_lists_input_history_as_readonly_corpus_source(client, auth_
     assert content_payload["content"] == "服务"
 
 
-def test_local_entry_reuses_cached_input_history_article_summary(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reuses_cached_input_history_article_summary(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     history_path = rime_dir / "context_prediction_history.log"
@@ -789,7 +778,7 @@ def test_local_entry_reuses_cached_input_history_article_summary(client, auth_us
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
     rime_context_prediction._local_input_history_article_payload_cached.cache_clear()
 
     original_iter_history_events = rime_context_prediction._iter_history_events
@@ -831,11 +820,11 @@ def test_local_entry_reuses_cached_input_history_article_summary(client, auth_us
     assert history_article["char_count"] >= len("占位服务性能")
 
 
-def test_local_entry_reads_imported_article_content_by_page(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_reads_imported_article_content_by_page(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     create_response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -865,11 +854,11 @@ def test_local_entry_reads_imported_article_content_by_page(client, auth_user, t
     }
 
 
-def test_local_entry_saves_imported_article_content_page(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_saves_imported_article_content_page(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     create_response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -893,11 +882,11 @@ def test_local_entry_saves_imported_article_content_page(client, auth_user, test
     assert saved_text == "abcdWXYZi"
 
 
-def test_local_entry_imports_english_only_article_for_learned_dictionary(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_imports_english_only_article_for_learned_dictionary(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -931,11 +920,11 @@ def test_local_entry_imports_english_only_article_for_learned_dictionary(client,
     assert (rime_dir / "context_prediction_snapshot.tsv").stat().st_mtime_ns == snapshot_mtime
 
 
-def test_local_entry_imports_lexicon_with_boosted_weight(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_imports_lexicon_with_boosted_weight(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -978,7 +967,7 @@ def test_local_entry_imports_lexicon_with_boosted_weight(client, auth_user, test
     assert "codepc_mi15\tcodepcmi15\t260" in learned_text
 
 
-def test_local_entry_imports_negative_lexicon_as_penalty(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_imports_negative_lexicon_as_penalty(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     (rime_dir / "context_prediction.tsv").write_text(
@@ -988,7 +977,7 @@ def test_local_entry_imports_negative_lexicon_as_penalty(client, auth_user, test
         encoding="utf-8",
     )
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -1016,11 +1005,11 @@ def test_local_entry_imports_negative_lexicon_as_penalty(client, auth_user, test
     assert "不存在" not in snapshot_text
 
 
-def test_local_entry_creates_empty_negative_lexicon(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_creates_empty_negative_lexicon(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -1039,11 +1028,11 @@ def test_local_entry_creates_empty_negative_lexicon(client, auth_user, test_devi
     assert payload["articles"][0]["row_count"] == 0
 
 
-def test_local_entry_saves_lexicon_article_content_page(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_saves_lexicon_article_content_page(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     create_response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -1074,11 +1063,11 @@ def test_local_entry_saves_lexicon_article_content_page(client, auth_user, test_
     assert saved_text.endswith("\n")
 
 
-def test_local_entry_disables_imported_article_from_snapshot(client, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_entry_disables_imported_article_from_snapshot(local_device_entry_id, client, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    entry_id = _create_local_entry(client)
+    entry_id = local_device_entry_id
 
     create_response = client.post(
         f"/api/device-entries/{entry_id}/rime/context-prediction/articles",
@@ -1107,11 +1096,11 @@ def test_local_entry_disables_imported_article_from_snapshot(client, auth_user, 
     assert tree_payload["rows"] == []
 
 
-def test_local_main_imports_remote_device_history_as_single_article(client, session, auth_user, test_device, tmp_path, monkeypatch):
+def test_local_main_imports_remote_device_history_as_single_article(local_device_entry_id, client, session, auth_user, test_device, tmp_path, monkeypatch):
     rime_dir = tmp_path / "Rime"
     rime_dir.mkdir()
     monkeypatch.setenv("CODEYUN_RIME_USER_DIR", str(rime_dir))
-    target_entry_id = _create_local_entry(client)
+    target_entry_id = local_device_entry_id
     source_entry = UserDevice(
         user_id=auth_user.id,
         device_id="mi15",

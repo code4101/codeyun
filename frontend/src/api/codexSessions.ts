@@ -130,6 +130,7 @@ export async function fetchCodexOverviewForEntry(
     threadOffset?: number;
     threadLimit?: number;
     timeoutMs?: number;
+    signal?: AbortSignal;
   },
 ) {
   const requestParams: Record<string, string | number> = {};
@@ -145,16 +146,18 @@ export async function fetchCodexOverviewForEntry(
   const response = await api.get<CodexOverviewResponse>(getDeviceEntryPath(entryId, '/codex/overview'), {
     params: Object.keys(requestParams).length ? requestParams : undefined,
     timeout: params?.timeoutMs ?? CODEX_SESSION_READ_TIMEOUT_MS,
+    signal: params?.signal,
   });
   return response.data;
 }
 
-export async function fetchCodexThreadDetailForEntry(entryId: string, threadId: string, rootDir?: string) {
+export async function fetchCodexThreadDetailForEntry(entryId: string, threadId: string, rootDir?: string, signal?: AbortSignal) {
   const response = await api.get<CodexThreadDetailResponse>(
     getDeviceEntryPath(entryId, `/codex/threads/${threadId}`),
     {
       params: rootDir?.trim() ? { root_dir: rootDir.trim() } : undefined,
       timeout: CODEX_SESSION_READ_TIMEOUT_MS,
+      signal,
     },
   );
   return response.data;
@@ -165,12 +168,14 @@ export async function fetchCodexThreadMessageImagesForEntry(
   threadId: string,
   messageSeq: number,
   rootDir?: string,
+  signal?: AbortSignal,
 ) {
   const response = await api.get<CodexThreadMessageImagesResponse>(
     getDeviceEntryPath(entryId, `/codex/threads/${threadId}/messages/${messageSeq}/images`),
     {
       params: rootDir?.trim() ? { root_dir: rootDir.trim() } : undefined,
       timeout: CODEX_SESSION_READ_TIMEOUT_MS,
+      signal,
     },
   );
   return response.data;
@@ -186,6 +191,7 @@ export async function fetchCodexWorkloadForEntry(
     includeSegments?: boolean;
     historicalDaySummaryBefore?: number;
     timeoutMs?: number;
+    signal?: AbortSignal;
   },
 ) {
   const rootDir = typeof options === 'string' ? options : options?.rootDir;
@@ -213,6 +219,7 @@ export async function fetchCodexWorkloadForEntry(
   const response = await api.get<CodexWorkloadResponse>(getDeviceEntryPath(entryId, '/codex/workload'), {
     params: Object.keys(requestParams).length ? requestParams : undefined,
     timeout: typeof options === 'string' ? CODEX_WORKLOAD_READ_TIMEOUT_MS : (options?.timeoutMs ?? CODEX_WORKLOAD_READ_TIMEOUT_MS),
+    signal: typeof options === 'string' ? undefined : options?.signal,
   });
   return response.data;
 }

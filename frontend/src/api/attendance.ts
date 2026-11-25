@@ -447,8 +447,8 @@ export interface AttendanceSheetDocumentUpsertRequest {
   document_json: Record<string, unknown>
 }
 
-export async function fetchAttendanceConfig() {
-  const response = await api.get<AttendanceConfigResponse>('/attendance/config')
+export async function fetchAttendanceConfig(signal?: AbortSignal) {
+  const response = await api.get<AttendanceConfigResponse>('/attendance/config', { signal })
   return response.data
 }
 
@@ -655,9 +655,10 @@ export async function executeAttendanceOrder(payload: AttendanceOrderExecuteRequ
   return response.data
 }
 
-export async function fetchAttendanceOrderRefundDetails(payload: AttendanceOrderRefundDetailRequest) {
+export async function fetchAttendanceOrderRefundDetails(payload: AttendanceOrderRefundDetailRequest, signal?: AbortSignal) {
   const response = await api.post<AttendanceOrderRefundDetailResponse>('/attendance/order-refund-details', payload, {
     timeout: ATTENDANCE_ORDER_REQUEST_TIMEOUT_MS,
+    signal,
   })
   return {
     ...response.data,
@@ -696,8 +697,9 @@ export async function checkAttendanceSheetRefundedAmounts(sheetId: number, paylo
   return response.data
 }
 
-export async function fetchAttendanceOrderRefundHistory(params?: { page?: number; page_size?: number }) {
+export async function fetchAttendanceOrderRefundHistory(params?: { page?: number; page_size?: number }, signal?: AbortSignal) {
   const response = await api.get<AttendanceOrderRefundHistoryPage>('/attendance/order-refund-history', {
+    signal,
     params: {
       ...params,
       _ts: Date.now(),

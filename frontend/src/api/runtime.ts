@@ -137,31 +137,32 @@ export interface RuntimeSystemMetricsResponse {
   samples: RuntimeSystemMetricSample[];
 }
 
-export const fetchRuntimeStatus = async (entryId: string): Promise<RuntimeStatusResponse> => {
-  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/status'));
+export const fetchRuntimeStatus = async (entryId: string, signal?: AbortSignal): Promise<RuntimeStatusResponse> => {
+  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/status'), { signal });
   return response.data;
 };
 
-export const fetchRuntimeJobCatalog = async (entryId: string): Promise<RuntimeJobCatalogResponse> => {
-  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/jobs/catalog'));
+export const fetchRuntimeJobCatalog = async (entryId: string, signal?: AbortSignal): Promise<RuntimeJobCatalogResponse> => {
+  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/jobs/catalog'), { signal });
   return response.data;
 };
 
 export const fetchRuntimeSystemMetrics = async (
   entryId: string,
-  params: { hours?: number; limit?: number } = {}
+  params: { hours?: number; limit?: number } = {},
+  signal?: AbortSignal,
 ): Promise<RuntimeSystemMetricsResponse> => {
-  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/system-metrics'), { params });
+  const response = await api.get(getDeviceEntryPath(entryId, '/runtime/system-metrics'), { params, signal });
   return response.data;
 };
 
-export const triggerRuntimeJob = async (entryId: string, jobKey: string) => {
-  const response = await api.post(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}/trigger`));
+export const triggerRuntimeJob = async (entryId: string, jobKey: string, signal?: AbortSignal) => {
+  const response = await api.post(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}/trigger`), undefined, { signal });
   return response.data;
 };
 
-export const addRuntimeJob = async (entryId: string, jobKey: string) => {
-  const response = await api.post(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}/add`));
+export const addRuntimeJob = async (entryId: string, jobKey: string, signal?: AbortSignal) => {
+  const response = await api.post(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}/add`), undefined, { signal });
   return response.data;
 };
 
@@ -183,13 +184,14 @@ export const runRuntimeItemAction = async (
   entryId: string,
   source: RuntimeSource,
   itemKey: string,
-  actionKey: string
+  actionKey: string,
+  signal?: AbortSignal,
 ) => {
   const response = await api.post(
     getDeviceEntryPath(
       entryId,
       `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/actions/${encodeURIComponent(actionKey)}`
-    )
+    ), undefined, { signal },
   );
   return response.data;
 };
@@ -198,11 +200,12 @@ export const configureRuntimeItemAutostart = async (
   entryId: string,
   source: RuntimeSource,
   itemKey: string,
-  enabled: boolean
+  enabled: boolean,
+  signal?: AbortSignal,
 ) => {
   const response = await api.post(
     getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/autostart`),
-    { enabled }
+    { enabled }, { signal },
   );
   return response.data;
 };
@@ -230,19 +233,20 @@ export const configureRuntimeJobSchedule = async (
   entryId: string,
   jobKey: string,
   schedulePolicy: SchedulePolicy | null,
-  nextRunAt?: string | null
+  nextRunAt?: string | null,
+  signal?: AbortSignal,
 ) => {
   const payload: Record<string, any> = { schedule_policy: schedulePolicy };
   if (nextRunAt !== undefined) payload.next_run_at = nextRunAt;
   const response = await api.post(
     getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}/schedule`),
-    payload
+    payload, { signal },
   );
   return response.data;
 };
 
-export const deleteRuntimeJob = async (entryId: string, jobKey: string) => {
-  const response = await api.delete(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}`));
+export const deleteRuntimeJob = async (entryId: string, jobKey: string, signal?: AbortSignal) => {
+  const response = await api.delete(getDeviceEntryPath(entryId, `/runtime/jobs/${encodeURIComponent(jobKey)}`), { signal });
   return response.data;
 };
 

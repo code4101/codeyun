@@ -47,12 +47,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'FanxiuWiki',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/wiki',
-    component: () => import('./fanxiu/wiki/page.vue'),
+    react: () => import('./fanxiu/wiki/route'),
   },
   {
     routeName: 'FanxiuDataAnnotation',
     canonicalPath: '/fanxiu/data-annotation',
-    component: () => import('./fanxiu/data-annotation/page.vue'),
+    react: () => import('./fanxiu/data-annotation/route'),
     requiresAuth: true,
   },
   {
@@ -100,7 +100,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuLabelmeBrowser',
     canonicalPath: '/fanxiu/labelme',
-    component: () => import('./fanxiu/labelme/page.vue'),
+    react: () => import('./fanxiu/labelme/route'),
     requiresAuth: true,
   },
   {
@@ -252,7 +252,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesCenter',
     pageLayout: 'workspace',
     canonicalPath: '/notes/center',
-    component: () => import('./notes/center/page.vue'),
+    react: () => import('./notes/center/route'),
     menuPath: '/notes/star-map',
   },
   {
@@ -341,7 +341,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesSheetManager',
     pageLayout: 'workspace',
     canonicalPath: '/notes/sheets',
-    component: () => import('./notes/sheets-manager/page.vue'),
+    react: () => import('./notes/sheets-manager/route'),
     permissionKey: 'notes.sheets',
     requiresAuth: true,
   },
@@ -376,14 +376,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesWechat',
     pageLayout: 'workspace',
     canonicalPath: '/notes/wechat-data',
-    component: () => import('./messaging/wechat/page.vue'),
+    react: () => import('./messaging/wechat/route'),
     permissionKey: 'notes.wechat',
     requiresAuth: true,
   },
   {
     routeName: 'NotesQq',
     canonicalPath: '/notes/qq-data',
-    component: () => import('./messaging/wechat/page.vue'),
+    react: () => import('./messaging/wechat/route'),
     permissionKey: 'notes.qq',
     requiresAuth: true,
   },
@@ -415,7 +415,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'NotesSheetEditor',
     pageLayout: 'workspace',
     canonicalPath: '/notes/sheets/:sheetId',
-    component: () => import('./notes/sheet-editor/page.vue'),
+    react: () => import('./notes/sheet-editor/route'),
     permissionKey: 'notes.sheets',
     requiresAuth: true,
     menuPath: null,
@@ -423,14 +423,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'RuntimeManagement',
     canonicalPath: '/cluster/runtime',
-    component: () => import('./cluster/tasks/page.vue'),
+    react: () => import('./cluster/tasks/route'),
     requiresAuth: true,
   },
   {
     routeName: 'ClusterRimeContextPrediction',
     pageLayout: 'workspace',
     canonicalPath: '/cluster/rime-context',
-    component: () => import('./cluster/rime-context/page.vue'),
+    react: () => import('./cluster/rime-context/route'),
     requiresAuth: true,
   },
   {
@@ -442,7 +442,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'DeviceFileBrowser',
     canonicalPath: '/cluster/files',
-    component: () => import('./cluster/files/page.vue'),
+    react: () => import('./cluster/files/route'),
     requiresAuth: true,
   },
   {
@@ -455,14 +455,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'ClusterCodexSessions',
     pageLayout: 'workspace',
     canonicalPath: '/cluster/codex',
-    component: () => import('./cluster/codex/page.vue'),
+    react: () => import('./cluster/codex/historyRoute'),
     requiresAuth: true,
   },
   {
     routeName: 'ClusterCodexWorkbench',
     pageLayout: 'workspace',
     canonicalPath: '/cluster/codex/workbench',
-    component: () => import('./cluster/codex/workbench.vue'),
+    react: () => import('./cluster/codex/workbenchRoute'),
     requiresAuth: true,
     requiresAdmin: true,
   },
@@ -470,20 +470,20 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'ClusterWindowControl',
     pageLayout: 'workspace',
     canonicalPath: '/cluster/window-control',
-    component: () => import('@/features/devices/window-projection/WindowProjectionWorkspace.vue'),
+    react: () => import('@/features/devices/window-projection/WindowProjectionWorkspace'),
     requiresAuth: true,
     requiresAdmin: true,
   },
   {
     routeName: 'ClusterViewChanCourse',
     canonicalPath: '/cluster/view-chan-course',
-    component: () => import('./cluster/view-chan-course/page.vue'),
+    react: () => import('./cluster/view-chan-course/route'),
     requiresAuth: true,
   },
   {
     routeName: 'DeviceLabelmeBrowser',
     canonicalPath: '/cluster/labelme',
-    component: () => import('./cluster/labelme/page.vue'),
+    react: () => import('./cluster/labelme/route'),
     requiresAuth: true,
   },
   {
@@ -547,7 +547,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AiConfig',
     canonicalPath: '/tools/ai-config',
-    component: () => import('./ai/ai-config/page.vue'),
+    react: () => import('./ai/ai-config/route'),
   },
   {
     routeName: 'AiPortal',
@@ -565,7 +565,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AiChat',
     canonicalPath: '/tools/ai-chat',
-    component: () => import('./ai/ai-chat/page.vue'),
+    react: () => import('./ai/ai-chat/route'),
   },
   {
     routeName: 'AiReduction',
@@ -583,7 +583,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AttendanceConfigs',
     canonicalPath: '/kq5034/configs',
-    component: () => import('./attendance/configs/page.vue'),
+    react: () => import('./attendance/configs/route'),
     requiresAuth: true,
   },
   {
@@ -602,7 +602,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'AttendanceOrders',
     canonicalPath: '/kq5034/orders',
-    component: () => import('./attendance/orders/page.vue'),
+    react: () => import('./attendance/orders/route'),
     requiresAuth: true,
   },
   {

@@ -1,0 +1,129 @@
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 20px;
+  color: var(--el-text-color-primary, #303133);
+}
+
+.page > h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+
+.page h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.devices {
+  display: flex;
+  gap: 4px;
+  overflow: auto;
+  border-bottom: 1px solid var(--el-border-color-light, #e4e7ed);
+}
+
+.page button {
+  font: inherit;
+}
+
+.device {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+
+.device[aria-selected='true'] {
+  color: var(--el-color-primary, #2563eb);
+  background: var(--el-color-primary-light-9, #eef6ff);
+  border-color: var(--el-border-color-light, #e4e7ed);
+}
+
+.device small,
+.empty {
+  color: var(--el-text-color-secondary, #606266);
+}
+
+.operations {
+  margin: 10px 0;
+  padding: 4px 9px;
+  color: var(--el-color-primary, #2563eb);
+  background: none;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.runtime {
+  min-width: 0;
+}
+
+.overview {
+  display: grid;
+  gap: 16px;
+}
+
+.tableWrap {
+  overflow: auto;
+}
+
+.statusTable {
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+
+.statusTable th,
+.statusTable td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5);
+}
+
+.statusTable th:not(:first-child),
+.statusTable td:not(:first-child) {
+  padding-left: 8px;
+}
+
+.statusTable td:nth-child(2) {
+  max-width: min(42rem, 55vw);
+  overflow-wrap: anywhere;
+}
+
+.statusTable td:nth-child(3),
+.statusTable td:nth-child(4) {
+  white-space: nowrap;
+}
+
+.statusTable a {
+  color: var(--el-color-primary, #2563eb);
+}
+
+.status[data-active='true'] {
+  color: var(--el-color-success-dark-2, #26804d);
+}
+
+.queue {
+  width: max-content;
+  max-width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.queue li {
+  display: grid;
+  grid-template-columns: minmax(5em, auto) 1fr;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5);
+}
+
+.monitor {
+  margin-top: 16px;
+  scroll-margin-top: 12px;
+}

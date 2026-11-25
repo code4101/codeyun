@@ -1,0 +1,14 @@
+.react-workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: none;
+  background: var(--reader-panel, #f5f7fa);
+  border-bottom: 1px solid var(--reader-border, #e4e7ed);
+}
+.react-workspace-tab { display: flex; max-width: 100%; border-top: 2px solid transparent; border-right: 1px solid var(--reader-border, #e4e7ed); }
+.react-workspace-tab[data-active='true'] { background: var(--reader-content, white); border-top-color: var(--reader-active-text, #2563eb); }
+.react-workspace-tab button { background: transparent; border: 0; color: var(--reader-text, #303133); padding: 5px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.react-workspace-tab [role='tab'] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.react-workspace-tab .react-workspace-tab-close { flex: none; font-size: 17px; padding-block: 0; }
+.react-workspace-tab button:hover { background: var(--reader-hover, #eef2f7); }

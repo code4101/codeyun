@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { bounded, defaultDockSizes, maximumDockSize, minimumDockSizes, moveDockTool, openDockTool, restoreDockLayout, selectDockTool, type DockLayout, type DockSide, type DockTool } from './dockLayout'
+import { bounded, createDockLayout, defaultDockSizes, maximumDockSize, minimumDockSizes, moveDockTool, openDockTool, restoreDockLayout, selectDockTool, type DockLayout, type DockSide, type DockTool } from './dockLayout'
 
 export function useDockState(storageKey: string, tool: DockTool, initialSizes: Partial<Record<DockSide, number>>) {
   const [layout, setLayout] = useState(() => {
@@ -31,6 +31,14 @@ export function useDockState(storageKey: string, tool: DockTool, initialSizes: P
     open: () => update(next => openDockTool(next, tool.id)),
     toggle: () => update(next => selectDockTool(next, tool.id)),
     move: (side: DockSide) => update(next => moveDockTool(next, tool.id, side)),
+    toggleRegion: (side: DockSide) => update(next => { next.regions[side].visible = !next.regions[side].visible }),
+    reset: () => {
+      const next = createDockLayout([tool])
+      for (const side of Object.keys(initialSizes) as DockSide[]) {
+        next.regions[side].size = initialSizes[side] ?? defaultDockSizes[side]
+      }
+      setLayout(next)
+    },
     resize: (side: DockSide, size: number, maximum = maximumDockSize) => update(next => {
       const min = minimumDockSizes[side]
       next.regions[side].size = bounded(size, defaultDockSizes[side], min, Math.max(min, maximum))

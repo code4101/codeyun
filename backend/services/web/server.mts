@@ -2,14 +2,17 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { unescape as decodePath } from 'node:querystring'
-import { createMystiaCatalogHandler } from '../mystia/http.mts'
-import { createMystiaAssetHandler, type MystiaAssetSource } from '../mystia/assets.mts'
+import { createMystiaCatalogHandler, mystiaCatalogPath } from '../mystia/http.mts'
+import { createMystiaAssetHandler, mystiaAssetPrefix, type MystiaAssetSource } from '../mystia/assets.mts'
+import { mystiaKinds } from '../mystia/catalog.mts'
 import { createTheaterCatalogReader } from '../volcano_princess/catalog.mts'
 import { createVolcanoAudioHandler, isVolcanoAudioPath } from '../volcano_princess/http.mts'
-import { createExchangeRatesHandler } from '../reference_data/http.mts'
-import { createMusicInstrumentRegistryHandler } from '../music_tools/http.mts'
+import { createExchangeRatesHandler, exchangeRatesPath } from '../reference_data/http.mts'
+import { createMusicInstrumentRegistryHandler, musicInstrumentRegistryPath } from '../music_tools/http.mts'
 import { readOpenScoreCatalog } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
+import { createPythonForwarder } from './forward-python.mts'
+import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -24,6 +27,9 @@ const guide = JSON.parse(guideBytes.toString('utf8'))
 const publicCatalogs = new Map<string, unknown>([
   [guidePath, guide],
   ['/api/music-tools/open-scores', readOpenScoreCatalog()],
+  ['/api/music-tools/multitrack-library', {
+    sources: JSON.parse(readFileSync(new URL('../../core/music/multitrack_catalog.json', import.meta.url), 'utf8')),
+  }],
 ])
 const manifest = readFileSync(new URL('./release-files.json', import.meta.url))
 const releaseRoot = new URL('../../../', import.meta.url)
@@ -34,6 +40,14 @@ for (const file of JSON.parse(manifest.toString('utf8')) as string[]) {
 }
 const revision = digest.digest('hex')
 const runtimeHeaders = { 'X-CodeYun-Web-Runtime': 'nodejs', 'X-CodeYun-Web-Revision': revision }
+const gateway = process.env.CODEYUN_WEB_PYTHON_PORT
+  ? createPythonForwarder(Number(process.env.CODEYUN_WEB_PYTHON_PORT), runtimeHeaders)
+  : null
+const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
+if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
+const accessContext = '/api/access/context'
+const accessEvents = '/api/access/context/events'
+const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
 const policy: { origins?: string[]; originRegex?: string } = JSON.parse(process.env.CODEYUN_WEB_CORS || '{}')
 const allowedOrigins = new Set(policy.origins || [])
 const originPattern = policy.originRegex ? new RegExp(`^(?:${policy.originRegex})$`) : null
@@ -48,10 +62,10 @@ const exchange = process.env.CODEYUN_WEB_EXCHANGE
 const musicInstruments = process.env.CODEYUN_WEB_MUSIC_INSTRUMENTS
   ? createMusicInstrumentRegistryHandler(JSON.parse(process.env.CODEYUN_WEB_MUSIC_INSTRUMENTS))
   : null
-type CatalogConfig = { path: string; decisionPort: number }
+type CatalogConfig = { path: string; decisionPort: number; mediaRoot?: string }
 type ProtectedCatalog = {
   authorize: ReturnType<typeof createFeatureAccessCheck>
-  respond: (request: IncomingMessage, response: ServerResponse, path: string) => void
+  respond: (request: IncomingMessage, response: ServerResponse, path: string) => void | Promise<void>
 }
 
 function applyCors(request: IncomingMessage, response: ServerResponse) {
@@ -94,7 +108,7 @@ async function sendProtectedCatalog(request: IncomingMessage, response: ServerRe
       if (decision.challenge) headers['WWW-Authenticate'] = decision.challenge
       return sendJson(response, decision.status, decision.body, headers)
     }
-    service.respond(request, response, path)
+    await service.respond(request, response, path)
   } catch {
     if (!response.destroyed && !response.headersSent) {
       sendJson(response, 503, { detail: 'Catalog unavailable' }, { 'Cache-Control': 'private, no-store' })
@@ -123,13 +137,39 @@ function createAudioRoute(config: CatalogConfig): ProtectedCatalog {
 const theaterConfig: CatalogConfig | null = JSON.parse(process.env.CODEYUN_WEB_THEATER || 'null')
 const audioConfig: CatalogConfig | null = JSON.parse(process.env.CODEYUN_WEB_AUDIO || 'null')
 const theater = theaterConfig && createTheaterRoute(theaterConfig)
+const theaterImages = theaterConfig?.mediaRoot && theater ? {
+  authorize: theater.authorize,
+  respond: createTheaterImageHandler(theaterConfig.path, theaterConfig.mediaRoot, runtimeHeaders, sendJson),
+} : null
 const audio = audioConfig && createAudioRoute(audioConfig)
+const nativePaths = new Set(publicCatalogs.keys())
+if (mystia) {
+  nativePaths.add(mystiaCatalogPath)
+  for (const kind of mystiaKinds) nativePaths.add(`${mystiaCatalogPath}/${kind}`)
+}
+if (exchange) nativePaths.add(exchangeRatesPath)
+if (musicInstruments) nativePaths.add(musicInstrumentRegistryPath)
+
+function protectedRoute(path: string) {
+  if (path === theaterPath) return theater
+  if (theaterImages && isTheaterImagePath(path)) return theaterImages
+  return audio && isVolcanoAudioPath(path) ? audio : null
+}
+
+function isDefaultApiPath(path: string, selected = protectedRoute(path)) {
+  // Match the original Nginx location /api prefix, apart from pre-existing Node routes.
+  return defaultApi && path.startsWith('/api') && !nativePaths.has(path) && !selected
+    && !(mystiaAssets && path.startsWith(mystiaAssetPrefix))
+}
 
 const server = createServer((request, response) => {
-  if (applyCors(request, response)) return
   const target = request.url ?? ''
   const rawPath = target.split('?', 1)[0]
   const path = decodePath(rawPath)
+  if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
+  const protectedCatalog = protectedRoute(path)
+  if (gateway && isDefaultApiPath(path, protectedCatalog)) return gateway.relayHttp(request, response, true)
+  if (applyCors(request, response)) return
   if (mystiaAssets?.(request, response, path, sendJson)) return
   if (mystia?.(request, response, path, sendJson)) return
   if (exchange?.(request, response, path, sendJson)) return
@@ -140,7 +180,6 @@ const server = createServer((request, response) => {
     response.end()
     return
   }
-  const protectedCatalog = path === theaterPath ? theater : audio && isVolcanoAudioPath(path) ? audio : null
   if (!publicCatalogs.has(path) && path !== '/health' && !protectedCatalog) {
     return sendJson(response, 404, { detail: 'Not Found' })
   }
@@ -157,15 +196,31 @@ const server = createServer((request, response) => {
   return sendJson(response, 200, publicCatalogs.get(path))
 })
 
+if (defaultApi) server.requestTimeout = 0 // The public ingress retains upload and response timeouts.
+
+if (gateway) server.on('upgrade', (request, socket, head) => {
+  const path = decodePath((request.url ?? '').split('?', 1)[0])
+  const useDefault = !accessRoutes.has(path) && isDefaultApiPath(path)
+  if ((path === accessEvents || useDefault)
+      && request.method === 'GET' && request.headers.upgrade?.toLowerCase() === 'websocket') {
+    gateway.relayWebSocket(request, socket, head, useDefault)
+  } else socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+})
+
 server.listen(port, '127.0.0.1', () => {
   const address = server.address()
   if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
 })
 
+function shutdown() {
+  server.close()
+  gateway?.closeWebSockets()
+}
+
 if (process.argv[3] === '--owned') {
-  process.stdin.once('end', () => server.close())
+  process.stdin.once('end', shutdown)
   process.stdin.resume()
 }
 
-process.on('SIGINT', () => server.close())
-process.on('SIGTERM', () => server.close())
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)

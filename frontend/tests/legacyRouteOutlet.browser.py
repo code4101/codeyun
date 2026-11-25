@@ -1,6 +1,7 @@
 """Run with uv run python frontend/tests/legacyRouteOutlet.browser.py [base URL]."""
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -11,10 +12,22 @@ from playwright.async_api import Error as PlaywrightError, async_playwright, exp
 
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
-DECISION = 'tools.ai-config'
-LEGACY_PATH = '/tools/ai-config'
+DECISION = 'plugins.project-graph'
+LEGACY_PATH = '/notes/project-graph'
 REACT_PATH = '/tools/password-generator'
 LEGACY_ASSET = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)(?:[-./])')
+API = re.compile(r'^https?://[^/]+/api(?:/|$)')
+USER = {'id': 707, 'username': 'fixture', 'nickname': '测试账号', 'is_superuser': False}
+TOKEN = 'fixture.' + base64.urlsafe_b64encode(b'{"sub":"707","scope":"user-session"}').decode().rstrip('=') + '.fixture'
+
+
+async def attach(page, context):
+    await page.add_init_script(f'localStorage.setItem("token", {json.dumps(TOKEN)})')
+    await page.route(API, lambda route: route.fulfill(json={}))
+    await page.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
+    await page.route(BASE + '/api/auth/me', lambda route: route.fulfill(json=USER))
+    await page.route(BASE + '/api/project-graph/files', lambda route: route.fulfill(json={'entries': []}))
+    await page.route_web_socket('**/api/**', lambda _: None)
 
 
 async def main():
@@ -22,7 +35,8 @@ async def main():
     with urlopen(fixture_base + '/api/access/context', timeout=15) as response:
         context = json.load(response)
     context['flat_items'][DECISION].update(effective_value=True, visible=True)
-    context['flat_items']['ai-tools'].update(effective_value=True, visible=True)
+    context['flat_items']['note-tools'].update(effective_value=True, visible=True)
+    context['subject'].update(kind='user', is_authenticated=True, user_id=USER['id'])
     context['flat_items']['tools.password-generator'].update(effective_value=True, visible=True)
 
     async with async_playwright() as p:
@@ -33,8 +47,7 @@ async def main():
             page.on('request', lambda request: requests.append(request.url) if 'mountLegacyApp' in request.url else None)
             page.on('request', lambda request: runtime_requests.append(request.url) if LEGACY_ASSET.search(request.url) else None)
             page.on('pageerror', lambda error: errors.append(str(error)))
-            await page.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
-            await page.route(BASE + '/api/ai-chat/**', lambda route: route.fulfill(status=503, json={}))
+            await attach(page, context)
 
             await page.goto(BASE + '/contact-author?keep=1#start', wait_until='domcontentloaded')
             shell = page.locator('#app > .common-layout')
@@ -56,11 +69,11 @@ async def main():
             assert not runtime_requests, runtime_requests
             assert await shell.evaluate('element => element === window.testShell')
 
-            ai_group = page.locator('.main-aside [data-personal-nav-key="node:ai-tools"] button')
-            if await ai_group.get_attribute('aria-expanded') == 'false':
-                await ai_group.click()
+            legacy_group = page.locator('.main-aside [data-personal-nav-key="node:note-tools"] button').first
+            if await legacy_group.get_attribute('aria-expanded') == 'false':
+                await legacy_group.click()
             await page.locator(f'.main-aside [data-personal-nav-key="path:{LEGACY_PATH}"] a').click()
-            heading = shell.get_by_role('heading', name='AI配置', exact=True)
+            heading = shell.get_by_role('heading', name='从一张图开始', exact=True)
             await expect(heading).to_be_visible(timeout=30000)
             await expect(page).to_have_url(BASE + LEGACY_PATH)
             assert len(requests) == 1, requests
@@ -83,7 +96,7 @@ async def main():
             alias_runtime = []
             alias.on('request', lambda request: alias_runtime.append(request.url) if LEGACY_ASSET.search(request.url) else None)
             context['flat_items']['tools.units'].update(effective_value=True, visible=True)
-            await alias.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
+            await attach(alias, context)
             await alias.goto(BASE + '/standalone/tools/length-scale?keep=1&keep=2&show#unit', wait_until='commit')
             await expect(alias.get_by_role('heading', name='单位比喻')).to_be_visible(timeout=30000)
             await expect(alias).to_have_url(BASE + '/tools/units?keep=1&keep=2&show&ui=1#unit')
@@ -91,7 +104,7 @@ async def main():
 
             context['flat_items'][DECISION].update(effective_value=False, visible=False)
             denied = await browser.new_page()
-            await denied.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
+            await attach(denied, context)
             denied_requests = []
             denied.on('request', lambda request: denied_requests.append(request.url) if 'mountLegacyApp' in request.url else None)
             await denied.goto(BASE + LEGACY_PATH, wait_until='domcontentloaded')
@@ -100,7 +113,7 @@ async def main():
 
             context['flat_items'][DECISION].update(effective_value=True, visible=True)
             broken = await browser.new_page()
-            await broken.route(BASE + '/api/access/context', lambda route: route.fulfill(json=context))
+            await attach(broken, context)
             attempts = []
 
             async def block_outlet(route):

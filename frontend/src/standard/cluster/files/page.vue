@@ -1,6 +1,6 @@
 <template>
   <div class="device-file-page">
-    <section v-if="showEmptyPanel" class="empty-panel">
+    <section v-if="!external && showEmptyPanel" class="empty-panel">
       <div class="empty-badge">{{ emptyBadgeText }}</div>
       <h2>{{ emptyStateTitle }}</h2>
       <p>{{ emptyStateDescription }}</p>
@@ -21,7 +21,7 @@
         v-if="shouldShowBrowserWorkspace"
         class="waterfall-media-section"
       >
-        <div v-if="shouldUseGalleryWorkspace && showWorkspaceChrome" class="media-actions">
+        <div v-if="!external && shouldUseGalleryWorkspace && showWorkspaceChrome" class="media-actions">
           <el-button size="small" class="collapse-toggle-btn" @click="showSidebar = !showSidebar">
             {{ showSidebar ? '收起边栏和目录' : '展开边栏和目录' }}
           </el-button>
@@ -64,173 +64,31 @@
           open-local-browser-button-text="本地浏览器打开"
           open-pdf-button-text="打开阅读器"
           :show-quick-delete-for-non-positive-weight="!isPermanentMediaLibraryDirectory"
-          @update:show-sidebar="showSidebar = $event"
+          @update:show-sidebar="updateSidebar"
         >
-          <template #gallery-top>
-            <section class="device-directory-panel">
-              <div class="directory-config-row">
-                <div class="directory-config-field">
-                  <span class="directory-config-label">{{ deviceFieldLabel }}</span>
-                  <el-select
-                    v-model="selectedEntryId"
-                    size="large"
-                    class="directory-config-select"
-                    placeholder="选择设备"
-                    :disabled="isLoadingDevices || !devices.length || isDeviceLocked"
-                  >
-                    <el-option
-                      v-for="device in devices"
-                      :key="device.id"
-                      :label="device.name || device.device_id"
-                      :value="device.id"
-                    />
-                  </el-select>
-                </div>
-
-                <div class="directory-config-field directory-config-field-limit">
-                  <span class="directory-config-label">预加载上限</span>
-                  <el-input-number
-                    v-model="mediaScanLimitInput"
-                    size="large"
-                    class="directory-config-limit"
-                    :min="MIN_DEVICE_MEDIA_SCAN_LIMIT"
-                    :max="MAX_DEVICE_MEDIA_SCAN_LIMIT"
-                    :step="500"
-                    :precision="0"
-                    controls-position="right"
-                    @change="handleMediaScanLimitChange"
-                  />
-                </div>
-              </div>
-
-              <slot
-                name="config-after"
-                :selected-entry-id="selectedEntryId"
-                :selected-path="normalizedPathInput"
-                :devices="devices"
-                :can-browse="canBrowse"
-              />
-
-              <div class="directory-toolbar">
-                <el-input
-                  v-model="pathInputValue"
-                  size="large"
-                  clearable
-                  class="directory-path-input"
-                  :placeholder="pathInputPlaceholder"
-                  :disabled="!selectedEntryId"
-                  @keyup.enter="handleSubmitPath"
-                  @blur="handlePathBlur"
+          <template v-if="!external" #gallery-top>
+            <DeviceDirectoryBridge :model="directoryBrowser">
+              <template v-if="slots['config-after']" #config-after>
+                <slot
+                  name="config-after"
+                  :selected-entry-id="selectedEntryId"
+                  :selected-path="normalizedPathInput"
+                  :devices="devices"
+                  :can-browse="canBrowse"
                 />
-                <el-button
-                  type="primary"
-                  size="large"
-                  class="directory-action-button"
-                  :loading="isLoadingListing"
-                  :disabled="!canBrowse"
-                  @click="handleSubmitPath"
-                >
-                  进入目录
-                </el-button>
-                <el-button
-                  size="large"
-                  class="directory-action-button"
-                  :disabled="!canGoUp || isLoadingListing"
-                  @click="goToParentDirectory"
-                >
-                  上一级
-                </el-button>
-                <el-switch
-                  v-model="recursiveDisplay"
-                  class="directory-recursive-toggle"
-                  inline-prompt
-                  active-text="递归检索"
-                  inactive-text="当前目录"
-                  :width="112"
-                  aria-label="是否递归检索"
+              </template>
+              <template v-if="slots['directory-after']" #directory-after>
+                <slot
+                  name="directory-after"
+                  :selected-entry-id="selectedEntryId"
+                  :selected-path="normalizedPathInput"
+                  :directory-entries="directoryEntries"
+                  :media-items="mediaItems"
+                  :can-browse="canBrowse"
+                  :reload-directory="loadDirectory"
                 />
-                <span class="directory-section-count">{{ directoryEntries.length }}项</span>
-              </div>
-
-              <div v-if="hasFixedRootBoundary" class="directory-fixed-root-hint">
-                当前页面限制在 {{ normalizedFixedRootPath }} 及其子目录。
-              </div>
-
-              <slot
-                name="directory-after"
-                :selected-entry-id="selectedEntryId"
-                :selected-path="normalizedPathInput"
-                :directory-entries="directoryEntries"
-                :media-items="mediaItems"
-                :can-browse="canBrowse"
-                :reload-directory="loadDirectory"
-              />
-
-              <div v-if="directoryEntries.length" class="directory-strip">
-                <button
-                  v-for="entry in pagedDirectoryEntries"
-                  :key="entry.path"
-                  type="button"
-                  class="directory-chip"
-                  @click="openDirectory(entry.path)"
-                >
-                  <el-icon class="directory-chip-icon"><FolderOpened /></el-icon>
-                  <span class="directory-chip-name" :title="entry.name">{{ entry.name }}</span>
-                </button>
-              </div>
-              <div v-if="directoryEntries.length > DEFAULT_DIRECTORY_PAGE_SIZE" class="directory-pagination">
-                <AsyncStandardPagination
-                  :page="currentDirectoryPage"
-                  :page-size="DEFAULT_DIRECTORY_PAGE_SIZE"
-                  :page-count="directoryPageCount"
-                  :show-page-size="false"
-                  @page-change="handleDirectoryPageChange"
-                />
-              </div>
-              <div v-if="!directoryEntries.length" class="directory-empty-state">
-                当前目录下没有子目录
-              </div>
-              <section v-if="fallbackFileEntries.length" class="fallback-file-panel">
-                <div class="fallback-file-header">
-                  <span>其他文件</span>
-                  <span>{{ fallbackFileEntries.length }}项</span>
-                </div>
-                <el-table
-                  :data="fallbackFileEntries"
-                  table-layout="auto"
-                  :fit="false"
-                  max-height="260"
-                >
-                  <el-table-column label="名称" min-width="260">
-                    <template #default="{ row }">
-                      <span class="fallback-file-name" :title="row.name">{{ row.name }}</span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="类型" width="110">
-                    <template #default="{ row }">
-                      {{ formatPreviewKindLabel(resolveCodeyunPreviewKind(row.name)) }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="大小" width="110">
-                    <template #default="{ row }">{{ formatDirectoryFileSize(row) }}</template>
-                  </el-table-column>
-                  <el-table-column label="修改时间" width="168">
-                    <template #default="{ row }">{{ formatDirectoryModifiedAt(row) }}</template>
-                  </el-table-column>
-                  <el-table-column label="操作" width="104" fixed="right">
-                    <template #default="{ row }">
-                      <el-button
-                        :icon="View"
-                        text
-                        title="预览"
-                        :loading="genericPreviewLoading && genericPreviewFile?.path === row.path"
-                        @click="openFallbackFilePreview(row)"
-                      />
-                    </template>
-                  </el-table-column>
-                </el-table>
-              </section>
-            </section>
+              </template>
+            </DeviceDirectoryBridge>
           </template>
 
           <template #gallery-controls="{ thumbnailScale, viewMode, setThumbnailScale, setViewMode }">
@@ -373,171 +231,29 @@
           </template>
         </AsyncImageGalleryWorkspace>
 
-        <section v-else class="directory-lite-shell">
-          <section class="device-directory-panel">
-            <div class="directory-config-row">
-              <div class="directory-config-field">
-                <span class="directory-config-label">{{ deviceFieldLabel }}</span>
-                <el-select
-                  v-model="selectedEntryId"
-                  size="large"
-                  class="directory-config-select"
-                  placeholder="选择设备"
-                  :disabled="isLoadingDevices || !devices.length || isDeviceLocked"
-                >
-                  <el-option
-                    v-for="device in devices"
-                    :key="device.id"
-                    :label="device.name || device.device_id"
-                    :value="device.id"
-                  />
-                </el-select>
-              </div>
-
-              <div class="directory-config-field directory-config-field-limit">
-                <span class="directory-config-label">预加载上限</span>
-                <el-input-number
-                  v-model="mediaScanLimitInput"
-                  size="large"
-                  class="directory-config-limit"
-                  :min="MIN_DEVICE_MEDIA_SCAN_LIMIT"
-                  :max="MAX_DEVICE_MEDIA_SCAN_LIMIT"
-                  :step="500"
-                  :precision="0"
-                  controls-position="right"
-                  @change="handleMediaScanLimitChange"
-                />
-              </div>
-            </div>
-
-            <slot
-              name="config-after"
-              :selected-entry-id="selectedEntryId"
-              :selected-path="normalizedPathInput"
-              :devices="devices"
-              :can-browse="canBrowse"
-            />
-
-            <div class="directory-toolbar">
-              <el-input
-                v-model="pathInputValue"
-                size="large"
-                clearable
-                class="directory-path-input"
-                :placeholder="pathInputPlaceholder"
-                :disabled="!selectedEntryId"
-                @keyup.enter="handleSubmitPath"
-                @blur="handlePathBlur"
+        <section v-else-if="!external" class="directory-lite-shell">
+          <DeviceDirectoryBridge :model="directoryBrowser">
+            <template v-if="slots['config-after']" #config-after>
+              <slot
+                name="config-after"
+                :selected-entry-id="selectedEntryId"
+                :selected-path="normalizedPathInput"
+                :devices="devices"
+                :can-browse="canBrowse"
               />
-              <el-button
-                type="primary"
-                size="large"
-                class="directory-action-button"
-                :loading="isLoadingListing"
-                :disabled="!canBrowse"
-                @click="handleSubmitPath"
-              >
-                进入目录
-              </el-button>
-              <el-button
-                size="large"
-                class="directory-action-button"
-                :disabled="!canGoUp || isLoadingListing"
-                @click="goToParentDirectory"
-              >
-                上一级
-              </el-button>
-              <el-switch
-                v-model="recursiveDisplay"
-                class="directory-recursive-toggle"
-                inline-prompt
-                active-text="递归检索"
-                inactive-text="当前目录"
-                :width="112"
-                aria-label="是否递归检索"
+            </template>
+            <template v-if="slots['directory-after']" #directory-after>
+              <slot
+                name="directory-after"
+                :selected-entry-id="selectedEntryId"
+                :selected-path="normalizedPathInput"
+                :directory-entries="directoryEntries"
+                :media-items="mediaItems"
+                :can-browse="canBrowse"
+                :reload-directory="loadDirectory"
               />
-              <span class="directory-section-count">{{ directoryEntries.length }}项</span>
-            </div>
-
-            <div v-if="hasFixedRootBoundary" class="directory-fixed-root-hint">
-              当前页面限制在 {{ normalizedFixedRootPath }} 及其子目录。
-            </div>
-
-            <slot
-              name="directory-after"
-              :selected-entry-id="selectedEntryId"
-              :selected-path="normalizedPathInput"
-              :directory-entries="directoryEntries"
-              :media-items="mediaItems"
-              :can-browse="canBrowse"
-              :reload-directory="loadDirectory"
-            />
-
-            <div v-if="directoryEntries.length" class="directory-strip">
-              <button
-                v-for="entry in pagedDirectoryEntries"
-                :key="entry.path"
-                type="button"
-                class="directory-chip"
-                @click="openDirectory(entry.path)"
-              >
-                <el-icon class="directory-chip-icon"><FolderOpened /></el-icon>
-                <span class="directory-chip-name" :title="entry.name">{{ entry.name }}</span>
-              </button>
-            </div>
-            <div v-if="directoryEntries.length > DEFAULT_DIRECTORY_PAGE_SIZE" class="directory-pagination">
-              <AsyncStandardPagination
-                :page="currentDirectoryPage"
-                :page-size="DEFAULT_DIRECTORY_PAGE_SIZE"
-                :page-count="directoryPageCount"
-                :show-page-size="false"
-                @page-change="handleDirectoryPageChange"
-              />
-            </div>
-            <div v-if="!directoryEntries.length" class="directory-empty-state">
-              当前目录下没有子目录
-            </div>
-            <section v-if="fallbackFileEntries.length" class="fallback-file-panel">
-              <div class="fallback-file-header">
-                <span>其他文件</span>
-                <span>{{ fallbackFileEntries.length }}项</span>
-              </div>
-              <el-table
-                :data="fallbackFileEntries"
-                table-layout="auto"
-                :fit="false"
-                max-height="260"
-              >
-                <el-table-column label="名称" min-width="260">
-                  <template #default="{ row }">
-                    <span class="fallback-file-name" :title="row.name">{{ row.name }}</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="类型" width="110">
-                  <template #default="{ row }">
-                    {{ formatPreviewKindLabel(resolveCodeyunPreviewKind(row.name)) }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="大小" width="110">
-                  <template #default="{ row }">{{ formatDirectoryFileSize(row) }}</template>
-                </el-table-column>
-                <el-table-column label="修改时间" width="168">
-                  <template #default="{ row }">{{ formatDirectoryModifiedAt(row) }}</template>
-                </el-table-column>
-                <el-table-column label="操作" width="104" fixed="right">
-                  <template #default="{ row }">
-                    <el-button
-                      :icon="View"
-                      text
-                      title="预览"
-                      :loading="genericPreviewLoading && genericPreviewFile?.path === row.path"
-                      @click="openFallbackFilePreview(row)"
-                    />
-                  </template>
-                </el-table-column>
-              </el-table>
-            </section>
-          </section>
+            </template>
+          </DeviceDirectoryBridge>
 
           <div class="media-empty-inline">
             {{ mediaEmptyInlineText }}
@@ -608,7 +324,41 @@ import { protectedMediaRootNames } from '@/plugins';
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Document, Download, FolderOpened, Loading, Picture, QuestionFilled, VideoCamera, View } from '@element-plus/icons-vue';
+import { Download, Loading, QuestionFilled } from '@element-plus/icons-vue';
+import DeviceDirectoryBridge from './DeviceDirectoryBridge.vue';
+import type { DeviceDirectoryModel } from './DeviceDirectoryBrowser';
+import type { FileMediaBinding } from './fileMediaContract';
+import {
+  DEVICE_ROOT_SENTINEL,
+  DEFAULT_DEVICE_MEDIA_PAGE_SIZE,
+  DEFAULT_DIRECTORY_PAGE_SIZE,
+  DEFAULT_DEVICE_MEDIA_SCAN_LIMIT,
+  MIN_DEVICE_MEDIA_SCAN_LIMIT,
+  MAX_DEVICE_MEDIA_SCAN_LIMIT,
+  DIRECTORY_SORT_FIELD_OPTIONS,
+  DEFAULT_DIRECTORY_SORT_PROGRAM,
+  cloneDirectorySortProgram,
+  isSameDirectorySortProgram,
+  isSameGallerySortProgram,
+  formatDirectorySortProgramSummary,
+  isDeviceRootPath,
+  normalizeMediaScanLimit,
+  loadPersistedBackendSortProgram,
+  loadPersistedDirectorySortProgram,
+  persistBackendSortProgram,
+  persistDirectorySortProgram,
+  loadPersistedMediaScanLimit,
+  persistMediaScanLimit,
+  loadPersistedRecursiveDisplay,
+  persistRecursiveDisplay,
+  formatPathInput,
+  normalizePathInput,
+  loadPersistedPath,
+  persistSelectedPath,
+  getAbsoluteParentPath,
+  getQueryString,
+  getQueryBoolean,
+} from './fileBrowserPreferences';
 
 import {
   fetchDeviceDirectoryItems,
@@ -624,7 +374,6 @@ import {
   startDeviceEntryDelete,
   fetchDeviceEntryDeleteTask,
   type DeviceDirectoryItem,
-  type DeviceDirectorySortField,
   type DeviceDirectorySortProgram,
   type DeviceDirectoryListing,
   type DeviceDeleteTask,
@@ -639,33 +388,25 @@ import { taskStore } from '@/store/taskStore';
 import {
   cloneGallerySortProgram,
   createDefaultGallerySortProgram,
-  formatDate,
-  formatFileSize,
   formatGallerySortSummary,
   formatResolution,
-  normalizeGallerySortProgram,
   type GalleryImage,
   type GallerySortProgram,
   type GalleryUrlVariant,
 } from '@/features/media/imageGallery';
 import { monitorPolledTask } from '@/utils/longTask';
+import { resolveCodeyunPreviewKind } from '@/features/files/filePreviewRegistry';
 import {
-  formatPreviewKindLabel,
-  resolveCodeyunPreviewKind,
-} from '@/features/files/filePreviewRegistry';
-import {
-  formatPathInput as formatSharedPathInput,
   isAbsolutePath,
-  isDeviceRootPath as isSharedDeviceRootPath,
   isSameOrSubPath,
   normalizeComparablePath,
-  normalizePathInput as normalizeSharedPathInput,
 } from '@/features/files/pathConstraints';
 
 const props = withDefaults(defineProps<{
   fixedDeviceId?: string;
   fixedRootPath?: string;
   hiddenDirectoryNames?: string[];
+  external?: FileMediaBinding;
 }>(), {
   fixedDeviceId: '',
   fixedRootPath: '',
@@ -683,26 +424,9 @@ interface GalleryWorkspaceExpose {
   openMediaClip: (imageId: string, startSeconds: number, endSeconds: number) => Promise<void>;
 }
 
-interface SortFieldOption {
-  value: string;
-  label: string;
-}
-
-const DEVICE_ROOT_SENTINEL = '__device_root__';
-const DEVICE_ROOT_LABEL = '设备根目录';
-const DEVICE_PATH_STORAGE_PREFIX = 'codeyun_device_media_browser_path';
-const DEVICE_SORT_PROGRAM_STORAGE_SUFFIX = '_backend_sort_program';
-const DEVICE_DIRECTORY_SORT_PROGRAM_STORAGE_SUFFIX = '_directory_sort_program';
-const DEVICE_SCAN_LIMIT_STORAGE_SUFFIX = '_media_scan_limit';
-const DEVICE_RECURSIVE_STORAGE_SUFFIX = '_recursive_display';
 const THUMBNAIL_MAX_EDGE = 360;
 const MAX_CACHED_FULL_MEDIA = 8;
-const DEFAULT_DEVICE_MEDIA_PAGE_SIZE = 50;
-const DEFAULT_DIRECTORY_PAGE_SIZE = 20;
 const MEDIA_PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
-const DEFAULT_DEVICE_MEDIA_SCAN_LIMIT = 2000;
-const MIN_DEVICE_MEDIA_SCAN_LIMIT = 100;
-const MAX_DEVICE_MEDIA_SCAN_LIMIT = 50000;
 const STREAMABLE_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm']);
 const STREAMABLE_VIDEO_EXTENSIONS = ['.mp4', '.webm'];
 const DEFAULT_BACKEND_SORT_PROGRAM = createDefaultGallerySortProgram();
@@ -711,87 +435,9 @@ const AsyncGallerySortProgramBar = defineAsyncComponent(() => import('@/features
 const AsyncImageGalleryWorkspace = defineAsyncComponent(() => import('@/features/media/components/ImageGalleryWorkspace.vue'));
 const AsyncStandardPagination = defineAsyncComponent(() => import('@/components/StandardPagination.vue'));
 
-const DIRECTORY_SORT_FIELD_OPTIONS: SortFieldOption[] = [
-  { value: 'name', label: '目录名' },
-  { value: 'recursive_total_bytes', label: '递归总大小' },
-  { value: 'recursive_file_count', label: '递归文件数' },
-  { value: 'latest_descendant_modified_at', label: '最新文件修改时间' },
-  { value: 'max_weight', label: '最大权重' },
-  { value: 'weighted_file_count', label: '加权文件数' },
-  { value: 'modified_at', label: '目录修改时间' },
-];
-
-const DEFAULT_DIRECTORY_SORT_PROGRAM: DeviceDirectorySortProgram = {
-  rules: [{ field: 'recursive_total_bytes', direction: 'desc', nulls: 'last' }],
-};
-
-const isDirectorySortField = (value: unknown): value is DeviceDirectorySortField =>
-  value === 'name'
-  || value === 'modified_at'
-  || value === 'recursive_total_bytes'
-  || value === 'recursive_file_count'
-  || value === 'latest_descendant_modified_at'
-  || value === 'max_weight'
-  || value === 'weighted_file_count';
-
-const normalizeDirectorySortProgram = (value?: Partial<DeviceDirectorySortProgram> | null): DeviceDirectorySortProgram => ({
-  rules: Array.isArray(value?.rules) && value.rules.length
-    ? value.rules.map((rule) => ({
-        field: isDirectorySortField(rule?.field) ? rule.field : 'name',
-        direction: rule?.direction === 'asc' ? 'asc' : 'desc',
-        nulls: rule?.nulls === 'first' ? 'first' : 'last',
-      }))
-    : DEFAULT_DIRECTORY_SORT_PROGRAM.rules.map((rule) => ({ ...rule })),
-});
-
-const cloneDirectorySortProgram = (value?: Partial<DeviceDirectorySortProgram> | null): DeviceDirectorySortProgram =>
-  JSON.parse(JSON.stringify(normalizeDirectorySortProgram(value)));
-
-const isSameDirectorySortProgram = (
-  left?: Partial<DeviceDirectorySortProgram> | null,
-  right?: Partial<DeviceDirectorySortProgram> | null
-) => JSON.stringify(normalizeDirectorySortProgram(left)) === JSON.stringify(normalizeDirectorySortProgram(right));
-const isSameGallerySortProgram = (
-  left?: Partial<GallerySortProgram> | null,
-  right?: Partial<GallerySortProgram> | null
-) => JSON.stringify(normalizeGallerySortProgram(left)) === JSON.stringify(normalizeGallerySortProgram(right));
-const formatDirectorySortProgramSummary = (value?: Partial<DeviceDirectorySortProgram> | null) => {
-  const normalizedProgram = normalizeDirectorySortProgram(value);
-  if (!normalizedProgram.rules.length) {
-    return '默认稳定顺序';
-  }
-  return normalizedProgram.rules
-    .map((rule) => {
-      const label = DIRECTORY_SORT_FIELD_OPTIONS.find((option) => option.value === rule.field)?.label || String(rule.field);
-      return `${label}${rule.direction === 'desc' ? '降序' : '升序'}`;
-    })
-    .join(' -> ');
-};
-
 const route = useRoute();
 const router = useRouter();
 const slots = useSlots();
-
-const getQueryString = (value: unknown) => {
-  if (Array.isArray(value)) {
-    return typeof value[0] === 'string' ? value[0] : '';
-  }
-  return typeof value === 'string' ? value : '';
-};
-
-const getQueryBoolean = (value: unknown): boolean | null => {
-  const normalizedValue = getQueryString(value).trim().toLowerCase();
-  if (!normalizedValue) {
-    return null;
-  }
-  if (['1', 'true', 'yes', 'on'].includes(normalizedValue)) {
-    return true;
-  }
-  if (['0', 'false', 'no', 'off'].includes(normalizedValue)) {
-    return false;
-  }
-  return null;
-};
 
 const devices = computed(() => taskStore.devices);
 const normalizedFixedDeviceId = computed(() => (props.fixedDeviceId || '').trim().toLowerCase());
@@ -803,6 +449,10 @@ const mediaItems = ref<DeviceBrowserImage[]>([]);
 const galleryWorkspaceRef = ref<GalleryWorkspaceExpose | null>(null);
 const recursiveDisplay = ref(false);
 const showSidebar = ref(true);
+const updateSidebar = (visible: boolean) => {
+  showSidebar.value = visible;
+  props.external?.setSidebar(visible);
+};
 const showDirectorySortEditor = ref(false);
 const showMediaSortEditor = ref(false);
 const isLoadingDevices = ref(false);
@@ -845,142 +495,8 @@ const isDeviceLocked = computed(() => Boolean(normalizedFixedDeviceId.value));
 const lockedEntryId = computed(() => lockedDevice.value?.id ?? '');
 let directoryLoadVersion = 0;
 let mediaLoadVersion = 0;
+let previewLoadVersion = 0;
 const pendingMediaRequests = new Map<string, Promise<void>>();
-
-const isDeviceRootPath = (value: string) => isSharedDeviceRootPath(value, DEVICE_ROOT_SENTINEL);
-
-const getPathStorageKey = (entryId: string) => `${DEVICE_PATH_STORAGE_PREFIX}:${entryId || 'default'}`;
-const getScanLimitStorageKey = (storageKey: string) => `${storageKey}${DEVICE_SCAN_LIMIT_STORAGE_SUFFIX}`;
-const getRecursiveStorageKey = (storageKey: string) => `${storageKey}${DEVICE_RECURSIVE_STORAGE_SUFFIX}`;
-const getDirectorySortStorageKey = (storageKey: string) => `${storageKey}${DEVICE_DIRECTORY_SORT_PROGRAM_STORAGE_SUFFIX}`;
-
-const normalizeMediaScanLimit = (value: unknown) => {
-  const parsed = Number.parseInt(String(value ?? ''), 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_DEVICE_MEDIA_SCAN_LIMIT;
-  }
-  return Math.min(MAX_DEVICE_MEDIA_SCAN_LIMIT, Math.max(MIN_DEVICE_MEDIA_SCAN_LIMIT, Math.floor(parsed)));
-};
-
-const loadPersistedBackendSortProgram = (storageKey: string): GallerySortProgram => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return createDefaultGallerySortProgram();
-  }
-
-  try {
-    const savedValue = window.localStorage.getItem(`${storageKey}${DEVICE_SORT_PROGRAM_STORAGE_SUFFIX}`) || '';
-    return savedValue
-      ? normalizeGallerySortProgram(JSON.parse(savedValue))
-      : createDefaultGallerySortProgram();
-  } catch (error) {
-    console.warn('Failed to load persisted backend media sort program', error);
-    return createDefaultGallerySortProgram();
-  }
-};
-
-const loadPersistedDirectorySortProgram = (storageKey: string): DeviceDirectorySortProgram => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return cloneDirectorySortProgram(DEFAULT_DIRECTORY_SORT_PROGRAM);
-  }
-
-  try {
-    const savedValue = window.localStorage.getItem(getDirectorySortStorageKey(storageKey)) || '';
-    if (!savedValue) {
-      return cloneDirectorySortProgram(DEFAULT_DIRECTORY_SORT_PROGRAM);
-    }
-
-    return normalizeDirectorySortProgram(JSON.parse(savedValue));
-  } catch (error) {
-    console.warn('Failed to load persisted directory sort program', error);
-    return cloneDirectorySortProgram(DEFAULT_DIRECTORY_SORT_PROGRAM);
-  }
-};
-
-const persistBackendSortProgram = (storageKey: string, value: GallerySortProgram) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(
-      `${storageKey}${DEVICE_SORT_PROGRAM_STORAGE_SUFFIX}`,
-      JSON.stringify(normalizeGallerySortProgram(value))
-    );
-  } catch (error) {
-    console.warn('Failed to persist backend media sort program', error);
-  }
-};
-
-const persistDirectorySortProgram = (storageKey: string, value: DeviceDirectorySortProgram) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(
-      getDirectorySortStorageKey(storageKey),
-      JSON.stringify(normalizeDirectorySortProgram(value))
-    );
-  } catch (error) {
-    console.warn('Failed to persist directory sort program', error);
-  }
-};
-
-const loadPersistedMediaScanLimit = (storageKey: string) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return DEFAULT_DEVICE_MEDIA_SCAN_LIMIT;
-  }
-
-  try {
-    const savedValue = window.localStorage.getItem(getScanLimitStorageKey(storageKey)) || '';
-    return normalizeMediaScanLimit(savedValue);
-  } catch (error) {
-    console.warn('Failed to load persisted device browser media scan limit', error);
-    return DEFAULT_DEVICE_MEDIA_SCAN_LIMIT;
-  }
-};
-
-const persistMediaScanLimit = (storageKey: string, value: number) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(getScanLimitStorageKey(storageKey), String(normalizeMediaScanLimit(value)));
-  } catch (error) {
-    console.warn('Failed to persist device browser media scan limit', error);
-  }
-};
-
-const loadPersistedRecursiveDisplay = (storageKey: string) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return false;
-  }
-
-  try {
-    const savedValue = (window.localStorage.getItem(getRecursiveStorageKey(storageKey)) || '').trim().toLowerCase();
-    return savedValue === '1' || savedValue === 'true';
-  } catch (error) {
-    console.warn('Failed to load persisted device browser recursive display state', error);
-    return false;
-  }
-};
-
-const persistRecursiveDisplay = (storageKey: string, value: boolean) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(getRecursiveStorageKey(storageKey), value ? '1' : '0');
-  } catch (error) {
-    console.warn('Failed to persist device browser recursive display state', error);
-  }
-};
-
-const formatPathInput = (value: string) => formatSharedPathInput(value, DEVICE_ROOT_SENTINEL, DEVICE_ROOT_LABEL);
-
-const normalizePathInput = (value: string) => normalizeSharedPathInput(value, DEVICE_ROOT_SENTINEL, DEVICE_ROOT_LABEL);
 
 const normalizedFixedRootPath = computed(() => {
   const normalized = normalizePathInput(props.fixedRootPath);
@@ -988,7 +504,6 @@ const normalizedFixedRootPath = computed(() => {
 });
 const hasFixedRootBoundary = computed(() => Boolean(normalizedFixedRootPath.value));
 const emptyBadgeText = '设备文件';
-const deviceFieldLabel = computed(() => (isDeviceLocked.value ? '设备（固定）' : '设备'));
 const pathInputPlaceholder = computed(() =>
   hasFixedRootBoundary.value
     ? `当前页面限制在 ${normalizedFixedRootPath.value} 及其子目录`
@@ -999,7 +514,7 @@ const isPathWithinFixedRoot = (pathValue: string) => {
   if (!hasFixedRootBoundary.value) {
     return true;
   }
-  if (isDeviceRootPath(pathValue)) {
+  if (isDeviceRootPath(pathValue) || pathValue.split(/[\\/]+/).includes('..')) {
     return false;
   }
   return isSameOrSubPath(pathValue, normalizedFixedRootPath.value);
@@ -1020,32 +535,6 @@ const applyPathConstraints = (value: string, options?: { fallbackToRoot?: boolea
     return normalized;
   }
   return options?.fallbackToRoot === false ? '' : normalizedFixedRootPath.value;
-};
-
-const loadPersistedPath = (entryId: string) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return DEVICE_ROOT_SENTINEL;
-  }
-
-  try {
-    const savedValue = window.localStorage.getItem(getPathStorageKey(entryId)) || '';
-    return normalizePathInput(savedValue) || DEVICE_ROOT_SENTINEL;
-  } catch (error) {
-    console.warn('Failed to load persisted device browser path', error);
-    return DEVICE_ROOT_SENTINEL;
-  }
-};
-
-const persistSelectedPath = (entryId: string, value: string) => {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(getPathStorageKey(entryId), value || DEVICE_ROOT_SENTINEL);
-  } catch (error) {
-    console.warn('Failed to persist device browser path', error);
-  }
 };
 
 const resolvePathForEntry = (entryId: string, routePathValue: string) => {
@@ -1071,31 +560,6 @@ selectedPath.value = resolveInitialPath(selectedEntryId.value);
 pathInputValue.value = formatPathInput(selectedPath.value);
 recursiveDisplay.value = false;
 
-const getAbsoluteParentPath = (value: string) => {
-  let current = (value || '').trim();
-  if (!current) {
-    return '';
-  }
-  if (/^[a-zA-Z]:[\\/]?$/.test(current)) {
-    return '';
-  }
-  if (/^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(current)) {
-    return '';
-  }
-  current = current.replace(/[\\/]+$/, '');
-  const parent = current.replace(/[\\/][^\\/]+$/, '');
-  if (!parent || parent === current) {
-    return '';
-  }
-  if (/^[a-zA-Z]:$/.test(parent)) {
-    return `${parent}\\`;
-  }
-  if (/^\\\\[^\\/]+[\\/][^\\/]+$/.test(parent)) {
-    return `${parent}\\`;
-  }
-  return parent;
-};
-
 const isPermanentMediaLibraryPath = (value: string) => (
   normalizeComparablePath(value)
     .split('\\')
@@ -1105,9 +569,10 @@ const normalizedPathInput = computed(() => normalizePathInput(selectedPath.value
 const isPermanentMediaLibraryDirectory = computed(() => (
   isPermanentMediaLibraryPath(normalizedPathInput.value)
 ));
-const canDeleteMediaItem = (image: { absolutePath?: string }) => (
-  !isPermanentMediaLibraryPath(image.absolutePath || '')
-);
+const canDeleteMediaItem = (image: GalleryImage) => {
+  const path = 'absolutePath' in image ? image.absolutePath : null;
+  return typeof path === 'string' && Boolean(path) && !isPermanentMediaLibraryPath(path);
+};
 const canBrowse = computed(() => canBrowseFor(selectedEntryId.value, selectedPath.value));
 const shouldShowBrowserWorkspace = computed(() =>
   isLoadingListing.value
@@ -1158,7 +623,8 @@ const hiddenDirectoryNameSet = computed(() => new Set(
   props.hiddenDirectoryNames.map((name) => String(name || '').trim().toLowerCase()).filter(Boolean)
 ));
 const visibleListingItems = computed(() => listingItems.value.filter((entry) => (
-  !entry.is_dir || !hiddenDirectoryNameSet.value.has(String(entry.name || '').trim().toLowerCase())
+  isPathWithinFixedRoot(entry.path)
+  && (!entry.is_dir || !hiddenDirectoryNameSet.value.has(String(entry.name || '').trim().toLowerCase()))
 )));
 const fallbackFileEntries = computed(() => visibleListingItems.value.filter((entry) => {
   if (entry.is_dir) {
@@ -1208,10 +674,6 @@ const directoryEntries = computed(() => visibleListingItems.value.filter((entry)
 const directoryPageCount = computed(() =>
   Math.max(1, Math.ceil(directoryEntries.value.length / DEFAULT_DIRECTORY_PAGE_SIZE))
 );
-const pagedDirectoryEntries = computed(() => {
-  const offset = Math.max(0, (Math.max(1, currentDirectoryPage.value) - 1) * DEFAULT_DIRECTORY_PAGE_SIZE);
-  return directoryEntries.value.slice(offset, offset + DEFAULT_DIRECTORY_PAGE_SIZE);
-});
 const orderedMediaItems = computed(() => mediaItems.value);
 const duplicateClusterRuleActive = computed(() =>
   backendSortProgram.value.rules.some((rule) => rule.field === 'duplicate_cluster')
@@ -1349,14 +811,6 @@ const commitPathInput = async (options?: { load?: boolean }) => {
   return true;
 };
 
-const handleSubmitPath = () => {
-  void commitPathInput({ load: true });
-};
-
-const handlePathBlur = () => {
-  void commitPathInput();
-};
-
 const buildDirectoryListPayload = () => ({
   absolute_path: normalizedPathInput.value,
   sort_program: cloneDirectorySortProgram(directorySortProgram.value),
@@ -1372,12 +826,6 @@ const buildImagePayload = (image: DeviceBrowserImage): DeviceFileSelector => {
 
 const isBrowserIncompatibleImage = (image: DeviceBrowserImage) =>
   /\.(?:heic|heif)$/i.test(image.name || image.absolutePath || '');
-
-const formatDirectoryFileSize = (item: DeviceDirectoryItem) =>
-  typeof item.size === 'number' ? formatFileSize(item.size) : '--';
-
-const formatDirectoryModifiedAt = (item: DeviceDirectoryItem) =>
-  typeof item.modified_at === 'number' ? formatDate(item.modified_at) : '--';
 
 const getMediaPageOffset = (page = currentMediaPage.value) =>
   Math.max(0, (Math.max(1, page) - 1) * Math.max(1, mediaPageSize.value));
@@ -1507,7 +955,8 @@ const loadMediaPage = async (
       entryId,
       buildMediaListPayload(getMediaPageOffset(targetPage), {
         includeSnapshot: !shouldResetSnapshot,
-      })
+      }),
+      props.external?.signal,
     );
     if (
       mediaLoadVersion !== requestVersion
@@ -1711,6 +1160,10 @@ const syncRouteQuery = async (mode: 'replace' | 'push' = 'replace') => {
 };
 
 const loadDirectory = async () => {
+  if (props.external) {
+    props.external.reloadDirectory();
+    return;
+  }
   if (!canBrowse.value) {
     listing.value = null;
     currentDirectoryPage.value = 1;
@@ -1832,6 +1285,7 @@ const handleMediaScanLimitChange = (nextLimit?: number) => {
 };
 
 const openDirectory = async (path: string) => {
+  if (!isPathWithinFixedRoot(path)) return;
   selectedPath.value = path;
   syncPathInputFromSelection();
   await syncRouteQuery('push');
@@ -1885,6 +1339,8 @@ const openFallbackFilePreview = async (item: DeviceDirectoryItem) => {
   genericPreviewFile.value = item;
   genericPreviewBlob.value = null;
   genericPreviewError.value = '';
+  genericPreviewLoading.value = false;
+  const request = ++previewLoadVersion;
 
   if (previewKind !== 'generic') {
     genericPreviewError.value = '这个格式暂未接入预览，可先下载或用系统应用打开。';
@@ -1893,14 +1349,50 @@ const openFallbackFilePreview = async (item: DeviceDirectoryItem) => {
 
   genericPreviewLoading.value = true;
   try {
-    genericPreviewBlob.value = await fetchDeviceFileBlob(selectedEntryId.value, buildEntryPayload(item));
+    const blob = await fetchDeviceFileBlob(selectedEntryId.value, buildEntryPayload(item), props.external?.signal);
+    if (request === previewLoadVersion) genericPreviewBlob.value = blob;
   } catch (error) {
-    console.error('Failed to preview fallback device file', error);
-    genericPreviewError.value = '文件预览加载失败';
+    if (request === previewLoadVersion) {
+      console.error('Failed to preview fallback device file', error);
+      genericPreviewError.value = '文件预览加载失败';
+    }
   } finally {
-    genericPreviewLoading.value = false;
+    if (request === previewLoadVersion) genericPreviewLoading.value = false;
   }
 };
+
+const directoryBrowser = computed<DeviceDirectoryModel>(() => ({
+  devices: devices.value,
+  entryId: selectedEntryId.value,
+  deviceLocked: isDeviceLocked.value,
+  loadingDevices: isLoadingDevices.value,
+  path: pathInputValue.value,
+  pathPlaceholder: pathInputPlaceholder.value,
+  fixedRoot: normalizedFixedRootPath.value,
+  canBrowse: canBrowse.value,
+  canGoUp: canGoUp.value,
+  loading: isLoadingListing.value,
+  recursive: recursiveDisplay.value,
+  scanLimit: mediaScanLimitInput.value,
+  minScanLimit: MIN_DEVICE_MEDIA_SCAN_LIMIT,
+  maxScanLimit: MAX_DEVICE_MEDIA_SCAN_LIMIT,
+  directories: directoryEntries.value,
+  files: fallbackFileEntries.value,
+  previewingPath: genericPreviewLoading.value ? (genericPreviewFile.value?.path ?? null) : null,
+  page: currentDirectoryPage.value,
+  pageSize: DEFAULT_DIRECTORY_PAGE_SIZE,
+  chooseDevice: (id) => { selectedEntryId.value = id; },
+  commitPath: (path, load) => {
+    pathInputValue.value = path;
+    void commitPathInput({ load });
+  },
+  goUp: goToParentDirectory,
+  changeRecursive: (value) => { recursiveDisplay.value = value; },
+  changeScanLimit: handleMediaScanLimitChange,
+  openDirectory,
+  previewFile: openFallbackFilePreview,
+  changePage: handleDirectoryPageChange,
+}));
 
 const revealDeviceMediaInFolder = async (image: GalleryImage) => {
   if (!selectedEntryId.value) {
@@ -1946,7 +1438,8 @@ const openPdfDocument = async (image: GalleryImage) => {
       entry_id: selectedEntryId.value,
       absolute_path: target.absolutePath,
     });
-    await router.push(`/reader?id=${document.id}`);
+    if (props.external) props.external.navigation.push(`/reader?id=${document.id}`);
+    else await router.push(`/reader?id=${document.id}`);
     return true;
   } catch (error) {
     console.error('Failed to open PDF document reader', error);
@@ -2046,6 +1539,7 @@ const deleteImage = async (imageId: string) => {
     }
     removeMediaItemLocally(imageId);
     markMediaListingDirty();
+    props.external?.reloadDirectory();
     ElMessage.success('文件已删除');
     return true;
   } catch (error) {
@@ -2126,7 +1620,7 @@ const ensureMediaReady = async (image: GalleryImage, options?: { full?: boolean 
           max_edge: desiredVariant === 'full' ? 2048 : THUMBNAIL_MAX_EDGE,
           cache_key: target.thumbnailVersion ?? undefined,
         })
-        : await fetchDeviceMediaBlob(entryId, payload);
+        : await fetchDeviceMediaBlob(entryId, payload, props.external?.signal);
       const currentTarget = mediaItems.value.find((item) => item.id === image.id);
       if (
         !currentTarget
@@ -2198,6 +1692,7 @@ const ensureMediaRecordPlayableUrl = async (record: DeviceImageRecord) => {
 watch(
   () => [route.query.entry_id, route.query.path, route.query.recursive],
   ([nextEntryId, nextPath]) => {
+    if (props.external) return;
     const previousEntryId = selectedEntryId.value;
     const previousPath = normalizePathInput(selectedPath.value) || DEVICE_ROOT_SENTINEL;
     const normalizedEntryId = isDeviceLocked.value
@@ -2246,6 +1741,7 @@ watch(lockedEntryId, (nextEntryId) => {
 });
 
 watch(selectedEntryId, async (nextEntryId) => {
+  if (props.external) return;
   if (isDeviceLocked.value && lockedEntryId.value && nextEntryId !== lockedEntryId.value) {
     selectedEntryId.value = lockedEntryId.value;
     return;
@@ -2273,6 +1769,7 @@ watch(selectedEntryId, async (nextEntryId) => {
 });
 
 watch(selectedPath, (nextPath) => {
+  if (props.external) return;
   persistSelectedPath(selectedEntryId.value, nextPath || DEVICE_ROOT_SENTINEL);
   syncPathInputFromSelection();
 });
@@ -2284,6 +1781,7 @@ watch(directoryPageCount, (nextPageCount) => {
 });
 
 watch(recursiveDisplay, (nextRecursive) => {
+  if (props.external) return;
   persistRecursiveDisplay(galleryStorageKey.value, nextRecursive);
   if (suppressNextRecursiveDisplayReload) {
     suppressNextRecursiveDisplayReload = false;
@@ -2328,7 +1826,36 @@ watch(
   { deep: true }
 );
 
+watch(() => props.external?.state, (state, previous) => {
+  if (!state) return;
+  listing.value = state.listing;
+  isLoadingListing.value = state.loading;
+  if (!previous || previous.showSidebar !== state.showSidebar) showSidebar.value = state.showSidebar;
+  if (previous && previous.entryId === state.entryId && previous.path === state.path
+      && previous.recursive === state.recursive && previous.scanLimit === state.scanLimit) return;
+
+  ++mediaLoadVersion;
+  ++previewLoadVersion;
+  genericPreviewVisible.value = false;
+  genericPreviewLoading.value = false;
+  genericPreviewFile.value = null;
+  genericPreviewBlob.value = null;
+  const entryChanged = selectedEntryId.value !== state.entryId;
+  selectedEntryId.value = state.entryId;
+  selectedPath.value = state.path;
+  recursiveDisplay.value = state.recursive;
+  mediaScanLimit.value = state.scanLimit;
+  if (entryChanged) {
+    restoreDirectorySortProgram(galleryStorageKey.value);
+    restoreBackendSortProgram(galleryStorageKey.value);
+  }
+  resetMediaPagination();
+  replaceMediaItems([]);
+  if (!isDeviceRootPath(state.path)) void loadMediaPage(1, { resetSnapshot: true });
+}, { immediate: true });
+
 onMounted(async () => {
+  if (props.external) return;
   isLoadingDevices.value = true;
   try {
     await taskStore.fetchDevices();
@@ -2362,10 +1889,14 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  ++directoryLoadVersion;
+  ++mediaLoadVersion;
+  ++previewLoadVersion;
   revokeMediaUrls(mediaItems.value);
 });
 
 defineExpose({
+  openFallbackFilePreview,
   openMediaClip,
   openMediaRecordClip,
   ensureMediaPlayableUrl,
@@ -2591,97 +2122,6 @@ defineExpose({
   gap: 16px;
 }
 
-.device-directory-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  height: 100%;
-}
-
-.directory-config-row {
-  display: grid;
-  grid-template-columns: minmax(280px, 1fr) 220px;
-  gap: 16px;
-  align-items: end;
-}
-
-.directory-config-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.directory-config-label {
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.directory-config-select,
-.directory-config-limit {
-  width: 100%;
-}
-
-.directory-config-row :deep(.el-select__wrapper),
-.directory-config-row :deep(.el-input-number) {
-  border-radius: 16px;
-}
-
-.directory-config-row :deep(.el-input-number) {
-  width: 100%;
-}
-
-.directory-config-row :deep(.el-input__inner),
-.directory-config-row :deep(.el-input-number .el-input__inner) {
-  text-align: left;
-}
-
-.directory-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.directory-section-count {
-  color: #64748b;
-  font-size: 12px;
-}
-
-.fallback-file-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 2px;
-}
-
-.fallback-file-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.fallback-file-header span + span {
-  color: #94a3b8;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.fallback-file-name {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
-
 .generic-file-preview-dialog :deep(.el-dialog__body) {
   padding: 0;
 }
@@ -2709,86 +2149,6 @@ defineExpose({
 
 .generic-file-preview-empty.is-error {
   color: #b42318;
-}
-
-.directory-path-input {
-  flex: 1 1 420px;
-  min-width: 280px;
-}
-
-.directory-action-button {
-  min-width: 104px;
-}
-
-.directory-recursive-toggle {
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  height: 40px;
-  margin: 0;
-}
-
-.directory-recursive-toggle :deep(.el-switch__core) {
-  height: 40px;
-  min-height: 40px;
-  border-radius: 999px;
-}
-
-.directory-recursive-toggle :deep(.el-switch__core .el-switch__inner .is-text) {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.directory-recursive-toggle :deep(.el-switch__core .el-switch__inner) {
-  padding: 0 4px 0 28px;
-}
-
-.directory-recursive-toggle :deep(.el-switch__action) {
-  width: 24px;
-  height: 24px;
-}
-
-.directory-recursive-toggle.is-checked :deep(.el-switch__core .el-switch__inner) {
-  padding: 0 28px 0 4px;
-}
-
-.directory-recursive-toggle.is-checked :deep(.el-switch__action) {
-  left: calc(100% - 25px);
-}
-
-.directory-section-count {
-  margin-left: auto;
-  min-width: 58px;
-  min-height: 36px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.directory-toolbar :deep(.el-input__wrapper) {
-  border-radius: 16px;
-}
-
-.directory-fixed-root-hint {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  color: #556877;
-  font-size: 12px;
-  line-height: 1.6;
-  word-break: break-all;
 }
 
 .collapse-toggle-btn {
@@ -3000,75 +2360,6 @@ defineExpose({
 
 .device-gallery-sort-select {
   width: 100%;
-}
-
-.directory-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 6px;
-  align-content: start;
-}
-
-.directory-chip {
-  border: none;
-  border-radius: 10px;
-  background: rgba(248, 250, 252, 0.72);
-  box-shadow: none;
-  padding: 7px 10px;
-  width: 100%;
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  color: #0f172a;
-  cursor: pointer;
-  font-size: 11px;
-  line-height: 1.2;
-  text-align: left;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-.directory-chip:hover,
-.directory-chip:focus-visible {
-  background: rgba(239, 246, 255, 0.96);
-  color: #1d4ed8;
-}
-
-.directory-chip-icon {
-  color: #b45309;
-  flex-shrink: 0;
-  font-size: 12px;
-}
-
-.directory-chip-name {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.directory-pagination {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 2px;
-}
-
-.directory-empty-state {
-  min-height: 116px;
-  border-radius: 18px;
-  border: 1px dashed rgba(148, 163, 184, 0.34);
-  background:
-    radial-gradient(circle at top right, rgba(59, 130, 246, 0.08), transparent 34%),
-    linear-gradient(180deg, rgba(248, 250, 252, 0.98) 0%, rgba(241, 245, 249, 0.95) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  color: #64748b;
-  text-align: center;
 }
 
 .entry-button {
@@ -3362,23 +2653,9 @@ defineExpose({
     gap: 8px;
   }
 
-  .directory-config-row {
-    grid-template-columns: 1fr;
-  }
-
-  .media-pagination-bar,
-  .directory-toolbar {
+  .media-pagination-bar {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .directory-path-input {
-    min-width: 0;
-  }
-
-  .directory-action-button,
-  .directory-section-count {
-    margin-left: 0;
   }
 
   .media-top-toolbar,
@@ -3421,10 +2698,6 @@ defineExpose({
 }
 
 @media (min-width: 781px) and (max-width: 1180px) {
-  .directory-config-row {
-    grid-template-columns: minmax(0, 1fr) 220px;
-  }
-
   .hero-panel {
     grid-template-columns: 1fr;
   }

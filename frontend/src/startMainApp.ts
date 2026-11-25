@@ -40,6 +40,7 @@ export function startLegacyNavigation(sessions: MainSessions, history: RouterHis
     push: path => { void router.push(path) },
     replace: path => { void router.replace(path) },
     resolve: path => router.resolve(path).href,
+    beforeLeave: guard => router.beforeEach((to, from) => to.fullPath === from.fullPath || guard(to.fullPath)),
   }, sessions, target => {
     pageTarget.value = target
     if (!target) pagePending.value = false

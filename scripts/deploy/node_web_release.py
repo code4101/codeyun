@@ -15,6 +15,7 @@ from backend.core.mystia.catalog import (
     MystiaKind, get_mystia_asset_file, list_mystia_catalog_entries, load_mystia_catalog,
 )
 from backend.core.reference_data.exchange_rates import exchange_rate_store
+from backend.core.volcano_princess.catalog import get_theater_image_path, load_theater_catalog
 
 SERVER_FILE = Path('backend/services/web/server.mts')
 GUIDE_FILE = Path('backend/core/guigubahuang/guide.json')
@@ -26,15 +27,30 @@ MYSTIA_ASSET_ROUTE = f'{MYSTIA_ASSET_PREFIX}{{relative_path}}'
 MYSTIA_MISSING_ASSET = f'{MYSTIA_ASSET_PREFIX}__codeyun_node_web_missing__.png'
 MYSTIA_KINDS = get_args(MystiaKind)
 THEATER_URL = '/api/volcano-princess/theater'
+THEATER_IMAGE_PREFIX = f'{THEATER_URL}/images/'
+THEATER_IMAGE_PATTERN = f'^{THEATER_IMAGE_PREFIX}[^/]+$'
+THEATER_IMAGE_ROUTE = f'{THEATER_IMAGE_PREFIX}{{image_id}}'
+THEATER_MISSING_IMAGE = f'{THEATER_IMAGE_PREFIX}__codeyun_node_missing__'
 AUDIO_URL = '/api/volcano-princess/audio'
 AUDIO_ENTRY_ROUTE = f'{AUDIO_URL}/{{path_id}}'
 AUDIO_ENTRY_PATTERN = f'^{AUDIO_URL}/[^/]+$'
 EXCHANGE_URL = '/api/exchange-rates'
 MUSIC_INSTRUMENTS_URL = '/api/music-tools/instrument-registry'
 OPEN_SCORES_URL = '/api/music-tools/open-scores'
+MULTITRACK_LIBRARY_URL = '/api/music-tools/multitrack-library'
+ACCESS_CONTEXT_URL = '/api/access/context'
+ACCESS_REVISION_URL = f'{ACCESS_CONTEXT_URL}/revision'
+ACCESS_EVENTS_URL = f'{ACCESS_CONTEXT_URL}/events'
+ACCESS_ROUTES = (ACCESS_CONTEXT_URL, ACCESS_REVISION_URL, ACCESS_EVENTS_URL)
+DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
+ACCESS_EVENT_UPGRADE_HEADERS = (
+    ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
+    ('Sec-WebSocket-Version', '13'), ('Sec-WebSocket-Key', 'dGhlIHNhbXBsZSBub25jZQ=='),
+)
 EXACT_ROUTES = (GUIDE_URL, MYSTIA_URL, *(f'{MYSTIA_URL}/{kind}' for kind in MYSTIA_KINDS),
-                THEATER_URL, AUDIO_URL, f'{AUDIO_URL}/meta', EXCHANGE_URL, MUSIC_INSTRUMENTS_URL, OPEN_SCORES_URL)
-ROUTES = (*EXACT_ROUTES, AUDIO_ENTRY_ROUTE, MYSTIA_ASSET_ROUTE)
+                THEATER_URL, AUDIO_URL, f'{AUDIO_URL}/meta', EXCHANGE_URL, MUSIC_INSTRUMENTS_URL, OPEN_SCORES_URL,
+                MULTITRACK_LIBRARY_URL, *ACCESS_ROUTES)
+ROUTES = (*EXACT_ROUTES, AUDIO_ENTRY_ROUTE, MYSTIA_ASSET_ROUTE, THEATER_IMAGE_ROUTE)
 HEALTH = {'service': 'codeyun-web', 'status': 'ok'}
 PYTHON_PORT = 8000
 
@@ -73,7 +89,7 @@ def release_content(directory: Path, *, legacy: bool = False) -> tuple[str, dict
     return digest.hexdigest(), files
 
 
-def protected_baselines(access: str, samples: dict[str, set[int]]) -> dict[str, HttpProbe]:
+def protected_baselines(access: str, samples: dict[str, set[int]], *, media_type: str | None = None) -> dict[str, HttpProbe]:
     """Admit a release only if the original routes agree with the policy decision."""
     connection = HTTPConnection('127.0.0.1', PYTHON_PORT, timeout=4)
     try:
@@ -90,7 +106,12 @@ def protected_baselines(access: str, samples: dict[str, set[int]]) -> dict[str, 
             expected = success_statuses if decision.status == 204 else {403}
             if original.status not in expected:
                 raise RuntimeError(f'API authorization baseline unavailable for {path} ({decision.status}, {original.status})')
-            responses[path] = HttpProbe(json.loads(body), original.status)
+            if media_type and original.status == 200:
+                if original.getheader('Content-Type') != media_type:
+                    raise RuntimeError(f'Unexpected media type for {path}')
+                responses[path] = HttpProbe(body, original.status, media_type)
+            else:
+                responses[path] = HttpProbe(json.loads(body), original.status)
         return responses
     finally:
         connection.close()
@@ -116,17 +137,25 @@ def exchange_baselines() -> dict[str, HttpProbe]:
     return samples
 
 
-def music_catalog_baseline(path: str, expected: set[int]) -> HttpProbe:
-    connection = HTTPConnection('127.0.0.1', PYTHON_PORT, timeout=5)
+def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str] | None = None,
+                        port: int = PYTHON_PORT) -> HttpProbe:
+    connection = HTTPConnection('127.0.0.1', port, timeout=5)
     try:
-        connection.request('GET', path)
+        connection.request('GET', path, headers=headers or {})
         response = connection.getresponse()
         body = response.read()
         if response.status not in expected:
-            raise RuntimeError(f'Unexpected music catalog baseline for {path} ({response.status})')
-        return HttpProbe(json.loads(body), response.status)
+            raise RuntimeError(f'Unexpected Python baseline for {path} ({response.status})')
+        media_type = response.getheader('Content-Type')
+        if media_type and media_type.split(';', 1)[0] == 'application/json':
+            return HttpProbe(json.loads(body), response.status)
+        return HttpProbe(body, response.status, media_type)
     finally:
         connection.close()
+
+
+def default_api_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
+    return {path: local_http_baseline(path, {status}, port=port) for path, status in DEFAULT_API_PROBES}
 
 
 def mystia_asset_baselines() -> dict[str, HttpProbe]:
@@ -159,10 +188,26 @@ def mystia_asset_baselines() -> dict[str, HttpProbe]:
         connection.close()
 
 
-def expected_responses(guide: object, *, mystia: bool, theater: bool = False,
+def theater_image_baselines() -> dict[str, HttpProbe]:
+    samples = {THEATER_MISSING_IMAGE: {404}}
+    for row in load_theater_catalog().get('images', []):
+        image_id = row.get('id') if isinstance(row, dict) else None
+        if not isinstance(image_id, str) or not image_id or '/' in image_id:
+            continue
+        try:
+            asset = get_theater_image_path(image_id)
+        except HTTPException:
+            continue
+        if 0 < asset.stat().st_size <= 512 * 1024:
+            samples[THEATER_IMAGE_PREFIX + quote(image_id, safe='')] = {200}
+            break
+    return protected_baselines(f'{THEATER_URL}/access', samples, media_type='image/png')
+
+
+def expected_responses(guide: object, *, mystia: bool, theater: bool = False, theater_images: bool = False,
                        audio: bool = False, exchange: bool = False,
-                       music_instruments: bool = False, open_scores: bool = False,
-                       mystia_assets: bool = False) -> dict[str, HttpProbe]:
+                       music_instruments: bool = False, open_scores: bool = False, multitrack_library: bool = False,
+                       mystia_assets: bool = False, access_gateway: bool = False) -> dict[str, HttpProbe]:
     responses = {'/health': HttpProbe(HEALTH), GUIDE_URL: HttpProbe(guide)}
     if mystia:
         try:
@@ -175,6 +220,8 @@ def expected_responses(guide: object, *, mystia: bool, theater: bool = False,
             raise RuntimeError('Could not load the Mystia catalog baseline') from error
     if theater:
         responses.update(protected_baselines(f'{THEATER_URL}/access', {THEATER_URL: {200}}))
+    if theater_images:
+        responses.update(theater_image_baselines())
     if audio:
         access = '/api/volcano-princess/access/audio'
         list_sample = f'{AUDIO_URL}?page_size=1'
@@ -191,9 +238,15 @@ def expected_responses(guide: object, *, mystia: bool, theater: bool = False,
     if exchange:
         responses.update(exchange_baselines())
     if music_instruments:
-        responses[MUSIC_INSTRUMENTS_URL] = music_catalog_baseline(MUSIC_INSTRUMENTS_URL, {200, 404})
+        responses[MUSIC_INSTRUMENTS_URL] = local_http_baseline(MUSIC_INSTRUMENTS_URL, {200, 404})
     if open_scores:
-        responses[OPEN_SCORES_URL] = music_catalog_baseline(OPEN_SCORES_URL, {200})
+        responses[OPEN_SCORES_URL] = local_http_baseline(OPEN_SCORES_URL, {200})
+    if multitrack_library:
+        responses[MULTITRACK_LIBRARY_URL] = local_http_baseline(MULTITRACK_LIBRARY_URL, {200})
     if mystia_assets:
         responses.update(mystia_asset_baselines())
+    if access_gateway:
+        responses[ACCESS_CONTEXT_URL] = local_http_baseline(ACCESS_CONTEXT_URL, {200})
+        responses[ACCESS_REVISION_URL] = local_http_baseline(ACCESS_REVISION_URL, {401})
+        responses[ACCESS_EVENTS_URL] = local_http_baseline(ACCESS_EVENTS_URL, {403}, headers=dict(ACCESS_EVENT_UPGRADE_HEADERS))
     return responses

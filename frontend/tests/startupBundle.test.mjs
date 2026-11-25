@@ -62,7 +62,15 @@ const musicTools = 'src/standard/music/music-tools/route.tsx'
 const recharge = 'src/standard/fanxiu/recharge/route.tsx'
 const treeSize = 'src/standard/cluster/storage/route.tsx'
 const wechatStorage = 'src/standard/messaging/wechat/storage/route.tsx'
-const storageDuplicates = 'src/features/storage/StorageDuplicateBridge.tsx'
+const storageDuplicates = 'src/features/storage/StorageDuplicateAnalysis.tsx'
+const chatArchiveBook = 'src/standard/messaging/wechat/ArchiveBook.tsx'
+const chatArchive = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(chatArchiveBook)) ?? 'src/standard/messaging/wechat/route.tsx'
+const attendanceConfigs = 'src/standard/attendance/configs/route.tsx'
+const chanFileBrowser = 'src/standard/cluster/view-chan-course/mountChanFileBrowser.ts'
+const chanCourse = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(chanFileBrowser)) ?? 'src/standard/cluster/view-chan-course/route.tsx'
+const paperPdf = 'src/features/research/paper/PaperPdf.tsx'
 const githubProjects = 'src/standard/development/github-projects/route.tsx'
 const digitalFootprint = 'src/standard/personal-data/digital-footprint/route.tsx'
 const zaohuaFurnaces = 'src/standard/zaohua/furnaces/route.tsx'
@@ -78,6 +86,49 @@ const privateLibrary = 'src/standard/library/library/route.tsx'
 // Rollup may merge the reader bridge and shared legacy helpers into an unnamed chunk.
 const readerContent = Object.keys(manifest).find(key => /^_mountReaderContent-.*\.js$/.test(key))
   ?? 'src/standard/library/library/mountReaderContent.ts'
+const diaryContent = 'src/standard/notes/center/mountDiaryContent.ts'
+const diary = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(diaryContent)) ?? 'src/standard/notes/center/route.tsx'
+const codexWorkbenchFrame = 'src/standard/cluster/codex/mountWorkbenchFrame.ts'
+const codexWorkbench = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(codexWorkbenchFrame)) ?? 'src/standard/cluster/codex/workbenchRoute.tsx'
+const windowProjection = 'src/features/devices/window-projection/WindowProjectionWorkspace.tsx'
+const runtimeOperations = 'src/standard/cluster/tasks/mountRuntimeOperations.ts'
+const clusterRuntime = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(runtimeOperations)) ?? 'src/standard/cluster/tasks/route.tsx'
+const hardwareTemperatures = 'src/standard/cluster/tasks/HardwareTemperatures.tsx'
+const annotationWorkspace = 'src/standard/fanxiu/data-annotation/mountAnnotationWorkspace.ts'
+const dataAnnotation = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(annotationWorkspace)) ?? 'src/standard/fanxiu/data-annotation/route.tsx'
+const wikiCatalog = 'src/standard/fanxiu/wiki/mountWikiCatalog.ts'
+const fanxiuWiki = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(wikiCatalog)) ?? 'src/standard/fanxiu/wiki/route.tsx'
+const labelmeEditor = 'src/features/annotation/mountLabelmeEditor.ts'
+// Rollup can merge the shared Labelme view into the cluster route's facade.
+const clusterLabelme = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(labelmeEditor)) ?? 'src/standard/cluster/labelme/route.tsx'
+const fanxiuLabelme = 'src/standard/fanxiu/labelme/route.tsx'
+const codexHistoryPanels = 'src/standard/cluster/codex/mountHistoryPanels.ts'
+const codexHistory = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(codexHistoryPanels)) ?? 'src/standard/cluster/codex/historyRoute.tsx'
+const rimeCorpus = 'src/standard/cluster/rime-context/mountCorpus.ts'
+const rimeContext = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(rimeCorpus)) ?? 'src/standard/cluster/rime-context/route.tsx'
+const refundExecution = 'src/standard/attendance/orders/mountOrderExecution.ts'
+const attendanceOrders = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(refundExecution)) ?? 'src/standard/attendance/orders/route.tsx'
+const fileMedia = 'src/standard/cluster/files/mountFileMedia.ts'
+const fileBrowser = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(fileMedia)) ?? 'src/standard/cluster/files/route.tsx'
+const chatWorkspace = 'src/standard/ai/ai-chat/mountChatWorkspace.ts'
+const aiChat = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(chatWorkspace)) ?? 'src/standard/ai/ai-chat/route.tsx'
+const configSettings = 'src/standard/ai/ai-config/mountConfigSettings.ts'
+const aiConfig = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(configSettings)) ?? 'src/standard/ai/ai-config/route.tsx'
+const workbookManager = 'src/standard/notes/sheets-manager/route.tsx'
+const sheetEditor = 'src/standard/notes/sheet-editor/route.tsx'
+const sheetGrid = 'src/standard/notes/components/mountNoteSheetGrid.ts'
 const wardrobe = 'src/standard/fanxiu/wardrobe-hall/route.tsx'
 const treasureHall = 'src/standard/fanxiu/magic-treasure-hall/route.tsx'
 const soulCalculator = 'src/standard/fanxiu/calculator/route.tsx'
@@ -201,6 +252,9 @@ for (const page of [home, auth]) {
       recharge,
       treeSize,
       wechatStorage,
+      chatArchive,
+      attendanceConfigs,
+      chanCourse,
       githubProjects,
       digitalFootprint,
       zaohuaFurnaces,
@@ -227,6 +281,24 @@ for (const page of [home, auth]) {
       accountsRoute,
       codexQuotas,
       wechatBots,
+      diary,
+      codexWorkbench,
+      windowProjection,
+      hardwareTemperatures,
+      clusterRuntime,
+      dataAnnotation,
+      fanxiuWiki,
+      clusterLabelme,
+      fanxiuLabelme,
+      codexHistory,
+      rimeContext,
+      attendanceOrders,
+      fileBrowser,
+      aiChat,
+      aiConfig,
+      workbookManager,
+      sheetEditor,
+      sheetGrid,
       eastmoneyHistory,
       eastmoneyCalculator,
       eastmoneyTrade,
@@ -284,6 +356,9 @@ test('React pages load independently of the Vue route renderer', () => {
     recharge,
     treeSize,
     wechatStorage,
+    chatArchive,
+    attendanceConfigs,
+    chanCourse,
     githubProjects,
     digitalFootprint,
     zaohuaFurnaces,
@@ -334,6 +409,22 @@ test('React pages load independently of the Vue route renderer', () => {
     codexQuotas,
     codexQuotaChart,
     wechatBots,
+    diary,
+    codexWorkbench,
+    windowProjection,
+    codexHistory,
+    clusterRuntime,
+    dataAnnotation,
+    fanxiuWiki,
+    clusterLabelme,
+    fanxiuLabelme,
+    rimeContext,
+    attendanceOrders,
+    fileBrowser,
+    aiChat,
+    aiConfig,
+    workbookManager,
+    sheetEditor,
     eastmoneyHistory,
     eastmoneyCalculator,
     eastmoneyTrade,
@@ -370,14 +461,52 @@ test('schedule ranking pages load legacy activity details only on demand', () =>
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
     [researchPapers, paperReading], [musicTools, musicAnalysis],
-    [treeSize, storageDuplicates], [wechatStorage, storageDuplicates],
-    [chatData, chatCalendar], [videoStudy, videoStudyDock],
+    [chatData, chatCalendar], [videoStudy, videoStudyDock], [chanCourse, chanFileBrowser],
+    [diary, diaryContent],
+    [codexWorkbench, codexWorkbenchFrame],
+    [codexHistory, codexHistoryPanels],
+    [rimeContext, rimeCorpus], [attendanceOrders, refundExecution],
+    [fileBrowser, fileMedia], [aiChat, chatWorkspace], [aiConfig, configSettings],
+    [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
+    [clusterLabelme, labelmeEditor], [fanxiuLabelme, labelmeEditor],
+    [workbookManager, sheetGrid], [sheetEditor, sheetGrid],
   ]) {
     assert.ok(manifest[widget]?.isDynamicEntry, widget)
     const files = staticFiles([page])
     assert.ok(!files.has(manifest[widget].file), page)
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
+  }
+})
+
+test('the runtime page mounts the React temperature panel on demand', () => {
+  assert.ok(manifest[hardwareTemperatures]?.isDynamicEntry)
+  assert.ok(!staticFiles([clusterRuntime]).has(manifest[hardwareTemperatures].file))
+})
+
+test('paper reference PDF is a lazy React view', () => {
+  const pdf = manifest[paperPdf]
+  assert.ok(pdf?.isDynamicEntry)
+  const catalog = staticFiles([researchPapers])
+  assert.ok(!catalog.has(pdf.file))
+  assert.ok(Object.values(manifest).some(chunk => catalog.has(chunk.file)
+    && chunk.dynamicImports?.includes(paperPdf)))
+  for (const file of staticFiles([paperPdf])) {
+    assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)/i)
+  }
+})
+
+test('storage routes load duplicate analysis on demand without Vue', () => {
+  const widget = manifest[storageDuplicates]
+  assert.ok(widget?.isDynamicEntry)
+  for (const page of [treeSize, wechatStorage]) {
+    const files = staticFiles([page])
+    assert.ok(!files.has(widget.file), page)
+    assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
+      && chunk.dynamicImports?.includes(storageDuplicates)), page)
+  }
+  for (const file of staticFiles([storageDuplicates])) {
+    assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)/i)
   }
 })
 

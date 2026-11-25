@@ -6,6 +6,7 @@ import type { ReactRouteServices } from '@/router/reactRoute'
 import { PaperDiscovery } from './PaperDiscovery'
 import { papersPath } from './paperDiscoveryData'
 import { PaperReadingHost } from './PaperReadingHost'
+import { PaperReference } from './PaperReference'
 import styles from './papers.module.css'
 
 export interface PaperDetail {
@@ -61,8 +62,8 @@ function PaperReading({ id, services }: { id: string; services: ReactRouteServic
     {isReference && <p className={styles.back}>
       <RouteLink navigation={navigation} to={`${papersPath}/${encodeURIComponent(paper.id)}`}>← 返回论文</RouteLink>
     </p>}
-    {canRead
-      ? <PaperReadingHost paper={paper} reference={reference} services={services} />
+    {isReference ? <PaperReference key={reference} paper={paper.id} number={reference} /> : canRead
+      ? <PaperReadingHost paper={paper} services={services} />
       : <p>这篇论文尚无本地 PDF。</p>}
   </main>
 }

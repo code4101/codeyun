@@ -10,7 +10,7 @@ import {
 import { StorageController, duplicateScopeKey, type StorageSource } from './storageController'
 import './storageWorkspace.css'
 
-const DuplicateAnalysis = lazy(() => import('./StorageDuplicateBridge'))
+const DuplicateAnalysis = lazy(() => import('./StorageDuplicateAnalysis'))
 
 export function StorageRoute({ source, account }: { source: StorageSource; account: AccountSession }) {
   const session = useSyncExternalStore(account.subscribe, account.getSnapshot)

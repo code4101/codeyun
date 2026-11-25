@@ -298,12 +298,14 @@ export const useAiProviderStore = defineStore('aiProvider', {
       }
     },
 
-    async loadProviders(isAuthenticated: boolean) {
-      const providerPayload = await fetchAiChatProviders()
+    async loadProviders(isAuthenticated: boolean, signal?: AbortSignal) {
+      const providerPayload = await fetchAiChatProviders(signal)
+      signal?.throwIfAborted()
       this.applyProviders(providerPayload)
 
       if (isAuthenticated) {
-        const savedPayload = await fetchAiChatSavedConfigs()
+        const savedPayload = await fetchAiChatSavedConfigs(signal)
+        signal?.throwIfAborted()
         this.applySavedProviderConfigs(savedPayload.items)
       } else {
         this.clearSavedProviderMetadata()
@@ -367,7 +369,8 @@ export const useAiProviderStore = defineStore('aiProvider', {
       })
     },
 
-    async syncDiscoveredModelsFromStatus(status: AiChatStatusResponse) {
+    async syncDiscoveredModelsFromStatus(status: AiChatStatusResponse, signal?: AbortSignal) {
+      signal?.throwIfAborted()
       this.applyProviderStatus(status)
 
       if (status.kind !== 'ollama' || !status.available) {
@@ -396,6 +399,7 @@ export const useAiProviderStore = defineStore('aiProvider', {
       if (this.loadedForAuthState === true) {
         await this.saveProviderConfig(status.provider, {
           includeApiKey: false,
+          signal,
         })
       }
 
@@ -440,6 +444,7 @@ export const useAiProviderStore = defineStore('aiProvider', {
         includeApiKey?: boolean
         clearApiKey?: boolean
         baseUrl?: string | null
+        signal?: AbortSignal
       } = {},
     ) {
       const includeApiKey = options.includeApiKey ?? true
@@ -451,7 +456,8 @@ export const useAiProviderStore = defineStore('aiProvider', {
         preferred_models: providerConfig.preferredModels,
         api_key: includeApiKey && providerConfig.apiKey.trim() ? providerConfig.apiKey.trim() : undefined,
         clear_api_key: clearApiKey,
-      })
+      }, options.signal)
+      options.signal?.throwIfAborted()
       this.applySavedProviderConfig(saved)
       return saved
     },

@@ -303,8 +303,8 @@ export async function fetchAiChatProviders(signal?: AbortSignal) {
   return response.data
 }
 
-export async function fetchAiChatStatus(payload: AiChatStatusRequest) {
-  const response = await api.post<AiChatStatusResponse>('/ai-chat/status', payload)
+export async function fetchAiChatStatus(payload: AiChatStatusRequest, signal?: AbortSignal) {
+  const response = await api.post<AiChatStatusResponse>('/ai-chat/status', payload, { signal })
   return response.data
 }
 
@@ -371,21 +371,22 @@ export async function saveAiChatPromptCards(payload: AiChatPromptCardsUpdateRequ
   return response.data
 }
 
-export async function fetchAiChatSessions() {
-  const response = await api.get<AiChatSessionsResponse>('/ai-chat/sessions')
+export async function fetchAiChatSessions(signal?: AbortSignal) {
+  const response = await api.get<AiChatSessionsResponse>('/ai-chat/sessions', { signal })
   return response.data
 }
 
-export async function saveAiChatSessions(payload: AiChatSessionsUpdateRequest) {
-  const response = await api.put<AiChatSessionsResponse>('/ai-chat/sessions', payload)
+export async function saveAiChatSessions(payload: AiChatSessionsUpdateRequest, signal?: AbortSignal) {
+  const response = await api.put<AiChatSessionsResponse>('/ai-chat/sessions', payload, { signal })
   return response.data
 }
 
 export async function saveAiChatProviderConfig(
   providerId: string,
   payload: AiChatSaveProviderConfigRequest,
+  signal?: AbortSignal,
 ) {
-  const response = await api.put<AiChatSavedProviderConfig>(`/ai-chat/saved-configs/${providerId}`, payload)
+  const response = await api.put<AiChatSavedProviderConfig>(`/ai-chat/saved-configs/${providerId}`, payload, { signal })
   return response.data
 }
 
@@ -517,12 +518,13 @@ export async function showAiChatProvider(providerId: string) {
   return response.data
 }
 
-export async function sendAiChatMessage(payload: AiChatRequest) {
+export async function sendAiChatMessage(payload: AiChatRequest, signal?: AbortSignal) {
   const response = await api.post<AiChatResponse>(
     '/ai-chat/chat',
     payload,
     {
       timeout: AI_CHAT_REQUEST_TIMEOUT_MS,
+      signal,
     }
   )
   return response.data
@@ -531,6 +533,7 @@ export async function sendAiChatMessage(payload: AiChatRequest) {
 export async function streamAiChatMessage(
   payload: AiChatRequest,
   onEvent: (event: AiChatStreamEvent) => void,
+  signal?: AbortSignal,
 ) {
   const token = localStorage.getItem('token')
   const response = await fetch('/api/ai-chat/chat-stream', {
@@ -540,6 +543,7 @@ export async function streamAiChatMessage(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(payload),
+    signal,
   })
 
   if (!response.ok) {

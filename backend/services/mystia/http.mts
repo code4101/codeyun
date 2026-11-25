@@ -11,8 +11,8 @@ type ValidationError = {
   ctx?: Record<string, string | number>
 }
 
-const catalogRoute = '/api/mystia/catalog'
-const categoryPrefix = `${catalogRoute}/`
+export const mystiaCatalogPath = '/api/mystia/catalog'
+const categoryPrefix = `${mystiaCatalogPath}/`
 const listedKinds = mystiaKinds.map(kind => `'${kind}'`)
 const expectedKinds = `${listedKinds.slice(0, -1).join(', ')} or ${listedKinds.at(-1)}`
 const sortPattern = '^(|asc|desc)$'
@@ -46,7 +46,7 @@ function pagination(input: string, field: 'page' | 'page_size', errors: Validati
 export function createMystiaCatalogHandler({ path, version }: { path: string; version: number }) {
   const project = createCatalogProjection(path, version)
   return (request: IncomingMessage, response: ServerResponse, decodedPath: string, sendJson: SendJson): boolean => {
-    const summary = decodedPath === catalogRoute
+    const summary = decodedPath === mystiaCatalogPath
     const kind = decodedPath.startsWith(categoryPrefix) ? decodedPath.slice(categoryPrefix.length) : ''
     if (!summary && (!kind || kind.includes('/'))) return false
     if (request.method !== 'GET') {

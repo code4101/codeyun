@@ -2219,7 +2219,7 @@ function unpatchSheetPerfHotInstance() {
 }
 
 function renderHotWithReason(hot: Handsontable | null | undefined, reason: string) {
-  if (!hot) {
+  if (!hot || hot.isDestroyed) {
     return false
   }
   const patchedHot = hot as SheetPerfPatchedHandsontable
@@ -3291,14 +3291,30 @@ async function renameSheetFromWorkspaceViewMenu() {
   }
 
   const nextTitle = value.trim()
-  if (!nextTitle || nextTitle === sheetTitle.value) {
-    return
-  }
+  if (!nextTitle || nextTitle === sheetTitle.value) return
 
+  try {
+    await renameWorksheetTitle(nextTitle)
+    ElMessage.success('已重命名')
+  } catch (error) {
+    console.warn('Failed to rename sheet:', error)
+    if (getNoteSheetApiErrorStatus(error) === 409) {
+      ElMessage.warning('工作表数据已由其他页面或系统任务更新，已保留本地状态，请刷新后合并')
+    } else {
+      ElMessage.error('重命名失败')
+    }
+  }
+}
+
+/** Title mutations advance the editor revision without replacing its undo history. */
+async function renameWorksheetTitle(nextTitle: string) {
+  const id = props.sheetId
+  if (id == null || !ensureCanEditConfig()) throw new Error('没有权限重命名该工作表')
+  if (nextTitle === sheetTitle.value) return
   const previousTitle = sheetTitle.value
   sheetTitle.value = nextTitle
   try {
-    const saved = await updateNoteSheet(props.sheetId, {
+    const saved = await updateNoteSheet(id, {
       title: nextTitle,
       base_version: Number(sheetVersion.value || 1),
     }, { workbookId: props.workbookId })
@@ -3306,16 +3322,10 @@ async function renameSheetFromWorkspaceViewMenu() {
     sheetVersion.value = Number(saved.version || sheetVersion.value)
     sheetRemoteConflictActive = false
     emitSheetSync(saved)
-    ElMessage.success('已重命名')
   } catch (error) {
     sheetTitle.value = previousTitle
-    console.warn('Failed to rename sheet:', error)
-    if (getNoteSheetApiErrorStatus(error) === 409) {
-      sheetRemoteConflictActive = true
-      ElMessage.warning('工作表数据已由其他页面或系统任务更新，已保留本地状态，请刷新后合并')
-    } else {
-      ElMessage.error('重命名失败')
-    }
+    if (getNoteSheetApiErrorStatus(error) === 409) sheetRemoteConflictActive = true
+    throw error
   }
 }
 
@@ -14652,9 +14662,10 @@ async function refreshComputedRowHeights(options: { force?: boolean } = {}) {
     trace?.mark('update-settings')
     await nextTick()
     trace?.mark('next-tick')
-    renderHotWithReason(hot, 'row-heights-refresh')
-    trace?.mark('render')
-    void updateSheetViewportHeight()
+    if (renderHotWithReason(hot, 'row-heights-refresh')) {
+      trace?.mark('render')
+      void updateSheetViewportHeight()
+    }
     trace?.finish({
       detail: {
         forced: !!options.force,
@@ -29188,6 +29199,7 @@ async function flush() {
 
 defineExpose({
   flush,
+  renameWorksheetTitle,
   canEditConfig,
   isLoading: workspaceLoading,
   openSheetSettings,

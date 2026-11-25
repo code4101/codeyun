@@ -15,6 +15,22 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5173").rstrip("/
 PAPERS = "/paper-research/papers"
 DISCOVERY = "/api/paper-research/discovery"
 TOKEN = "paper-discovery-fixture-only"
+VUE = re.compile(r"/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]")
+
+
+def sample_pdf():
+    stream = b"0 0 0 rg 0 0 40 40 re f"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 80] /Contents 4 0 R >>",
+        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
+    ]
+    pdf, offsets = b"%PDF-1.4\n", []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += f"{index} 0 obj\n".encode() + obj + b"\nendobj\n"
+    table = b"0000000000 65535 f \n" + b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    return pdf + b"xref\n0 5\n" + table + f"trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{len(pdf)}\n%%EOF".encode()
 
 
 async def main():
@@ -71,7 +87,10 @@ async def main():
             if path == "/api" + PAPERS + "/sample/html":
                 return await route.fulfill(json={"blocks": [{"t": "p", "en": "Fixture body", "zh": "论文合成正文"}]})
             if path == "/api" + PAPERS + "/sample/refs":
-                return await route.fulfill(json={"fixture": {"n": 2, "title": "Fixture reference", "title_zh": "参考文献测试"}})
+                return await route.fulfill(json={"fixture": {"n": 2, "title": "Fixture reference",
+                    "title_zh": "参考文献测试（Fixture reference）", "pdf": "fixture.pdf"}})
+            if path == "/api" + PAPERS + "/sample/refs/2.pdf":
+                return await route.fulfill(body=sample_pdf(), content_type="application/pdf")
             return await route.fulfill(status=404, json={})
 
         await page.route(re.compile(r"^https?://[^/]+/api/"), serve)
@@ -109,10 +128,21 @@ async def main():
             await page.get_by_role("link", name="← 论文库 · 测试合集").click()
             await expect(page).to_have_url(BASE + PAPERS + "?c=fixture")
 
-            await page.goto(BASE + PAPERS + "/sample/ref/2", wait_until="commit")
-            await expect(page.get_by_role("heading", name="[2] 参考文献测试")).to_be_visible(timeout=30000)
-            await page.get_by_role("link", name="← 返回论文").click()
-            await expect(page.get_by_text("论文合成正文")).to_be_visible(timeout=30000)
+            reference = await browser.new_page()
+            reference_calls, reference_readers = await intercept(reference)
+            legacy = []
+            reference.on("request", lambda request: legacy.append(request.url) if VUE.search(request.url) else None)
+            await reference.goto(BASE + PAPERS + "/sample/ref/2", wait_until="commit")
+            await expect(reference.get_by_role("heading", name="[2] 参考文献测试")).to_be_visible(timeout=30000)
+            await expect(reference.get_by_role("link", name="原版 PDF")).to_have_attribute("href", re.compile("^blob:"))
+            await reference.wait_for_function("""() => {
+                const canvas = document.querySelector('.paper-pdf canvas');
+                return canvas?.getContext('2d')?.getImageData(5, canvas.height - 5, 1, 1).data[3] === 255;
+            }""")
+            assert not reference_readers and not legacy, (reference_readers, legacy)
+            assert not any(path.endswith("/zh") for _, path, _ in reference_calls), reference_calls
+            await reference.get_by_role("link", name="← 返回论文").click()
+            await expect(reference.get_by_text("论文合成正文")).to_be_visible(timeout=30000)
 
             denied = await browser.new_page()
             denied_calls, denied_readers = await intercept(denied, allowed=False)

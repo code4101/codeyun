@@ -198,6 +198,7 @@ const NOTES_LIST_QUERY_CACHE_SKIP_REFRESH_MS = 30 * 1000;
 const props = defineProps<{
   tabId: string;
   active?: boolean;
+  lifecycleSignal?: AbortSignal;
   filterTarget?: HTMLElement | null;
 }>();
 
@@ -439,6 +440,7 @@ const runDataProgram = async (
     const startedAt = listPerfEnabled ? getPerfNow() : 0;
     const result = await noteStore.queryNoteProgramForTab(props.tabId, request, {
       suppressErrorToast: Boolean(options.silent),
+      signal: props.lifecycleSignal,
     });
     if (result?.data) {
       writeListQueryCache(request, result.data);

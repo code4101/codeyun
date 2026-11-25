@@ -33,12 +33,14 @@ from backend.core.services.launcher import (  # noqa: E402
 )
 from backend.core.temp_paths import codeyun_temp_root  # noqa: E402
 from scripts.deploy.node_web_release import (  # noqa: E402
-    GUIDE_FILE, PYTHON_PORT, RELEASE_FILES, SERVER_FILE, HttpProbe, expected_responses, release_content,
+    ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL,
+    GUIDE_FILE, PYTHON_PORT, RELEASE_FILES, SERVER_FILE,
+    HttpProbe, default_api_baselines, expected_responses, release_content,
 )
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 5  # Includes the music instrument registry configuration.
+RUNNER_PROTOCOL = 7  # Includes the default API mode.
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,8 @@ class SlotRelease:
     audio: dict[str, Any] | None = None
     exchange: dict[str, Any] | None = None
     music_instruments: dict[str, Any] | None = None
+    python_port: int | None = None
+    default_api: bool | None = None
 
     @property
     def identity(self) -> str:
@@ -140,6 +144,26 @@ def verify_http(port: int, revision: str, probes: dict[str, HttpProbe]) -> None:
             connection.close()
 
 
+def verify_python_gateway(port: int, python_port: int, revision: str) -> None:
+    def probe(target: int, path: str, headers: dict[str, str]) -> tuple[int, bytes, str | None, str | None, str | None]:
+        connection = HTTPConnection('127.0.0.1', target, timeout=4)
+        try:
+            connection.request('GET', path, headers=headers)
+            response = connection.getresponse()
+            return (response.status, response.read(), response.getheader('WWW-Authenticate'), response.getheader('Cache-Control'),
+                    response.getheader('X-CodeYun-Web-Revision'))
+        finally:
+            connection.close()
+
+    cases = ((ACCESS_CONTEXT_URL, {}, 200), (ACCESS_REVISION_URL, {}, 401),
+             (ACCESS_EVENTS_URL, dict(ACCESS_EVENT_UPGRADE_HEADERS), 403))
+    for path, headers, status in cases:
+        original = probe(python_port, path, headers)
+        relayed = probe(port, path, headers)
+        if original[0] != status or relayed[:4] != original[:4] or relayed[4] != revision:
+            raise RuntimeError(f'Node Web failed the Python authorization probe for {path}')
+
+
 def stop_worker(process: subprocess.Popen) -> None:
     try:
         if process.stdin is not None:
@@ -158,6 +182,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
     guide = expected_guide(directory, release.revision)
     probes = expected_responses(guide, mystia=preflight and release.mystia is not None,
                                 theater=preflight and release.theater is not None,
+                                theater_images=preflight and bool(release.theater and release.theater.get('mediaRoot')),
                                 audio=preflight and release.audio is not None,
                                 exchange=preflight and release.exchange is not None,
                                 music_instruments=preflight and release.music_instruments is not None,
@@ -167,7 +192,9 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_THEATER': json.dumps(release.theater) if release.theater else '',
            'CODEYUN_WEB_AUDIO': json.dumps(release.audio) if release.audio else '',
            'CODEYUN_WEB_EXCHANGE': json.dumps(release.exchange) if release.exchange else '',
-           'CODEYUN_WEB_MUSIC_INSTRUMENTS': json.dumps(release.music_instruments) if release.music_instruments else ''}
+           'CODEYUN_WEB_MUSIC_INSTRUMENTS': json.dumps(release.music_instruments) if release.music_instruments else '',
+           'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
+           'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
         process = subprocess.Popen(
             [release.node, str(directory / SERVER_FILE), str(port), '--owned'],
@@ -186,6 +213,10 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
             if type(actual_port) is not int or not 1 <= actual_port <= 65535 or (port and actual_port != port):
                 raise ValueError('Unexpected Node Web port')
             verify_http(actual_port, release.revision, probes)
+            if preflight and release.python_port:
+                verify_python_gateway(actual_port, release.python_port, release.revision)
+                if release.default_api:
+                    verify_http(actual_port, release.revision, default_api_baselines(release.python_port))
             return process
         except (OSError, ValueError, TypeError, KeyError, Empty, HTTPException, RuntimeError) as error:
             stop_worker(process)
@@ -291,6 +322,10 @@ def slot_status(root: Path, port: int) -> dict:
             raise RuntimeError(runtime.get('error') or 'Slot supervisor has not confirmed this release')
         guide = expected_guide(root / 'releases' / release.revision, release.revision)
         verify_http(port, release.revision, expected_responses(guide, mystia=False))
+        if release.python_port:
+            verify_python_gateway(port, release.python_port, release.revision)
+            if release.default_api:
+                verify_http(port, release.revision, default_api_baselines(release.python_port))
         result.update(ok=result['task_enabled'], pid=runtime['pid'])
         if not result['ok']:
             result['error'] = 'Slot scheduled task is disabled'
@@ -328,7 +363,8 @@ def recycle_incompatible_runner(root: Path, port: int) -> None:
 
 def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any] | None = None,
           theater: dict[str, Any] | None = None, audio: dict[str, Any] | None = None,
-          exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None) -> dict:
+          exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None,
+          python_port: int | None = None, default_api: bool | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -336,7 +372,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
         revision, directory = install_release(root, ROOT)
         release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], cors,
                               mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                              music_instruments=music_instruments)
+                              music_instruments=music_instruments, python_port=python_port, default_api=default_api)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -394,7 +430,9 @@ def run_slot(root: Path, port: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('stage', help='Verify a release and stage it on the selected inactive slot')
+    staging = commands.add_parser('stage', help='Verify a release and stage it on the selected inactive slot')
+    staging.add_argument('--python-gateway', action='store_true', help='Enable and verify access-context forwarding')
+    staging.add_argument('--default-api', action='store_true', help='Enable the default API forwarder and verify it locally')
     commands.add_parser('status', help='Check the task and HTTP revision for a slot')
     run = commands.add_parser('run-slot', help='Task Scheduler entry point')
     run.add_argument('--root', type=Path, required=True)
@@ -418,7 +456,9 @@ def main() -> int:
             from backend.core.music.service import INSTRUMENT_REGISTRY_PATH
             from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
             from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
-            from backend.core.volcano_princess.catalog import get_audio_catalog_path, get_theater_catalog_path
+            from backend.core.volcano_princess.catalog import (
+                get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
+            )
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
@@ -426,12 +466,15 @@ def main() -> int:
                            for extension in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.wav', '.ogg', '.mp3')}
             mystia = {'path': str(get_mystia_catalog_path().resolve()), 'version': CATALOG_VERSION,
                       'assets': {'root': str(DEFAULT_ANALYSIS_ROOT.resolve()), 'mediaTypes': media_types}}
-            theater = {'path': str(get_theater_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
+            theater = {'path': str(get_theater_catalog_path().resolve()), 'decisionPort': PYTHON_PORT,
+                       'mediaRoot': str(get_volcano_princess_reverse_root().resolve())}
             audio = {'path': str(get_audio_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
             exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
             music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
             result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                           music_instruments=music_instruments)
+                           music_instruments=music_instruments,
+                           python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
+                           default_api=True if args.default_api else None)
         else:
             result = slot_status(root, args.port)
     except (OSError, ValueError, TypeError, RuntimeError, Timeout, subprocess.SubprocessError, ET.ParseError) as error:

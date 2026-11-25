@@ -1,0 +1,137 @@
+.sheets-workspace, .react-sheet-editor {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--reader-content, #fff);
+}
+.sheets-workspace { font-size: 13px; color: var(--reader-text); }
+.sheets-workspace :where(button, input), .workbook-popup > button, .workbook-dialog :where(button, input, select), .react-sheet-editor > header > button {
+  font: inherit;
+  color: inherit;
+}
+.sheets-workspace :where(button), .workbook-dialog :where(button), .react-sheet-editor > header > button {
+  padding: 5px 9px;
+  border: 1px solid var(--reader-border, #dde3ed);
+  border-radius: 4px;
+  background: var(--reader-content, #fff);
+  cursor: pointer;
+}
+.sheets-workspace :where(button:hover:enabled), .workbook-dialog :where(button:hover:enabled) { background: var(--reader-hover, #eef3fa); }
+.sheets-workspace :where(button:disabled), .workbook-dialog :where(button:disabled) { opacity: .56; cursor: default; }
+.sheets-workspace :where(button, a, input):focus-visible, .workbook-popup > button:focus-visible, .workbook-dock-resize:focus-visible {
+  outline: 2px solid var(--reader-active-text, #2677d9);
+  outline-offset: -2px;
+}
+.sheets-workspace > .workspace-menu, .workbook-resource-header, .react-sheet-editor > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 33px;
+  min-width: 0;
+  background: var(--reader-panel, #f5f7fa);
+  border-bottom: 1px solid var(--reader-border, #dde3ed);
+}
+.sheets-workspace > .workspace-menu { padding: 0 5px; }
+.sheets-workspace > .workspace-menu > button { border: 0; background: transparent; padding: 6px 10px; }
+.react-sheet-editor > header { padding: 4px 10px; gap: 12px; font-size: 13px; }
+.react-sheet-editor > header > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbook-dock { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.workbook-dock-main { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.workbook-dock-content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.workbook-dock-region { display: flex; flex: none; position: relative; background: var(--reader-panel); min-height: 0; min-width: 0; }
+.workbook-dock-region.is-right { flex-direction: row-reverse; }
+.workbook-dock-region.is-bottom { flex-direction: column-reverse; }
+.workbook-dock-bar { display: flex; flex-direction: column; padding: 3px; background: var(--reader-panel); }
+.workbook-dock-bar[hidden] { display: none; }
+.is-bottom > .workbook-dock-bar { flex-direction: row; }
+.workbook-dock-bar > button { padding: 4px; width: 31px; border: 0; background: transparent; font-size: 16px; }
+.workbook-dock-bar > button[aria-pressed=true] { background: var(--reader-active); color: var(--reader-active-text); }
+.workbook-dock-surface { display: flex; flex-direction: column; max-width: min(34vw, 460px); min-width: 0; min-height: 0; overflow: hidden; }
+.workbook-dock-surface > section { display: flex; flex-basis: 0; flex-direction: column; min-height: 0; min-width: 0; }
+.is-left > .workbook-dock-surface { border-inline-end: 1px solid var(--reader-border); }
+.is-right > .workbook-dock-surface { border-inline-start: 1px solid var(--reader-border); }
+.is-bottom > .workbook-dock-surface { max-width: none; max-height: 40vh; flex-direction: row; border-block-start: 1px solid var(--reader-border); }
+.workbook-dock-resize { position: absolute; width: 6px; height: 100%; touch-action: none; cursor: col-resize; z-index: 3; }
+.is-left > .workbook-dock-resize { right: -3px; }
+.is-right > .workbook-dock-resize { left: -3px; }
+.is-bottom > .workbook-dock-resize { top: -3px; height: 6px; width: 100%; cursor: row-resize; }
+.workbook-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.workbook-scroll-inner { width: max-content; min-width: 100%; }
+.workbook-scroll::after { content: ""; display: block; height: var(--sheet-scroll-tail, 0); width: var(--sheet-scroll-extent, 100%); }
+.workbook-explorer-scroll .workbook-scroll-inner { width: 100%; }
+.explorer-tools, .explorer-filters { display: flex; gap: 4px; padding: 7px; }
+.explorer-tools input { flex: 1; min-width: 0; padding: 6px; background: var(--reader-content); border: 1px solid var(--reader-border); border-radius: 4px; }
+.explorer-filters { flex-wrap: wrap; padding-top: 0; }
+.explorer-filters button { border: 0; padding: 4px 7px; background: transparent; font-size: 11px; }
+.explorer-filters button[aria-pressed=true], .workbook-explorer-scroll button[aria-selected=true] { background: var(--reader-active); color: var(--reader-active-text); }
+.workbook-explorer-scroll ul { list-style: none; padding: 0 5px; margin: 0; }
+.workbook-explorer-scroll button { width: 100%; border: 0; background: transparent; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workbook-status { margin: 0; padding: 10px 12px; color: var(--reader-muted, #5d6877); }
+.workbook-details .workbook-scroll-inner { width: auto; box-sizing: border-box; padding: 12px; }
+.workbook-details h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.workbook-details dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.workbook-details dt { color: var(--reader-muted); }
+.workbook-details dd { margin: 0; overflow-wrap: anywhere; }
+.workbook-details button { display: block; margin-bottom: 7px; }
+.workbook-tab-scroll {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--reader-panel);
+  border-bottom: 1px solid var(--reader-border);
+}
+.workbook-resource-header > .workbook-tab-scroll { border: 0; flex: 1; }
+.workbook-tab { display: flex; flex: none; border-inline-end: 1px solid var(--reader-border); }
+.workbook-tab > button, .workbook-resource-title { border: 0; border-radius: 0; background: transparent; white-space: nowrap; }
+.workbook-tab > [role=tab] { min-height: 34px; max-width: 285px; padding-inline: 10px; overflow: hidden; text-overflow: ellipsis; }
+.workbook-tab:has([aria-selected=true]) { background: var(--reader-content); box-shadow: inset 0 2px var(--reader-active-text); }
+.workbook-tab > [role=tab][aria-selected=true] { color: var(--reader-active-text); }
+.workbook-tab > :nth-child(2) { padding-inline: 6px; }
+.workbook-resource-title { color: var(--reader-muted); max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.workbook-editor, .workbook-catalog, .workbook-settings, .react-note-sheet-grid { min-width: 0; min-height: 0; flex: 1; }
+.workbook-editor, .workbook-catalog, .react-note-sheet-grid { display: flex; flex-direction: column; }
+.workbook-editor[hidden] { display: none; }
+.workbook-settings { overflow: auto; }
+.react-note-sheet-grid > .note-sheet-workspace { min-height: 0; flex: 1; }
+.workbook-editor .note-sheet-workspace { padding: 0; gap: 0; background: var(--reader-content); }
+.workbook-editor .sheet-formula-bar { border-inline: 0; border-radius: 0; }
+.workbook-editor .sheet-frame { border: 0; border-radius: 0; }
+.workbook-catalog > header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px 16px 10px; }
+.workbook-catalog > header > h1 { margin: 0; font-size: 21px; font-weight: 600; color: var(--reader-heading); }
+.sheets-workspace .primary { color: var(--reader-active-text); background: var(--reader-active); }
+.workbook-table-scroll table { width: max-content; border-collapse: collapse; font-size: 12px; }
+.workbook-table-scroll :is(th, td) { text-align: start; white-space: nowrap; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--reader-border); }
+.workbook-table-scroll th { position: sticky; top: 0; background: var(--reader-panel); color: var(--reader-muted); font-weight: 500; height: 32px; }
+.workbook-table-scroll tr:hover { background: var(--reader-hover); }
+.workbook-table-scroll a { display: block; max-width: min(35vw, 420px); overflow: hidden; text-overflow: ellipsis; color: var(--reader-text); text-decoration: none; }
+.workbook-table-scroll a > span { margin-inline-end: 8px; color: var(--reader-muted); }
+.workbook-table-scroll a:hover { color: var(--reader-active-text); }
+.sheets-workspace > .workspace-status { display: flex; justify-content: space-between; flex: none; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--reader-border); background: var(--reader-panel); color: var(--reader-muted); font-size: 11px; }
+.sheet-workspace-error { padding: 8px 10px; margin: 0; color: #a63a32; }
+.workbook-popup, .workbook-dialog { color: #222c3d; background: #fff; border: 1px solid #d7e0ed; border-radius: 6px; box-shadow: 0 5px 24px #1d29332a; }
+.workbook-popup { position: fixed; z-index: 3000; display: grid; width: max-content; max-width: calc(100vw - 8px); max-height: min(360px, 90vh); overflow: auto; padding: 4px; font-size: 13px; }
+.workbook-popup > button { display: block; text-align: start; border: 0; background: transparent; padding: 6px 10px; border-radius: 3px; cursor: pointer; }
+.workbook-popup > button:is(:hover, :focus-visible):enabled { background: #edf4ff; }
+.workbook-popup > button:disabled { opacity: .53; cursor: default; }
+:is(.workbook-popup, .sheets-workspace) .danger { color: #a63a32; }
+.workbook-dialog { width: min(490px, calc(100vw - 24px)); font-size: 14px; padding: 16px; }
+.workbook-dialog::backdrop { background: #101b304d; }
+.workbook-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+.workbook-dialog fieldset { border: 0; padding: 0; margin: 0; }
+.workbook-dialog input, .workbook-dialog select { padding: 5px 7px; border: 1px solid #d7e0ed; border-radius: 4px; max-width: 100%; }
+.workbook-dialog label > input, .workbook-dialog label > select { margin-inline-start: 7px; }
+.workbook-dialog footer, .workbook-grants-header, .workbook-grant-row { display: flex; align-items: center; gap: 8px; margin-block-start: 10px; }
+.workbook-dialog footer { justify-content: flex-end; }
+.workbook-grant-row > input { min-width: 0; }
+@media (max-width: 640px) {
+  .workbook-dock-region:not(.is-bottom) > .workbook-dock-surface { position: absolute; top: 0; bottom: 0; z-index: 4; max-width: min(76vw, 300px); background: var(--reader-panel); box-shadow: 0 4px 15px #131e2d22; }
+  .workbook-dock-region.is-left > .workbook-dock-surface { left: 100%; }
+  .workbook-dock-region.is-right > .workbook-dock-surface { right: 100%; }
+  .workbook-dock-resize { display: none; }
+}

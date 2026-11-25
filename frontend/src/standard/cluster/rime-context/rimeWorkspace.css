@@ -1,0 +1,57 @@
+.rime-workspace-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #f7f8fa;
+  color: #1f2933;
+}
+
+.rime-corpus-host, .rime-native-body { flex: 1; min-height: 0; min-width: 0; }
+.rime-native-body { margin: 0; overflow: auto; }
+.rime-native-tabs, .rime-native-heading, .rime-native-summary {
+  background: #fff;
+  border-bottom: 1px solid #d8dee6;
+}
+.rime-native-tabs, .rime-native-heading, .rime-native-summary, .rime-native-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rime-native-tabs, .rime-native-heading, .rime-native-summary { padding: 8px 14px; }
+.rime-native-heading { column-gap: 14px; }
+.rime-native-path { margin-left: 8px; color: #667085; overflow-wrap: anywhere; }
+.rime-workspace-shell :is(.rime-native-tabs, .rime-native-actions) button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  background: #fff;
+  color: #344054;
+  cursor: pointer;
+}
+.rime-workspace-shell :is(.rime-native-tabs, .rime-native-actions) button:disabled { opacity: .55; cursor: default; }
+.rime-workspace-shell .rime-native-tabs button[aria-pressed="true"] { background: #eaf3ff; color: #175cd3; border-color: #9ac3fc; }
+.rime-workspace-shell .rime-native-actions .rime-native-primary { background: #1675d1; color: #fff; border-color: #1675d1; }
+.rime-native-message { padding: 4px 14px; color: #667085; }
+.rime-native-message[role="alert"] { color: #9e2c24; }
+.rime-native-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.rime-native-summary { column-gap: 15px; }
+.rime-native-summary strong { color: #667085; margin-right: 5px; font-weight: 500; }
+.rime-native-metric-group { padding: 12px 14px 0; }
+.rime-native-metric-group header { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.rime-native-metric-group header span { color: #667085; font-size: 12px; }
+.rime-native-table-scroll { margin: 8px 14px 14px; overflow: auto; }
+.rime-native-metric-group > .rime-native-table-scroll { margin-inline: 0; }
+.rime-native-table { width: max-content; min-width: min(100%, 380px); border-collapse: collapse; background: #fff; font-size: 13px; }
+.rime-native-table :is(th, td) { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e5e8ee; white-space: nowrap; }
+.rime-native-table th { color: #475467; background: #eef3f8; }
+.rime-native-table .rime-native-config-hint { max-width: 460px; min-width: 12rem; white-space: normal; color: #667085; }
+.rime-native-config :is(input[type="number"], select) { width: 11rem; min-height: 27px; }
+.rime-native-traces td:nth-child(2), .rime-native-traces td:nth-child(3) { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; }
+.rime-native-meter { position: relative; isolation: isolate; min-width: 9rem; padding: 2px 6px; }
+.rime-native-meter span { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: -1; border-radius: 2px; background: #dfedff; }
+.rime-native-meter small { color: #667085; }

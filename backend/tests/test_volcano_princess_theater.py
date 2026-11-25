@@ -17,7 +17,7 @@ from backend.api.routes.volcano_princess.volcano_princess import router
 from backend.core.access import feature_access_guard
 from backend.core.access.auth import get_optional_current_user_from_token
 from backend.core.services.launcher import node_script_command, popen_service, run_quiet
-from backend.core.volcano_princess.catalog import _read_theater_catalog, get_theater_catalog_path
+from backend.core.volcano_princess.catalog import _read_theater_catalog, get_theater_catalog_path, get_volcano_princess_reverse_root
 from backend.db import get_session
 
 
@@ -189,6 +189,7 @@ def run_node_theater_checks(command, decision_server, decisions, original, grant
     catalog_path = get_theater_catalog_path()
     env = {**os.environ, 'CODEYUN_WEB_THEATER': json.dumps({
         'path': str(catalog_path), 'decisionPort': decision_server.server_port,
+        'mediaRoot': str(get_volcano_princess_reverse_root()),
     }), 'CODEYUN_WEB_AUDIO': json.dumps({
         'path': str(catalog_path.parent / 'missing-audio.json'), 'decisionPort': decision_server.server_port,
     }), 'CODEYUN_WEB_CORS': json.dumps({'origins': ['http://example.test']})}
@@ -218,6 +219,20 @@ def run_node_theater_checks(command, decision_server, decisions, original, grant
                 assert actual.headers['Cache-Control'] == 'private, no-cache'
                 assert len(decisions) == 3 and set(decisions) == {route + '/access'}
 
+                image = route + '/images/theater-list-background'
+                image_url = f'http://127.0.0.1:{port}{image}'
+                for headers, status in (({}, 403), (invalid, 401), (member, 200), ({**member, 'Range': 'bytes=0-2'}, 206)):
+                    expected = original.get(image, headers=headers)
+                    actual = client.get(image_url, headers=headers, timeout=4)
+                    assert actual.status_code == expected.status_code == status
+                    assert actual.content == expected.content
+                    assert actual.headers['Vary'] == 'Authorization'
+                    assert decisions[-1] == route + '/access'
+                    for name in ('ETag', 'Last-Modified', 'Content-Range', 'Content-Type'):
+                        assert actual.headers.get(name) == expected.headers.get(name)
+                missing = client.get(url + '/images/not-in-catalog', headers=member, timeout=4)
+                assert missing.status_code == 404 and missing.json()['detail'] == '剧院场景图不存在'
+
                 path = audio_route + '/invalid-id'
                 audio = f'http://127.0.0.1:{port}{path}'
                 for auth, status in ((member, 403), (invalid, 401)):
@@ -233,13 +248,16 @@ def run_node_theater_checks(command, decision_server, decisions, original, grant
 
                 grants.clear()
                 assert client.get(url, headers=member, timeout=4).status_code == 403
+                assert client.get(image_url, headers={**member, 'Range': 'bytes=0-2'}, timeout=4).status_code == 403
                 grants.add('unavailable')
                 assert client.get(url, headers=member, timeout=4).status_code == 503
                 grants.clear()
                 catalog_path.write_text('invalid JSON', encoding='utf-8')
                 assert client.get(url, headers=member, timeout=4).status_code == 403
+                assert client.get(image_url, headers=member, timeout=4).status_code == 403
                 grants.add('allowed')
                 assert client.get(url, headers=member, timeout=4).status_code == 503
+                assert client.get(image_url, headers=member, timeout=4).status_code == 503
         finally:
             process.stdin.close()
             process.wait(timeout=5)

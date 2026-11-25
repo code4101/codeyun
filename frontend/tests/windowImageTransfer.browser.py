@@ -6,22 +6,16 @@ import json
 import os
 import re
 import subprocess
-import urllib.request
 
 from PIL import Image
 from playwright.async_api import async_playwright
 
 ORIGIN = os.getenv('CODEYUN_BROWSER_TEST_URL', 'http://127.0.0.1:5173').rstrip('/')
-FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE')
+FULL_ROUTE = os.getenv('CODEYUN_BROWSER_TEST_ROUTE', '/cluster/window-control')
+API = re.compile(r'^(?:https?|wss?)://[^/]+/api(?:/|$)')
 
 
 async def main():
-    source = '' if FULL_ROUTE else urllib.request.urlopen(ORIGIN + '/src/features/devices/window-projection/WindowProjectionWorkspace.vue').read().decode()
-    vue = '' if FULL_ROUTE else re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
-    html = f'''<meta charset="utf-8"><style>html,body,#app{{height:100%;margin:0}}</style><div id="app"></div>
-    <script type="module">import {{createApp,h}} from '{vue}';
-    import Projection from '/src/features/devices/window-projection/WindowProjectionWorkspace.vue';
-    import '/src/style.css';const app=createApp({{render:()=>h(Projection)}});app.directive('context-menu',{{}});app.mount('#app');</script>'''
     out = BytesIO(); Image.new('RGB', (800, 600), (25, 70, 100)).save(out, 'PNG')
     png = out.getvalue(); image = 'data:image/png;base64,' + base64.b64encode(png).decode()
     inputs = []
@@ -31,6 +25,8 @@ async def main():
     max_active_frames = 0
     frame_delay = 0
     frame_bytes = 0
+    held_frame = None
+    release_frame = asyncio.Event()
     windows = [{'id': 'image-1', 'title': '图片测试窗口', 'application': 'codex.exe', 'width': 800, 'height': 600},
                {'id': 'image-2', 'title': '另一窗口', 'application': 'notepad.exe', 'width': 800, 'height': 600}]
 
@@ -43,6 +39,9 @@ async def main():
             active_frames += 1
             max_active_frames = max(max_active_frames, active_frames)
             if frame_delay: await asyncio.sleep(frame_delay)
+            if held_frame is not None:
+                held_frame.set()
+                await release_frame.wait()
             data = {'token': 'frame', 'input_token': 'input', 'window_id': 'image-2' if 'image-2' in route.request.url else 'image-1',
                     'capture_mode': 'window', 'width': 800, 'height': 600, 'image_bytes': frame_bytes,
                     'patches': [{'x': 0, 'y': 0, 'image': image}]}
@@ -52,13 +51,19 @@ async def main():
             if inputs[-1]['action'] == 'copy': data['image' if copy_kind == 'image' else 'text'] = image if copy_kind == 'image' else '远端选中文字'
         elif path.endswith('/activate'): data = {}
         elif path.endswith('/clipboard/image'): data = {'image': image}
-        elif FULL_ROUTE and path == 'auth/me':
+        elif path == 'desktop-windows/stream/status': data = {'available': False}
+        elif path == 'auth/me':
             data = {'id': 1, 'username': 'fixture', 'nickname': 'fixture', 'is_superuser': True}
-        elif FULL_ROUTE and path == 'access/context':
-            data = {'registry_version':1,'subject':{'kind':'user','is_authenticated':True,'is_superuser':True,'user_id':1,'username':'fixture'},
-                    'overrides':{},'items':[],'flat_items':{},'effective_keys':['cluster.window-control']}
-        elif FULL_ROUTE: data = []
-        else: raise AssertionError(path)
+        elif path == 'access/context/revision':
+            data = {'revision': 'fixture', 'user_id': 1}
+        elif path == 'access/context':
+            data = {'registry_version':2,'navigation_revision':'fixture',
+                    'subject':{'kind':'user','is_authenticated':True,'is_superuser':True,'user_id':1,'username':'fixture'},
+                    'overrides':{},'items':[],'flat_items':{'cluster.window-control':{'effective_value':True,'visible':True}},
+                    'effective_keys':['cluster.window-control']}
+        else:
+            assert not path.startswith('desktop-windows'), path
+            data = []
         try: await route.fulfill(content_type='application/json', body=json.dumps(data))
         finally:
             if path.endswith('/frame'): active_frames -= 1
@@ -73,10 +78,10 @@ async def main():
               const blob=await items[0].getType('image/png'), bitmap=await createImageBitmap(blob);
               window.copied.push({type:blob.type,width:bitmap.width,height:bitmap.height});bitmap.close();
             }}});''')
-            await page.route(ORIGIN + '/api/**', api)
-            if FULL_ROUTE: await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
-            await page.route('**/__window-image-test', lambda r: r.fulfill(content_type='text/html', body=html))
-            await page.goto(ORIGIN + (FULL_ROUTE or '/__window-image-test'))
+            await page.route(API, api)
+            await page.route_web_socket(API, lambda _: None)
+            await page.add_init_script("localStorage.setItem('token','isolated-test-token')")
+            await page.goto(ORIGIN + FULL_ROUTE)
             await page.wait_for_function("document.querySelector('canvas')?.width===800 && document.querySelector('.status-bar')?.textContent.includes('画面已更新')")
             await page.get_by_role('button', name='截图', exact=True).click()
             await page.wait_for_function('window.copied.length===1')
@@ -233,15 +238,36 @@ async def main():
             assert len(frame_requests) == count + 2, 'disabling automatic observation restores operation fallback'
             assert not errors, errors
             print('PASS: operation fallback, no competing refresh timers, cadence units, 10 FPS target, bandwidth backpressure, no frame queue, background pause/resume')
+            held_frame = asyncio.Event()
+            await page.get_by_title('刷新画面', exact=True).click()
+            await asyncio.wait_for(held_frame.wait(), timeout=5)
+            try:
+                async with page.expect_event('requestfailed', predicate=lambda request: '/desktop-windows/frame' in request.url, timeout=5000):
+                    await page.evaluate("""() => {
+                      history.pushState(null, '', '/');
+                      dispatchEvent(new PopStateEvent('popstate'));
+                    }""")
+                    await page.locator('.projection').wait_for(state='detached')
+            finally:
+                held_frame = None
+                release_frame.set()
+            count = len(inputs)
+            await page.evaluate("""() => {
+              const data = new DataTransfer(); data.setData('text/plain', 'after unmount');
+              document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            }""")
+            await page.wait_for_timeout(550)
+            assert len(inputs) == count, 'navigation removes the global clipboard bridge'
+            print('PASS: route unmount cancels pending screenshot request and releases global clipboard listener')
             if os.getenv('CODEYUN_NATIVE_CLIPBOARD_TEST') == '1':
                 def check_lease():
                     subprocess.run(['uv','run','python','scripts/runtime/resource_lease.py','check','--token',os.environ['CODEYUN_GUI_LEASE_TOKEN']], check=True, capture_output=True)
                 native_context = await browser.new_context(permissions=['clipboard-read','clipboard-write'])
                 native_page = await native_context.new_page()
-                await native_page.route(ORIGIN + '/api/**', api)
-                if FULL_ROUTE: await native_page.add_init_script("localStorage.setItem('token','isolated-test-token')")
-                await native_page.route('**/__window-image-test', lambda r:r.fulfill(content_type='text/html',body=html))
-                await native_page.goto(ORIGIN + (FULL_ROUTE or '/__window-image-test'))
+                await native_page.route(API, api)
+                await native_page.route_web_socket(API, lambda _: None)
+                await native_page.add_init_script("localStorage.setItem('token','isolated-test-token')")
+                await native_page.goto(ORIGIN + FULL_ROUTE)
                 await native_page.wait_for_function("document.querySelector('canvas')?.width===800")
                 check_lease()
                 await native_page.evaluate('''async()=>{window.saved=[];for(const item of await navigator.clipboard.read()){

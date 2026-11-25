@@ -1,0 +1,85 @@
+.system-monitor {
+  margin-top: 16px;
+}
+
+.system-monitor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.runtime-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #303133;
+  font-weight: 600;
+  font-size: 1rem;
+  margin: 0;
+}
+
+.system-monitor-current {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  color: #606266;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.system-monitor-current strong {
+  color: #1f2937;
+  font-weight: 700;
+}
+
+.system-monitor-memory,
+.system-monitor-time {
+  color: #909399;
+}
+
+.system-monitor-body {
+  position: relative;
+  min-height: 190px;
+  border-top: 1px solid #ebeef5;
+  border-bottom: 1px solid #ebeef5;
+  background: #fff;
+}
+
+.system-monitor-chart {
+  width: 100%;
+  height: 190px;
+}
+
+.system-monitor-empty,
+.system-monitor-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #909399;
+  font-size: 13px;
+}
+
+.system-monitor-error {
+  color: #f56c6c;
+  background: rgba(255, 255, 255, 0.74);
+}
+
+@media (max-width: 720px) {
+  .system-monitor-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .system-monitor-current {
+    justify-content: flex-start;
+  }
+}

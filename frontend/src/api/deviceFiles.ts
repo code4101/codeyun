@@ -443,23 +443,25 @@ export const fetchDeviceImages = async (
 
 export const fetchDeviceMedia = async (
   entryId: string,
-  payload: DeviceMediaListRequest
+  payload: DeviceMediaListRequest,
+  signal?: AbortSignal,
 ): Promise<DeviceMediaListing> => {
   if (shouldAttemptDeviceMediaSync(payload)) {
     try {
       return await fetchDeviceMediaSync(entryId, payload, {
         timeoutMs: DEVICE_MEDIA_LIST_FAST_PATH_TIMEOUT_MS,
+        signal,
       });
     } catch (error: any) {
-      if (!isTimeoutError(error)) {
+      if (signal?.aborted || !isTimeoutError(error)) {
         throw error;
       }
     }
   }
 
   return runLongTask<DeviceMediaListing>({
-    start: () => startDeviceMediaListTask(entryId, payload),
-    poll: (taskId) => fetchDeviceMediaListTask(entryId, taskId),
+    start: () => startDeviceMediaListTask(entryId, payload, signal),
+    poll: (taskId) => fetchDeviceMediaListTask(entryId, taskId, signal),
     idleTimeoutMs: usesDuplicateClusterSort(payload)
       ? DEVICE_MEDIA_LIST_DUPLICATE_CLUSTER_TIMEOUT_MS
       : DEVICE_MEDIA_LIST_IDLE_TIMEOUT_MS,
@@ -488,29 +490,32 @@ const normalizeDeviceMediaListing = (raw: any): DeviceMediaListing => ({
 export const fetchDeviceMediaSync = async (
   entryId: string,
   payload: DeviceMediaListRequest,
-  options?: { timeoutMs?: number }
+  options?: { timeoutMs?: number; signal?: AbortSignal }
 ): Promise<DeviceMediaListing> => {
   const response = await api.post(getDeviceEntryPath(entryId, '/files/media/list'), payload, {
     timeout: options?.timeoutMs ?? (usesDuplicateClusterSort(payload)
       ? DEVICE_MEDIA_LIST_DUPLICATE_CLUSTER_TIMEOUT_MS
       : DEVICE_MEDIA_LIST_DEFAULT_TIMEOUT_MS),
+    signal: options?.signal,
   });
   return normalizeDeviceMediaListing(response.data);
 };
 
 export const startDeviceMediaListTask = async (
   entryId: string,
-  payload: DeviceMediaListRequest
+  payload: DeviceMediaListRequest,
+  signal?: AbortSignal,
 ): Promise<LongTaskSnapshot<DeviceMediaListing>> => {
-  const response = await api.post(getDeviceEntryPath(entryId, '/files/media/list/tasks'), payload);
+  const response = await api.post(getDeviceEntryPath(entryId, '/files/media/list/tasks'), payload, { signal });
   return response.data;
 };
 
 export const fetchDeviceMediaListTask = async (
   entryId: string,
-  taskId: string
+  taskId: string,
+  signal?: AbortSignal,
 ): Promise<LongTaskSnapshot<DeviceMediaListing>> => {
-  const response = await api.get(getDeviceEntryPath(entryId, `/files/media/list/tasks/${encodeURIComponent(taskId)}`));
+  const response = await api.get(getDeviceEntryPath(entryId, `/files/media/list/tasks/${encodeURIComponent(taskId)}`), { signal });
   const snapshot = response.data as LongTaskSnapshot<any>;
   if (snapshot.status === 'completed' && snapshot.result) {
     return {
@@ -523,7 +528,8 @@ export const fetchDeviceMediaListTask = async (
 
 export const fetchDeviceDirectoryItems = async (
   entryId: string,
-  payload: DeviceDirectoryListRequest
+  payload: DeviceDirectoryListRequest,
+  signal?: AbortSignal,
 ): Promise<DeviceDirectoryListing> => {
   const normalizeDirectoryListing = (data: any): DeviceDirectoryListing => ({
     root: data.root ?? null,
@@ -540,10 +546,11 @@ export const fetchDeviceDirectoryItems = async (
   try {
     const response = await api.post(getDeviceEntryPath(entryId, '/files/list_dir'), payload, {
       timeout: initialTimeoutMs,
+      signal,
     });
     return normalizeDirectoryListing(response.data);
   } catch (error) {
-    if (!isTimeoutError(error)) {
+    if (signal?.aborted || !isTimeoutError(error)) {
       throw error;
     }
 
@@ -555,11 +562,11 @@ export const fetchDeviceDirectoryItems = async (
             ...payload,
             recursive_stats_source: 'indexed',
           },
-          { timeout: DEVICE_DIRECTORY_LIST_TIMEOUT_MS }
+          { timeout: DEVICE_DIRECTORY_LIST_TIMEOUT_MS, signal }
         );
         return normalizeDirectoryListing(indexedFallbackResponse.data);
       } catch (indexedError) {
-        if (!isTimeoutError(indexedError)) {
+        if (signal?.aborted || !isTimeoutError(indexedError)) {
           throw indexedError;
         }
       }
@@ -571,7 +578,7 @@ export const fetchDeviceDirectoryItems = async (
         ...payload,
         sort_program: DEVICE_DIRECTORY_LIST_FALLBACK_SORT_PROGRAM,
       },
-      { timeout: DEVICE_DIRECTORY_LIST_FALLBACK_TIMEOUT_MS }
+      { timeout: DEVICE_DIRECTORY_LIST_FALLBACK_TIMEOUT_MS, signal }
     );
     return normalizeDirectoryListing(fallbackResponse.data);
   }
@@ -597,10 +604,11 @@ export const fetchDeviceDuplicateFiles = async (
 
 export const startDeviceDuplicateAnalysis = async (
   entryId: string,
-  payload: DeviceDuplicateListRequest
+  payload: DeviceDuplicateListRequest,
+  signal?: AbortSignal,
 ): Promise<DeviceDuplicateAnalysis> => {
   const response = await api.post(getDeviceEntryPath(entryId, '/files/duplicates/tasks'), payload, {
-    timeout: 30000,
+    timeout: 30000, signal,
   });
   return normalizeDuplicateAnalysis(response.data);
 };
@@ -608,32 +616,37 @@ export const startDeviceDuplicateAnalysis = async (
 export const fetchDeviceDuplicateAnalysis = async (
   entryId: string,
   taskId: string,
-  params: { page?: number; page_size?: number } = {}
+  params: { page?: number; page_size?: number } = {},
+  signal?: AbortSignal,
 ): Promise<DeviceDuplicateAnalysis> => {
   const response = await api.get(getDeviceEntryPath(entryId, `/files/duplicates/tasks/${encodeURIComponent(taskId)}`), {
     params,
-    timeout: 30000,
+    timeout: 30000, signal,
   });
   return normalizeDuplicateAnalysis(response.data);
 };
 
 export const fetchDeviceFileBlob = async (
   entryId: string,
-  payload: DeviceFileSelector
+  payload: DeviceFileSelector,
+  signal?: AbortSignal,
 ): Promise<Blob> => {
   const response = await api.get(getDeviceEntryPath(entryId, '/files/content'), {
     params: payload,
     responseType: 'blob',
+    signal,
   });
   return response.data;
 };
 
 export const fetchDeviceFileText = async (
   entryId: string,
-  payload: DeviceTextFilePayload
+  payload: DeviceTextFilePayload,
+  signal?: AbortSignal,
 ): Promise<DeviceTextFileResult> => {
   const response = await api.get(getDeviceEntryPath(entryId, '/files/text'), {
     params: payload,
+    signal,
   });
   return {
     ok: Boolean(response.data.ok),
@@ -649,24 +662,26 @@ export const fetchDeviceFileText = async (
 
 export const saveDeviceFileText = async (
   entryId: string,
-  payload: DeviceTextFilePayload & { text: string }
+  payload: DeviceTextFilePayload & { text: string },
+  signal?: AbortSignal,
 ) => {
   const response = await api.post(getDeviceEntryPath(entryId, '/files/text'), {
     ...payload,
     encoding: payload.encoding ?? 'utf-8',
-  });
+  }, { signal });
   return response.data;
 };
 
 export const renameDeviceLabelmeAnnotation = async (
   entryId: string,
-  payload: DeviceLabelmeRenameRequest
+  payload: DeviceLabelmeRenameRequest,
+  signal?: AbortSignal,
 ): Promise<DeviceLabelmeRenameResult> => {
   const response = await api.post(getDeviceEntryPath(entryId, '/files/labelme/rename'), {
     ...payload,
     encoding: payload.encoding ?? 'utf-8',
     overwrite: Boolean(payload.overwrite),
-  });
+  }, { signal });
   return {
     ok: Boolean(response.data.ok),
     root: response.data.root ?? null,
@@ -686,13 +701,15 @@ export const renameDeviceLabelmeAnnotation = async (
 
 export const fetchDeviceFileOcrPreview = async (
   entryId: string,
-  payload: DeviceOcrPreviewRequest
+  payload: DeviceOcrPreviewRequest,
+  signal?: AbortSignal,
 ): Promise<DeviceOcrPreviewResponse> => {
   const response = await api.post(getDeviceEntryPath(entryId, '/files/ocr'), {
     ...payload,
     shape_type: payload.shape_type ?? 'polygon',
   }, {
     timeout: 120000,
+    signal,
   });
   return {
     ok: Boolean(response.data.ok),

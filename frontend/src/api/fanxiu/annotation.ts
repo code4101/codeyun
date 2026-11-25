@@ -298,9 +298,9 @@ export interface FanxiuDataAnnotationMacroAnnotateResponse {
   raw: string;
 }
 
-export const getFanxiuDataAnnotationAssetTree = (entryId: string) => {
+export const getFanxiuDataAnnotationAssetTree = (entryId: string, signal?: AbortSignal) => {
   return api
-    .get<FanxiuDataAnnotationAssetTreeResponse>('/fanxiu/data-annotation/asset-tree', { params: { entry_id: entryId } })
+    .get<FanxiuDataAnnotationAssetTreeResponse>('/fanxiu/data-annotation/asset-tree', { params: { entry_id: entryId }, signal })
     .then(res => res.data);
 };
 
@@ -331,9 +331,9 @@ export const getFanxiuDataAnnotationRecognitionAmbiguity = (entryId: string, sig
     .then(res => res.data);
 };
 
-export const saveFanxiuDataAnnotationAssetTree = (entryId: string, tree: unknown[], baseRevision?: string) => {
+export const saveFanxiuDataAnnotationAssetTree = (entryId: string, tree: unknown[], baseRevision?: string, signal?: AbortSignal) => {
   return api
-    .put<FanxiuDataAnnotationAssetTreeResponse>('/fanxiu/data-annotation/asset-tree', { entry_id: entryId, tree, base_revision: baseRevision ?? '' })
+    .put<FanxiuDataAnnotationAssetTreeResponse>('/fanxiu/data-annotation/asset-tree', { entry_id: entryId, tree, base_revision: baseRevision ?? '' }, { signal })
     .then(res => res.data);
 };
 

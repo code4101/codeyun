@@ -33,18 +33,18 @@ export interface FanxiuLingquanQuestionListResponse {
 
 export type FanxiuLingquanQuestionInput = Pick<FanxiuLingquanQuestion, 'group_name' | 'question' | 'answer' | 'order_index'>;
 
-export function getFanxiuLingquanQuestions(params?: { query?: string; group_name?: string }) {
-  return api.get<FanxiuLingquanQuestionListResponse>('/fanxiu/lingquan-questions', { params }).then(res => res.data);
+export function getFanxiuLingquanQuestions(params?: { query?: string; group_name?: string }, signal?: AbortSignal) {
+  return api.get<FanxiuLingquanQuestionListResponse>('/fanxiu/lingquan-questions', { params, signal }).then(res => res.data);
 }
 
-export function createFanxiuLingquanQuestion(payload: FanxiuLingquanQuestionInput) {
-  return api.post<FanxiuLingquanQuestion>('/fanxiu/lingquan-questions', payload).then(res => res.data);
+export function createFanxiuLingquanQuestion(payload: FanxiuLingquanQuestionInput, signal?: AbortSignal) {
+  return api.post<FanxiuLingquanQuestion>('/fanxiu/lingquan-questions', payload, { signal }).then(res => res.data);
 }
 
-export function updateFanxiuLingquanQuestion(id: string, payload: Partial<FanxiuLingquanQuestionInput>) {
-  return api.put<FanxiuLingquanQuestion>(`/fanxiu/lingquan-questions/${encodeURIComponent(id)}`, payload).then(res => res.data);
+export function updateFanxiuLingquanQuestion(id: string, payload: Partial<FanxiuLingquanQuestionInput>, signal?: AbortSignal) {
+  return api.put<FanxiuLingquanQuestion>(`/fanxiu/lingquan-questions/${encodeURIComponent(id)}`, payload, { signal }).then(res => res.data);
 }
 
-export function deleteFanxiuLingquanQuestion(id: string) {
-  return api.delete<{ ok: boolean }>(`/fanxiu/lingquan-questions/${encodeURIComponent(id)}`).then(res => res.data);
+export function deleteFanxiuLingquanQuestion(id: string, signal?: AbortSignal) {
+  return api.delete<{ ok: boolean }>(`/fanxiu/lingquan-questions/${encodeURIComponent(id)}`, { signal }).then(res => res.data);
 }

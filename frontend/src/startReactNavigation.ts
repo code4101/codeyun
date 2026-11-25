@@ -11,7 +11,7 @@ import { openAuthorContact } from '@/features/author-contact/useAuthorContact'
 import { getAppGateState } from '@/router/appGateState'
 import { createBrowserHistory } from '@/router/browserHistory'
 import { findNativePage, type NativePage } from '@/router/nativePages'
-import { loadedReactRoute, loadReactRoute, type RootReactRouteServices } from '@/router/reactRoute'
+import { loadedReactRoute, loadReactRoute, type RootReactRouteServices, type RouteNavigation } from '@/router/reactRoute'
 import { getMatchedPermissionKey } from '@/router/routeAccess'
 import { compatibilityHref, followCompatibilityUrl } from '@/router/resolveCompatibility'
 import { finishRouteLoad, recoverRouteResource } from '@/router/routeResourceRecovery'
@@ -35,6 +35,8 @@ export function startReactNavigation() {
   let routeError = ''
   let startedAt = 0
   let token = account.getSnapshot().token
+  let navigationAttempt = 0
+  const beforeLeave = new Set<Parameters<NonNullable<RouteNavigation['beforeLeave']>>[0]>()
 
   const signedIn = () => Boolean(account.getSnapshot().token)
   const featureAccess = () => readFeatureAccess(permissions.getSnapshot())
@@ -46,6 +48,10 @@ export function startReactNavigation() {
     push: path => navigate(path, 'push'),
     replace: path => navigate(path, 'replace'),
     resolve: history.createHref,
+    beforeLeave(guard) {
+      beforeLeave.add(guard)
+      return () => { beforeLeave.delete(guard) }
+    },
   }, sessions, () => {})
 
   const authenticate: RootReactRouteServices['authenticate'] = async (mode, values) => {
@@ -94,7 +100,7 @@ export function startReactNavigation() {
     }
     render()
   })
-  const stopHistory = history.listen(path => navigate(path, 'pop'))
+  const stopHistory = history.listen((path, from, { delta }) => navigate(path, 'pop', { from, delta }))
 
   function showRouteError(error: unknown, path: string, ticket: number) {
     if (ticket !== entering || transferred) return
@@ -103,11 +109,11 @@ export function startReactNavigation() {
     render()
   }
 
-  function navigate(path: string, mode: Navigation) {
-    void enter(path, mode)
+  function navigate(path: string, mode: Navigation, pop?: { from: string; delta: number }) {
+    void enter(path, mode, pop)
   }
 
-  async function enter(path: string, mode: Navigation) {
+  async function enter(path: string, mode: Navigation, pop?: { from: string; delta: number }) {
     if (transferred) return
     const requested = new URL(path, window.location.href)
     if (requested.origin !== window.location.origin) return
@@ -118,9 +124,41 @@ export function startReactNavigation() {
     const fullPath = url.pathname + url.search + url.hash
     const redirectMode = mode === 'push' ? 'push' : 'replace'
     if (destination && !signedIn() && (destination.meta.requiresAuth || destination.meta.requiresAdmin)) {
-      return enter('/login', redirectMode)
+      return enter('/login', redirectMode, pop)
     }
-    if (signedIn() && (destination?.name === 'Login' || destination?.name === 'Register')) return enter('/', redirectMode)
+    if (signedIn() && (destination?.name === 'Login' || destination?.name === 'Register')) return enter('/', redirectMode, pop)
+
+    const attempt = ++navigationAttempt
+    const from = current
+    function retainCurrent() {
+      if (attempt !== navigationAttempt || transferred) return
+      if (pop) {
+        if (pop.delta) history.go(-pop.delta, false)
+        else history.replace(from?.fullPath ?? pop.from)
+      }
+      if (pending) { pending = false; render() }
+    }
+    if (from && from.fullPath !== fullPath && committedGeneration === account.getGeneration() && getGate(from) === 'allowed') {
+      const mayGuard = () => committedGeneration === account.getGeneration() && getGate(from) === 'allowed'
+      try {
+        for (const guard of [...beforeLeave]) {
+          const allowed = await guard(fullPath)
+          if (attempt !== navigationAttempt || transferred) return
+          if (!mayGuard()) break
+          if (allowed) continue
+          retainCurrent()
+          return
+        }
+      } catch (error) {
+        if (attempt !== navigationAttempt) return
+        if (mayGuard()) {
+          retainCurrent()
+          console.warn('Before-navigation guard failed', error)
+          return
+        }
+      }
+    }
+    if (attempt !== navigationAttempt || transferred) return
 
     const ticket = ++entering
     if (current) startedAt = performance.now()
@@ -130,7 +168,7 @@ export function startReactNavigation() {
     try {
       if (!destination) {
         const { startLegacyNavigation } = await import('./startMainApp')
-        if (ticket !== entering) return
+        if (ticket !== entering || attempt !== navigationAttempt) return
         const target = (mode === 'push' || mode === 'replace') && fullPath !== history.location
           ? { path: fullPath, replace: mode === 'replace' } : undefined
         startLegacyNavigation(sessions, history, root, target)
@@ -144,7 +182,7 @@ export function startReactNavigation() {
       const loader = destination.rootPage ? loadReactRoute(destination.rootPage)
         : destination.meta.reactRoute ? loadReactRoute(destination.meta.reactRoute) : Promise.resolve()
       await Promise.all([loader, getGate(destination) === 'loading' ? verifyAccess() : undefined])
-      if (ticket !== entering) return
+      if (ticket !== entering || attempt !== navigationAttempt) return
 
       if (mode === 'push' && fullPath !== history.location) history.push(fullPath)
       if (mode === 'replace' && fullPath !== history.location) history.replace(fullPath)
@@ -162,7 +200,7 @@ export function startReactNavigation() {
       document.title = title ? `${title} - CodeYun` : 'CodeYun'
       render()
     } catch (error) {
-      showRouteError(error, fullPath, ticket)
+      if (attempt === navigationAttempt) showRouteError(error, fullPath, ticket)
     }
   }
 

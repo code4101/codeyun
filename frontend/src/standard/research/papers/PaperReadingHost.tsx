@@ -6,11 +6,10 @@ import styles from './papers.module.css'
 
 interface Props {
   paper: PaperDetail
-  reference: number | null
   services: ReactRouteServices
 }
 
-export function PaperReadingHost({ paper, reference, services }: Props) {
+export function PaperReadingHost({ paper, services }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const latestServices = useRef(services)
   latestServices.current = services
@@ -27,7 +26,7 @@ export function PaperReadingHost({ paper, reference, services }: Props) {
     setReady(false)
     void import('./mountPaperReading').then(async ({ mountPaperReading }) => {
       request.signal.throwIfAborted()
-      unmount = await mountPaperReading(element, paper, reference, latestServices.current, request.signal)
+      unmount = await mountPaperReading(element, paper, latestServices.current, request.signal)
       if (request.signal.aborted) unmount()
       else setReady(true)
     }).catch(error => { if (!request.signal.aborted) setError(errorMessage(error)) })
@@ -35,7 +34,7 @@ export function PaperReadingHost({ paper, reference, services }: Props) {
       request.abort()
       unmount?.()
     }
-  }, [paper, reference, services.route.fullPath, attempt])
+  }, [paper, services.route.fullPath, attempt])
 
   return <>
     {error ? <p role="alert">加载阅读器失败：{error} <button onClick={() => setAttempt(value => value + 1)}>重试</button></p>
