@@ -2,10 +2,24 @@ import { readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 type Row = Record<string, unknown>
-type Query = { kind: string; q: string; needle: string; page: number; page_size: number; sort_by: string; sort_order: '' | 'asc' | 'desc' }
+export type CatalogQuery = {
+  kind: MystiaKind
+  q: string
+  needle: string
+  page: number
+  page_size: number
+  sort_by: string
+  sort_order: '' | 'asc' | 'desc'
+}
 type ParsedCatalog = { data: Row; floats: WeakMap<object, Set<string>>; integerKeys: boolean; search: WeakMap<Row, string> }
 const protocol = 1
-const kinds = new Set(['foods', 'ingredients', 'beverages', 'guests', 'special_guests', 'special_guest_records', 'locations', 'images', 'audio'])
+export const mystiaKinds = ['foods', 'ingredients', 'beverages', 'guests', 'special_guests', 'special_guest_records', 'locations', 'images', 'audio'] as const
+export type MystiaKind = (typeof mystiaKinds)[number]
+const kinds = new Set<string>(mystiaKinds)
+
+export function isMystiaKind(value: unknown): value is MystiaKind {
+  return typeof value === 'string' && kinds.has(value)
+}
 
 function isRow(value: unknown): value is Row {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -127,7 +141,7 @@ function metadata({ data }: ParsedCatalog) {
   return { source: data.source === undefined ? {} : data.source, stats: data.stats === undefined ? {} : data.stats }
 }
 
-function listEntries(catalog: ParsedCatalog, query: Query) {
+function listEntries(catalog: ParsedCatalog, query: CatalogQuery) {
   const value = catalog.data[query.kind] || []
   if (!Array.isArray(value) || !value.every(isRow)) throw new Error('Invalid catalog rows')
   let rows: Row[] = value
@@ -175,8 +189,17 @@ function catalogReader(path: string, version: number) {
   }
 }
 
-function isQuery(value: Row): value is Row & Query {
-  return typeof value.kind === 'string' && kinds.has(value.kind) && typeof value.q === 'string' && typeof value.needle === 'string'
+export function createCatalogProjection(path: string, version: number) {
+  const readCatalog = catalogReader(path, version)
+  return (query: 'summary' | CatalogQuery) => {
+    const catalog = readCatalog()
+    if (query === 'summary') return { schema_version: version, ...metadata(catalog) }
+    return listEntries(catalog, query)
+  }
+}
+
+function isQuery(value: Row): value is Row & CatalogQuery {
+  return isMystiaKind(value.kind) && typeof value.q === 'string' && typeof value.needle === 'string'
     && typeof value.page === 'number' && Number.isSafeInteger(value.page) && value.page >= 1
     && typeof value.page_size === 'number' && Number.isSafeInteger(value.page_size) && value.page_size >= 1 && value.page_size <= 200
     && typeof value.sort_by === 'string' && (value.sort_order === '' || value.sort_order === 'asc' || value.sort_order === 'desc')
@@ -206,33 +229,36 @@ function send(response: ServerResponse, status: number, body: object) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(json)
 }
 
-const [portText, owner, path, versionText] = process.argv.slice(2)
-const port = Number(portText), version = Number(versionText)
-if (!Number.isInteger(port) || port < 0 || port > 65535 || owner !== '--owned' || !path || !Number.isSafeInteger(version)) {
-  throw new Error('Start through the CodeYun catalog service launcher')
+function startWorker() {
+  const [portText, owner, path, versionText] = process.argv.slice(2)
+  const port = Number(portText), version = Number(versionText)
+  if (!Number.isInteger(port) || port < 0 || port > 65535 || owner !== '--owned' || !path || !Number.isSafeInteger(version)) {
+    throw new Error('Start through the CodeYun catalog service launcher')
+  }
+
+  const project = createCatalogProjection(path, version)
+  const server = createServer({ requestTimeout: 2_000 }, async (request, response) => {
+    try {
+      if (request.method === 'GET' && request.url === '/health') return send(response, 200, { service: 'mystia-catalog', protocol })
+      if (request.method === 'GET' && request.url === '/probe') return send(response, 200, probe())
+      if (request.method !== 'POST' || request.url !== '/catalog') return send(response, 404, { detail: 'Unknown endpoint' })
+      const query = await readJson(request).catch(() => null)
+      if (!isRow(query) || (query.kind !== 'summary' && !isQuery(query))) return send(response, 400, { detail: 'Invalid catalog query' })
+      if (query.kind === 'summary') return send(response, 200, { protocol, body: project('summary') })
+      if (isQuery(query)) return send(response, 200, { protocol, body: project(query) })
+    } catch {
+      if (!response.destroyed && !response.headersSent) send(response, 503, { detail: 'Catalog unavailable' })
+    }
+  })
+
+  server.listen(port, '127.0.0.1', () => {
+    const address = server.address()
+    if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
+  })
+  process.stdin.once('end', () => server.close())
+  process.stdin.resume()
+  process.on('SIGINT', () => server.close())
+  process.on('SIGTERM', () => server.close())
 }
 
-const readCatalog = catalogReader(path, version)
-const server = createServer({ requestTimeout: 2_000 }, async (request, response) => {
-  try {
-    if (request.method === 'GET' && request.url === '/health') return send(response, 200, { service: 'mystia-catalog', protocol })
-    if (request.method === 'GET' && request.url === '/probe') return send(response, 200, probe())
-    if (request.method !== 'POST' || request.url !== '/catalog') return send(response, 404, { detail: 'Unknown endpoint' })
-    const query = await readJson(request).catch(() => null)
-    if (!isRow(query) || (query.kind !== 'summary' && !isQuery(query))) return send(response, 400, { detail: 'Invalid catalog query' })
-    const catalog = readCatalog()
-    if (query.kind === 'summary') return send(response, 200, { protocol, body: { schema_version: version, ...metadata(catalog) } })
-    if (isQuery(query)) return send(response, 200, { protocol, body: listEntries(catalog, query) })
-  } catch {
-    if (!response.destroyed && !response.headersSent) send(response, 503, { detail: 'Catalog unavailable' })
-  }
-})
-
-server.listen(port, '127.0.0.1', () => {
-  const address = server.address()
-  if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
-})
-process.stdin.once('end', () => server.close())
-process.stdin.resume()
-process.on('SIGINT', () => server.close())
-process.on('SIGTERM', () => server.close())
+if (import.meta.main) startWorker()

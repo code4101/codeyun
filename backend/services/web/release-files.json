@@ -1,0 +1,9 @@
+[
+  "backend/services/web/server.mts",
+  "backend/services/web/feature-access.mts",
+  "backend/services/mystia/catalog.mts",
+  "backend/services/mystia/http.mts",
+  "backend/services/volcano_princess/catalog.mts",
+  "backend/services/volcano_princess/http.mts",
+  "backend/core/guigubahuang/guide.json"
+]

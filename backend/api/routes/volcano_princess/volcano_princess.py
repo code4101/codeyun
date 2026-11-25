@@ -66,6 +66,18 @@ def get_theater_catalog(response: Response) -> dict[str, Any]:
     }
 
 
+@router.get('/theater/access', status_code=204, dependencies=[_THEATER_ACCESS], include_in_schema=False)
+def check_theater_access() -> Response:
+    """Give the Node Web service the current account's theater access decision."""
+    return Response(status_code=204, headers={'Cache-Control': 'private, no-store', 'Vary': 'Authorization'})
+
+
+@router.get('/access/audio', status_code=204, dependencies=[_AUDIO_ACCESS], include_in_schema=False)
+def check_audio_access() -> Response:
+    """Give Node the same permission decision used by the original audio API."""
+    return Response(status_code=204, headers={'Cache-Control': 'private, no-store', 'Vary': 'Authorization'})
+
+
 @router.get("/theater/images/{image_id}", dependencies=[_THEATER_ACCESS])
 def get_theater_image(image_id: str) -> FileResponse:
     return FileResponse(get_theater_image_path(image_id), media_type="image/png", headers=_ACCESS_HEADERS)

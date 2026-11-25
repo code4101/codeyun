@@ -1,0 +1,93 @@
+.xianqiao-page {
+  --ink: #23352f;
+  --muted: #66736e;
+  --line: #d9dfdb;
+  --accent: #2f6f5c;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 100%;
+  overflow-x: hidden;
+  padding: 24px clamp(18px, 3vw, 42px) 48px;
+  color: var(--ink);
+}
+
+.xianqiao-page h2,
+.xianqiao-page h3,
+.xianqiao-page p { margin: 0; }
+.xianqiao-page h2 { font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; }
+.xianqiao-page h3 { font-size: 19px; line-height: 1.35; }
+.xianqiao-page .section-description { margin-top: 7px; color: var(--muted); line-height: 1.65; }
+
+.xianqiao-page .state-panel {
+  margin-top: 24px;
+  padding: 28px 0;
+  color: var(--muted);
+}
+.xianqiao-page .state-panel--error { display: flex; align-items: center; gap: 16px; color: #9b3d32; }
+.xianqiao-page .state-panel button { border: 1px solid currentColor; background: transparent; color: inherit; padding: 7px 12px; cursor: pointer; }
+
+.xianqiao-page section { margin-top: 34px; }
+.xianqiao-page .mechanics-table-scroll { margin-top: 14px; overflow-x: auto; }
+.xianqiao-page table { width: max-content; min-width: 780px; border-collapse: collapse; font-size: 14px; }
+.xianqiao-page th,
+.xianqiao-page td { padding: 11px 24px 11px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.xianqiao-page th { color: var(--muted); font-size: 12px; font-weight: 600; }
+
+.xianqiao-page .realm-overview { margin-top: 26px; }
+.xianqiao-page .realm-overview > p { margin-top: 6px; color: var(--muted); line-height: 1.6; }
+.xianqiao-page .realm-table-scroll { margin-top: 10px; }
+.xianqiao-page .realm-overview table { min-width: 900px; }
+.xianqiao-page .realm-overview th,
+.xianqiao-page .realm-overview td { padding-top: 9px; padding-bottom: 9px; }
+.xianqiao-page .realm-overview th:nth-child(n + 3),
+.xianqiao-page .realm-overview td:nth-child(n + 3) { text-align: right; }
+.xianqiao-page .realm-overview tbody tr.active { background: #f1f5f3; }
+.xianqiao-page .realm-overview td button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.xianqiao-page .realm-overview td button:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.xianqiao-page .quality-table-scroll { margin-top: 16px; }
+.xianqiao-page .quality { font-weight: 700; }
+.xianqiao-page .quality--3 { color: #4777ad; }
+.xianqiao-page .quality--4 { color: #8855a8; }
+.xianqiao-page .quality--5 { color: #a87513; }
+.xianqiao-page .quality--6 { color: #bf4e34; }
+
+.xianqiao-page .element-table-scroll table { min-width: 980px; table-layout: fixed; }
+.xianqiao-page .element-name-col { width: 58px; }
+.xianqiao-page .element-summary-col { width: 154px; }
+.xianqiao-page .element-level-col { width: 192px; }
+.xianqiao-page .element-table-scroll th,
+.xianqiao-page .element-table-scroll td { padding-right: 20px; vertical-align: top; white-space: normal; }
+.xianqiao-page .element-table-scroll td { color: #4f5e59; line-height: 1.6; }
+.xianqiao-page .element-table-scroll td:first-child { color: var(--ink); }
+.xianqiao-page .element-note { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.xianqiao-page .element-note b { color: var(--ink); }
+
+.xianqiao-page .progression-section ol { margin: 10px 0 0; padding-left: 22px; }
+.xianqiao-page .progression-section li { padding: 3px 0; line-height: 1.65; }
+
+.xianqiao-page .trial-table-scroll table { min-width: 880px; }
+.xianqiao-page .trial-table-scroll th,
+.xianqiao-page .trial-table-scroll td { vertical-align: top; }
+.xianqiao-page .trial-table-scroll td:nth-child(4),
+.xianqiao-page .trial-table-scroll td:nth-child(5) { white-space: normal; line-height: 1.55; }
+.xianqiao-page .trial-notes { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+.xianqiao-page .trial-notes li { padding: 2px 0; line-height: 1.6; }
+.xianqiao-page .trial-notes b { color: var(--ink); }
+
+.xianqiao-page button:focus-visible,
+.xianqiao-page .mechanics-table-scroll:focus-visible { outline: 2px solid #2d7a63; outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .xianqiao-page { padding: 18px 14px 36px; }
+}

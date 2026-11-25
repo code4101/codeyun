@@ -1,0 +1,28 @@
+.scheduler-sequence {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  border: 1px solid #dbe3ec;
+  border-radius: 8px;
+  color: #1f2937;
+  background: #fff;
+}
+
+.scheduler-sequence::backdrop { background: rgb(15 23 42 / 38%); }
+.scheduler-sequence h2 { margin: 0; font-size: 18px; }
+.scheduler-sequence button { font: inherit; }
+.scheduler-sequence .sequence-help { margin: 8px 0 12px; color: #475569; font-size: 13px; }
+.scheduler-sequence .sequence-groups { max-height: 56dvh; }
+.sequence-group { border: 1px solid #dbe3ec; border-radius: 8px; overflow: hidden; }
+.sequence-group + .sequence-group { margin-top: 10px; }
+.sequence-group h3 { margin: 0; padding: 8px 10px; background: #f1f5f9; font-size: 14px; }
+.sequence-row { display: flex; min-height: 40px; padding: 0 10px; align-items: center; gap: 8px; border-top: 1px solid #e2e8f0; }
+.sequence-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sequence-order { flex: none; color: #475569; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sequence-handle { border: 0; background: transparent; }
+.scheduler-sequence [data-drag-ready='true'] .sequence-handle:enabled { cursor: grab; touch-action: none; }
+.scheduler-sequence footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.scheduler-sequence footer button { padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
+.scheduler-sequence footer button:last-child { color: #fff; border-color: #2563eb; background: #2563eb; }
+.scheduler-sequence footer button:disabled { opacity: .55; }

@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from queue import Queue
 import shutil
+from subprocess import PIPE
+from threading import Thread
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
+import requests
 
 from backend.api.routes.volcano_princess.volcano_princess import router
 from backend.core.access import feature_access_guard
 from backend.core.runtime import volcano_catalog_projection as projection
-from backend.core.services.launcher import run_quiet
+from backend.core.services.launcher import popen_service, run_quiet
 from backend.core.volcano_princess.catalog import _read_catalog
 from backend.db import get_session
 
@@ -203,4 +207,125 @@ def test_typescript_catalog_parity_and_candidate_switch(tmp_path: Path, monkeypa
     finally:
         worker.shutdown()
         client.close()
+
+
+def test_native_audio_handler_matches_fastapi_and_replays_unsafe_projection(tmp_path: Path, monkeypatch) -> None:
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node.js 22.18+ is required')
+    version = run_quiet([node, '--version'], capture_output=True, text=True, check=True).stdout.strip()
+    if tuple(map(int, version.removeprefix('v').split('.')[:2])) < (22, 18):
+        pytest.skip('Node.js 22.18+ is required')
+
+    _write_catalog(tmp_path)
+    monkeypatch.setenv('CODEYUN_VOLCANO_CATALOG_NODE_ENABLED', '0')
+    catalog_path = tmp_path / 'parsed_configs/audio_catalog/catalog.json'
+    snapshot = json.loads(catalog_path.read_text(encoding='utf-8'))
+    snapshot['entries'].extend([
+        {'path_id': 5000, 'name': 'Straße', 'category': 'short_clip', 'duration_seconds': 10, 'id': 'first'},
+        {'path_id': 5000, 'name': 'STRASSE', 'category': 'short_clip', 'duration_seconds': 10, 'id': 'second'},
+        {'path_id': 5001, 'name': '\ua7cb'},
+        {'path_id': 5002, 'name': '𐐀乙'},
+    ])
+
+    def write_snapshot():
+        catalog_path.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
+
+    write_snapshot()
+    handler = Path(__file__).resolve().parents[1] / 'services/volcano_princess/http.mts'
+    script = """
+        import { createServer } from 'node:http'
+        import { unescape } from 'node:querystring'
+        const { createVolcanoAudioHandler } = await import(process.argv[1])
+        const handle = createVolcanoAudioHandler(process.argv[2])
+        function sendJson(response, status, body, headers) {
+          response.writeHead(status, { 'Content-Type': 'application/json', ...headers })
+          response.end(JSON.stringify(body))
+        }
+        const server = createServer((request, response) => {
+          const path = unescape(request.url.split('?', 1)[0])
+          if (!handle(request, response, path, sendJson)) sendJson(response, 404, { detail: 'Not Found' })
+        })
+        server.listen(0, '127.0.0.1', () => console.log(server.address().port))
+        process.stdin.once('end', () => server.close())
+        process.stdin.resume()
+    """
+    command = [node, '--input-type=module', '--eval', script, handler.as_uri(), str(catalog_path)]
+    with popen_service(command, stdin=PIPE, stdout=PIPE, text=True, encoding='utf-8') as process:
+        try:
+            ready: Queue[str] = Queue(maxsize=1)
+            assert process.stdout is not None
+            Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+            origin = f'http://127.0.0.1:{int(ready.get(timeout=5))}'
+            prefix = '/api/volcano-princess/audio'
+            header = 'X-CodeYun-Volcano-Catalog'
+            paths = [
+                '/meta', '/meta?page=bad', '', '/4027', '/5000', '/0004027', '/%2B4_027.000',
+                '/%C2%A04027%0A', '/-1', '/no-entry', '/%E9%94%99', '/4027e0',
+                '?q=%1CSTRASSE%1F&category=short_clip&sort_by=name&sort_order=desc',
+                '?q=%EA%9F%8B', '?q=%F0%90%90%A8', '?q=4027', '??q=absent',
+                '?category=bad&category=short_clip&sort_by=duration&sort_order=desc&page=bad&page=0_2&page_size=%2B1.00',
+                '?category=&sort_by=name&sort_order=asc&page=9007199254740991',
+                '?category=unknown&sort_by=name%0A&sort_order=ASC&page=-0.0&page_size=201',
+                '?page=1e0&page_size=1_', '?page=%1C1&page_size=',
+            ]
+            with _client(tmp_path, monkeypatch) as baseline, requests.Session() as client:
+                client.trust_env = False
+                for path in paths:
+                    expected = baseline.get(prefix + path)
+                    actual = client.get(origin + prefix + path, timeout=3)
+                    assert (actual.status_code, actual.json()) == (expected.status_code, expected.json()), path
+                    if actual.status_code in (200, 404):
+                        assert actual.headers[header] == 'typescript'
+                        assert actual.headers['Cache-Control'] == 'private, no-cache'
+                    else:
+                        assert header not in actual.headers
+
+                for method in ('POST', 'HEAD', 'OPTIONS'):
+                    expected = baseline.request(method, prefix)
+                    actual = client.request(method, origin + prefix, timeout=3)
+                    assert actual.status_code == expected.status_code == 405
+                    assert actual.headers['Allow'] == expected.headers['Allow'] == 'GET'
+                    assert actual.content == expected.content
+                assert client.get(origin + '/api/volcano-princess/media/audio/4027', timeout=3).status_code == 404
+
+                def assert_fallback(path):
+                    response = client.get(origin + prefix + path, timeout=3)
+                    assert response.status_code == 503
+                    assert response.json() == {'detail': 'Audio catalog unavailable'}
+                    assert response.headers['Cache-Control'] == 'private, no-store'
+                    assert header not in response.headers
+
+                for path, status in [('?page=9007199254740993', 200), ('/9007199254740993', 404)]:
+                    assert baseline.get(prefix + path).status_code == status
+                    assert_fallback(path)
+
+                snapshot['entries'][0]['name'] = '新版目录'
+                write_snapshot()
+                assert client.get(origin + prefix + '/4027', timeout=3).json()['name'] == '新版目录'
+                for invalid in ('{broken', '{"schema_version":2,"entries":[]}', '{"schema_version":1,"entries":{}}'):
+                    catalog_path.write_text(invalid, encoding='utf-8')
+                    assert_fallback('/meta')
+                catalog_path.unlink()
+                assert_fallback('')
+
+                snapshot['entries'][0]['path_id'] = 4027.0
+                write_snapshot()
+                assert baseline.get(prefix + '?q=4027.0').json()['total'] == 1
+                assert_fallback('?q=4027.0')
+                snapshot['entries'][0]['path_id'] = 4027
+                snapshot['summary']['unsafe_integer'] = 9007199254740993
+                write_snapshot()
+                assert_fallback('/meta')
+                del snapshot['summary']['unsafe_integer']
+                write_snapshot()
+                assert client.get(origin + prefix + '/meta', timeout=3).json() == baseline.get(prefix + '/meta').json()
+
+            assert process.stdin is not None
+            process.stdin.close()
+            assert process.wait(timeout=5) == 0
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
 

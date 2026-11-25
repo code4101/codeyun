@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRenderer, defineComponent } from 'vue'
+import { createAutoSave } from '../src/utils/autoSave.ts'
 import { useAutoSave } from '../src/utils/useAutoSave.ts'
 
 test('offline drafts retry in the background and reconnect saves the latest edit serially', async (t) => {
@@ -71,4 +72,31 @@ test('offline drafts retry in the background and reconnect saves the latest edit
   browser.dispatchEvent(new Event('online'))
   await settle()
   assert.equal(attempts.length, 4)
+})
+
+test('returning to the current baseline during a save persists the last edit', async () => {
+  const attempts: string[] = []
+  let releaseFirst!: () => void
+  const firstRequest = new Promise<void>(resolve => { releaseFirst = resolve })
+  const autosave = createAutoSave({
+    equals: (left: { title: string }, right) => left.title === right.title,
+    async save(snapshot) {
+      attempts.push(snapshot.title)
+      if (attempts.length === 1) await firstRequest
+      return snapshot
+    },
+  })
+
+  autosave.loadSnapshot({ title: 'original' })
+  autosave.markDirty({ title: 'edited' })
+  const saving = autosave.flush()
+  autosave.markDirty({ title: 'original' })
+  assert.equal(autosave.hasUnsavedChanges(), true)
+  const savingLatest = autosave.flush()
+  releaseFirst()
+
+  assert.equal(await saving, true)
+  assert.equal(await savingLatest, true)
+  assert.deepEqual(attempts, ['edited', 'original'])
+  assert.equal(autosave.hasUnsavedChanges(), false)
 })

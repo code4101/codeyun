@@ -1,0 +1,266 @@
+"""Switch the declared read-only APIs to a healthy MF Node.js slot through yun."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import sys
+import uuid
+
+from scripts.deploy.node_web_release import (
+    AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, EXACT_ROUTES, GUIDE_FILE, PYTHON_PORT,
+    ROUTES, THEATER_URL, HttpProbe, expected_responses, release_content,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+SITE = '/etc/nginx/sites-available/code4101.com'
+DOMAIN = 'code4101.com'
+SLOTS = (18081, 18082)
+BEGIN = '    # BEGIN codeyun-node-web'
+END = '    # END codeyun-node-web'
+ANCHOR = '    location /api {'
+BLOCK = re.compile(rf'^{re.escape(BEGIN)}\n.*?^{re.escape(END)}\n\n', re.MULTILINE | re.DOTALL)
+EXACT_LOCATION = re.compile(r'^\s*location\s+=\s+(\S+)\s*\{', re.MULTILINE)
+AUDIO_ENTRY_LOCATION = f'location ~ {AUDIO_ENTRY_PATTERN} {{'
+
+
+def active_port(config: str) -> int | None:
+    matches = BLOCK.findall(config)
+    if len(matches) > 1 or config.count(BEGIN) != len(matches) or config.count(END) != len(matches):
+        raise ValueError('Unexpected Node ingress markers')
+    if not matches:
+        return None
+    ports = set(re.findall(r'proxy_pass http://127\.0\.0\.1:(18081|18082);', matches[0]))
+    if len(ports) != 1:
+        raise ValueError('Cannot identify the active Node slot')
+    return int(ports.pop())
+
+
+def active_routes(config: str) -> tuple[str, ...]:
+    managed = BLOCK.search(config)
+    if not managed:
+        return ()
+    exact = tuple(EXACT_LOCATION.findall(managed[0]))
+    return (*exact, AUDIO_ENTRY_ROUTE) if AUDIO_ENTRY_LOCATION in managed[0] else exact
+
+
+def route_config(config: str, port: int | None) -> str:
+    active_port(config)
+    clean = BLOCK.sub('', config)
+    if (clean.count(ANCHOR) != 1 or set(EXACT_ROUTES).intersection(EXACT_LOCATION.findall(clean))
+            or AUDIO_ENTRY_LOCATION in clean):
+        raise ValueError('Expected the standard API block and no conflicting Node Web routes')
+    if port is None:
+        return clean
+    if port not in SLOTS:
+        raise ValueError('Invalid Node slot')
+    locations = tuple(f'location = {path} {{' for path in EXACT_ROUTES) + (AUDIO_ENTRY_LOCATION,)
+    proxies = ''.join(f'''    {location}
+        proxy_pass http://127.0.0.1:{port};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 5s;
+        proxy_intercept_errors on;
+        error_page 502 503 504 = @codeyun_node_python;
+    }}
+''' for location in locations)
+    block = f'''{BEGIN}
+{proxies}    location @codeyun_node_python {{
+        proxy_pass http://127.0.0.1:{PYTHON_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }}
+{END}
+
+'''
+    return clean.replace(ANCHOR, block + ANCHOR)
+
+
+def remote(client, command: str, password: str | None = None) -> bytes:
+    cmd = command if password is None else "sudo -S -p '' sh -c " + shlex.quote(command)
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=40)
+    if password is not None:
+        stdin.write(password + '\n')
+        stdin.flush()
+    stdin.channel.shutdown_write()
+    result, errors = stdout.read(), stderr.read()
+    if stdout.channel.recv_exit_status():
+        raise RuntimeError(errors.decode('utf-8', 'replace').strip() or 'Remote stage failed')
+    return result
+
+
+def read_site(client) -> bytes:
+    with client.open_sftp() as sftp, sftp.open(SITE, 'rb') as stream:
+        return stream.read()
+
+
+def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe]) -> None:
+    for path, probe in expected.items():
+        url = shlex.quote(f'http://127.0.0.1:{port}{path}')
+        wire = remote(client, f"curl -sSi --noproxy '*' --max-time 5 {url}")
+        metadata, separator, body = wire.partition(b'\r\n\r\n')
+        headers = {key.strip().lower(): value.strip() for key, _, value in
+                   (line.partition(b':') for line in metadata.splitlines()[1:])}
+        status = metadata.split(maxsplit=2)[1:2]
+        if (not separator or status != [str(probe.status).encode('ascii')] or headers.get(b'x-codeyun-web-runtime') != b'nodejs'
+                or headers.get(b'x-codeyun-web-revision') != revision.encode('ascii') or json.loads(body) != probe.body):
+            raise RuntimeError(f'Node slot failed tunneled response verification for {path}')
+
+
+def switch_site(client, password: str, original: bytes, updated: bytes,
+                expected: dict[str, tuple[int, ...]], revision: str | None) -> None:
+    token = uuid.uuid4().hex
+    staged = f'/tmp/codeyun-node-web-{token}.conf'
+    site = shlex.quote(SITE)
+    backup = shlex.quote(SITE + '.node-web.previous')
+    temp = shlex.quote(SITE + f'.node-web-{token}.new')
+    quote_stage = shlex.quote(staged)
+    digest = hashlib.sha256(original).hexdigest()
+    with client.open_sftp() as sftp, sftp.open(staged, 'w') as stream:
+        sftp.chmod(staged, 0o600)
+        stream.write(updated)
+    curl = f"curl -sS --noproxy '*' --max-time 4 --resolve {DOMAIN}:443:127.0.0.1"
+    guard = f'https://{DOMAIN}/api/fanxiu/kernel-scheduler/status'
+    probes = ' '.join(shlex.quote(f"{','.join(map(str, statuses))}|https://{DOMAIN}{path}")
+                      for path, statuses in expected.items())
+    check_header = (f"grep -qi '^x-codeyun-web-revision: {revision}$'" if revision else
+                    "awk 'tolower($1) == \"x-codeyun-web-runtime:\" { found=1 } END { exit found }'")
+    command = f'''set -eu
+exec 9>/run/lock/codeyun-node-web-ingress.lock
+flock -w 8 9
+candidate={temp}
+rollback={backup}
+changed=0
+cleanup() {{
+    if [ "$changed" = 1 ]; then
+        cp -p "$rollback" "$candidate"
+        mv -f "$candidate" {site}
+        nginx -t >/dev/null 2>&1 && systemctl reload nginx
+    fi
+    rm -f "$candidate" {quote_stage}
+}}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+test ! -L {site}
+test "$(sha256sum {site} | cut -d ' ' -f1)" = {digest}
+before=$({curl} -o /dev/null -w '%{{http_code}}' {shlex.quote(guard)})
+case "$before" in 401|403) ;; *) echo 'Cannot confirm baseline route permission' >&2; exit 1;; esac
+cp -p {site} "$rollback"
+cp -p {site} "$candidate"
+cat {quote_stage} > "$candidate"
+changed=1
+mv -f "$candidate" {site}
+if ! nginx -t >/dev/null 2>&1 || ! systemctl reload nginx; then
+    echo 'Nginx validation or reload failed' >&2; exit 1
+fi
+ok=0
+for i in 1 2 3 4 5 6; do
+    ok=1
+    for probe in {probes}; do
+        url=${{probe#*|}}
+        allowed=${{probe%%|*}}
+        if ! headers=$({curl} -o /dev/null -D - "$url") ||
+           ! printf '%s\n' "$headers" | tr -d '\r' | {check_header}; then
+            ok=0; break
+        fi
+        status=$(printf '%s\n' "$headers" | awk 'NR == 1 {{print $2}}')
+        case ",$allowed," in
+            *",$status,"*) ;;
+            *) ok=0; break;;
+        esac
+    done
+    if [ "$ok" = 1 ]; then break; fi
+    sleep 0.25
+done
+if [ "$ok" != 1 ] || [ "$({curl} -o /dev/null -w '%{{http_code}}' {shlex.quote(guard)})" != "$before" ]; then
+    echo 'Gateway route or permission probe failed' >&2; exit 1
+fi
+changed=0
+'''
+    try:
+        remote(client, command, password)
+    finally:
+        try:
+            with client.open_sftp() as sftp:
+                sftp.remove(staged)
+        except FileNotFoundError:
+            pass
+
+
+def deploy(client, password: str, command: str) -> dict:
+    from backend.core.services.launcher import run_quiet
+
+    original = read_site(client)
+    config = original.decode('utf-8')
+    current = active_port(config)
+    current_routes = active_routes(config)
+    if command == 'status':
+        return {'routes': current_routes, 'runtime': 'nodejs' if current else 'python', 'port': current}
+    if command == 'disable':
+        updated = route_config(config, None).encode('utf-8')
+        if updated != original:
+            expected = {}
+            for path in current_routes:
+                if path == AUDIO_ENTRY_ROUTE:
+                    expected[f'{AUDIO_URL}/0'] = (200, 403, 404)
+                elif path in {THEATER_URL, AUDIO_URL, f'{AUDIO_URL}/meta'}:
+                    expected[path] = (200, 403)
+                else:
+                    expected[path] = (200,)
+            switch_site(client, password, original, updated, expected, None)
+        return {'routes': current_routes, 'runtime': 'python', 'previous_port': current}
+    revision, files = release_content(ROOT)
+    probes = expected_responses(json.loads(files[GUIDE_FILE]), mystia=True, theater=True, audio=True)
+    if current is not None and current_routes == ROUTES:
+        try:
+            probe_slot(client, current, revision, probes)
+            return {'routes': ROUTES, 'runtime': 'nodejs', 'port': current, 'revision': revision, 'status': 'unchanged'}
+        except (ValueError, RuntimeError):
+            pass
+    candidate = SLOTS[1] if current == SLOTS[0] else SLOTS[0]
+    updated = route_config(config, candidate).encode('utf-8')
+    result = run_quiet([sys.executable, '-m', 'scripts.deploy.node_web_candidate', 'stage', '--port', str(candidate)],
+                       cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        try:
+            detail = json.loads(result.stdout).get('error')
+        except (AttributeError, ValueError):
+            detail = None
+        raise RuntimeError(f'Local Node candidate staging failed on port {candidate}: {detail or "no diagnostic"}')
+    probe_slot(client, candidate, revision, probes)
+    expected = {path: (probe.status,) for path, probe in probes.items() if path != '/health'}
+    switch_site(client, password, original, updated, expected, revision)
+    return {'routes': ROUTES, 'runtime': 'nodejs', 'port': candidate, 'revision': revision, 'previous_port': current}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=('status', 'deploy', 'disable'))
+    args = parser.parse_args()
+
+    import xlproject.loadenv  # noqa: F401
+    from filelock import FileLock
+    import paramiko
+    from pyxllib.prog.xlenv import XlHosts
+    from backend.core.settings import get_settings
+
+    lock_dir = get_settings().data_dir / 'deploy/node-web'
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    link = XlHosts.find_link('xlpr0')
+    password = XlHosts.find_passwd('xlpr0', 'ssh', 'chenkunze')
+    with FileLock(lock_dir / 'ingress.lock', timeout=60), paramiko.SSHClient() as client:
+        client.load_system_host_keys()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.connect(link['ip'], port=XlHosts.find_locator(link, 'ssh'), username='chenkunze', password=password,
+                       timeout=15, allow_agent=False, look_for_keys=False)
+        print(json.dumps(deploy(client, password, args.command)))
+
+
+if __name__ == '__main__':
+    main()

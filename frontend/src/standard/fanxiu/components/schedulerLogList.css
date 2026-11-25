@@ -1,0 +1,44 @@
+/* Shared structured log rows for a Cell and a job or guard. */
+
+.scheduler-log-list {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.scheduler-log-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scheduler-log-row {
+  display: grid;
+  min-height: 32px;
+  grid-template-columns: 72px 64px minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.scheduler-log-row > span {
+  color: #475569;
+}
+
+.scheduler-log-row p {
+  margin: 0;
+}
+
+.scheduler-log-row code {
+  margin-right: 10px;
+  color: #0f766e;
+  font-family: Consolas, 'Courier New', monospace;
+}
+
+.scheduler-log-row[data-kind='error'] { background: #fef2f2; }
+.scheduler-log-row[data-kind='success'] { background: #f0fdf4; }
+
+@media (max-width: 560px) {
+  .scheduler-log-row { grid-template-columns: 60px 54px minmax(0, 1fr); }
+}

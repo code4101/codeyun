@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
+from queue import Queue
+from subprocess import PIPE
+from threading import Thread
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
+import pytest
+import requests
 
 from backend.api.routes.volcano_princess.volcano_princess import router
 from backend.core.access import feature_access_guard
-from backend.core.volcano_princess.catalog import _read_theater_catalog
+from backend.core.access.auth import get_optional_current_user_from_token
+from backend.core.services.launcher import node_script_command, popen_service, run_quiet
+from backend.core.volcano_princess.catalog import _read_theater_catalog, get_theater_catalog_path
 from backend.db import get_session
 
 
@@ -109,3 +118,128 @@ def test_theater_catalog(tmp_path: Path, monkeypatch) -> None:
     image_response = client.get(payload["images"][0]["media_url"])
     assert image_response.status_code == 200
     assert image_response.content == b"png-test"
+
+
+def test_node_theater_checks_live_policy_before_reading_catalog(tmp_path: Path, monkeypatch) -> None:
+    entry = Path(__file__).resolve().parents[1] / 'services/web/server.mts'
+    command = node_script_command(entry)
+    try:
+        result = run_quiet([command[0], '--version'], capture_output=True, text=True, check=True)
+    except FileNotFoundError:
+        pytest.skip('Node.js 22.18+ is required')
+    if tuple(map(int, result.stdout.strip().removeprefix('v').split('.')[:2])) < (22, 18):
+        pytest.skip('Node.js 22.18+ is required')
+
+    _write_catalog(tmp_path)
+    monkeypatch.setenv('VOLCANO_PRINCESS_REVERSE_ROOT', str(tmp_path))
+    _read_theater_catalog.cache_clear()
+    app = FastAPI()
+    app.include_router(router, prefix='/api/volcano-princess')
+    original = TestClient(app)
+    grants = {'allowed'}
+    decisions = []
+
+    def test_subject(authorization: str | None = Header(None)):
+        if authorization == 'Bearer fixture-invalid':
+            raise HTTPException(401, 'Invalid session', headers={'WWW-Authenticate': 'Bearer'})
+        return 'allowed' if authorization == 'Bearer fixture-member' else 'anonymous'
+
+    def policy(_session, *, feature_key, current_user):
+        assert feature_key in {'volcano-princess.theater', 'volcano-princess.audio'}
+        if 'unavailable' in grants:
+            raise HTTPException(503, 'Policy temporarily unavailable')
+        if feature_key == 'volcano-princess.audio':
+            return 'audio' in grants and current_user == 'allowed'
+        return current_user in grants
+
+    app.dependency_overrides[get_optional_current_user_from_token] = test_subject
+    app.dependency_overrides[get_session] = lambda: None
+    monkeypatch.setattr(feature_access_guard, 'is_feature_access_allowed', policy)
+
+    class DecisionServer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            decisions.append(self.path)
+            result = original.get(self.path, headers={'Authorization': self.headers.get('Authorization', '')})
+            self.send_response(result.status_code)
+            for name in ('content-type', 'www-authenticate'):
+                if name in result.headers:
+                    self.send_header(name, result.headers[name])
+            self.end_headers()
+            self.wfile.write(result.content)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), DecisionServer) as decision_server:
+        thread = Thread(target=decision_server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            run_node_theater_checks(command, decision_server, decisions, original, grants)
+        finally:
+            decision_server.shutdown()
+            original.close()
+            thread.join(timeout=3)
+
+
+def run_node_theater_checks(command, decision_server, decisions, original, grants):
+    route = '/api/volcano-princess/theater'
+    audio_route = '/api/volcano-princess/audio'
+    member = {'Authorization': 'Bearer fixture-member'}
+    invalid = {'Authorization': 'Bearer fixture-invalid'}
+    catalog_path = get_theater_catalog_path()
+    env = {**os.environ, 'CODEYUN_WEB_THEATER': json.dumps({
+        'path': str(catalog_path), 'decisionPort': decision_server.server_port,
+    }), 'CODEYUN_WEB_AUDIO': json.dumps({
+        'path': str(catalog_path.parent / 'missing-audio.json'), 'decisionPort': decision_server.server_port,
+    }), 'CODEYUN_WEB_CORS': json.dumps({'origins': ['http://example.test']})}
+    with popen_service([*command, '0', '--owned'], env=env, stdin=PIPE, stdout=PIPE,
+                       text=True, encoding='utf-8') as process:
+        assert process.stdin is not None and process.stdout is not None
+        ready = Queue(maxsize=1)
+        Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
+        try:
+            port = json.loads(ready.get(timeout=5))['port']
+            url = f'http://127.0.0.1:{port}{route}'
+            with requests.Session() as client:
+                client.trust_env = False
+                preflight = client.options(url, headers={'Origin': 'http://example.test',
+                                                          'Access-Control-Request-Method': 'GET'}, timeout=4)
+                assert preflight.status_code == 200 and not decisions
+                assert client.head(url, timeout=4).status_code == 405 and not decisions
+
+                for headers, status in (({}, 403), (invalid, 401), (member, 200)):
+                    expected = original.get(route, headers=headers)
+                    actual = client.get(url, headers={**headers, 'Origin': 'http://example.test'}, timeout=4)
+                    assert actual.status_code == expected.status_code == status
+                    assert actual.json() == expected.json()
+                    assert actual.headers['X-CodeYun-Web-Runtime'] == 'nodejs'
+                    assert actual.headers['Vary'] == 'Authorization, Origin'
+                    assert actual.headers.get('WWW-Authenticate') == expected.headers.get('WWW-Authenticate')
+                assert actual.headers['Cache-Control'] == 'private, no-cache'
+                assert len(decisions) == 3 and set(decisions) == {route + '/access'}
+
+                path = audio_route + '/invalid-id'
+                audio = f'http://127.0.0.1:{port}{path}'
+                for auth, status in ((member, 403), (invalid, 401)):
+                    denied = client.get(audio, headers=auth, timeout=4)
+                    assert denied.status_code == original.get(path, headers=auth).status_code == status
+                    assert decisions[-1] == '/api/volcano-princess/access/audio'
+                grants.add('audio')
+                checked = client.get(audio, headers=member, timeout=4)
+                expected = original.get(path, headers=member)
+                assert checked.status_code == expected.status_code == 422
+                assert checked.json() == expected.json()
+                assert client.get(f'http://127.0.0.1:{port}{audio_route}/meta', headers=member, timeout=4).status_code == 503
+
+                grants.clear()
+                assert client.get(url, headers=member, timeout=4).status_code == 403
+                grants.add('unavailable')
+                assert client.get(url, headers=member, timeout=4).status_code == 503
+                grants.clear()
+                catalog_path.write_text('invalid JSON', encoding='utf-8')
+                assert client.get(url, headers=member, timeout=4).status_code == 403
+                grants.add('allowed')
+                assert client.get(url, headers=member, timeout=4).status_code == 503
+        finally:
+            process.stdin.close()
+            process.wait(timeout=5)

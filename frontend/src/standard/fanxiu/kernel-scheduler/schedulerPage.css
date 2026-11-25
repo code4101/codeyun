@@ -1,0 +1,495 @@
+/* Layout and controls for the scheduler route. */
+
+.scheduler-page :is(.scheduler-control, .scheduler-dialog button) {
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #334155;
+  background: #fff;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.scheduler-page :is(.scheduler-control, .scheduler-link, .scheduler-dialog button):disabled { opacity: .55; }
+.scheduler-page .scheduler-link { padding: 0; border: 0; color: #2563eb; background: transparent; font: inherit; font-size: 12px; }
+.scheduler-page .scheduler-help { position: relative; }
+.scheduler-page .scheduler-help summary { width: 20px; height: 20px; text-align: center; list-style: none; border-radius: 50%; border: 1px solid #d1d5db; cursor: pointer; }
+.scheduler-page .scheduler-help > div { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: min(390px, calc(100vw - 100px)); padding: 10px; border: 1px solid #e2e8f0; border-radius: 5px; color: #334155; background: #fff; box-shadow: 0 3px 14px rgb(15 23 42 / 14%); }
+.scheduler-page .scheduler-feedback { margin: 0; padding: 6px 8px; color: #0f766e; background: #f0fdfa; }
+.scheduler-page .scheduler-feedback.is-error { color: #991b1b; background: #fef2f2; }
+
+.scheduler-page .scheduler-dialog { box-sizing: border-box; width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid #cbd5e1; border-radius: 6px; color: #1f2937; background: #fff; }
+.scheduler-page .scheduler-dialog::backdrop { background: rgb(15 23 42 / 38%); }
+.scheduler-page .scheduler-dialog h3 { margin: 0; font-size: 17px; }
+.scheduler-page .scheduler-dialog :is(header, footer) { display: flex; align-items: center; gap: 8px; }
+.scheduler-page .scheduler-dialog header { justify-content: space-between; margin-bottom: 10px; }
+.scheduler-page .scheduler-dialog footer { justify-content: flex-end; margin-top: 12px; }
+.scheduler-page .scheduler-dialog label { display: grid; gap: 4px; }
+.scheduler-page .scheduler-dialog input { min-width: 0; padding: 6px; border: 1px solid #cbd5e1; border-radius: 4px; color: #1f2937; font: inherit; }
+.scheduler-page .scheduler-drawer { width: min(420px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0 0 0 auto; border-radius: 0; }
+.scheduler-page .scheduler-drawer[open] { display: flex; flex-direction: column; }
+.scheduler-page .scheduler-job-detail-body { flex: 1; }
+
+.scheduler-page {
+  min-height: 100%;
+  background: #f5f7fa;
+  color: #1f2937;
+}
+
+.scheduler-page .scheduler-header {
+  min-height: 72px;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+.scheduler-page .scheduler-header h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.scheduler-page .scheduler-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scheduler-page .scheduler-header-controls {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.scheduler-page .help-button {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  color: #64748b;
+}
+
+.scheduler-page .scheduler-help-doc h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.scheduler-page .scheduler-help-doc p {
+  margin: 7px 0;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scheduler-page .scheduler-main {
+  padding: 14px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scheduler-page .scheduler-section {
+  padding: 12px;
+  border: 1px solid #dfe6ef;
+  background: #fff;
+}
+
+.scheduler-page .section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.scheduler-page .section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scheduler-page .group-section-title {
+  justify-content: flex-start;
+}
+
+.scheduler-page .section-title h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.scheduler-page .section-title span,
+.scheduler-page .muted {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.scheduler-page .scheduler-control-label {
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scheduler-page .scheduler-control-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.scheduler-page .kernel-toggle-button {
+  min-width: 82px;
+  height: 28px;
+  color: #475569;
+  font-size: 13px;
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.scheduler-page .kernel-toggle-button.is-enabled {
+  color: #166534;
+  border-color: #86efac;
+  background: #dcfce7;
+}
+
+.scheduler-page .kernel-toggle-button.is-enabled:hover,
+.scheduler-page .kernel-toggle-button.is-enabled:focus {
+  color: #14532d;
+  border-color: #4ade80;
+  background: #bbf7d0;
+}
+
+.scheduler-page .scheduler-owner-select {
+  width: 66px;
+}
+
+.scheduler-page .kernel-toggle-button.is-error {
+  color: #b91c1c;
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.scheduler-page .job-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.scheduler-page .scheduler-table {
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid #e5e7eb;
+}
+
+.scheduler-page .scheduler-native-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.scheduler-page .scheduler-native-table.is-guard-table {
+  width: 466px;
+}
+
+
+.scheduler-page .scheduler-native-table th,
+.scheduler-page .scheduler-native-table td {
+  box-sizing: border-box;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(1),
+.scheduler-page .scheduler-native-table td:nth-child(1) {
+  width: 56px;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(2),
+.scheduler-page .scheduler-native-table td:nth-child(2) {
+  width: 128px;
+}
+
+.scheduler-page .scheduler-native-table.is-job-table th:nth-child(2) {
+  width: 184px;
+}
+
+.scheduler-page .scheduler-native-table.is-job-table th:nth-child(3) {
+  width: 88px;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(3),
+.scheduler-page .scheduler-native-table td:nth-child(3) {
+  width: 210px;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(4),
+.scheduler-page .scheduler-native-table td:nth-child(4) {
+  width: 72px;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(5),
+.scheduler-page .scheduler-native-table td:nth-child(5) {
+  width: 120px;
+}
+
+.scheduler-page .scheduler-native-table.is-job-table th:nth-child(6) {
+  width: 116px;
+}
+
+.scheduler-page .scheduler-native-table th,
+.scheduler-page .scheduler-native-table td {
+  height: 42px;
+  padding: 0 16px;
+  border-bottom: 1px solid #e9eef5;
+  font-size: 13px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(2),
+.scheduler-page .scheduler-native-table td:nth-child(2),
+.scheduler-page .scheduler-native-table th:nth-child(3),
+.scheduler-page .scheduler-native-table td:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scheduler-page .scheduler-native-table th {
+  height: 34px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scheduler-page .scheduler-native-table th:first-child,
+.scheduler-page .scheduler-native-table td:first-child {
+  padding-left: 0;
+}
+
+.scheduler-page .scheduler-native-table th:nth-child(4),
+.scheduler-page .scheduler-native-table td:nth-child(4),
+.scheduler-page .scheduler-native-table.is-job-table th:nth-child(5) {
+  text-align: center;
+}
+
+.scheduler-page .dispatch-level-value {
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.scheduler-page .scheduler-native-table strong {
+  font-weight: 500;
+}
+
+.scheduler-page .scheduler-native-table tbody tr {
+  cursor: default;
+}
+
+.scheduler-page .index-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  color: #64748b;
+  font-size: 12px;
+  border-radius: 8px;
+  background: #e8eef6;
+}
+
+.scheduler-page .enable-dot {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #9ca3af;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+}
+
+.scheduler-page .enable-dot.enabled {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
+}
+
+.scheduler-page .enable-dot:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.scheduler-page .group-enable-dot {
+  width: 24px;
+  height: 24px;
+}
+
+.scheduler-page .scheduler-message {
+  margin-top: 8px;
+  min-width: 0;
+  color: #6b7280;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheduler-page .scheduler-state-section {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.scheduler-page .scheduler-state-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scheduler-page .scheduler-state-row .scheduler-message,
+.scheduler-page .scheduler-state-row .scheduler-blocking,
+.scheduler-page .scheduler-state-row .scheduler-doctor {
+  margin-top: 0;
+}
+
+.scheduler-page .scheduler-blocking {
+  margin-top: 8px;
+  min-width: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  color: #b45309;
+  font-size: 12px;
+  border: 1px solid #f5d08a;
+  background: #fff7ed;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheduler-page .scheduler-blocking-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scheduler-page .scheduler-blocking-action span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scheduler-page .scheduler-doctor {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.scheduler-page .scheduler-doctor span {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #374151;
+}
+
+.scheduler-page .scheduler-doctor.is-blocked span,
+.scheduler-page .scheduler-doctor.is-error span {
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.scheduler-page .scheduler-doctor.is-attention span {
+  color: #92400e;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.scheduler-page .scheduler-doctor.is-ok span {
+  color: #166534;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.scheduler-page .empty-cell {
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.scheduler-page .empty-row {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  color: #9ca3af;
+  font-size: 13px;
+  padding: 0 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.scheduler-page .scheduler-context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 92px;
+  padding: 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+.scheduler-page .scheduler-context-menu button {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #1f2937;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scheduler-page .scheduler-context-menu button:hover {
+  background: #f3f4f6;
+}
+
+.scheduler-page .scheduler-context-menu button:disabled {
+  color: #9ca3af;
+  cursor: not-allowed;
+  background: transparent;
+}
+
+@media (max-width: 900px) {
+  .scheduler-page .scheduler-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Shared columns across Jobs, instances and leaves; detail stays in drawers. */
+.scheduler-page .scheduler-native-table.is-job-table { width: auto; min-width: 0; max-width: 100%; table-layout: auto; }
+.scheduler-page .scheduler-native-table.is-job-table th:nth-child(1), .scheduler-page .scheduler-native-table.is-job-table th:nth-child(2), .scheduler-page .scheduler-native-table.is-job-table th:nth-child(3) { width: auto; padding: 0 16px; }
+.scheduler-page .job-details { font-size: 14px; margin-bottom: 24px; }
+.scheduler-page .job-details dt { margin-top: 16px; color: #94a3b8; }
+.scheduler-page .job-details dd { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scheduler-page .level-menu { padding: 8px 10px; border-top: 1px solid #e9eef5; }
+.scheduler-page .level-menu > span { font-size: 12px; color: #94a3b8; }
+.scheduler-page .level-menu > div { display: flex; gap: 4px; margin-top: 6px; }
+.scheduler-page .scheduler-context-menu .level-menu button { width: 28px; padding: 4px 0; text-align: center; border: 1px solid transparent; border-radius: 4px; }
+.scheduler-page .scheduler-context-menu .level-menu button.is-selected { border-color: currentColor; }
+.scheduler-page .level-menu .is-level-1 { color: #b91c1c; }
+.scheduler-page .level-menu .is-level-2 { color: #c2410c; }
+.scheduler-page .level-menu .is-level-3 { color: #6d28d9; }
+.scheduler-page .level-menu .is-level-4 { color: #0369a1; }
+.scheduler-page .level-menu .is-level-5 { color: #64748b; }

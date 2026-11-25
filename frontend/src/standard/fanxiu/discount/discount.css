@@ -1,0 +1,202 @@
+.discount-page {
+  min-height: 100%;
+  min-width: 0;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(214, 164, 56, 0.16), transparent 24%),
+    linear-gradient(180deg, #fffaf1 0, #f7f9fc 220px, #ffffff 100%);
+}
+
+.discount-page .page-shell {
+  max-width: 1500px;
+}
+
+.discount-page .page-header {
+  margin-bottom: 16px;
+}
+
+.discount-page .page-kicker {
+  margin: 0 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #a26d10;
+  text-transform: uppercase;
+}
+
+.discount-page .page-title {
+  margin: 0;
+  font-size: 32px;
+  color: #3f2a08;
+}
+
+.discount-page .page-subtitle {
+  margin: 10px 0 0;
+  color: #6b5831;
+  line-height: 1.6;
+}
+
+.discount-page :is(.table-card, .source-card) {
+  border-radius: 22px;
+  border: 1px solid #ecdcb8;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.discount-page section + section {
+  margin-top: 18px;
+}
+
+.discount-page .card-title {
+  margin: 0;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e4e7ed;
+  color: #47300d;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.discount-page .card-body {
+  padding: 20px;
+}
+
+.discount-page .table-scroll {
+  overflow-x: auto;
+}
+
+.discount-page .compact-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: #fff;
+  color: #606266;
+  font-size: 13px;
+  line-height: 23px;
+}
+
+.discount-page .compact-table :is(th, td) {
+  border: 1px solid #ebeef5;
+  overflow: hidden;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.discount-page .compact-table :is(th, td):nth-child(2) {
+  text-align: left;
+}
+
+.discount-page .compact-table th {
+  position: relative;
+  padding: 8px 6px;
+  color: #909399;
+  font-weight: 600;
+}
+
+.discount-page .compact-table td {
+  padding: 9px 6px;
+  transition: background-color 0.25s;
+}
+
+.discount-page .compact-table tbody tr:hover td {
+  background-color: #f5f7fa;
+}
+
+.discount-page .column-resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.discount-page .column-resize:focus-visible {
+  outline-offset: -1px;
+}
+
+.discount-page .stack-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
+}
+
+.discount-page .action-cell {
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.discount-page .pair-cell {
+  white-space: nowrap;
+}
+
+.discount-page .pair-cell strong {
+  font-weight: 700;
+}
+
+.discount-page .priority-badge {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #c89124 0, #e7bc5f 100%);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.discount-page .source-card {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.discount-page .source-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.discount-page .source-figure {
+  width: min(450px, 100%);
+  margin: 0;
+}
+
+.discount-page .source-figure figcaption {
+  margin-bottom: 8px;
+  color: #6b5831;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.discount-page .source-image {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border-radius: 14px;
+  border: 1px solid #ead9b2;
+  background: #fffaf1;
+}
+
+@media (max-width: 768px) {
+  .discount-page {
+    padding: 16px;
+  }
+
+  .discount-page .page-title {
+    font-size: 28px;
+  }
+
+  .discount-page .compact-table {
+    font-size: 12px;
+  }
+
+  .discount-page .compact-table :is(th, td) {
+    padding-inline: 4px;
+  }
+
+  .discount-page .priority-badge {
+    width: 26px;
+    height: 26px;
+  }
+}

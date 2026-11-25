@@ -29239,6 +29239,8 @@ async function flush() {
 
 defineExpose({
   flush,
+  canEditConfig,
+  isLoading: workspaceLoading,
   openSheetSettings,
   openDefinedNamesDialog,
   hideEmptyColumns,

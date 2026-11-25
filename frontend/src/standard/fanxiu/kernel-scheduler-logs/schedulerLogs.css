@@ -1,0 +1,53 @@
+.scheduler-log-page {
+  min-height: 100%;
+  background: #f5f7fa;
+  color: #1f2937;
+}
+
+.scheduler-log-header {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+.scheduler-log-header h1 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.scheduler-log-header p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 12px;
+}
+
+.scheduler-log-page button {
+  padding: 4px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.scheduler-log-main {
+  padding: 14px 18px 28px;
+}
+
+.scheduler-log-main > :is([role='alert'], [role='status'], .scheduler-log-empty) {
+  margin: 0 0 8px;
+  color: #475569;
+}
+
+.scheduler-log-page .scheduler-log-list { max-height: calc(100dvh - 118px); }
+
+@media (max-width: 560px) {
+  .scheduler-log-header,
+  .scheduler-log-main { padding-inline: 10px; }
+}

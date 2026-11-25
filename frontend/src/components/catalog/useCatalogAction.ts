@@ -7,9 +7,13 @@ export function useCatalogAction() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const pending = useRef<AbortController | null>(null)
-  useLayoutEffect(() => () => pending.current?.abort(), [])
+  useLayoutEffect(() => () => {
+    const controller = pending.current
+    pending.current = null
+    controller?.abort()
+  }, [])
 
-  async function run(action: (signal: AbortSignal) => Promise<string | void>) {
+  const run = useCallback(async (action: (signal: AbortSignal) => Promise<string | void>) => {
     if (pending.current) return
     const controller = new AbortController()
     pending.current = controller
@@ -22,10 +26,10 @@ export function useCatalogAction() {
     } catch (failure) {
       if (!controller.signal.aborted) setError(errorMessage(failure))
     } finally {
-      pending.current = null
+      if (pending.current === controller) pending.current = null
       if (!controller.signal.aborted) setBusy(false)
     }
-  }
+  }, [])
 
   const dismiss = useCallback(() => { setError(''); setNotice('') }, [])
   return { run, busy, error, notice, dismiss }

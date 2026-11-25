@@ -258,8 +258,8 @@ export interface FanxiuSubtaskTreeResponse {
   current_node_id?: string | null;
 }
 
-export const getFanxiuSubtaskTree = (taskId: string) => api
-  .get<FanxiuSubtaskTreeResponse>(`/fanxiu/kernel-scheduler/tasks/${encodeURIComponent(taskId)}/subtasks`)
+export const getFanxiuSubtaskTree = (taskId: string, signal?: AbortSignal) => api
+  .get<FanxiuSubtaskTreeResponse>(`/fanxiu/kernel-scheduler/tasks/${encodeURIComponent(taskId)}/subtasks`, { signal })
   .then(res => res.data);
 
 export interface FanxiuKernelSchedulerTasksResponse {
@@ -341,6 +341,7 @@ export const getFanxiuKernelSchedulerStatus = (
   options: {
     includeCellLogs?: boolean;
     includeLogs?: boolean;
+    signal?: AbortSignal;
   } = {},
 ) => {
   const params: Record<string, string | boolean> = {};
@@ -348,14 +349,15 @@ export const getFanxiuKernelSchedulerStatus = (
   if (options.includeCellLogs !== undefined) params.include_cell_logs = options.includeCellLogs;
   if (options.includeLogs !== undefined) params.include_logs = options.includeLogs;
   return api
-    .get<FanxiuKernelSchedulerStatus>('/fanxiu/kernel-scheduler/status', { params })
+    .get<FanxiuKernelSchedulerStatus>('/fanxiu/kernel-scheduler/status', { params, signal: options.signal })
     .then(res => res.data);
 };
 
-export const getFanxiuInfoWindowStatus = (entryId = '') => {
+export const getFanxiuInfoWindowStatus = (entryId = '', signal?: AbortSignal) => {
   return api
     .get<FanxiuInfoWindowControlStatus>('/fanxiu/kernel-scheduler/info-window', {
       params: entryId ? { entry_id: entryId } : {},
+      signal,
     })
     .then(res => res.data);
 };
@@ -465,15 +467,15 @@ export const setFanxiuKernelSchedulerGuardGroup = (entryId: string, enabled: boo
     .then(res => res.data);
 };
 
-export const getFanxiuKernelSchedulerLogs = (limit = 80, scope = '', itemId = '') => {
+export const getFanxiuKernelSchedulerLogs = (limit = 80, scope = '', itemId = '', signal?: AbortSignal) => {
   return api
-    .get<FanxiuKernelSchedulerLogResponse>('/fanxiu/kernel-scheduler/logs', { params: { limit, scope, item_id: itemId } })
+    .get<FanxiuKernelSchedulerLogResponse>('/fanxiu/kernel-scheduler/logs', { params: { limit, scope, item_id: itemId }, signal })
     .then(res => res.data);
 };
 
-export const getFanxiuKernelSchedulerCellLogs = (limit = 20, logLimit = 1000) => {
+export const getFanxiuKernelSchedulerCellLogs = (limit = 20, logLimit = 1000, signal?: AbortSignal) => {
   return api
-    .get<FanxiuKernelSchedulerCellLogResponse>('/fanxiu/kernel-scheduler/cell-logs', { params: { limit, log_limit: logLimit } })
+    .get<FanxiuKernelSchedulerCellLogResponse>('/fanxiu/kernel-scheduler/cell-logs', { params: { limit, log_limit: logLimit }, signal })
     .then(res => res.data);
 };
 
@@ -483,9 +485,9 @@ export const getFanxiuDataAnnotationWorldFacts = () => {
     .then(res => res.data);
 };
 
-export const getFanxiuDataAnnotationDoctorWatchLatest = () => {
+export const getFanxiuDataAnnotationDoctorWatchLatest = (signal?: AbortSignal) => {
   return api
-    .get<FanxiuDataAnnotationDoctorWatchLatestResponse>('/fanxiu/kernel-scheduler/doctor-watch/latest')
+    .get<FanxiuDataAnnotationDoctorWatchLatestResponse>('/fanxiu/kernel-scheduler/doctor-watch/latest', { signal })
     .then(res => res.data);
 };
 
@@ -499,33 +501,35 @@ export const clearFanxiuKernelSchedulerLogs = () => {
   return api.delete<FanxiuKernelSchedulerLogResponse>('/fanxiu/kernel-scheduler/logs').then(res => res.data);
 };
 
-export const getFanxiuKernelSchedulerTasks = () => {
-  return api.get<FanxiuKernelSchedulerTasksResponse>('/fanxiu/kernel-scheduler/tasks').then(res => res.data);
+export const getFanxiuKernelSchedulerTasks = (signal?: AbortSignal) => {
+  return api.get<FanxiuKernelSchedulerTasksResponse>('/fanxiu/kernel-scheduler/tasks', { signal }).then(res => res.data);
 };
 
-export const getFanxiuGameStateInspectionStatus = () => {
+export const getFanxiuGameStateInspectionStatus = (signal?: AbortSignal) => {
   return api
-    .get<FanxiuGameStateInspectionStatus>('/fanxiu/kernel-scheduler/state-inspection')
+    .get<FanxiuGameStateInspectionStatus>('/fanxiu/kernel-scheduler/state-inspection', { signal })
     .then(res => res.data);
 };
 
-export const getFanxiuKernelSchedulerPlan = () => {
-  return api.get<FanxiuKernelSchedulerPlanResponse>('/fanxiu/kernel-scheduler/plan').then(res => res.data);
+export const getFanxiuKernelSchedulerPlan = (signal?: AbortSignal) => {
+  return api.get<FanxiuKernelSchedulerPlanResponse>('/fanxiu/kernel-scheduler/plan', { signal }).then(res => res.data);
 };
 
-export const getFanxiuKernelSchedulerTimeSequence = () => {
+export const getFanxiuKernelSchedulerTimeSequence = (signal?: AbortSignal) => {
   return api
-    .get<FanxiuKernelSchedulerTimeSequenceResponse>('/fanxiu/kernel-scheduler/time-sequence')
+    .get<FanxiuKernelSchedulerTimeSequenceResponse>('/fanxiu/kernel-scheduler/time-sequence', { signal })
     .then(res => res.data);
 };
 
 export const saveFanxiuKernelSchedulerTimeSequence = (
   groups: Array<{ key: string; task_ids: string[] }>,
+  signal?: AbortSignal,
 ) => {
   return api
     .put<FanxiuKernelSchedulerTimeSequenceResponse>(
       '/fanxiu/kernel-scheduler/time-sequence',
       { groups },
+      { signal },
     )
     .then(res => res.data);
 };

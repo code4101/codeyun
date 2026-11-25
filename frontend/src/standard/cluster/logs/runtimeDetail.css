@@ -1,0 +1,179 @@
+.runtime-detail {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 16px;
+}
+
+.runtime-detail > header,
+.runtime-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.runtime-detail > header {
+  justify-content: space-between;
+}
+
+.runtime-detail h1,
+.runtime-detail > p {
+  margin: 0;
+}
+
+.runtime-detail button:not(.runtime-log-resize),
+.runtime-process-dialog button,
+.runtime-edit-form :is(input, textarea) {
+  padding: 5px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #1f2937;
+  background: #fff;
+  font: inherit;
+}
+
+.runtime-detail button.runtime-start {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.runtime-detail button.runtime-stop {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.runtime-detail button:disabled,
+.runtime-process-dialog button:disabled {
+  opacity: .55;
+}
+
+.runtime-task-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid #e2e8f0;
+}
+
+.runtime-task-summary > div {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) 1fr;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.runtime-task-summary dt {
+  color: #475569;
+}
+
+.runtime-task-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.runtime-summary-wide {
+  grid-column: 1 / -1;
+}
+
+.runtime-edit-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #f8fafc;
+}
+
+.runtime-edit-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.runtime-edit-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.runtime-log-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 4px;
+  color: #d4d4d4;
+  background: #1e1e1e;
+}
+
+.runtime-log-scroll {
+  flex: 1;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: Consolas, Monaco, monospace;
+}
+
+.runtime-log-line {
+  padding: 2px 12px;
+  border-bottom: 1px solid #333;
+}
+
+.runtime-log-empty {
+  color: #a3a3a3;
+  text-align: center;
+}
+
+.runtime-log-resize {
+  display: grid;
+  flex: 0 0 10px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid #333;
+  background: #252526;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.runtime-log-resize span {
+  width: 36px;
+  height: 2px;
+  border-radius: 999px;
+  background: #a3a3a3;
+}
+
+.runtime-log-resize:is(:hover, :focus-visible) span {
+  background: #9cdcfe;
+}
+
+.runtime-process-dialog {
+  width: min(800px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #1f2937;
+  background: #fff;
+}
+
+.runtime-process-dialog::backdrop {
+  background: rgb(15 23 42 / 36%);
+}
+
+.runtime-process-viewport {
+  max-height: 400px;
+  margin: 12px 0;
+}
+
+.runtime-process-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.runtime-process-dialog :is(th, td) {
+  padding: 5px 7px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .runtime-detail { padding: 10px; }
+  .runtime-task-summary,
+  .runtime-edit-row { grid-template-columns: minmax(0, 1fr); }
+}

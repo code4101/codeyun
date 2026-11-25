@@ -34,6 +34,10 @@ DONGTIAN_SEATING_TASK_ID = "dongtian-seating"
 DONGTIAN_TEAM_COUNT = 3
 DONGTIAN_FRIENDLY_ATTENDANT_TRUCE_SCENE = 984
 DONGTIAN_VERIFIED_SEATING_ACTIONS = frozenset({'occupy_empty', 'stage_friendly_swap'})
+# A full friendly place can require nine UI defender reads plus map travel.
+# Keep the normal Job budget and the container's absolute ceiling; only
+# newly proven seating/defender facts buy time for the next place.
+DONGTIAN_SEATING_PROGRESS_LEASE_SECONDS = 420
 
 
 class DongtianFriendSwapUnavailable(RuntimeError):
@@ -862,6 +866,7 @@ def execute_dongtian_seating_runtime_job(
     defender_identities: dict[str, tuple[Any, Any]] = {}
     unbound_rescanned = False
     vacancy_replans = 0
+    credited_defender_seats: set[str] = set()
     while True:
         # The initial read or the previous placement's full postcondition
         # supplies fresh places and teams; do not repeat that expensive read.
@@ -928,6 +933,13 @@ def execute_dongtian_seating_runtime_job(
                 runner._log("warning", f"洞天_上座：守军身份未确认，丢弃评分并重读：{unbound}")
             defender_scores.update(bound)
             defender_identities.update(identities)
+            new_seats = set(bound) - credited_defender_seats
+            if new_seats:
+                credited_defender_seats.update(new_seats)
+                runner.renew_job_liveness_lease(
+                    DONGTIAN_SEATING_PROGRESS_LEASE_SECONDS,
+                    f"洞天地点 {mine_id} 新核实 {len(new_seats)} 个守军位，累计 {len(credited_defender_seats)} 个",
+                )
             continue
         try:
             if decision.get("status") == "needs_friend_swap_research":
@@ -955,6 +967,10 @@ def execute_dongtian_seating_runtime_job(
             runner._log('warning', f'洞天空席失效，未选择或占领，按当前完整事实重规划：{exc.decision}')
             continue
         placements += 1
+        runner.renew_job_liveness_lease(
+            DONGTIAN_SEATING_PROGRESS_LEASE_SECONDS,
+            f"洞天已核实队伍 {decision['team_id']} 入座",
+        )
 
 
 

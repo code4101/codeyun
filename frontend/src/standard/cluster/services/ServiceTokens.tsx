@@ -23,7 +23,7 @@ function masked({ plaintext_value: _plaintext, ...row }: ServiceAccessToken): Ma
   return row
 }
 
-export function ServiceTokens({ entryId }: { entryId: string }) {
+export function ServiceTokens({ entryId, showTemplates = true }: { entryId: string; showTemplates?: boolean }) {
   const read = useCallback(async (signal: AbortSignal) => {
     const rows = await fetchClusterServiceTokens(entryId, signal)
     return rows.map(masked)
@@ -33,11 +33,11 @@ export function ServiceTokens({ entryId }: { entryId: string }) {
     <h2>Token</h2>
     {tokens.loading && <p role="status">正在读取 Token</p>}
     {tokens.error && <p role="alert">{tokens.error}{' '}<button type="button" onClick={tokens.retry}>重试</button></p>}
-    {tokens.data && <TokenControls entryId={entryId} initial={tokens.data} />}
+    {tokens.data && <TokenControls entryId={entryId} initial={tokens.data} showTemplates={showTemplates} />}
   </section>
 }
 
-function TokenControls({ entryId, initial }: { entryId: string; initial: MaskedToken[] }) {
+function TokenControls({ entryId, initial, showTemplates }: { entryId: string; initial: MaskedToken[]; showTemplates: boolean }) {
   const [tokens, setTokens] = useState(initial)
   const [plaintexts, setPlaintexts] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [busy, setBusy] = useState(false)
@@ -110,7 +110,7 @@ function TokenControls({ entryId, initial }: { entryId: string; initial: MaskedT
     <div className="services-heading services-token-toolbar">
       <span>{tokens.length} 个，{tokens.filter(item => item.enabled).length} 启用</span>
       <div className="services-actions">
-        {tokenKinds.map(({ title, payload }) => <button key={title} type="button" disabled={busy}
+        {(showTemplates ? tokenKinds : tokenKinds.slice(0, 1)).map(({ title, payload }) => <button key={title} type="button" disabled={busy}
           onClick={() => void create(payload)}>{title}</button>)}
       </div>
     </div>

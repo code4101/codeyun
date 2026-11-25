@@ -18,6 +18,8 @@ class SyncFixture:
     def __init__(self, context):
         self.context = context
         self.calls = []
+        self.sheet_reads = []
+        self.release_workbook = asyncio.Event()
 
     async def attach(self, page, allowed=True):
         context = self.context
@@ -33,11 +35,23 @@ class SyncFixture:
         await page.route('**/api/auth/me', lambda route: route.fulfill(json=user))
         await page.route('**/api/auth/me/navigation-preferences', lambda route: route.fulfill(json={}))
         await page.route(re.compile(re.escape(BASE + API) + r'.*'), self.respond)
+        await page.route(re.compile(re.escape(BASE + '/api/note-sheets/') + r'.*'), self.respond_sheet)
 
     async def respond(self, route):
         request = route.request
         path = urlsplit(request.url).path.removeprefix(API)
         self.calls.append((request.method, path))
+        if (request.method, path) == ('POST', 'sheet-workbook/refresh'):
+            await self.release_workbook.wait()
+            return await route.fulfill(json={
+                'workbook': {'id': 201, 'title': '测试同步工作簿', 'updated_at': 1700000000},
+                'sheets': [
+                    {'key': 'local-history', 'title': '成交明细', 'sheet_id': 301, 'row_count': 1, 'updated_at': 1700000000},
+                    {'key': 'operation-history', 'title': '操作明细', 'sheet_id': 302, 'row_count': 1, 'updated_at': 1700000000},
+                    {'key': 'positions', 'title': '只读持仓', 'sheet_id': 303, 'row_count': 1, 'updated_at': 1700000000},
+                ],
+                'refreshed_at': 1700000000,
+            })
         buy = {'id': 'buy', 'direction': '买入', 'trade_date': '2025-08-04', 'trade_time': '09:35',
                'market': 'SZ', 'security_code': '159278', 'security_name': '模拟 ETF',
                'quantity_value': 100, 'price_value': 10, 'fee_value': 1}
@@ -51,17 +65,41 @@ class SyncFixture:
             ('GET', 'positions/latest'): {'items': []},
             ('GET', 'market-quotes/latest'): {'items': []},
             ('POST', 'market-quotes/refresh'): {'items': []},
-            ('POST', 'sheet-workbook/refresh'): {},
+            ('POST', 'sync'): {'status': 'success', 'inserted_count': 2, 'updated_count': 1},
+            ('POST', 'trade-account/open'): {'login_required': True, 'login_duration_preset': True},
+            ('POST', 'trade-detail/import/ocr'): {'created': True, 'record': {'security_code': '159278', 'trade_date': '2025-08-04'}},
         }
         payload = responses.get((request.method, path))
         if payload is None:
             return await route.fulfill(status=400, json={'detail': 'Unexpected fixture request'})
         return await route.fulfill(json=payload)
 
+    async def respond_sheet(self, route):
+        request = route.request
+        path = urlsplit(request.url).path
+        match = re.fullmatch(r'/api/note-sheets/sheets/(301|302|303)', path)
+        if request.method != 'GET' or not match:
+            return await route.fulfill(status=400, json={'detail': 'Unexpected fixture request'})
+        sheet_id = int(match[1])
+        self.sheet_reads.append(sheet_id)
+        capabilities = {f'can_{key}': True for key in ('read', 'use_local_view', 'edit_data', 'edit_config', 'run_sheet_actions', 'manage_access')}
+        if sheet_id == 303:
+            capabilities.update(can_edit_data=False, can_edit_config=False, can_run_sheet_actions=False, can_manage_access=False)
+        return await route.fulfill(json={
+            'id': sheet_id, 'title': '测试工作表', 'engine': 'handsontable', 'scope': 'test',
+            'version': 1, 'created_at': 1700000000, 'updated_at': 1700000000, 'parent_workbook_id': 201,
+            'workbook_items': [{'id': 201, 'title': '测试同步工作簿'}],
+            'owner_type': 'user', 'owner_key': '14', 'sheet_key': str(sheet_id),
+            'access': {'role': 'viewer' if sheet_id == 303 else 'manager', 'capabilities': capabilities},
+            'document_json': {'columns': ['标的'], 'rows': [['测试表格单元格']]},
+        })
 
-async def verify(page):
+
+async def verify(page, fixture):
     errors = []
+    scripts = []
     page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda request: scripts.append(request.url) if request.resource_type == 'script' else None)
     await page.goto(BASE + PAGE, wait_until='commit')
     chart = page.get_by_label('模拟 ETF 批次剖面').locator('canvas').first
     stats = page.locator('.batch-profile-stats')
@@ -89,6 +127,37 @@ async def verify(page):
     await page.get_by_text('SZ.000001 另一个标的', exact=True).click()
     await expect(page.get_by_label('另一个标的 批次剖面').locator('canvas').first).to_be_visible()
     await expect(page.get_by_role('button', name='清空批次详情')).to_have_count(0)
+    assert not any(re.search(r'/(?:startMainApp|mountLegacyApp|mountSyncSheet|NoteSheetWorkspace)[-./]', script) for script in scripts)
+    assert not fixture.sheet_reads
+    fixture.release_workbook.set()
+    await expect(page.get_by_text('测试表格单元格', exact=True).first).to_be_visible(timeout=25000)
+    assert set(fixture.sheet_reads) == {301}
+
+    operation = page.get_by_role('tab', name='操作明细')
+    await operation.click(button='right')
+    await page.get_by_role('menuitem', name='设置表格').click()
+    await expect(operation).to_have_attribute('aria-selected', 'true')
+    await expect(page.get_by_role('dialog', name='设置表格')).to_be_visible(timeout=25000)
+    await page.get_by_role('dialog', name='设置表格').get_by_role('button', name='取消').click()
+    assert set(fixture.sheet_reads) == {301, 302}
+    readonly = page.get_by_role('tab', name='持仓', exact=True)
+    await readonly.click(button='right')
+    await page.get_by_role('menuitem', name='设置表格').click()
+    await expect(readonly).to_have_attribute('aria-selected', 'true')
+    await expect(page.get_by_text('只读权限不能执行此操作')).to_be_visible(timeout=25000)
+    await expect(page.get_by_role('dialog', name='设置表格')).to_have_count(0)
+    await page.get_by_role('button', name='登录页', exact=True).click()
+    await expect(page.get_by_text('在线时间已选 3 小时', exact=False)).to_be_visible()
+    await page.get_by_role('button', name='同步到本地库').click()
+    await expect(page.get_by_text('同步完成：新增 2 条，更新 1 条')).to_be_visible()
+    await page.get_by_role('button', name='粘贴截图导入').click()
+    await page.evaluate("""() => {
+        const data = new DataTransfer();
+        data.items.add(new File(['fixture'], 'trade.png', {type: 'image/png'}));
+        window.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, cancelable: true}));
+    }""")
+    await expect(page.get_by_text('已新增 159278 2025-08-04，可继续粘贴')).to_be_visible()
+    await expect(page.get_by_role('tab', name='成交明细')).to_have_attribute('aria-selected', 'true')
     assert not errors, errors
 
 
@@ -103,7 +172,7 @@ async def main():
             context = await response.json()
             fixture = SyncFixture(context)
             await fixture.attach(page)
-            await verify(page)
+            await verify(page, fixture)
             await page.close()
 
             denied = await browser.new_page()
@@ -112,9 +181,10 @@ async def main():
             await denied.goto(BASE + PAGE, wait_until='commit')
             await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=25000)
             assert not restricted.calls
+            assert not restricted.sheet_reads
         finally:
             await browser.close()
-    print('Sync chart totals, click and clear, stock switching and access passed')
+    print('Sync chart, lazy sheet editor, tab actions, sync and access passed')
 
 
 if __name__ == '__main__':

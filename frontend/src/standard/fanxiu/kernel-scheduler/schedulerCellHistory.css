@@ -1,0 +1,13 @@
+.scheduler-cell-history { min-width: 0; }
+.cell-history-toolbar { display: flex; min-height: 34px; align-items: center; gap: 12px; margin-bottom: 8px; }
+.cell-history-toolbar h3 { margin: 0; font-size: 15px; }
+.cell-history-pager { display: flex; align-items: center; gap: 6px; color: #64748b; font-size: 12px; }
+.scheduler-cell-history button { padding: 2px 7px; border: 1px solid #d1d5db; border-radius: 4px; color: #334155; background: #fff; font: inherit; }
+.scheduler-cell-history button:disabled { opacity: .5; }
+.cell-history-code { margin-bottom: 8px; border: 1px solid #e2e8f0; background: #fbfdff; }
+.cell-history-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; }
+.cell-history-meta span { color: #64748b; }
+.cell-history-source { max-height: 132px; }
+.cell-history-source pre { margin: 0; padding: 8px 10px; color: #334155; font: 12px/1.45 Consolas, 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cell-history-list { max-height: 460px; }
+.cell-history-feedback { margin: 0; padding: 8px 0; color: #475569; font-size: 13px; }

@@ -1,0 +1,21 @@
+.plate-body-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: var(--plate-editor-min-height, 320px);
+  min-width: 0;
+  height: 100%;
+  position: relative;
+  background: var(--reader-content, var(--el-bg-color, #fff));
+}
+
+.plate-body-editor > iframe {
+  border: 0;
+  width: 100%;
+  flex: 1;
+  min-height: var(--plate-editor-min-height, 320px);
+  background: transparent;
+}
+
+.plate-body-editor > iframe.blocked { visibility: hidden; }
+.plate-body-editor > .plate-error { padding: 16px; color: #b33; }

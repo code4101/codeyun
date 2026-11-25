@@ -1,0 +1,120 @@
+/* Rows shared by the current scheduler table and the React scheduler view. */
+
+.scheduler-job-body .aggregate-toggle { border: 0; background: transparent; cursor: pointer; color: #2563eb; padding: 2px 7px 2px 0; font-size: 15px; }
+.scheduler-job-body .aggregate-summary { margin-left: 8px; font-size: 12px; color: #94a3b8; white-space: nowrap; }
+.scheduler-job-body td {
+  box-sizing: border-box;
+  height: 42px;
+  padding: 0 16px;
+  border-bottom: 1px solid #e9eef5;
+  font-size: 13px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.scheduler-job-body td:nth-child(2),
+.scheduler-job-body td:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scheduler-job-body .next-trigger-time {
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+.scheduler-job-body tr {
+  cursor: default;
+}
+.scheduler-job-body tr.is-level-1 {
+  --dispatch-level-color: #b91c1c;
+}
+.scheduler-job-body tr.is-level-2 {
+  --dispatch-level-color: #c2410c;
+}
+.scheduler-job-body tr.is-level-3 {
+  --dispatch-level-color: #6d28d9;
+}
+.scheduler-job-body tr.is-level-4 {
+  --dispatch-level-color: #0369a1;
+}
+.scheduler-job-body tr.is-level-5 {
+  --dispatch-level-color: #64748b;
+}
+.scheduler-job-body tr:is(.is-level-1, .is-level-2, .is-level-3, .is-level-4, .is-level-5) td,
+.scheduler-job-body tr:is(.is-level-1, .is-level-2, .is-level-3, .is-level-4, .is-level-5) .next-trigger-time {
+  color: var(--dispatch-level-color);
+}
+.scheduler-job-body .empty-cell {
+  color: #9ca3af;
+  font-size: 13px;
+}
+.scheduler-job-body .job-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scheduler-job-body .aggregate-toggle,
+.scheduler-job-body .aggregate-spacer { flex: 0 0 16px; width: 16px; padding: 0; color: #64748b; font-size: 18px; }
+.scheduler-job-body .job-name,
+.scheduler-job-body .job-status { border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+.scheduler-job-body .job-name { font-weight: 600; }
+.scheduler-job-body .job-name:hover { color: #2563eb; }
+.scheduler-job-body .job-status { color: #94a3b8; }
+.scheduler-job-body .job-status:hover { text-decoration: underline; }
+.scheduler-job-body .job-status.status-running,
+.scheduler-job-body .job-status.status-due { color: #2563eb; }
+.scheduler-job-body .job-status.status-completed,
+.scheduler-job-body .job-status.status-last_success { color: #15803d; }
+.scheduler-job-body .job-status.status-error,
+.scheduler-job-body .job-status.status-blocked { color: #b91c1c; }
+.scheduler-job-body .job-status.status-retry_wait,
+.scheduler-job-body .job-status.status-pending_validation { color: #b45309; }
+.scheduler-job-body .daily-count { color: #94a3b8; font-size: 12px; margin-left: 8px; }
+.scheduler-job-body .daily-task-row td:first-child { padding-left: 44px; }
+.scheduler-job-body .daily-task-row .job-name { font-weight: 400; }
+
+.scheduler-job-body .subtask-row td { height: 40px; padding: 0 16px; border-bottom: 1px solid #f1f3f6; font-size: 13px; box-sizing: border-box; }
+.scheduler-job-body .subtask-row .subtask-name-cell { padding-left: calc(44px + var(--tree-depth) * 26px); position: relative; }
+.scheduler-job-body .tree-name { display: flex; align-items: center; gap: 8px; position: relative; min-width: 0; }
+.scheduler-job-body .tree-name::before { content: ''; position: absolute; left: -14px; width: 10px; border-top: 1px solid #dfe5ed; }
+.scheduler-job-body .subtask-name-cell::before { content: ''; position: absolute; left: calc(30px + var(--tree-depth) * 26px); top: 0; bottom: 0; border-left: 1px solid #dfe5ed; }
+.scheduler-job-body .tree-toggle, .scheduler-job-body .node-name, .scheduler-job-body .node-status, .scheduler-job-body .tree-feedback button { border: 0; background: transparent; cursor: pointer; font: inherit; padding: 0; }
+.scheduler-job-body .tree-toggle, .scheduler-job-body .tree-spacer { flex: 0 0 16px; width: 16px; color: #64748b; font-size: 18px; text-align: center; }
+.scheduler-job-body .node-name { color: #334155; white-space: nowrap; text-align: left; }
+.scheduler-job-body .node-name:hover { color: #2563eb; }
+.scheduler-job-body .is-group .node-name { font-weight: 600; }
+.scheduler-job-body .node-count { color: #94a3b8; font-size: 12px; white-space: nowrap; }
+.scheduler-job-body .instance-note { color: #94a3b8; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scheduler-job-body .node-status { display: inline-flex; align-items: center; gap: 7px; color: #94a3b8; white-space: nowrap; }
+.scheduler-job-body .node-status:hover { text-decoration: underline; }
+.scheduler-job-body .status-running, .scheduler-job-body .status-due { color: #2563eb; }
+.scheduler-job-body .status-error, .scheduler-job-body .status-blocked { color: #b91c1c; }
+.scheduler-job-body .status-retry_wait, .scheduler-job-body .status-pending_validation { color: #b45309; }
+.scheduler-job-body .complete-mark { color: #15803d; }
+.scheduler-job-body .live-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.scheduler-job-body .is-running-leaf { background: #f4f8ff; }
+.scheduler-job-body .is-running-leaf .subtask-name-cell { box-shadow: inset 2px 0 #2563eb; }
+.scheduler-job-body .subtask-time { color: #64748b; font-variant-numeric: tabular-nums; }
+.scheduler-job-body .tree-feedback td { padding: 10px 44px; color: #94a3b8; font-size: 12px; }
+.scheduler-job-body .tree-feedback button { margin-left: 12px; color: #2563eb; }
+.scheduler-job-body .tree-error { color: #b91c1c; }
+.scheduler-subtask-details .node-details { font-size: 14px; margin-bottom: 24px; }
+.scheduler-subtask-details .node-details dt { color: #64748b; margin-top: 16px; }
+.scheduler-subtask-details .node-details dd { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.scheduler-subtask-details {
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 16px;
+  border: 0;
+  color: #334155;
+  background: #fff;
+}
+
+.scheduler-subtask-details[open] { display: flex; flex-direction: column; gap: 10px; }
+.scheduler-subtask-details::backdrop { background: rgb(15 23 42 / 38%); }
+.scheduler-subtask-details header,
+.scheduler-subtask-details footer { display: flex; align-items: center; gap: 8px; }
+.scheduler-subtask-details header { justify-content: space-between; }
+.scheduler-subtask-details h2 { margin: 0; font-size: 17px; }
+.scheduler-subtask-details button { padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
+.scheduler-subtask-detail-body { flex: 1; }

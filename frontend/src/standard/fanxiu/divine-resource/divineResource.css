@@ -1,0 +1,130 @@
+.divine-resource-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  min-height: 100%;
+  min-width: 0;
+  padding: 20px;
+  background: #f5f7fa;
+}
+
+.divine-resource-page h1 {
+  margin: 0;
+  color: #111827;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.divine-resource-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+}
+
+.divine-resource-card h2 {
+  margin: 0;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e4e7ed;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.divine-resource-card-body {
+  padding: 20px;
+}
+
+.divine-resource-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.divine-resource-summary > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.divine-resource-summary dt {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.divine-resource-summary dd {
+  margin: 0;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.divine-resource-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.divine-resource-table {
+  width: max-content;
+  border-collapse: collapse;
+  color: #606266;
+  font-size: 13px;
+}
+
+.divine-resource-table :is(th, td) {
+  padding: 8px;
+  border: 1px solid #ebeef5;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.divine-resource-table thead th {
+  color: #606266;
+  font-weight: 600;
+}
+
+.divine-resource-table tbody th {
+  font-weight: 400;
+}
+
+.divine-resource-table tbody tr:hover {
+  background: #f5f7fa;
+}
+
+.divine-resource-table .divine-resource-index {
+  box-sizing: border-box;
+  min-width: 72px;
+  text-align: center;
+}
+
+.divine-resource-table .divine-resource-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.divine-resource-multiplier {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(47, 109, 246, 0.08);
+}
+
+@media (max-width: 900px) {
+  .divine-resource-page {
+    padding: 16px;
+  }
+
+  .divine-resource-summary {
+    flex-direction: column;
+  }
+}

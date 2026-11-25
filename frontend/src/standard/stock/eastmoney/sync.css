@@ -1,0 +1,359 @@
+/* Layout for the React sync route and its workbook tabs. */
+
+.eastmoney-page {
+  display: flex;
+  height: 100%;
+  min-height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 20px;
+  color: #1f2937;
+}
+
+.eastmoney-page .page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 10px;
+}
+
+.eastmoney-page .title-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.eastmoney-page .title-line h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.eastmoney-page .help-icon {
+  color: #64748b;
+  cursor: help;
+}
+
+.eastmoney-page .toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 14px;
+}
+
+.eastmoney-page .action-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eastmoney-page .action-group-label {
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.eastmoney-page .page-alert {
+  flex: 0 0 auto;
+}
+
+.eastmoney-page .summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: flex-start;
+  border-bottom: 1px solid #eef2f7;
+  padding-bottom: 10px;
+}
+
+.eastmoney-page .summary-item {
+  display: grid;
+  grid-template-columns: auto;
+  gap: 2px;
+  min-width: 92px;
+}
+
+.eastmoney-page .summary-item span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.eastmoney-page .summary-item strong {
+  color: #111827;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.eastmoney-page .summary-item strong.negative {
+  color: #15803d;
+}
+
+.eastmoney-page .summary-item.muted strong {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.eastmoney-page .batch-profile-section {
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid #eef2f7;
+  padding-bottom: 12px;
+}
+
+.eastmoney-page .batch-profile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.eastmoney-page .batch-profile-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.eastmoney-page .batch-profile-title strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.eastmoney-page .batch-profile-title span {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eastmoney-page .batch-profile-title .batch-quote-status {
+  flex: 0 0 auto;
+  color: #2563eb;
+}
+
+.eastmoney-page .batch-profile-legend {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.eastmoney-page .batch-profile-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.eastmoney-page .batch-profile-legend span::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  content: '';
+}
+
+.eastmoney-page .batch-profile-legend .is-held::before {
+  background: rgba(37, 99, 235, 0.42);
+}
+
+.eastmoney-page .batch-profile-legend .is-sold::before {
+  background: rgba(148, 163, 184, 0.38);
+}
+
+.eastmoney-page .batch-profile-legend .is-profit::before {
+  background: rgba(239, 68, 68, 0.5);
+}
+
+.eastmoney-page .batch-profile-legend .is-loss::before {
+  background: rgba(34, 197, 94, 0.5);
+}
+
+.eastmoney-page .batch-profile-legend .is-fee::before {
+  background: rgba(234, 179, 8, 0.66);
+}
+
+.eastmoney-page .batch-security-select {
+  max-width: 100%;
+  width: 100%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eastmoney-page .data-tabs {
+  min-width: 0;
+}
+
+.eastmoney-page .sync-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid #dde5ef;
+}
+
+.eastmoney-page .sync-sheet-tabs button {
+  flex: none;
+  white-space: nowrap;
+  border-color: transparent;
+  border-radius: 4px 4px 0 0;
+}
+
+.eastmoney-page .sync-sheet-tabs button[aria-selected='true'] {
+  color: #1749a9;
+  border-bottom-color: #2563eb;
+  background: #eff6ff;
+}
+
+.eastmoney-page :where(.page-toolbar, .batch-security-picker, .sync-sheet-tabs, .page-alert) button,
+.eastmoney-page .batch-security-options input {
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid #d5dfed;
+  border-radius: 4px;
+  color: #1f2937;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+
+.eastmoney-page :where(.page-toolbar, .batch-security-picker) button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.eastmoney-page button.sync-primary,
+.eastmoney-page :where(.page-toolbar, .batch-security-picker) button[aria-pressed='true'] {
+  border-color: #2563eb;
+  color: #fff;
+  background: #2563eb;
+}
+
+.eastmoney-page .sync-account-label {
+  padding: 2px 6px;
+  border: 1px solid #d5dfed;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.eastmoney-page .sync-empty {
+  padding: 12px;
+  color: #64748b;
+  text-align: center;
+}
+
+.eastmoney-page .page-alert,
+.eastmoney-page .sync-notice {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 4px;
+}
+
+.eastmoney-page .page-alert {
+  color: #9b1c1c;
+  background: #fef2f2;
+}
+
+.eastmoney-page .sync-notice {
+  color: #1749a9;
+  background: #eff6ff;
+}
+
+.eastmoney-page .batch-security-picker {
+  position: relative;
+  width: min(100%, 240px);
+}
+
+.eastmoney-page .batch-security-options {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 3;
+  padding: 4px;
+  border: 1px solid #d5dfed;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+}
+
+.eastmoney-page .batch-security-options input {
+  width: 100%;
+}
+
+.eastmoney-page .batch-security-list {
+  display: grid;
+  max-height: 200px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+
+.eastmoney-page .batch-security-list button {
+  text-align: left;
+}
+
+.eastmoney-sheet-menu {
+  position: fixed;
+  z-index: 2500;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 1px solid #d8e4f7;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+
+.eastmoney-sheet-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #1f2937;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.eastmoney-sheet-menu button:hover,
+.eastmoney-sheet-menu button:focus-visible {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+@media (max-width: 760px) {
+  .eastmoney-page {
+    padding: 10px;
+  }
+
+  .eastmoney-page .page-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .eastmoney-page .toolbar-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .eastmoney-page .action-group {
+    flex-wrap: wrap;
+  }
+
+}

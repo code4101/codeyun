@@ -1,16 +1,21 @@
 import { readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 type RecordData = Record<string, unknown>
-type Query =
-  | { kind: 'audio_meta' | 'theater' }
+export type AudioCatalogQuery =
+  | { kind: 'audio_meta' }
   | { kind: 'audio_entry'; path_id: number }
   | { kind: 'audio_list'; needle: string; category: string; sort_by: 'path_id' | 'name' | 'duration';
       sort_order: 'asc' | 'desc'; page: number; page_size: number }
+type Query = AudioCatalogQuery | { kind: 'theater' }
 
 const protocol = 1
-const categories = ['music_or_ambience', 'voice_or_effect', 'short_clip']
+export const audioCategories = ['music_or_ambience', 'voice_or_effect', 'short_clip'] as const
 const audioUrl = '/api/volcano-princess/media/audio/'
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const newerCaseMappings = new Set([0x1c89, 0xa7cb, 0xa7cc, 0xa7ce, 0xa7d2, 0xa7d4, 0xa7da, 0xa7dc])
 
 function isRecord(value: unknown): value is RecordData {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -49,12 +54,18 @@ function folded(value: string) {
   let result = ''
   for (const character of value) {
     const code = character.codePointAt(0)!
-    if (code === 0x0131) result += character
+    // Keep the case mappings added after the Python host's Unicode 15.1 unchanged.
+    if (code === 0x0131 || newerCaseMappings.has(code) || (code >= 0x10d50 && code <= 0x10d65)
+      || (code >= 0x16ea0 && code <= 0x16eb8)) result += character
     else if (code === 0x1e9e) result += 'ss'
     else if ((code >= 0x13a0 && code <= 0x13ff) || (code >= 0xab70 && code <= 0xabbf)) result += character.toUpperCase()
     else result += character.toUpperCase().toLowerCase()
   }
   return result
+}
+
+export function normalizeAudioNeedle(value: string) {
+  return folded(value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, ''))
 }
 
 function compareText(left: string, right: string) {
@@ -79,27 +90,38 @@ function serializeAudio(row: RecordData) {
 function audioProjection(catalog: RecordData) {
   if (!Array.isArray(catalog.entries)) throw new Error('Missing audio entries')
   const entries = catalog.entries.filter(isRecord).map(row => ({
-    entry: serializeAudio(row), key: folded(text(row.name)), idText: String(row.path_id || ''), category: row.category,
+    entry: serializeAudio(row), key: folded(text(row.name)),
+    idText: row.path_id === true ? 'True' : String(row.path_id || ''), category: row.category,
   }))
+  const byPathId = new Map<number, typeof entries[number]['entry']>()
+  for (const { entry } of entries) {
+    if (!byPathId.has(entry.path_id)) byPathId.set(entry.path_id, entry)
+  }
+  const sortedEntries = new Map<string, typeof entries>()
   const { game_root: _gameRoot, asset_path: _assetPath, ...source } = metadata(catalog.source)
   return {
-    entries,
+    entries, byPathId, sortedEntries,
     metadata: { app_id: catalog.app_id ?? null, app_name: catalog.app_name ?? null, generated_at: catalog.generated_at ?? null,
-      source, summary: metadata(catalog.summary), categories },
+      source, summary: metadata(catalog.summary), categories: audioCategories },
     source: { build_id: source.build_id ?? null, engine: source.engine ?? null },
   }
 }
 
-function listAudio(audio: ReturnType<typeof audioProjection>, query: Extract<Query, { kind: 'audio_list' }>) {
+function listAudio(audio: ReturnType<typeof audioProjection>, query: Extract<AudioCatalogQuery, { kind: 'audio_list' }>) {
   const { needle, category, sort_by, sort_order, page, page_size } = query
-  const rows = audio.entries.filter(row => (!category || row.category === category) &&
-    (!needle || row.key.includes(needle) || row.idText.includes(needle)))
-  const direction = sort_order === 'desc' ? -1 : 1
-  rows.sort((a, b) => {
-    const primary = sort_by === 'name' ? compareText(a.key, b.key) :
-      sort_by === 'duration' ? a.entry.duration_seconds - b.entry.duration_seconds : 0
-    return (primary || a.entry.path_id - b.entry.path_id) * direction
-  })
+  const sort = `${sort_by}:${sort_order}`
+  let order = audio.sortedEntries.get(sort)
+  if (!order) {
+    const direction = sort_order === 'desc' ? -1 : 1
+    order = [...audio.entries].sort((a, b) => {
+      const primary = sort_by === 'name' ? compareText(a.key, b.key) :
+        sort_by === 'duration' ? a.entry.duration_seconds - b.entry.duration_seconds : 0
+      return (primary || a.entry.path_id - b.entry.path_id) * direction
+    })
+    audio.sortedEntries.set(sort, order)
+  }
+  const rows = needle || category ? order.filter(row => (!category || row.category === category) &&
+    (!needle || row.key.includes(needle) || row.idText.includes(needle))) : order
   const start = (page - 1) * page_size
   return { items: rows.slice(start, start + page_size).map(row => row.entry), page, page_size, total: rows.length,
     total_pages: Math.max(1, Math.ceil(rows.length / page_size)), source: audio.source }
@@ -116,7 +138,7 @@ function theaterProjection(catalog: RecordData) {
 }
 
 // Media extraction updates the catalog on disk. Cache by the file revision, independently of worker source reloads.
-function catalogReader<T>(path: string, project: (raw: RecordData) => T, stripBom = false) {
+function catalogReader<T>(path: string, project: (raw: RecordData) => T, parse: (text: string) => unknown = JSON.parse) {
   let cache: { revision: string; value: T } | undefined
   function revision() {
     const stat = statSync(path, { bigint: true })
@@ -126,12 +148,42 @@ function catalogReader<T>(path: string, project: (raw: RecordData) => T, stripBo
   return () => {
     const before = revision()
     if (cache?.revision === before) return cache.value
-    const content = readFileSync(path, 'utf8')
-    const raw: unknown = JSON.parse(stripBom ? content.replace(/^\uFEFF/, '') : content)
+    const raw = parse(utf8.decode(readFileSync(path)))
     if (!isRecord(raw) || raw.schema_version !== 1 || revision() !== before) throw new Error('Invalid or changed catalog')
     const value = project(raw)
     cache = { revision: before, value }
     return value
+  }
+}
+
+/** Read the public theater catalog, refreshing the projection when the source data changes. */
+export function createTheaterCatalogReader(path: string): () => unknown {
+  return catalogReader(path, theaterProjection, content => JSON.parse(content.replace(/^\uFEFF/, '')))
+}
+
+function parseAudioCatalog(content: string): unknown {
+  return JSON.parse(content, (key: string, value: unknown, context?: { source?: string }) => {
+    if (typeof value === 'number' && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
+      throw new Error('Catalog number requires Python precision')
+    }
+    if (key === 'path_id' && typeof value === 'number' && !/^-?\d+$/.test(context?.source ?? '')) {
+      // Python preserves the decimal representation of float path IDs during text search.
+      throw new Error('Catalog path ID requires Python number formatting')
+    }
+    if (!key.isWellFormed() || (typeof value === 'string' && !value.isWellFormed())) throw new Error('Invalid catalog text')
+    return value
+  })
+}
+
+/** Project audio reads from one catalog revision for both HTTP entry points. */
+export function createAudioCatalogReader(path: string) {
+  const read = catalogReader(path, audioProjection, parseAudioCatalog)
+  return (query: AudioCatalogQuery) => {
+    const audio = read()
+    if (query.kind === 'audio_meta') return { status: 200, body: audio.metadata }
+    if (query.kind === 'audio_list') return { status: 200, body: listAudio(audio, query) }
+    const entry = audio.byPathId.get(query.path_id)
+    return entry ? { status: 200, body: entry } : { status: 404, body: { detail: '音频不存在' } }
   }
 }
 
@@ -141,7 +193,7 @@ function isQuery(value: unknown): value is Query {
     case 'audio_meta': case 'theater': return true
     case 'audio_entry': return Number.isSafeInteger(value.path_id)
     case 'audio_list': return typeof value.needle === 'string'
-      && typeof value.category === 'string' && (!value.category || categories.includes(value.category))
+      && typeof value.category === 'string' && (!value.category || audioCategories.some(category => category === value.category))
       && ['path_id', 'name', 'duration'].some(sort => sort === value.sort_by)
       && (value.sort_order === 'asc' || value.sort_order === 'desc')
       && typeof value.page === 'number' && Number.isSafeInteger(value.page) && value.page >= 1
@@ -178,39 +230,37 @@ function send(response: ServerResponse, status: number, data: object) {
   response.end(JSON.stringify(data))
 }
 
-const [portText, owner, audioPath, theaterPath] = process.argv.slice(2)
-const port = Number(portText)
-if (!Number.isInteger(port) || port < 0 || port > 65535 || owner !== '--owned' || !audioPath || !theaterPath) {
-  throw new Error('Start through the CodeYun catalog service launcher')
+function startWorker() {
+  const [portText, owner, audioPath, theaterPath] = process.argv.slice(2)
+  const port = Number(portText)
+  if (!Number.isInteger(port) || port < 0 || port > 65535 || owner !== '--owned' || !audioPath || !theaterPath) {
+    throw new Error('Start through the CodeYun catalog service launcher')
+  }
+
+  const projectAudio = createAudioCatalogReader(audioPath)
+  const readTheater = createTheaterCatalogReader(theaterPath)
+  const server = createServer({ requestTimeout: 2_000 }, async (request, response) => {
+    try {
+      if (request.method === 'GET' && request.url === '/health') return send(response, 200, { service: 'volcano-catalog', protocol })
+      if (request.method === 'GET' && request.url === '/probe') return send(response, 200, probe())
+      if (request.method !== 'POST' || request.url !== '/catalog') return send(response, 404, { detail: 'Unknown endpoint' })
+      const query = await readJson(request).catch(() => null)
+      if (!isQuery(query)) return send(response, 400, { detail: 'Invalid catalog query' })
+      if (query.kind === 'theater') return send(response, 200, { protocol, status: 200, body: readTheater() })
+      return send(response, 200, { protocol, ...projectAudio(query) })
+    } catch {
+      if (!response.destroyed && !response.headersSent) send(response, 503, { detail: 'Catalog unavailable' })
+    }
+  })
+
+  server.listen(port, '127.0.0.1', () => {
+    const address = server.address()
+    if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
+  })
+  process.stdin.once('end', () => server.close())
+  process.stdin.resume()
+  process.on('SIGINT', () => server.close())
+  process.on('SIGTERM', () => server.close())
 }
 
-const readAudio = catalogReader(audioPath, audioProjection)
-const readTheater = catalogReader(theaterPath, theaterProjection, true)
-const server = createServer({ requestTimeout: 2_000 }, async (request, response) => {
-  try {
-    if (request.method === 'GET' && request.url === '/health') return send(response, 200, { service: 'volcano-catalog', protocol })
-    if (request.method === 'GET' && request.url === '/probe') return send(response, 200, probe())
-    if (request.method !== 'POST' || request.url !== '/catalog') return send(response, 404, { detail: 'Unknown endpoint' })
-    const query = await readJson(request).catch(() => null)
-    if (!isQuery(query)) return send(response, 400, { detail: 'Invalid catalog query' })
-    if (query.kind === 'theater') return send(response, 200, { protocol, status: 200, body: readTheater() })
-    const audio = readAudio()
-    if (query.kind === 'audio_meta') return send(response, 200, { protocol, status: 200, body: audio.metadata })
-    if (query.kind === 'audio_list') return send(response, 200, { protocol, status: 200, body: listAudio(audio, query) })
-    if (query.kind === 'audio_entry') {
-      const entry = audio.entries.find(row => row.entry.path_id === query.path_id)?.entry
-      return send(response, 200, entry ? { protocol, status: 200, body: entry } : { protocol, status: 404, body: { detail: '音频不存在' } })
-    }
-  } catch {
-    if (!response.destroyed && !response.headersSent) send(response, 503, { detail: 'Catalog unavailable' })
-  }
-})
-
-server.listen(port, '127.0.0.1', () => {
-  const address = server.address()
-  if (address && typeof address === 'object') console.log(JSON.stringify({ port: address.port }))
-})
-process.stdin.once('end', () => server.close())
-process.stdin.resume()
-process.on('SIGINT', () => server.close())
-process.on('SIGTERM', () => server.close())
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) startWorker()

@@ -58,7 +58,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuKernelScheduler',
     canonicalPath: '/fanxiu/kernel-scheduler',
-    component: () => import('./fanxiu/kernel-scheduler/page.vue'),
+    react: () => import('./fanxiu/kernel-scheduler/route'),
     permissionKey: 'fanxiu.kernel-scheduler',
     menuPath: '/fanxiu/kernel-scheduler',
     requiresAuth: true,
@@ -66,7 +66,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuKernelSchedulerLogs',
     canonicalPath: '/fanxiu/kernel-scheduler/logs',
-    component: () => import('./fanxiu/kernel-scheduler-logs/page.vue'),
+    react: () => import('./fanxiu/kernel-scheduler-logs/route'),
     permissionKey: 'fanxiu.kernel-scheduler',
     menuPath: null,
     requiresAuth: true,
@@ -75,12 +75,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'FanxiuActivityList',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/activity-list',
-    component: () => import('./fanxiu/activity-list/page.vue'),
+    react: () => import('./fanxiu/activity-list/route'),
   },
   {
     routeName: 'FanxiuKunlunSecret',
     canonicalPath: '/fanxiu/activity-list/kunlun-secret',
-    component: () => import('./fanxiu/kunlun-secret/page.vue'),
+    react: () => import('./fanxiu/kunlun-secret/route'),
   },
   {
     routeName: 'FanxiuSchedule',
@@ -90,7 +90,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuDivineResource',
     canonicalPath: '/fanxiu/activity-list/divine-resource',
-    component: () => import('./fanxiu/divine-resource/page.vue'),
+    react: () => import('./fanxiu/divine-resource/route'),
   },
   {
     routeName: 'FanxiuQijiZhumo',
@@ -140,7 +140,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuXianqiaoMechanics',
     canonicalPath: '/fanxiu/xianqiao',
-    component: () => import('./fanxiu/xianqiao/page.vue'),
+    react: () => import('./fanxiu/xianqiao/route'),
   },
   {
     routeName: 'DrawCalculator',
@@ -155,7 +155,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'FanxiuDiscountGuide',
     canonicalPath: '/fanxiu/discount',
-    component: () => import('./fanxiu/discount/page.vue'),
+    react: () => import('./fanxiu/discount/route'),
   },
   {
     routeName: 'FanxiuRecharge',
@@ -317,7 +317,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'EastmoneySync',
     canonicalPath: '/notes/eastmoney/sync',
-    component: () => import('./stock/eastmoney/page.vue'),
+    react: () => import('./stock/eastmoney/route'),
     permissionKey: 'notes.eastmoney',
     requiresAuth: true,
     menuPath: null,
@@ -479,7 +479,7 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'TaskLogs',
     canonicalPath: '/cluster/logs/:id',
-    component: () => import('./cluster/logs/page.vue'),
+    react: () => import('./cluster/logs/route'),
     requiresAuth: true,
     permissionKey: 'cluster.tasks',
     menuPath: '/cluster/runtime',

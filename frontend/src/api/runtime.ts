@@ -100,6 +100,7 @@ export interface RuntimeJobCatalogResponse {
 export interface RuntimeItemLogsResponse {
   source: RuntimeSource;
   key: string;
+  active?: boolean;
   kind?: RuntimeKind | string;
   title: string;
   description?: string | null;
@@ -164,16 +165,16 @@ export const addRuntimeJob = async (entryId: string, jobKey: string) => {
   return response.data;
 };
 
-export const triggerRuntimeItem = async (entryId: string, source: RuntimeSource, itemKey: string) => {
+export const triggerRuntimeItem = async (entryId: string, source: RuntimeSource, itemKey: string, signal?: AbortSignal) => {
   const response = await api.post(
-    getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/trigger`)
+    getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/trigger`), undefined, { signal },
   );
   return response.data;
 };
 
-export const stopRuntimeItem = async (entryId: string, source: RuntimeSource, itemKey: string) => {
+export const stopRuntimeItem = async (entryId: string, source: RuntimeSource, itemKey: string, signal?: AbortSignal) => {
   const response = await api.post(
-    getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/stop`)
+    getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/stop`), undefined, { signal },
   );
   return response.data;
 };
@@ -210,11 +211,12 @@ export const fetchRuntimeItemLogs = async (
   entryId: string,
   source: RuntimeSource,
   itemKey: string,
-  lines = 500
+  lines = 500,
+  signal?: AbortSignal,
 ): Promise<RuntimeItemLogsResponse> => {
   const response = await api.get(
     getDeviceEntryPath(entryId, `/runtime/items/${encodeURIComponent(source)}/${encodeURIComponent(itemKey)}/logs`),
-    { params: { n: lines } }
+    { params: { n: lines }, signal }
   );
   return response.data;
 };
