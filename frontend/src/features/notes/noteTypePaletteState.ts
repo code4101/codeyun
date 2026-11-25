@@ -1,7 +1,26 @@
-import { ref } from 'vue'
+interface PaletteState {
+  items: Readonly<Record<string, unknown>>
+  loaded: boolean
+  generation: number
+}
 
-export const noteTypePaletteItemsState = ref<Record<string, unknown>>({})
-export const noteTypePaletteLoadedState = ref(false)
+let snapshot: PaletteState = { items: {}, loaded: false, generation: 0 }
+const listeners = new Set<() => void>()
+
+export const getNoteTypePaletteState = () => snapshot
+export function subscribeNoteTypePalette(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function publish(next: PaletteState) {
+  snapshot = next
+  for (const listener of [...listeners]) listener()
+}
+
+export function setNoteTypePaletteItems(items: PaletteState['items']) {
+  publish({ ...snapshot, items, loaded: true })
+}
 
 let noteTypePaletteLoadPromiseState: Promise<unknown[]> | null = null
 
@@ -12,7 +31,6 @@ export const setNoteTypePaletteLoadPromiseState = (value: Promise<unknown[]> | n
 }
 
 export const resetNoteTypePaletteState = () => {
-  noteTypePaletteItemsState.value = {}
-  noteTypePaletteLoadedState.value = false
   noteTypePaletteLoadPromiseState = null
+  publish({ items: {}, loaded: false, generation: snapshot.generation + 1 })
 }

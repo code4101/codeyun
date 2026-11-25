@@ -323,7 +323,7 @@ export const buildEditableNoteExpectedFields = (
   return expected;
 };
 
-export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNoteSnapshot) => ({
+export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNoteSnapshot): NoteNode => ({
   ...note,
   ...deriveLegacySemanticsFromTaxonomy(
     snapshot.note_categories,
@@ -331,7 +331,6 @@ export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNote
     snapshot.note_form ?? NOTE_FORM_DEFAULT,
     note.note_scene ?? note.note_kind ?? 'note',
   ),
-  id: snapshot.id,
   title: snapshot.title,
   content: snapshot.content,
   weight: snapshot.weight,

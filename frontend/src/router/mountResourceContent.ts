@@ -4,7 +4,6 @@ import { createPinia, disposePinia } from 'pinia'
 import { createApp, h, ref, type Component } from 'vue'
 import { createMemoryHistory, createRouter, type RouteLocationRaw } from 'vue-router'
 import { contextMenuDirective } from '@/directives/contextMenu'
-import { resetNoteTypePaletteState } from '@/features/notes/noteTypePaletteState'
 import { accountSessionKey } from '@/store/userStore'
 import { resourcePages } from './resourcePages'
 import type { ReactRouteServices } from './reactRoute'
@@ -46,14 +45,9 @@ export async function mountResourceContent(View: Component, host: HTMLElement, s
   app.directive('loading', ElLoading.directive)
   app.directive('context-menu', contextMenuDirective)
   app.mount(host)
-  let generation = services.account.getGeneration()
-  const unsubscribe = services.account.subscribe(() => {
-    const next = services.account.getGeneration()
-    if (next !== generation) { generation = next; resetNoteTypePaletteState() }
-  })
   return {
     locate(path: string) { if (!signal.aborted && path !== router.currentRoute.value.fullPath) void replace(path) },
     async flush() { await content.value?.flush?.() },
-    dispose() { unsubscribe(); app.unmount(); disposePinia(pinia) },
+    dispose() { app.unmount(); disposePinia(pinia) },
   }
 }

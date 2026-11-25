@@ -1,5 +1,5 @@
 import api from '@/api'
-import { normalizeNote, type NoteNode } from '@/api/notes'
+import { normalizeNote, type NoteNode } from '@/api/noteModel'
 import {
   DEFAULT_PLANNER_SETTINGS, submitWithStableKey,
   type AgentTask, type AgentTaskList, type PlannerModels, type PlannerSettings, type SubmitDraftBody,

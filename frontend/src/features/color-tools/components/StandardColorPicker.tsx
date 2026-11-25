@@ -9,12 +9,14 @@ interface Props {
   value: string
   onChange: (hex: string) => void
   label: string
+  title?: string
+  disabled?: boolean
   className?: string
   style?: CSSProperties
   children: ReactNode
 }
 
-export function StandardColorPicker({ value, onChange, label, className, style, children }: Props) {
+export function StandardColorPicker({ value, onChange, label, title, disabled, className, style, children }: Props) {
   const [initial, setInitial] = useState<string | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
   const id = useId()
@@ -23,11 +25,11 @@ export function StandardColorPicker({ value, onChange, label, className, style, 
     if (restoreFocus) anchor.current?.focus({ preventScroll: true })
   }
   return <>
-    <button type="button" className={className} style={style} aria-label={label} aria-haspopup="dialog"
+    <button type="button" className={className} style={style} aria-label={label} title={title} disabled={disabled} aria-haspopup="dialog"
       aria-expanded={initial !== null} aria-controls={initial !== null ? id : undefined} ref={anchor}
       onClick={() => setInitial(current => current === null ? value : null)}>{children}</button>
-    {initial !== null && createPortal(<PickerPanel id={id} anchor={anchor} label={label} initial={initial}
-      value={value} onChange={onChange} onClose={close} />, document.body)}
+    {initial !== null && !disabled && createPortal(<PickerPanel id={id} anchor={anchor} label={label} initial={initial}
+      value={value} onChange={onChange} onClose={close} />, anchor.current?.closest('dialog[open]') ?? document.body)}
   </>
 }
 

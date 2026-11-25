@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright, expect
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PATH = '/fanxiu/activity-list'
 API = re.compile(r'^(?:https?|wss?)://[^/]+/api(?:/|$)')
-LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|mountFanxiuNote|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
+LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
 ROWS = [
     {'id': 'old', 'name': '往期样本', 'cross_count': 2, 'start_date': '2000-01-01', 'end_date': '2000-01-02', 'note_id': None},
     {'id': 'current', 'name': '活动样本 8跨', 'start_date': '2080-01-01', 'end_date': '2090-01-02', 'note_id': '71'},
@@ -161,6 +161,7 @@ async def main():
                 await editor.get_by_role('button', name='删除', exact=True).click()
             await expect(new_row).to_have_count(0)
             assert not editable.errors, editable.errors
+            assert not editable.legacy, editable.legacy
 
             blocked = await browser.new_page()
             denied = ActivityResponses(allowed=False)

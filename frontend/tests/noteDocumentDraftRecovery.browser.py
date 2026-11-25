@@ -43,8 +43,9 @@ PAGE = '''<div id="app" style="height:900px;display:flex"></div><script type="mo
 import {createApp,h,ref} from 'VUE'; import {createPinia} from 'PINIA'; import {routerKey} from 'ROUTER';
 import Panel from '/src/plugins/modules/project-graph/LinkedDocumentPanel.vue';
 const reading = ref(new URLSearchParams(location.search).has('read'));
+const graphReadonly = new URLSearchParams(location.search).has('graph-readonly');
 window.panel = ref(); window.errors = [];
-const app = createApp({setup: () => () => h(Panel, {ref: window.panel, documentId: 'DOC', reading: reading.value})});
+const app = createApp({setup: () => () => h(Panel, {ref: window.panel, documentId: 'DOC', reading: reading.value, readonly: graphReadonly})});
 app.use(createPinia()); app.provide(routerKey, {resolve: path => ({href: path})});
 app.config.errorHandler = e => window.errors.push(String(e)); app.mount('#app');
 </script>'''
@@ -70,10 +71,13 @@ async def main():
            'note_form': 'document', 'note_categories': [], 'primary_category': None, 'custom_fields': [], 'history': [],
            'can_edit': True, 'access': {'role': 'editor', 'capabilities': {'can_read': True, 'can_edit_content': True, 'can_manage_access': False}}}
     writes = []
+    allowed = True
 
     async def api(route):
         request = route.request
         if request.url.split('?')[0].endswith(f'/api/note-docs/{DOC}'):
+            if not allowed:
+                return await route.fulfill(status=403, json={'detail': 'permission revoked'})
             if request.method == 'PUT':
                 update = json.loads(request.post_data)
                 if update.get('expected_fields', {}).get('content', doc['content']) != doc['content']:
@@ -136,6 +140,19 @@ async def main():
             await page.wait_for_timeout(1500)
             assert len(writes) == before, f'read-only page wrote: {writes[before:]}'
             print('PASS read-only load yields no snapshot and no writes', flush=True)
+
+            await page.goto(f'{BASE}/__note-doc-draft-test?graph-readonly')
+            await page.frame_locator('iframe[title="Plate 正文编辑器"]').get_by_text(PHRASE).wait_for(timeout=45000)
+            assert (await page.evaluate(snapshot, 'not-this-session'))['own'] is None
+            assert len(writes) == before
+            print('PASS graph read-only mode overrides the document editor role', flush=True)
+
+            allowed = False
+            await page.reload()
+            await page.get_by_text('文档不存在或你没有读取权限。', exact=False).wait_for(timeout=20000)
+            assert await page.locator('iframe[title="Plate 正文编辑器"]').count() == 0
+            assert len(writes) == before
+            print('PASS a revoked document does not mount its prior body', flush=True)
             assert not errors and not await page.evaluate('window.errors'), errors
         finally:
             await browser.close()

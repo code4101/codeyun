@@ -14,10 +14,8 @@
         <div class="field-row">
           <el-checkbox v-model="form.applyCategories" class="field-toggle">分类</el-checkbox>
           <div class="field-control">
-            <NoteTypeSelector
+            <VueNoteCategorySelectorHost
               :model-value="form.noteCategories"
-              :legacy-type="form.primaryCategory"
-              :legacy-color="null"
               :show-label="false"
               :show-help-icon="false"
               :disabled="!form.applyCategories"
@@ -29,13 +27,9 @@
         <div class="field-row">
           <el-checkbox v-model="form.applyNoteForm" class="field-toggle">形态</el-checkbox>
           <div class="field-control">
-            <NodeSelector
-              mode="form"
+            <VueNoteFormSelectorHost
               v-model="form.noteForm"
-              :related-type="form.primaryCategory"
-              :note-types="form.noteCategories"
               :show-label="false"
-              :show-help-icon="false"
               :disabled="!form.applyNoteForm"
             />
           </div>
@@ -102,8 +96,8 @@
 import { computed, reactive, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useNoteStore, type NoteBatchUpdateResponse } from '@/api/notes';
-import NoteTypeSelector from './NoteTypeSelector.vue';
-import NodeSelector from './NodeSelector.vue';
+import VueNoteCategorySelectorHost from './VueNoteCategorySelectorHost';
+import VueNoteFormSelectorHost from './VueNoteFormSelectorHost';
 import { NOTE_PROGRESS_HELP, parseNoteProgress } from '@/features/notes/noteProgress';
 import {
   derivePrimaryCategory,

@@ -1,9 +1,9 @@
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect, type PropType } from 'vue'
 import { buildScanNoteProgramRequest, createIncludeAllProgram, useNoteStore } from '@/api/notes'
 import { ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getNoteFormConfig } from '@/features/notes/nodeConfig'
-import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState'
 import { useNoteDetailsSource } from './noteDetailsWorkspace'
 import { TimelineNotes, type TimelineAxisCount, type TimelineGroupBy, type TimelinePresentation } from './TimelineNotes'
 import styles from './timelineNotes.module.css'
@@ -17,6 +17,7 @@ export default defineComponent({
     lifecycleSignal: Object as PropType<AbortSignal>,
   },
   setup(props) {
+    const palette = useVueNoteTypePalette()
     const store = useNoteStore()
     const tabLifetime = new AbortController()
     const signal = props.lifecycleSignal ? AbortSignal.any([tabLifetime.signal, props.lifecycleSignal]) : tabLifetime.signal
@@ -70,7 +71,7 @@ export default defineComponent({
     watchEffect(() => {
       if (!target.value || signal.aborted) return
       // Refresh colors after palette changes, while resolving only visible cards.
-      void noteTypePaletteItemsState.value
+      void palette.value
       root ??= createRoot(target.value)
       root.render(createElement(TimelineNotes, {
         notes: notes.value, selected: selected.value, loading: loading.value,

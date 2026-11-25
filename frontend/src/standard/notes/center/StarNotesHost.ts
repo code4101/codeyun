@@ -1,3 +1,4 @@
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect, type PropType } from 'vue';
 import { ElMessage } from 'element-plus';
 import { EdgeChangeset, NodeChangeset, MarkerType, type Connection } from '@xyflow/react';
@@ -49,6 +50,7 @@ export default defineComponent({
     graphMode: String as PropType<GraphMode>,
   },
   setup(props) {
+    const palette = useVueNoteTypePalette();
     const noteStore = useNoteStore();
     const session = computed(() => noteStore.getTabSession(props.tabId));
 
@@ -109,10 +111,13 @@ export default defineComponent({
     );
     const dataProgram = ref(normalizeNoteProgramChannel(getAppliedDataProgram()));
     const viewProgram = ref(normalizeNoteProgramChannel(getViewProgram()));
-    const filterFields = computed(() => ({
-      categories: getOrderedNodeTypes().map(({ id, label }) => ({ value: id, label })),
-      forms: getOrderedNoteForms().map(({ id, label }) => ({ value: id, label })),
-    }));
+    const filterFields = computed(() => {
+      void palette.value;
+      return {
+        categories: getOrderedNodeTypes().map(({ id, label }) => ({ value: id, label })),
+        forms: getOrderedNoteForms().map(({ id, label }) => ({ value: id, label })),
+      };
+    });
     const graphViewNeedsCustomFields = computed(() => noteProgramChannelNeedsCustomFieldsLocally(viewProgram.value));
     const AUTO_LAYOUT_NODE_LIMIT = 300;
     const AUTO_LAYOUT_EDGE_LIMIT = 600;

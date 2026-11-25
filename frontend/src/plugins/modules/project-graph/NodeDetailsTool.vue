@@ -287,7 +287,7 @@ defineExpose({ warm, canShare, pendingStatus, flush, organize, canOrganize, orga
     <p v-if="readOnlyReason" class="details-readonly-reason" role="status">{{ readOnlyReason }}</p>
     <p v-if="node?.writers?.length" class="details-writers" role="status">{{ node.writers.join('、') }} 在写正文</p>
     <p v-if="node?.lockedBy && body.kind !== 'linked'">{{ node.lockedBy }} 正在编辑此对象</p>
-    <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel v-if="linkedNeeded" ref="linked" :document-id="node ? documentId : null" :reading="!editing" @loaded="documentLoaded" /></div>
+    <div v-show="!pendingShown" class="linked-slot"><LinkedDocumentPanel v-if="linkedNeeded" ref="linked" :document-id="node ? documentId : null" :reading="!editing" :readonly="!graphWritable" @loaded="documentLoaded" /></div>
     <!-- The original reference is kept so a missing import is never silently dropped. -->
     <div v-if="node && body.kind === 'unresolved'" class="document-start" role="status">
       <p>导入的正文文档未能恢复{{ body.originId ? `（原文档 #${body.originId}）` : '' }}，未与本地任何文档绑定。</p>

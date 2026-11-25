@@ -1,3 +1,4 @@
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { defineComponent, h, onBeforeUnmount, shallowRef, watchEffect, type PropType } from 'vue'
@@ -27,6 +28,7 @@ export default defineComponent({
     reset: () => true,
   },
   setup(props, { emit }) {
+    const palette = useVueNoteTypePalette()
     const host = shallowRef<HTMLElement | null>(null)
     let root: Root | undefined
     const onChange = (value: NoteProgramChannel) => emit('update:modelValue', value)
@@ -35,6 +37,7 @@ export default defineComponent({
 
     watchEffect(() => {
       if (!host.value) return
+      void palette.value
       const categories = getOrderedNodeTypes().map(({ id, label }) => ({ value: id, label }))
       const forms = getOrderedNoteForms().map(({ id, label }) => ({ value: id, label }))
       root ??= createRoot(host.value)

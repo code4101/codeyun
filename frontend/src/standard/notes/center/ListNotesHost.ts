@@ -1,3 +1,4 @@
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { computed, defineAsyncComponent, defineComponent, h, inject, onBeforeUnmount, onMounted, ref,
@@ -58,6 +59,7 @@ export default defineComponent({
     filterTarget: Object as PropType<HTMLElement | null>,
   },
   setup(props) {
+    const palette = useVueNoteTypePalette();
     const noteStore = useNoteStore();
     const account = inject(accountSessionKey);
     const cache = listNoteQueryCache(props.tabId, props.owner, account?.getSnapshot().token ?? null);
@@ -164,6 +166,7 @@ export default defineComponent({
       return filteredNotes.value.slice(start, start + pageSize.value);
     });
     const visiblePageRows = computed(() => {
+      void palette.value;
       const startedAt = listPerfEnabled ? getPerfNow() : 0;
       const rows = visiblePageNotes.value.map(buildListRow);
       if (listPerfEnabled) {

@@ -136,7 +136,7 @@ import {
   noteKey,
   useNoteStore,
 } from '@/api/notes'
-import { useNoteDocSession } from '@/features/notes/noteDocSession'
+import { createNoteDocSession } from '@/features/notes/noteDocSession'
 import DocOutline from './DocOutline.vue'
 import TurndownService from 'turndown'
 
@@ -177,7 +177,12 @@ let outlineMutationObserver: MutationObserver | null = null
 let currentScrollElement: HTMLElement | null = null
 let headingElementMap = new Map<string, HTMLElement>()
 
-const docSession = useNoteDocSession({
+const docSession = createNoteDocSession({
+  transport: {
+    read: (ref) => noteStore.fetchNoteDocDetail(ref),
+    update: noteStore.updateNoteDocDetail,
+  },
+  onRemoteChangeWhileDirty: () => ElMessage.info('文档数据有新版本，本次编辑将在保存时自动合并'),
   current: () => currentNote.value,
   reload: (ref) => loadNote(ref, { reconnectSocket: false }),
   saved: (updatedNote) => {

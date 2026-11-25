@@ -1,0 +1,335 @@
+.html-note-editor.editor-container {
+    border: 1px solid #ccc;
+    z-index: 100; /* 按需调整 */
+    cursor: text; /* 提示可编辑 */
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.html-note-editor.editor-container.is-embedded {
+    border: 0;
+}
+
+.html-note-editor.editor-container.is-embedded [data-slate-editor] {
+    padding-inline: 0;
+}
+
+.html-note-editor.editor-container.is-embedded .editor-toolbar-row {
+    border-bottom-color: var(--el-border-color-lighter, #e8ebef);
+}
+
+.html-note-editor.editor-container.is-fill {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+}
+
+.html-note-editor.editor-container.is-flow {
+    height: auto;
+    min-height: var(--editor-flow-min-height, 320px);
+}
+
+.html-note-editor .editor-toolbar-row:not([hidden]) {
+    align-items: center;
+    border-bottom: 1px solid #ccc;
+    background: #fff;
+    flex-shrink: 0;
+    min-width: 0;
+}
+
+.html-note-editor .editor-toolbar {
+    flex: 0 0 auto;
+}
+
+.html-note-editor .editor-toolbar-row .w-e-toolbar > .w-e-bar-item {
+    height: 28px;
+    padding-block: 1px;
+}
+
+.html-note-editor .editor-toolbar-row .w-e-toolbar > .w-e-bar-item > button {
+    height: 26px;
+}
+
+.html-note-editor .editor-toolbar-row .w-e-toolbar > .w-e-bar-divider {
+    height: 28px;
+}
+
+.html-note-editor .attachment-upload-button {
+    flex: 0 0 auto;
+    margin-right: 8px;
+}
+
+.html-note-editor .auto-wrap-toggle {
+    flex: 0 0 auto;
+    margin-right: 12px;
+    color: #606266;
+    user-select: none;
+}
+
+.html-note-editor .auto-wrap-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+
+.html-note-editor .attachment-input {
+    display: none;
+}
+
+.html-note-editor .editor-content-area {
+    min-width: 0;
+}
+
+.html-note-editor .editor-content-area.is-fill {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.html-note-editor .editor-content-area.is-flow {
+    height: auto;
+    min-height: var(--editor-content-min-height, 500px);
+}
+
+.html-note-editor .editor-content-area.is-no-wrap {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* 确保编辑器区域填满容器，点击空白处也能触发编辑器焦点 */
+.html-note-editor [data-w-e-textarea='true'] {
+    min-width: 0;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] {
+    color: #1f2933;
+    font-size: var(--diary-body-font-size, 15px);
+    line-height: var(--diary-body-line-height, 1.7);
+}
+
+.html-note-editor.editor-container.is-flow .w-e-text-container [data-slate-editor] {
+    max-width: 920px;
+}
+
+.html-note-editor.editor-container.is-fill [data-w-e-textarea='true'] {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.html-note-editor.editor-container.is-flow [data-w-e-textarea='true'] {
+    height: auto;
+}
+
+.html-note-editor.editor-container.is-fill .w-e-text-container {
+    height: 100% !important;
+    min-height: 0 !important;
+    display: flex;
+    flex-direction: column;
+    background-color: transparent !important;
+    overflow: hidden !important;
+}
+
+.html-note-editor.editor-container.is-flow .w-e-text-container {
+    height: auto !important;
+    min-height: var(--editor-text-min-height, 320px) !important;
+    background-color: transparent !important;
+}
+
+.html-note-editor.editor-container.is-fill .w-e-text-container .w-e-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container .w-e-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto !important;
+    overflow: auto !important;
+}
+
+.html-note-editor .editor-content-area.is-no-wrap [data-w-e-textarea='true'] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0 !important;
+    overflow: hidden !important;
+}
+
+.html-note-editor .w-e-text-container blockquote,
+.html-note-editor .w-e-text-container li,
+.html-note-editor .w-e-text-container p {
+    line-height: var(--diary-body-line-height, 1.7) !important;
+}
+
+.html-note-editor .w-e-text-container td,
+.html-note-editor .w-e-text-container th {
+    line-height: 1.45 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] p {
+    margin: 0 0 var(--diary-paragraph-gap, 0.72em) !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] h1 {
+    margin: 0.95em 0 0.55em !important;
+    font-size: 2em !important;
+    line-height: 1.25 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] h2 {
+    margin: 1.25em 0 0.55em !important;
+    font-size: 1.55em !important;
+    line-height: 1.3 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] h3 {
+    margin: 1.1em 0 0.5em !important;
+    font-size: 1.25em !important;
+    line-height: 1.35 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] h1:first-child,
+.html-note-editor .w-e-text-container [data-slate-editor] h2:first-child,
+.html-note-editor .w-e-text-container [data-slate-editor] h3:first-child {
+    margin-top: 0 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] ol,
+.html-note-editor .w-e-text-container [data-slate-editor] ul {
+    margin: 0.35em 0 0.85em !important;
+    padding-left: 1.55em !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] li {
+    margin: 0.22em 0 !important;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] blockquote {
+    margin: 0.85em 0 !important;
+    padding: 0.05em 0 0.05em 0.9em !important;
+    border-left: 3px solid #dcdfe6 !important;
+    color: #4b5563;
+}
+
+.html-note-editor .w-e-text-container [data-slate-editor] pre {
+    margin: 0.9em 0 !important;
+    padding: 10px 12px !important;
+    border-radius: 4px;
+    background: #f5f7fa !important;
+    line-height: 1.55 !important;
+}
+
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] {
+    min-width: max-content;
+    white-space: pre !important;
+    word-break: normal !important;
+    word-wrap: normal !important;
+}
+
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] blockquote,
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] li,
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] p,
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] td,
+.html-note-editor .editor-content-area.is-no-wrap .w-e-text-container [data-slate-editor] th {
+    white-space: inherit;
+}
+
+.html-note-editor .html-editor-merge .merge-settings {
+    display: flex;
+    align-items: center;
+}
+
+.html-editor-merge .merge-alert {
+    margin-bottom: 15px;
+}
+
+.html-editor-merge .merge-button {
+    margin-left: 15px;
+}
+
+.html-editor-merge .merge-settings .label {
+    font-size: 12px;
+    color: #606266;
+    margin-right: 8px;
+}
+
+.html-editor-merge .image-preview-list {
+    margin-top: 15px;
+}
+
+.html-editor-merge .preview-scroll {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 10px 0;
+}
+
+.html-editor-merge .preview-thumb {
+    max-height: 80px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.html-editor-merge .merge-result {
+    margin-top: 15px;
+}
+
+.html-editor-merge .result-container {
+    max-height: 350px;
+    overflow: auto;
+    border: 1px solid #eee;
+    padding: 10px;
+}
+
+.html-editor-merge .result-img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+}
+
+.html-note-editor .w-e-scroll {
+    overflow-y: hidden !important; /* 禁用内部滚动，让外部容器处理 */
+}
+
+/* 去掉 wangEditor 表格外层默认虚线容器，仅保留单元格边框 */
+.html-note-editor .w-e-text-container [data-slate-editor] .table-container {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+}
+
+/* 确保图片自适应宽度，防止撑破容器 */
+.html-note-editor .w-e-text-container img {
+    max-width: 100% !important;
+    height: auto !important;
+    display: block;
+    margin: 10px 0;
+}
+
+.html-note-editor :is(.editor-toolbar-row, .editor-toolbar)[hidden] { display: none !important; }
+.html-note-editor .attachment-upload-button,
+.html-editor-merge button {
+    padding: 3px 8px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px;
+    color: var(--el-text-color-regular, #606266); background: var(--el-bg-color, #fff);
+    font: inherit; font-size: 12px; cursor: pointer;
+}
+.html-note-editor .attachment-upload-button:disabled, .html-editor-merge button:disabled { opacity: .6; cursor: default; }
+.html-note-editor .html-editor-notice { margin: 4px 8px; font-size: 12px; }
+.html-editor-merge {
+    box-sizing: border-box; width: min(800px, calc(100vw - 32px)); max-height: 85vh;
+    padding: 18px; overflow: auto; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 6px;
+    background: var(--el-bg-color, #fff); color: var(--el-text-color-primary, #303133);
+}
+.html-editor-merge::backdrop { background: #0005; }
+.html-editor-merge h2 { margin: 0; font-size: 16px; }
+.html-editor-merge input { width: 6em; }
+.html-editor-merge footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

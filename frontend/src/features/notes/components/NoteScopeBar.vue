@@ -89,6 +89,7 @@
 </template>
 
 <script setup lang="ts">
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { computed } from 'vue';
 import { createEmptyNoteScopeState, normalizeNoteScopeState, type NoteScopeState } from '@/api/notes';
 import { getNodeTypeConfig, getOrderedNodeTypes } from '@/features/notes/nodeConfig';
@@ -124,7 +125,8 @@ const emit = defineEmits<{
   (e: 'reset'): void;
 }>();
 
-const orderedNodeTypes = computed(() => getOrderedNodeTypes());
+const palette = useVueNoteTypePalette();
+const orderedNodeTypes = computed(() => { void palette.value; return getOrderedNodeTypes(); });
 
 const scopeValue = computed(() => normalizeNoteScopeState(props.modelValue ?? createEmptyNoteScopeState()));
 
@@ -143,6 +145,7 @@ const formatDate = (timestamp: number) => {
 };
 
 const activeTags = computed(() => {
+  void palette.value;
   const tags: Array<{ key: string; label: string; type?: '' | 'success' | 'warning' | 'info' | 'danger' }> = [];
   const value = scopeValue.value;
 

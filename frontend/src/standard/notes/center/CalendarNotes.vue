@@ -84,6 +84,7 @@
 </template>
 
 <script setup lang="ts">
+import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
 import { noteWorkspaceNavigationKey } from '@/features/notes/noteWorkspaceNavigation';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
@@ -125,7 +126,6 @@ import { fetchLingnetWorkload } from '@/api/notes';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
 import { ensureNoteTypePaletteLoaded, getNodeTheme, NOTE_CATEGORY_UNCATEGORIZED } from '@/features/notes/nodeConfig';
-import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
 import { VueCalendarMonthGridHost, VueCalendarSummaryGridHost } from './VueCalendarGridHosts';
 import type { CalendarCardEntry } from './CalendarNoteCard';
 import type { CalendarToolbarProps } from './CalendarToolbar';
@@ -484,8 +484,9 @@ const calendarVolumeRanges = computed<CalendarVolumeRange[]>(() => (
     endTs: dateFromTuple(volume.endExclusive).getTime(),
   }))
 ));
+const palette = useVueNoteTypePalette();
 const notePaletteRenderSignature = computed(() => JSON.stringify(
-  Object.values(noteTypePaletteItemsState.value || {})
+  Object.values(palette.value.items)
     .map((item: any) => [
       String(item?.key || ''),
       String(item?.color || ''),

@@ -1,0 +1,14 @@
+.source-html-preview { box-sizing: border-box; width: 100%; padding: 12px; color: var(--el-text-color-primary, #1f2933); background: var(--el-bg-color, #fff); border: 1px solid var(--el-border-color, #dcdfe6); overflow: auto; }
+.source-html-preview[contenteditable=true] { cursor: text; }
+.source-html-preview:focus-visible { outline: 1px solid var(--el-color-primary, #409eff); outline-offset: -1px; }
+.source-html-preview.is-fill { flex: 1; min-height: 320px; }
+.source-html-preview.is-flow { min-height: 260px; }
+.source-html-preview table { max-width: 100%; border-collapse: collapse; }
+.source-html-preview :is(td, th) { border: 1px solid #c8cdd3; }
+.source-html-preview img { max-width: 100%; height: auto; }
+.source-html-preview a { color: var(--el-color-primary, #2f7edb); cursor: pointer; }
+.source-image-menu { position: fixed; z-index: 2600; display: flex; flex-wrap: wrap; gap: 3px; width: max-content; max-width: calc(100vw - 16px); padding: 4px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; color: var(--el-text-color-primary, #303133); background: var(--el-bg-color, #fff); box-shadow: 0 6px 18px #1f293329; }
+.source-image-menu :is(button, a) { padding: 3px 7px; border: 0; border-radius: 3px; color: inherit; background: transparent; font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; }
+.source-image-menu :is(button, a):hover { background: var(--el-fill-color-light, #f5f7fa); }
+.source-image-menu .source-image-delete { color: var(--el-color-danger, #f56c6c); }
+.note-body-loading { padding: 12px; color: var(--el-text-color-secondary, #909399); text-align: center; }

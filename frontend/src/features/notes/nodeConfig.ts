@@ -2,8 +2,8 @@ import { fetchNoteCategoryPalette, updateNoteCategoryPalette } from '@/api/noteT
 import { fromHex, getReadableTextColor, mixWeightedColors, toHex } from '@/features/color-tools/colorMath';
 import {
   getNoteTypePaletteLoadPromiseState,
-  noteTypePaletteItemsState,
-  noteTypePaletteLoadedState,
+  getNoteTypePaletteState,
+  setNoteTypePaletteItems,
   setNoteTypePaletteLoadPromiseState,
 } from '@/features/notes/noteTypePaletteState';
 
@@ -82,10 +82,7 @@ interface NoteTypePaletteCachePayload {
   items: NoteTypePaletteItem[];
 }
 
-const paletteItems = noteTypePaletteItemsState as typeof noteTypePaletteItemsState & {
-  value: Record<string, NoteTypePaletteItem>;
-};
-const paletteLoaded = noteTypePaletteLoadedState;
+const paletteItems = () => getNoteTypePaletteState().items as Readonly<Record<string, NoteTypePaletteItem>>;
 
 const hashToken = (value: string | null) => {
   if (!value) return 'anonymous';
@@ -167,11 +164,10 @@ export const normalizeNoteTypePaletteItems = (value: unknown) => {
 };
 
 const applyPaletteItems = (items: NoteTypePaletteItem[]) => {
-  paletteItems.value = items.reduce<Record<string, NoteTypePaletteItem>>((result, item) => {
+  setNoteTypePaletteItems(items.reduce<Record<string, NoteTypePaletteItem>>((result, item) => {
     result[item.key] = item;
     return result;
-  }, {});
-  paletteLoaded.value = true;
+  }, {}));
 };
 
 const readCachedPaletteItems = (): NoteTypePaletteItem[] | null => {
@@ -220,7 +216,8 @@ export const ensureNoteTypePaletteLoaded = async (force: boolean = false) => {
   // Share the in-flight request even for forced refreshes. A palette is global
   // page state, so parallel selectors should not issue duplicate requests.
   if (paletteLoadPromise) return paletteLoadPromise;
-  if (!force && paletteLoaded.value) return Object.values(paletteItems.value);
+  if (!force && getNoteTypePaletteState().loaded) return Object.values(paletteItems());
+  const generation = getNoteTypePaletteState().generation;
   if (!force) {
     const cachedItems = readCachedPaletteItems();
     if (cachedItems) {
@@ -243,18 +240,21 @@ export const ensureNoteTypePaletteLoaded = async (force: boolean = false) => {
         generatedFromColor: item.generated_from_color ?? null,
         usageCount: item.usage_count ?? 0
       })));
-      applyPaletteItems(normalized);
-      writeCachedPaletteItems(normalized);
+      if (getNoteTypePaletteState().generation === generation) {
+        applyPaletteItems(normalized);
+        writeCachedPaletteItems(normalized);
+      }
       return normalized;
     })
     .finally(() => {
-      setNoteTypePaletteLoadPromiseState(null);
+      if (getNoteTypePaletteLoadPromiseState() === nextLoadPromise) setNoteTypePaletteLoadPromiseState(null);
     });
   setNoteTypePaletteLoadPromiseState(nextLoadPromise as Promise<unknown[]>);
   return nextLoadPromise;
 };
 
 export const saveNoteTypePalette = async (items: NoteTypePaletteItem[]) => {
+  const generation = getNoteTypePaletteState().generation;
   const payload = normalizeNoteTypePaletteItems(items);
   const response = await updateNoteCategoryPalette(payload.map(item => ({
     key: item.key,
@@ -278,8 +278,10 @@ export const saveNoteTypePalette = async (items: NoteTypePaletteItem[]) => {
     generatedFromColor: item.generated_from_color ?? null,
     usageCount: item.usage_count ?? 0
   })));
-  applyPaletteItems(normalized);
-  writeCachedPaletteItems(normalized);
+  if (getNoteTypePaletteState().generation === generation) {
+    applyPaletteItems(normalized);
+    writeCachedPaletteItems(normalized);
+  }
   return normalized;
 };
 
@@ -337,7 +339,7 @@ export const getDefaultNodeTypeConfig = (typeKey: string | null | undefined) => 
 const resolvePaletteType = (typeKey: string | null | undefined): NodeTypeItem => {
   const normalizedKey = typeof typeKey === 'string' && typeKey.trim() ? typeKey.trim() : 'general';
   const base = getDefaultNodeTypeConfig(normalizedKey);
-  const override = paletteItems.value[normalizedKey];
+  const override = paletteItems()[normalizedKey];
   if (!override) return base;
   const baseColor = normalizeNodeColor(override.color) ?? base.baseColor;
     return {
@@ -447,8 +449,8 @@ export const getNodeStyle = (
 ) => getNodeBaseStyleFromTheme(getNodeTheme(typeStr, customColor, noteTypes));
 
 export const getOrderedNodeTypes = () => {
-  const keys = paletteLoaded.value
-    ? Object.keys(paletteItems.value)
+  const keys = getNoteTypePaletteState().loaded
+    ? Object.keys(paletteItems())
     : NODE_TYPE_ORDER;
   const merged = new Map<string, NodeTypeItem>();
   keys.forEach(key => merged.set(key, resolvePaletteType(key)));
@@ -461,8 +463,8 @@ export const getOrderedNodeTypes = () => {
 };
 
 export const getEditableNoteTypePaletteItems = () => {
-  if (paletteLoaded.value) {
-    return Object.values(paletteItems.value)
+  if (getNoteTypePaletteState().loaded) {
+    return Object.values(paletteItems())
       .map(item => ({ ...item }))
       .sort((left, right) => {
         if (left.order !== right.order) return left.order - right.order;

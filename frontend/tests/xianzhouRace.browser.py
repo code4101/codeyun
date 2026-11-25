@@ -15,7 +15,7 @@ API = re.compile(r"^(?:https?|wss?)://[^/]+/api(?:/|$)")
 KEY = "fanxiu.activity-list.xianzhou-marathon"
 CHARS = "/api/fanxiu/chars"
 STORAGE = "fanxiu_xianzhou_marathon_partner_counts"
-EDITOR = re.compile(r"/(?:mountFanxiuNote|noteTransport|mountLegacyApp|vue(?:-router)?|pinia)[-./]")
+EDITOR = re.compile(r"/(?:FanxiuNoteEditor|noteTransport|mountLegacyApp|vue(?:-router)?|pinia)[-./]")
 OCR = (
     '<pre data-codeyun-ocr-text="xianzhou-skills">'
     "【追风·简介】\n初始：初级技能效果\n一星：一星技能效果\n仙品零星：仙品技能效果</pre>"

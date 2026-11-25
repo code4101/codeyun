@@ -47,10 +47,8 @@
                 />
             </div>
             <div class="prop-item">
-                <NoteTypeSelector
+                <VueNoteCategorySelectorHost
                   :model-value="form.noteCategories"
-                  :legacy-type="form.primaryCategory"
-                  :legacy-color="props.sourceNote.color ?? null"
                   label="分类"
                   :show-label="true"
                   :show-help-icon="false"
@@ -58,15 +56,10 @@
                 />
             </div>
             <div class="prop-item">
-                <NodeSelector 
-                  mode="form" 
+                <VueNoteFormSelectorHost
                   v-model="form.noteForm"
-                  :related-type="form.primaryCategory"
-                  :custom-color="props.sourceNote.color ?? null"
-                  :note-types="form.noteCategories"
                   label="形态"
                   :show-label="true"
-                  :show-help-icon="false"
                   @change="handleFormChange"
                 />
             </div>
@@ -110,9 +103,9 @@
 import { ref, computed, reactive, defineAsyncComponent } from 'vue';
 import { useNoteStore, type NoteNode } from '@/api/notes';
 import { ElMessage } from 'element-plus';
-import NodeSelector from './NodeSelector.vue';
+import VueNoteFormSelectorHost from './VueNoteFormSelectorHost';
 import { NOTE_PROGRESS_HELP, parseNoteProgress } from '@/features/notes/noteProgress';
-import NoteTypeSelector from './NoteTypeSelector.vue';
+import VueNoteCategorySelectorHost from './VueNoteCategorySelectorHost';
 import SmartTimeInput from '../../../components/SmartTimeInput.vue';
 import { NOTE_WEIGHT_DEFAULT, NOTE_WEIGHT_MIN, normalizeNoteWeight } from '@/features/notes/noteWeight';
 import { normalizeNoteTypeAssignments, type NoteTypeAssignment } from '@/features/notes/nodeConfig';
@@ -124,7 +117,7 @@ import {
   NOTE_SCENE_DEFAULT
 } from '@/features/notes/noteSemantics';
 
-const NoteEditor = defineAsyncComponent(() => import('../../../components/NoteEditor.vue'));
+const NoteEditor = defineAsyncComponent(() => import('../../../components/VueHtmlNoteEditorHost'));
 const PlateEditor = defineAsyncComponent(() => import('../../../components/VuePlateEditorHost'));
 const plateEditor = ref<{ flush: () => Promise<void>; waitForImages: () => Promise<void> }>();
 

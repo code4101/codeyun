@@ -1,0 +1,25 @@
+.inline-editable-value { display: inline-flex; align-items: center; width: auto; min-width: 0; max-width: 16ch; vertical-align: middle; }
+.inline-property-value { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: 24px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: clip; cursor: text; }
+.inline-property-value:disabled { opacity: 1; cursor: default; }
+.inline-property-input { box-sizing: content-box; min-width: 2ch; padding: 1px 2px; border: 1px solid var(--el-color-primary, #409eff); border-radius: 3px; color: inherit; font: inherit; outline: none; }
+.inline-property-input[aria-invalid=true] { border-color: var(--el-color-danger, #f56c6c); }
+.note-start-field, .note-number-field { display: inline-flex; flex: none; align-items: center; min-width: 0; color: var(--el-text-color-regular, #50627a); white-space: nowrap; }
+.note-start-field { gap: 4px; }
+.note-number-field { gap: 6px; }
+.note-property-label { color: var(--el-text-color-secondary, #7b8492); }
+.note-progress-field { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; }
+.note-progress-field .is-discarded .inline-property-value { text-decoration: line-through; }
+.progress-presets-trigger { width: 20px; height: 24px; padding: 0; border: 0; background: transparent; color: var(--el-text-color-secondary, #7b8492); cursor: pointer; }
+.progress-presets-trigger:hover { color: var(--el-color-primary, #409eff); }
+.note-form-selector { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.note-form-selector .note-property-label { flex: none; white-space: nowrap; font-size: 12px; }
+.note-form-trigger, .note-form-options button { display: flex; align-items: center; gap: 4px; min-width: 0; box-sizing: border-box; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; color: var(--el-text-color-primary, #303133); background: var(--el-bg-color, #fff); cursor: pointer; font: inherit; font-size: 12px; white-space: nowrap; }
+.note-form-trigger { height: 28px; padding: 0 6px; }
+.note-form-trigger > span:first-of-type { overflow: hidden; }
+.note-form-trigger:disabled { opacity: .65; cursor: default; }
+.note-form-selector[data-appearance=inline] .note-form-trigger { height: 22px; min-width: 44px; padding: 0 3px; border: 0; border-radius: 3px; background: var(--el-fill-color-light, #f5f7fa); }
+.note-field-popover { position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 4px; max-width: calc(100vw - 16px); width: max-content; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; background: var(--el-bg-color, #fff); box-shadow: 0 4px 12px #0002; overflow: auto; overscroll-behavior: contain; }
+.note-field-popover::after { display: block; height: var(--note-field-scroll-tail, 0px); content: ''; }
+.note-form-options { display: grid; gap: 2px; }
+.note-form-options button { padding: 4px 8px; border-color: transparent; text-align: left; }
+.note-form-options button:is(:hover, :focus-visible, [aria-checked=true]), .note-form-trigger:enabled:hover { background: var(--el-fill-color, #f2f4f7); }

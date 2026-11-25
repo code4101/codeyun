@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright, expect
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PATH = '/fanxiu/inventory/spirit-beast-hall'
 API = re.compile(r'^(?:https?|wss?)://[^/]+/api(?:/|$)')
-LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|mountFanxiuNote|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
+LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|FanxiuNoteEditor|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
 SNAPSHOT = f'/api{PATH}'
 NOTES = '/api/fanxiu/inventory/spirit-beast-notes/'
 

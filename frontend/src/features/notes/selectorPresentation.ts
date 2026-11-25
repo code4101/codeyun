@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'vue';
+import type { CSSProperties } from 'react';
 
 /** Property sheets retain semantic hues without rendering every input as a filled node. */
 export function selectorFieldStyle(style: CSSProperties, field: boolean, inline = false): CSSProperties {

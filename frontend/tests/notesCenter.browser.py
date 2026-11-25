@@ -60,6 +60,7 @@ async def attach(page, allowed=True, release=None):
             return await route.fulfill(json={
                 "id": 991, "version": 1, "weight": 1, "title": "星图日记测试节点", "can_edit": False,
                 "created_at": timestamp, "updated_at": timestamp, "start_at": timestamp, "content": "时间轴正文",
+                "history": [{"ts": timestamp - 60, "f": "c", "v": 6}, {"ts": timestamp, "f": "t", "v": "修改后的标题"}],
             })
         if path == "/api/notes/category-palette":
             return await route.fulfill(json={"items": []})
@@ -103,6 +104,11 @@ async def verify_timeline(page, menu, tabs):
     await note.click()
     await expect(note).to_have_attribute("aria-pressed", "true")
     await verify_readonly_detail_actions(page)
+    await menu.get_by_role("button", name="窗口", exact=True).click()
+    await menu.get_by_role("button", name="节点工具", exact=True).click()
+    history = page.get_by_role("region", name="操作日志", exact=True)
+    await expect(history.get_by_role("listitem").first).to_contain_text("修改后的标题")
+    await expect(history.get_by_role("listitem").last).to_contain_text("6 字")
 
     refresh_started, refresh_release = asyncio.Event(), asyncio.Event()
 

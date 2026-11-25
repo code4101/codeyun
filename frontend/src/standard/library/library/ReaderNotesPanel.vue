@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch }
 import api from '@/api'
 import { useUserStore } from '@/store/userStore'
 import type { ReaderTreeItem } from './readerTree'
-const NoteEditor = defineAsyncComponent(() => import('@/components/NoteEditor.vue'))
+const NoteEditor = defineAsyncComponent(() => import('@/components/VueHtmlNoteEditorHost'))
 const props = defineProps<{resourceType:string;resourceId:string;bookTitle:string;chapterId:string;items:ReaderTreeItem[];active?:boolean}>()
 const user=useUserStore(), choice=ref('@current'), loading=ref(false), message=ref('')
 const scopes=computed(()=>{

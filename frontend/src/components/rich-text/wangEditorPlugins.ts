@@ -119,7 +119,7 @@ class ImageMergeMenu implements IButtonMenu {
   }
 
   exec(editor: IDomEditor, value: string | boolean) {
-    // 触发一个自定义事件，供 Vue 组件监听
+    // 拼接对话框由编辑器宿主打开，wangEditor 只报告当前选区的操作。
     editor.emit('image-merge-click')
   }
 }

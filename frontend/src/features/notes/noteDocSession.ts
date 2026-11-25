@@ -7,9 +7,11 @@
  * mutation ID, so two editors of the same document in one tab still refresh
  * each other. */
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
-import { type NoteDocUpdatePayload, type NoteNode, noteKey, useNoteStore } from '@/api/notes'
+import { type NoteNode, noteKey } from '@/api/noteModel'
+import { fetchNoteDoc, serializeNoteDocUpdate, updateNoteDoc, type NoteDocUpdatePayload } from '@/api/noteDocuments'
 import type { EditableNoteExpectedFields, EditableNoteFieldName, EditableNotePatch } from '@/features/notes/noteAutoSave'
+import { postNoteSyncMessage } from './noteSync'
+import { getNoteDocRequestToken } from './noteDocPrefetch'
 import { putJsonKeepalive } from '@/utils/keepaliveRequest'
 import { createSaveMutationId, getSaveClientInstanceId } from '@/utils/saveMutationIdentity'
 
@@ -20,14 +22,16 @@ export interface NoteDocSessionOptions {
   reload: (noteRef: string) => Promise<void> | void
   /** Adopt the server's canonical note after a successful save. */
   saved?: (note: NoteNode) => void
+  onRemoteChangeWhileDirty?: () => void
+  transport?: { read: typeof fetchNoteDoc; update: typeof updateNoteDoc }
 }
 
 const MAX_OWN_MUTATIONS = 64
 
-export function useNoteDocSession(options: NoteDocSessionOptions) {
-  const noteStore = useNoteStore()
+export function createNoteDocSession(options: NoteDocSessionOptions) {
+  const transport = options.transport ?? { read: fetchNoteDoc, update: updateNoteDoc }
   const ownMutations: string[] = []
-  let saveInFlight = false
+  let savesInFlight = 0
   let localDirty = false
   let socket: WebSocket | null = null
   let socketRef = ''
@@ -50,16 +54,22 @@ export function useNoteDocSession(options: NoteDocSessionOptions) {
 
   /** SharedNoteEditor onSave: field-level conflicts come back for its merge UI. */
   async function save(note: NoteNode, patch: EditableNotePatch = {}, expectedFields: EditableNoteExpectedFields = {}) {
-    saveInFlight = true
+    savesInFlight += 1
+    const ref = noteKey(note.id)
+    const account = getNoteDocRequestToken()
     try {
-      const updatedNote = await noteStore.updateNoteDocDetail(noteKey(note.id), payloadFor(note, patch, expectedFields))
+      const updatedNote = await transport.update(ref, payloadFor(note, patch, expectedFields))
       if (!updatedNote) throw new Error('保存文档失败')
-      options.saved?.(updatedNote)
+      const sameAccount = getNoteDocRequestToken() === account
+      if (sameAccount) {
+        if (!options.transport) postNoteSyncMessage(updatedNote, true)
+        if (noteKey(options.current()?.id) === ref) options.saved?.(updatedNote)
+      }
       return updatedNote
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
-        const latestNote = await noteStore.fetchNoteDocDetail(noteKey(note.id))
-        if (latestNote) {
+      if (getNoteDocRequestToken() === account && axios.isAxiosError(error) && error.response?.status === 409) {
+        const latestNote = await transport.read(ref)
+        if (latestNote && getNoteDocRequestToken() === account) {
           return {
             kind: 'conflict' as const,
             latestNote,
@@ -69,19 +79,13 @@ export function useNoteDocSession(options: NoteDocSessionOptions) {
       }
       throw error
     } finally {
-      saveInFlight = false
+      savesInFlight -= 1
     }
   }
 
   /** SharedNoteEditor onSaveKeepalive: survives navigation and reloads. */
   function saveKeepalive(note: NoteNode, patch: EditableNotePatch = {}, expectedFields: EditableNoteExpectedFields = {}) {
-    const payload = payloadFor(note, patch, expectedFields)
-    // Same wire contract as updateNoteDoc: start_at (and its expected value) in seconds.
-    if (typeof payload.start_at === 'number' && payload.start_at > 10000000000) payload.start_at /= 1000
-    const expectedStart = payload.expected_fields?.start_at
-    if (typeof expectedStart === 'number' && expectedStart > 10000000000) {
-      payload.expected_fields = { ...payload.expected_fields, start_at: expectedStart / 1000 }
-    }
+    const payload = serializeNoteDocUpdate(payloadFor(note, patch, expectedFields))
     putJsonKeepalive(`/api/note-docs/${encodeURIComponent(noteKey(note.id))}`, payload)
   }
 
@@ -110,7 +114,7 @@ export function useNoteDocSession(options: NoteDocSessionOptions) {
     current.onopen = () => {
       if (socket !== current) return
       reconnectAttempt = 0
-      if (connectOptions.reconnect && !saveInFlight && !localDirty) void options.reload(noteRef)
+      if (connectOptions.reconnect && !savesInFlight && !localDirty) void options.reload(noteRef)
     }
     current.onmessage = (event) => {
       if (socket !== current) return
@@ -118,8 +122,8 @@ export function useNoteDocSession(options: NoteDocSessionOptions) {
       try { message = JSON.parse(String(event.data || '{}')) } catch { return }
       if (message.type !== 'resource-updated' || message.resource_type !== 'note') return
       if (typeof message.mutation_id === 'string' && ownMutations.includes(message.mutation_id)) return
-      if (Number(message.version || 0) <= Number(options.current()?.version || 1) || saveInFlight) return
-      if (localDirty) { ElMessage.info('文档数据有新版本，本次编辑将在保存时自动合并'); return }
+      if (Number(message.version || 0) <= Number(options.current()?.version || 1) || savesInFlight) return
+      if (localDirty) { options.onRemoteChangeWhileDirty?.(); return }
       void options.reload(noteRef)
     }
     current.onerror = () => current.close()
@@ -134,5 +138,5 @@ export function useNoteDocSession(options: NoteDocSessionOptions) {
     }
   }
 
-  return { save, saveKeepalive, setDirty, connect, disconnect, isSaving: () => saveInFlight }
+  return { save, saveKeepalive, setDirty, connect, disconnect, isSaving: () => savesInFlight > 0 }
 }

@@ -26,7 +26,7 @@ const compiled = await build({
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'details-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onResolve({ filter: /(PlateEditor\.vue|^plate-mock)$/ }, () => ({ namespace: 'mock', path: 'plate' }))
+    builder.onResolve({ filter: /(VuePlateEditorHost|^plate-mock)$/ }, () => ({ namespace: 'mock', path: 'plate' }))
     builder.onResolve({ filter: /(LinkedDocumentPanel\.vue|^linked-mock)$/ }, () => ({ namespace: 'mock', path: 'linked' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))

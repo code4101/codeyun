@@ -1,5 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type Sortable from 'sortablejs'
+import React, { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useControlledSortable } from '@/utils/useControlledSortable'
 import { createEmptyNoteProgramChannel, normalizeNoteProgramChannel, type NoteProgramChannel, type NoteProgramRule } from '@/api/notes'
 import {
   createNoteProgramEditor, formatIdInput, getAllowedOps, getDefaultOp, getFieldEnumOptions,
@@ -210,34 +210,6 @@ function RuleValue({ rule, index, editor, fieldOptions }: {
   </>
 }
 
-function useSortableRules(list: React.RefObject<HTMLDivElement | null>, count: number, move: (from: number, to: number) => void) {
-  const latestMove = useRef(move)
-  useLayoutEffect(() => { latestMove.current = move })
-  useEffect(() => {
-    const element = list.current
-    if (count < 2 || !element) return
-    let active = true
-    let sortable: Sortable | undefined
-    void import('sortablejs').then(({ default: SortableList }) => {
-      if (!active) return
-      sortable = SortableList.create(element, {
-        draggable: '.rule-row',
-        handle: '.sortable-order-handle',
-        animation: 150,
-        onEnd({ oldIndex: from, newIndex: to }) {
-          if (from === undefined || to === undefined || from === to) return
-          const moved = element.children[to]
-          if (!moved) return
-          // Restore React's expected DOM before applying the new controlled order.
-          element.insertBefore(moved, element.children[from + (from > to ? 1 : 0)] ?? null)
-          latestMove.current(from, to)
-        },
-      })
-    }).catch(() => { /* The keyboard order controls remain available. */ })
-    return () => { active = false; sortable?.destroy() }
-  }, [count, list])
-}
-
 export function NoteProgramBar({ modelValue, fieldOptions, onChange, onApply, onReset, ...options }: NoteProgramBarProps) {
   const {
     title, caption, helpText, hintText, emptyText, hiddenLeadingRuleCount, enableFullText,
@@ -268,7 +240,7 @@ export function NoteProgramBar({ modelValue, fieldOptions, onChange, onApply, on
     list.current?.children[focusIndex.current]?.querySelector<HTMLButtonElement>('.sortable-order-handle')?.focus()
     focusIndex.current = undefined
   }, [channel])
-  useSortableRules(list, rules.length, move)
+  useControlledSortable(list, rules.length > 1, '.rule-row', move)
 
   const controls = <div className="program-actions">
     <button type="button" className="program-button program-button-add" onClick={editor.addRule}>

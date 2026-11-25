@@ -1,0 +1,8 @@
+.note-editor-title { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.note-editor-title.is-tool-title { width: 100%; max-width: 100%; }
+.note-editor-title .title-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 2px 7px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; color: var(--el-text-color-primary, #303642); background: var(--el-bg-color, #fff); font: inherit; font-size: 14px; }
+.note-editor-title.is-tool-title .title-input { min-height: 26px; font-size: 13px; }
+.note-editor-title .readonly-title { flex: 0 1 auto; min-width: 0; margin: 0; color: var(--el-text-color-primary, #303642); font-size: 18px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.note-editor-title.is-tool-title .readonly-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.note-editor-title.is-tool-title .readonly-title[tabindex] { cursor: text; }
+.note-editor-title .header-updated-at { flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--el-text-color-secondary, #87909c); }

@@ -64,7 +64,7 @@ test('entering edit mode (or the hand-over to a new document) focuses the body t
   // Entry/handoff focus is exercised by projectGraphNodeDetailsTool.test.mjs;
   // a double-click may instead place the caret at the user's selected point.
   assert.match(tool, /watch\(handoff, [\s\S]*?focusBody\(\)/)
-  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/features/notes/components/NoteDocumentEditor.vue', '../src/features/notes/components/SharedNoteEditor.vue'])
+  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/features/notes/components/NoteDocumentEditor.tsx', '../src/features/notes/components/SharedNoteEditor.tsx'])
     assert.match(await readFile(new URL(file, import.meta.url), 'utf8'), /focus/)
   const frame = await readFile(new URL('../../integrations/project-graph/overlay/plateEntry.tsx', import.meta.url), 'utf8')
   assert.match(frame, /message\.type === 'focus'\) \{ focusStart\(generation\)/)
