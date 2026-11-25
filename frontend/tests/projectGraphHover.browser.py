@@ -16,7 +16,7 @@ from playwright.async_api import async_playwright, expect
 
 async def main():
     data = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-    source = urllib.request.urlopen('http://localhost:5173/src/components/PlateEditor.vue').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';

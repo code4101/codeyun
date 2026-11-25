@@ -17,11 +17,16 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from backend.api.routes.access import access as access_api
+from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
+from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, User
 from scripts.deploy import node_web_candidate as candidate
-from scripts.deploy.node_web_release import ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL, release_content
+from scripts.deploy.node_web_release import (
+    ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
+    HttpProbe, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL, release_content,
+)
 
 
 @contextmanager
@@ -52,6 +57,66 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_furnace_reads_match_python_and_reload_the_catalog(monkeypatch, tmp_path):
+    monkeypatch.setenv('ZAOHUA_REVERSE_ROOT', str(tmp_path))
+    path = get_zaohua_catalog_path()
+    path.parent.mkdir(parents=True)
+    catalog = {'schema_version': 1, 'source': {'steam_build_id': 'fixture'}, 'furnaces': [
+        {'item_id': 202, 'grade_id': 302, 'grade_name': '一阶中品', 'display_order': 3, 'element_key': 'fire',
+         'element_name': '火', 'search_text': '火炉 fire', 'icon_path': r' furnace\fire '},
+        {'item_id': 201, 'grade_id': 302, 'grade_name': '一阶中品', 'display_order': 1, 'element_key': 'fire',
+         'element_name': '火', 'search_text': '火炉 fire'},
+        {'item_id': 300, 'grade_id': 499, 'grade_name': '未知', 'display_order': 2, 'search_text': 'earth'},
+    ]}
+    path.write_text(json.dumps(catalog), encoding='utf-8')
+    app = FastAPI()
+    app.include_router(zaohua_router, prefix='/api/zaohua')
+    version, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    base = ZAOHUA_FURNACES_URL
+
+    with serve(app) as upstream, socket.socket() as address:
+        address.bind(('127.0.0.1', 0))
+        port = address.getsockname()[1]
+        address.close()
+        release = candidate.SlotRelease(version, node, {}, python_port=upstream, default_api=True,
+                                        zaohua_furnaces={'path': str(path)})
+        process = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(method, route, native=True):
+                expected_status, expected_headers, expected = http(upstream, method, route)
+                status, headers, actual = http(port, method, route)
+                assert status == expected_status, route
+                assert headers.get('Allow') == expected_headers.get('Allow'), route
+                assert headers.get(ZAOHUA_FURNACES_HEADER) == ('typescript' if native else None), route
+                if method == 'HEAD':
+                    assert actual == expected == b''
+                else:
+                    assert json.loads(actual) == json.loads(expected), route
+                return status, json.loads(actual) if actual else None
+
+            for target in (f'{base}/meta', base, f'{base}/201', f'{base}/9999', f'{base}/invalid',
+                           f'{base}?sort_by=grade&sort_order=desc&page_size=2', f'{base}?element=fire&q=+FIRE+',
+                           f'{base}?page=4&page=2&page_size=1', f'{base}?sort_by=x&sort_order=x&page=0&page_size=201'):
+                status, body = compare('GET', target)
+                candidate.verify_http(port, version, {target: HttpProbe(body, status, native_header=ZAOHUA_FURNACES_HEADER)})
+            compare('HEAD', f'{base}/meta')
+            compare('POST', base)
+            compare('GET', f'{base}?page=9007199254740993', native=False)
+            with pytest.raises(RuntimeError, match='Node Web verification failed'):
+                fallback = f'{base}?page=9007199254740993'
+                _status, _headers, body = http(upstream, 'GET', fallback)
+                candidate.verify_http(port, version, {fallback: HttpProbe(json.loads(body), native_header=ZAOHUA_FURNACES_HEADER)})
+
+            catalog['furnaces'].pop()
+            path.write_text(json.dumps(catalog), encoding='utf-8')
+            assert compare('GET', f'{base}/meta')[1]['furnace_count'] == 2
+            path.write_text('{invalid json', encoding='utf-8')
+            assert compare('GET', f'{base}/meta', native=False)[0] == 500
+        finally:
+            candidate.stop_worker(process)
 
 
 @pytest.mark.parametrize('default_api', [False, True])

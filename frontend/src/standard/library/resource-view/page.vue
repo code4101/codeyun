@@ -14,7 +14,7 @@
 
     <ReaderLayout @context-menu="openContextMenu" :dock="dock" @resized="refreshReaderLayout">
       <template #toc>
-        <ReaderNavigationPanel v-if="documentDetail">
+        <section v-if="documentDetail" class="reader-navigation-panel">
           <PdfOutlinePanel
             :entries="outlineEntries"
             :outline-level="outlineLevel"
@@ -32,7 +32,7 @@
             @reload="loadPdfOutline"
             @search-section="openSectionSearch"
           />
-        </ReaderNavigationPanel>
+        </section>
       </template>
       <template #search>
         <PdfBookSearch v-if="documentDetail" :key="documentDetail.id" :pdf-id="documentDetail.id" :scope="bookSearchScope"
@@ -241,10 +241,10 @@
       <template #qa><ReaderQaPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :page="currentPage" @navigate="source => source.page && goToPage(source.page)" /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="documentDetail" resource-type="pdf" :resource-id="String(documentDetail.id)" :book-title="documentDetail.title" :chapter-id="notesChapterId" :items="notesTree" :active="active" /></template>
       <template #outline>
-        <ReaderNavigationPanel>
+        <section class="reader-navigation-panel">
           <ReaderTocTree v-if="chapterOutline.items.length" :items="chapterOutline.items" :active-id="readingView === 'ocr' ? ocrActiveId : chapterOutline.activeId" :storage-key="`codeyun.pdf.chapter-outline.${documentDetail?.id}`" @select="navigateChapterOutline" />
           <p v-else class="outline-empty">当前页暂无章节大纲</p>
-        </ReaderNavigationPanel>
+        </section>
       </template>
     </ReaderLayout>
 
@@ -272,8 +272,7 @@ import { inject } from 'vue'
 const workspaceTab = inject(readerTabContext, null)
 import { pdfDockTools } from '../library/readerDockTools'
 import { useReaderContextMenu } from '../library/useReaderContextMenu'
-import ReaderTocTree from '../library/ReaderTocTree.vue'
-import ReaderNavigationPanel from '../library/ReaderNavigationPanel.vue'
+import { ReaderTocTreeHost as ReaderTocTree } from '../library/vueReaderNavigationHosts'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
 import { useReaderTreeSplit } from '../library/useReaderTreeSplit'
 import { pdfChapterOutline } from './pdfChapterOutline'

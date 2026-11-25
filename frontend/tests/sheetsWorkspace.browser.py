@@ -187,6 +187,7 @@ async def verify_leave(browser, context, legacy):
     if not await sheets_link.is_visible():
         await page.get_by_role("button", name="笔记工具", exact=True).click()
     await sheets_link.click()
+    await expect(page).to_have_url(BASE + PAGE, timeout=30000)
     await open_book(page)
     await expect(page.locator(".ht_master td").get_by_text("格子内容", exact=True).first).to_be_visible(timeout=30000)
     fixture.fail_saves = True
@@ -238,7 +239,7 @@ async def main():
             await verify_leave(browser, context, legacy=True)
         finally:
             await browser.close()
-    print("Both navigation shells retained unsaved workbook state on failed push and pop")
+    print("Direct and shared-link entry retained unsaved workbook state on failed push and pop")
 
 
 if __name__ == "__main__":

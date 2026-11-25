@@ -4,7 +4,7 @@ import { spreadStart, useReaderPresentation } from './readerPresentation'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader.vue'
+import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader'
 import RichTextOutlineNav from '@/components/rich-text/RichTextOutlineNav.vue'
 import {
   extractRichTextOutline,
@@ -42,9 +42,7 @@ import ReaderLayout from './ReaderDockLayout.vue'
 import ReaderNotesPanel from './ReaderNotesPanel.vue'
 import ReaderQaPanel from './ReaderQaPanel.vue'
 import ReaderStatus from './ReaderStatus.vue'
-import ReaderTocTree from './ReaderTocTree.vue'
-import ReaderNavigationPanel from './ReaderNavigationPanel.vue'
-import ReaderTreeSplitMenu from './ReaderTreeSplitMenu.vue'
+import { ReaderTocTreeHost as ReaderTocTree } from './vueReaderNavigationHosts'
 import { useReaderTreeSplit } from './useReaderTreeSplit'
 import { appendReaderHeadings, chapterOutlineHeadings, firstTocArticle, splitReaderTree, withTocGroups } from './readerTree'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
@@ -1382,10 +1380,8 @@ onBeforeUnmount(() => {
       :dock="dock"
     >
       <template #toc>
-        <ReaderTreeSplitMenu v-slot="{ open }" :model-value="outlineLevel" @update:model-value="setOutlineLevel">
-          <ReaderTocTree v-context-menu="open" :items="outlineLevel ? splitTree.toc : treeItems" :active-id="outlineLevel ? splitTree.tocActiveId : activeAnchor"
-            :storage-key="`codeyun.reader.tree.${bookId}`" @select="selectTreeTarget" />
-        </ReaderTreeSplitMenu>
+        <ReaderTocTree :items="outlineLevel ? splitTree.toc : treeItems" :active-id="outlineLevel ? splitTree.tocActiveId : activeAnchor"
+          :storage-key="`codeyun.reader.tree.${bookId}`" :outline-level="outlineLevel" @update:outline-level="setOutlineLevel" @select="selectTreeTarget" />
       </template>
       <template #search>
       <div class="book-search-tool">
@@ -1498,7 +1494,7 @@ onBeforeUnmount(() => {
       <template #qa><ReaderQaPanel v-if="book" resource-type="rich-text" :resource-id="book.id" :book-title="book.title" :chapter-id="activeAnchor" :chapter-title="activeArticleTitle" @navigate="source => navigateTo(source.chapter_id)" /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="book" resource-type="rich-text" :resource-id="book.id" :book-title="book.title" :chapter-id="activeAnchor" :items="treeItems" :active="active" /></template>
       <template #outline>
-      <ReaderNavigationPanel>
+      <section class="reader-navigation-panel">
       <template v-if="outlineLevel">
         <ReaderTocTree :items="splitTree.outline" :active-id="splitTree.outlineActiveId" :storage-key="`codeyun.reader.split-outline.${bookId}`" @select="selectTreeTarget" />
       </template>
@@ -1512,7 +1508,7 @@ onBeforeUnmount(() => {
       />
       <ReaderTocTree v-else-if="isArticleBook" :items="treeItems" :active-id="activeAnchor"
         :storage-key="`codeyun.reader.outline-chapters.${bookId}`" @select="navigateTo" />
-      </ReaderNavigationPanel>
+      </section>
       </template>
     </ReaderLayout>
   </BookReaderSurface>

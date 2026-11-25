@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>')
@@ -12,18 +11,30 @@ for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement',
 dom.window.HTMLElement.prototype.scrollIntoView = function () {}
 const { createApp, h, reactive, nextTick } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const resolvePackage = createRequire(import.meta.url).resolve
 const compiled = await build({
-  entryPoints: [path.join(frontend, 'src/components/editor-workspace/EditorTabs.vue')], bundle: true, write: false, format: 'esm', platform: 'node',
+  entryPoints: [path.join(frontend, 'src/components/editor-workspace/VueEditorTabsHost.ts')], bundle: true, write: false, format: 'esm', platform: 'node',
+  loader: { '.css': 'empty' },
   plugins: [{ name: 'tabs-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
-      const { descriptor } = parse(await readFile(filename, 'utf8'), { filename })
-      return { contents: compileScript(descriptor, { id: filename, inlineTemplate: true }).content, loader: 'ts' }
-    })
+    builder.onResolve({ filter: /^(react|react-dom\/client)$/ }, args => ({ path: pathToFileURL(resolvePackage(args.path)).href, external: true }))
+    builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', `${args.path.slice(9)}.ts`) }))
   } }],
 })
-const { default: EditorTabs } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
-const settle = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
+const { VueEditorTabsHost: EditorTabs } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { act } = await import('react')
+async function settle() {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(async () => {
+      await nextTick()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await nextTick()
+    })
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  }
+}
 const tabs = count => Array.from({ length: count }, (_, index) => ({ id: String(index), title: `Tab ${index}` }))
 
 test('shared tabs evict by activation, preserve display order and protect fixed/current tabs', async () => {

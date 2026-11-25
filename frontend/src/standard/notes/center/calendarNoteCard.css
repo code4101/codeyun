@@ -1,0 +1,40 @@
+.calendar-note-card {
+  --note-progress-stroke: 1px;
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: box-shadow .2s, transform .2s;
+}
+
+/* Separate the progress outline from the card fill. */
+.calendar-note-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--note-fill);
+  pointer-events: none;
+  z-index: -1;
+}
+.calendar-note-card:has(> .progress-outline)::before {
+  inset: calc(var(--note-progress-stroke) + 1px);
+  border-radius: 1px;
+}
+.calendar-note-card:hover { transform: translateY(-1px); box-shadow: 0 2px 4px #0002; }
+.calendar-note-card .calendar-note-day { flex: none; font-size: 11px; font-weight: 600; }
+.calendar-note-card .note-title-text { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 1.25; }
+.calendar-note-card .note-title-text.is-wrapped { white-space: normal; overflow-wrap: anywhere; }
+.calendar-note-card .note-title-text.is-discarded { text-decoration: line-through; }
+

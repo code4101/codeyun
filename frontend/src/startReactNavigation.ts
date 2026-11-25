@@ -13,12 +13,19 @@ import { createBrowserHistory } from '@/router/browserHistory'
 import { findNativePage, type NativePage } from '@/router/nativePages'
 import { loadedReactRoute, loadReactRoute, type RootReactRouteServices, type RouteNavigation } from '@/router/reactRoute'
 import { getMatchedPermissionKey } from '@/router/routeAccess'
-import { compatibilityHref, followCompatibilityUrl } from '@/router/resolveCompatibility'
+import { compatibilityHref, followCompatibilityUrl, readBrowserQuery } from '@/router/resolveCompatibility'
 import { finishRouteLoad, recoverRouteResource } from '@/router/routeResourceRecovery'
 import { authRedirectPath } from '@/standard/account/authRedirect'
 import { markBootPerf } from '@/utils/bootPerf'
 
 type Navigation = 'initial' | 'pop' | 'push' | 'replace'
+
+const loadMissingPage: NonNullable<NativePage['rootPage']> = () => import('@/layout/NotFoundPage')
+function missingPage(url: URL): NativePage {
+  const meta = { skipFeatureAccess: true }
+  return { name: 'NotFound', path: url.pathname, fullPath: url.pathname + url.search + url.hash,
+    hash: url.hash, query: readBrowserQuery(url.search), params: {}, meta, matched: [{ meta }], rootPage: loadMissingPage }
+}
 
 export function startReactNavigation() {
   const container = document.getElementById('app')
@@ -31,11 +38,11 @@ export function startReactNavigation() {
   let committedGeneration = account.getGeneration()
   let entering = 0
   let pending = false
-  let transferred = false
   let routeError = ''
   let startedAt = 0
   let token = account.getSnapshot().token
   let navigationAttempt = 0
+  let explicitNavigation = 0
   const beforeLeave = new Set<Parameters<NonNullable<RouteNavigation['beforeLeave']>>[0]>()
 
   const signedIn = () => Boolean(account.getSnapshot().token)
@@ -47,12 +54,15 @@ export function startReactNavigation() {
   const renderMainFrame = createMainFrameRenderer({
     push: path => navigate(path, 'push'),
     replace: path => navigate(path, 'replace'),
+    replaceCurrent(from, path) {
+      if (!explicitNavigation && current?.fullPath === from) navigate(path, 'replace')
+    },
     resolve: history.createHref,
     beforeLeave(guard) {
       beforeLeave.add(guard)
       return () => { beforeLeave.delete(guard) }
     },
-  }, sessions, () => {})
+  }, sessions)
 
   const authenticate: RootReactRouteServices['authenticate'] = async (mode, values) => {
     if (account.getSnapshot().loading) return '账号请求正在处理，请稍候'
@@ -61,7 +71,7 @@ export function startReactNavigation() {
     const success = mode === 'login' ? await account.login(username, password)
       : await account.register(username, password, email, nickname, phone)
     if (!success) return account.getSnapshot().error || (mode === 'login' ? '登录失败' : '注册失败')
-    if (current === from && !transferred) {
+    if (current === from) {
       const redirect = mode === 'login' ? from?.query.redirect : undefined
       navigate(authRedirectPath(redirect, window.location.origin), 'push')
     }
@@ -69,7 +79,6 @@ export function startReactNavigation() {
   }
 
   function render() {
-    if (transferred) return
     // Permission revalidation may finish before the destination's lazy code.
     // Keep the old committed page inactive while navigating between accounts.
     const active = pending && committedGeneration !== account.getGeneration() ? undefined : current
@@ -91,8 +100,8 @@ export function startReactNavigation() {
     }))
   }
 
-  const stopAccess = permissions.subscribe(render)
-  const stopAccount = account.subscribe(() => {
+  permissions.subscribe(render)
+  account.subscribe(() => {
     const next = account.getSnapshot().token
     if (token !== next) {
       token = next
@@ -100,26 +109,27 @@ export function startReactNavigation() {
     }
     render()
   })
-  const stopHistory = history.listen((path, from, { delta }) => navigate(path, 'pop', { from, delta }))
+  history.listen((path, from, { delta }) => navigate(path, 'pop', { from, delta }))
 
   function showRouteError(error: unknown, path: string, ticket: number) {
-    if (ticket !== entering || transferred) return
+    if (ticket !== entering) return
     pending = false
     recoverRouteResource(error, path, message => { routeError = message })
     render()
   }
 
   function navigate(path: string, mode: Navigation, pop?: { from: string; delta: number }) {
-    void enter(path, mode, pop)
+    const explicit = mode === 'push' || mode === 'pop'
+    if (explicit) explicitNavigation += 1
+    void enter(path, mode, pop).finally(() => { if (explicit) explicitNavigation -= 1 })
   }
 
   async function enter(path: string, mode: Navigation, pop?: { from: string; delta: number }) {
-    if (transferred) return
     const requested = new URL(path, window.location.href)
     if (requested.origin !== window.location.origin) return
     const compatibility = followCompatibilityUrl(requested)
-    const destination = findNativePage(compatibility.url)
-    const url = destination ? compatibility.url : requested
+    const url = compatibility.url
+    const destination = findNativePage(url) ?? missingPage(url)
     if (url !== requested && (mode !== 'push' || compatibility.replace)) mode = 'replace'
     const fullPath = url.pathname + url.search + url.hash
     const redirectMode = mode === 'push' ? 'push' : 'replace'
@@ -131,7 +141,7 @@ export function startReactNavigation() {
     const attempt = ++navigationAttempt
     const from = current
     function retainCurrent() {
-      if (attempt !== navigationAttempt || transferred) return
+      if (attempt !== navigationAttempt) return
       if (pop) {
         if (pop.delta) history.go(-pop.delta, false)
         else history.replace(from?.fullPath ?? pop.from)
@@ -143,7 +153,7 @@ export function startReactNavigation() {
       try {
         for (const guard of [...beforeLeave]) {
           const allowed = await guard(fullPath)
-          if (attempt !== navigationAttempt || transferred) return
+          if (attempt !== navigationAttempt) return
           if (!mayGuard()) break
           if (allowed) continue
           retainCurrent()
@@ -158,7 +168,7 @@ export function startReactNavigation() {
         }
       }
     }
-    if (attempt !== navigationAttempt || transferred) return
+    if (attempt !== navigationAttempt) return
 
     const ticket = ++entering
     if (current) startedAt = performance.now()
@@ -166,19 +176,6 @@ export function startReactNavigation() {
     pending = true
     render()
     try {
-      if (!destination) {
-        const { startLegacyNavigation } = await import('./startMainApp')
-        if (ticket !== entering || attempt !== navigationAttempt) return
-        const target = (mode === 'push' || mode === 'replace') && fullPath !== history.location
-          ? { path: fullPath, replace: mode === 'replace' } : undefined
-        startLegacyNavigation(sessions, history, root, target)
-        transferred = true
-        stopHistory()
-        stopAccount()
-        stopAccess()
-        return
-      }
-
       const loader = destination.rootPage ? loadReactRoute(destination.rootPage)
         : destination.meta.reactRoute ? loadReactRoute(destination.meta.reactRoute) : Promise.resolve()
       await Promise.all([loader, getGate(destination) === 'loading' ? verifyAccess() : undefined])
@@ -192,7 +189,8 @@ export function startReactNavigation() {
         history.replace(compatibilityHref({ path: destination.path, query, hash: url.hash }))
       }
       finishRouteLoad(history.replace)
-      current = findNativePage(new URL(history.location, window.location.origin)) ?? destination
+      const committed = new URL(history.location, window.location.origin)
+      current = findNativePage(committed) ?? missingPage(committed)
       committedGeneration = account.getGeneration()
       pending = false
       const permissionKey = getMatchedPermissionKey(destination)

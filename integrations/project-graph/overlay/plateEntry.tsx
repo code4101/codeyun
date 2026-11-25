@@ -45,7 +45,7 @@ setImageUploader(dataUrl => new Promise<string>((resolve, reject) => {
   uploads.set(id, { resolve, reject, timer });
   parent.postMessage({ channel, version: 1, session, type: 'upload-image', id, payload: { dataUrl } }, location.origin);
 }), reason => send('image-upload-failed', { reason }));
-/** Synchronous same-origin snapshot contract for the host (PlateEditor.vue).
+/** Synchronous same-origin snapshot contract for the shared Plate frame controller.
  * Unload handlers cannot wait for postMessage, so the host calls
  * `window.codeyunPlateSnapshot(session)` and gets the full current Plate tree
  * with the load identity it belongs to; a wrong session or a read-only load

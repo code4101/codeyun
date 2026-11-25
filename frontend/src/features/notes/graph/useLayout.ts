@@ -1,5 +1,5 @@
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api.js';
-import { type Edge, type Node } from '@vue-flow/core';
+import type { LayoutGraphEdge as Edge, LayoutGraphNode as Node } from './layoutGraphTypes';
 import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
 
 let elkInstancePromise: Promise<any> | null = null;
@@ -18,7 +18,7 @@ const getElkInstance = async () => {
 };
 
 // Handle Mapping
-// CustomNode.vue defined handles:
+// Star graph connection handles:
 // Top: t-t (target), t-s (source)
 // Bottom: b-t (target), b-s (source)
 // Left: l-t (target), l-s (source)
@@ -117,9 +117,9 @@ export const useLayout = async (nodes: Node[], edges: Edge[]) => {
 
     // 2. Run Layout
     try {
-        const layoutedGraph = await elk.layout(graph);
+        const layoutedGraph: ElkNode = await elk.layout(graph);
         
-        // 3. Apply positions back to Vue Flow Nodes
+        // 3. Apply positions to the visible nodes
         const layoutedNodes = nodes.map((node) => {
             const elkNode = layoutedGraph.children?.find((n) => n.id === node.id);
             if (elkNode) {
@@ -150,7 +150,7 @@ export const useLayout = async (nodes: Node[], edges: Edge[]) => {
                     // ELK successfully routed this edge
                     const section = elkEdge.sections[0]; // Usually one section for simple edges
                     
-                    // Helper to map ELK ports back to Vue Flow handles
+                    // Match ELK ports to the canvas handles
                     const getHandleFromPort = (portId: string | undefined, type: 'source' | 'target') => {
                         if (!portId) return undefined;
                         // North -> t, South -> b, West -> l, East -> r

@@ -1,7 +1,7 @@
 import asyncio,re,urllib.request,time,statistics
 from playwright.async_api import async_playwright,expect
 async def main():
- source=urllib.request.urlopen('http://localhost:5173/src/components/PlateEditor.vue').read().decode()
+ source=urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
  vue=re.search(r'"([^" ]*/deps/vue.js[^" ]*)"',source).group(1)
  html='''<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column}</style><div id="app"></div><script type="module">
  import {createApp,h,ref} from 'VUE';import Tool from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';

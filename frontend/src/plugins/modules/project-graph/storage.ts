@@ -2,6 +2,8 @@ import { useUserStore } from '@/store/userStore'
 import type { NodeDocumentAction } from './documentRefs'
 import { createDocumentCache } from './documentCache'
 import { transientError } from './transientError'
+import { sessionUserId } from './sessionIdentity'
+export { sessionUserId } from './sessionIdentity'
 export type GraphRole = 'viewer' | 'editor' | 'manager'
 export interface GraphNodeDetails { id: string; title: string; value: unknown[]; createdAt?: number | null; updatedAt?: number | null; readOnly?: boolean; lockedBy?: string; writers?: string[]; graphReadOnly?: boolean }
 export type GraphAccessRole = 'viewer' | 'editor' | 'deny'
@@ -36,25 +38,16 @@ const document = (row: any): GraphDocument => ({ id: String(row.id), title: row.
   createdAt: row.createdAt, updatedAt: row.updatedAt, folderId: row.parentId ? String(row.parentId) : '',
   bytes: Uint8Array.from(atob(row.content ?? ''), c => c.charCodeAt(0)) })
 
-/** The numeric user ID a session token belongs to (its `sub`, see create_user_access_token),
- * so the workspace can start before /auth/me answers. */
-export function sessionUserId(token: string | null | undefined): number | null {
-  try {
-    const { sub, scope } = JSON.parse(atob((token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')))
-    const id = Number(sub)
-    return scope === 'user-session' && Number.isInteger(id) && id > 0 ? id : null
-  } catch { return null }
-}
-
 /** One adapter belongs to one authenticated user. A late autosave must never
  * follow an account switch into somebody else's space. */
-export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
+export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: AbortSignal } = {}) {
   const readTimeoutMs = options.readTimeoutMs ?? 30000
   const user = useUserStore(), ownerId = user.user?.id ?? sessionUserId(user.token) ?? undefined
   const cache = createDocumentCache(ownerId)
   // One early read per document (started before the file list), consumed by the editor's first read.
   const prefetched = new Map<string, { at: number; result: Promise<GraphDocument | undefined> }>()
   const check = () => {
+    options.signal?.throwIfAborted()
     let subject: unknown, scope: unknown
     try { ({ sub: subject, scope } = JSON.parse(atob((user.token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')))) } catch { /* Invalid/absent session. */ }
     // Login updates the token before fetching the new profile. Guard both so
@@ -72,7 +65,8 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
     const deadline = controller && setTimeout(() => controller.abort(), readTimeoutMs)
     let response: Response, result: any
     try {
-      response = await fetch(`/api/project-graph/files${path}`, { method, signal: controller?.signal,
+      const signal = controller && options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller?.signal
+      response = await fetch(`/api/project-graph/files${path}`, { method, signal,
         headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body) })
       check()
@@ -107,6 +101,7 @@ export function createGraphLibrary(options: { readTimeoutMs?: number } = {}) {
       const message = `图文件服务暂时不可用（${response.status}），请稍后重试`
       throw [502, 503, 504].includes(response.status) ? transientError(message) : new Error(message)
     })
+    check()
     if (!response.ok) throw new Error(result.detail ?? '文件操作失败')
     return result
   }

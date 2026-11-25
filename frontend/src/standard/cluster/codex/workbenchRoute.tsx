@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { createPortal } from 'react-dom'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import type { ReactRouteServices } from '@/router/reactRoute'
+import { ResourceExplorerView } from '@/components/resource-explorer/ResourceExplorerView'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 import { DesktopConversation, DesktopExecution } from './DesktopConversation'
 import { workbenchProjects } from './desktopWorkbenchModel'
@@ -113,7 +114,7 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
     if (name === 'history') navigation.push('/cluster/codex')
   }
 
-  const frameModel = { ...group, activeIds: running, tabs, selected, open, close, move, toggle, newChat, command }
+  const frameModel = { tabs, selected, open, close, move, newChat, command }
   const latestFrame = useRef<WorkbenchFrameModel>(frameModel)
   latestFrame.current = frameModel
   useEffect(() => {
@@ -194,11 +195,24 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
       setFrameAttempt(attempt => attempt + 1)
     }}>重试</button></p>}
     <div className="codex-workbench-frame" ref={frameHost} />
-    {surfaces?.navigation && createPortal(<div className="navigation">
-      <button type="button" className="new-chat" onClick={() => newChat()}>＋ 新建聊天</button>
-      <input aria-label="搜索聊天" value={search} placeholder="搜索项目与聊天…" onChange={event => setSearch(event.target.value)} />
-      {!desktop.chats.length && !desktop.refreshing && <p className="muted">{desktop.error ? '桌面连接不可用' : '暂无本机聊天'}</p>}
-    </div>, surfaces.navigation)}
+    {surfaces?.navigation && createPortal(<>
+      <div className="navigation">
+        <button type="button" className="new-chat" onClick={() => newChat()}>＋ 新建聊天</button>
+        <input aria-label="搜索聊天" value={search} placeholder="搜索项目与聊天…" onChange={event => setSearch(event.target.value)} />
+        {!desktop.chats.length && !desktop.refreshing && <p className="muted">{desktop.error ? '桌面连接不可用' : '暂无本机聊天'}</p>}
+      </div>
+      <ResourceExplorerView nodes={group.nodes} selectedId={selected} compactFolders={false} label="项目与聊天"
+        onOpen={node => open(node.id)} onToggle={toggle} renderFileIcon={() => null}
+        renderLabel={row => <><span>{row.label}</span>{running.has(row.id) && <i className="running" aria-label="运行中" />}</>}
+        renderActions={({ node }) => {
+          const projectId = group.projectIds.get(node.id)
+          if (!projectId) return null
+          const label = `在 ${node.name} 中新建会话`
+          return <button type="button" className="project-new" aria-label={label} title={label}
+            onClick={event => { event.stopPropagation(); newChat(projectId) }}
+            onKeyDown={event => event.stopPropagation()}>＋</button>
+        }} />
+    </>, surfaces.navigation)}
     {surfaces?.execution && createPortal(<DesktopExecution current={current} showProcess={showProcess} setShowProcess={setShowProcess} />, surfaces.execution)}
     {surfaces?.conversation && createPortal(<>
       {current && <div className="chat-heading">

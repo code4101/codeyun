@@ -424,7 +424,7 @@ import NoteProgressField from './NoteProgressField.vue';
 import NoteTypeSelector from './NoteTypeSelector.vue';
 import SortableOrderHandle from '../../../components/SortableOrderHandle.vue';
 import { localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime';
-import NoteBodyTool from '../body-tools/NoteBodyTool.vue';
+import NoteBodyTool from '../body-tools/VueNoteBodyReaderHost';
 import InlineEditableValue from '../../../components/InlineEditableValue.vue';
 import { notePropertyColumns } from '@/features/notes/notePropertyLayout';
 import { platePlainText, readPlateContent, writePlateContent } from '../../../components/rich-text/plateDocument';
@@ -483,7 +483,7 @@ import {
   normalizeNoteCategories
 } from '@/features/notes/noteSemantics';
 
-const PlateEditor = defineAsyncComponent(() => import('../../../components/PlateEditor.vue'));
+const PlateEditor = defineAsyncComponent(() => import('../../../components/VuePlateEditorHost'));
 const NoteEditor = defineAsyncComponent(() => import('../../../components/NoteEditor.vue'));
 
 const props = defineProps<{

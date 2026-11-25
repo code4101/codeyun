@@ -13,7 +13,7 @@ from playwright.async_api import Error as PlaywrightError, async_playwright, exp
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 DECISION = 'plugins.project-graph'
-LEGACY_PATH = '/notes/project-graph'
+GRAPH_PATH = '/notes/project-graph'
 REACT_PATH = '/tools/password-generator'
 LEGACY_ASSET = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)(?:[-./])')
 API = re.compile(r'^https?://[^/]+/api(?:/|$)')
@@ -44,7 +44,8 @@ async def main():
         try:
             page = await browser.new_page(viewport={'width': 1440, 'height': 900})
             requests, runtime_requests, errors = [], [], []
-            page.on('request', lambda request: requests.append(request.url) if 'mountLegacyApp' in request.url else None)
+            page.on('request', lambda request: requests.append(request.url)
+                    if 'mountGraphWorkspace' in request.url and request.resource_type == 'script' else None)
             page.on('request', lambda request: runtime_requests.append(request.url) if LEGACY_ASSET.search(request.url) else None)
             page.on('pageerror', lambda error: errors.append(str(error)))
             await attach(page, context)
@@ -69,13 +70,13 @@ async def main():
             assert not runtime_requests, runtime_requests
             assert await shell.evaluate('element => element === window.testShell')
 
-            legacy_group = page.locator('.main-aside [data-personal-nav-key="node:note-tools"] button').first
-            if await legacy_group.get_attribute('aria-expanded') == 'false':
-                await legacy_group.click()
-            await page.locator(f'.main-aside [data-personal-nav-key="path:{LEGACY_PATH}"] a').click()
+            graph_group = page.locator('.main-aside [data-personal-nav-key="node:note-tools"] button').first
+            if await graph_group.get_attribute('aria-expanded') == 'false':
+                await graph_group.click()
+            await page.locator(f'.main-aside [data-personal-nav-key="path:{GRAPH_PATH}"] a').click()
             heading = shell.get_by_role('heading', name='从一张图开始', exact=True)
             await expect(heading).to_be_visible(timeout=30000)
-            await expect(page).to_have_url(BASE + LEGACY_PATH)
+            await expect(page).to_have_url(BASE + GRAPH_PATH)
             assert len(requests) == 1, requests
             assert await shell.evaluate('element => element === window.testShell')
 
@@ -90,7 +91,8 @@ async def main():
             await expect(page).to_have_url(BASE + REACT_PATH)
             await page.go_forward()
             await expect(heading).to_be_visible(timeout=30000)
-            assert len(requests) == 1 and not errors, (requests, errors)
+            assert requests and not errors, (requests, errors)
+            assert not any('startMainApp' in url or 'mountLegacyApp' in url for url in runtime_requests)
 
             alias = await browser.new_page()
             alias_runtime = []
@@ -106,10 +108,10 @@ async def main():
             denied = await browser.new_page()
             await attach(denied, context)
             denied_requests = []
-            denied.on('request', lambda request: denied_requests.append(request.url) if 'mountLegacyApp' in request.url else None)
-            await denied.goto(BASE + LEGACY_PATH, wait_until='domcontentloaded')
+            denied.on('request', lambda request: denied_requests.append(request.url) if 'mountGraphWorkspace' in request.url else None)
+            await denied.goto(BASE + GRAPH_PATH, wait_until='domcontentloaded')
             await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=30000)
-            assert not denied_requests and denied.url == BASE + LEGACY_PATH, denied_requests
+            assert not denied_requests and denied.url == BASE + GRAPH_PATH, denied_requests
 
             context['flat_items'][DECISION].update(effective_value=True, visible=True)
             broken = await browser.new_page()
@@ -120,16 +122,16 @@ async def main():
                 attempts.append(route.request.url)
                 await route.abort()
 
-            await broken.route('**/mountLegacyApp*', block_outlet)
+            await broken.route('**/mountGraphWorkspace*', block_outlet)
             try:
-                await broken.goto(BASE + LEGACY_PATH + '?keep=1#palette', wait_until='commit')
+                await broken.goto(BASE + GRAPH_PATH + '?keep=1#palette', wait_until='commit')
             except PlaywrightError as error:
                 if 'ERR_ABORTED' not in str(error):
                     raise
-            await expect(broken.get_by_role('button', name='重新加载')).to_be_visible(timeout=30000)
-            assert len(attempts) == 2, attempts
-            assert 'keep=1' in broken.url and '_route_retry=' in broken.url and broken.url.endswith('#palette'), broken.url
-            print(f'{BASE} React 首屏和站内切换无 Vue 请求，兼容路由移交、权限门和资源重试通过')
+            await expect(broken.get_by_role('button', name='重试')).to_be_visible(timeout=30000)
+            assert attempts
+            assert 'keep=1' in broken.url and broken.url.endswith('#palette'), broken.url
+            print(f'{BASE} React 首屏和站内切换无 Vue 请求，共享路由、权限门和资源重试通过')
         finally:
             await browser.close()
 

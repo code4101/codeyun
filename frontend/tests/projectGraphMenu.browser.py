@@ -14,12 +14,12 @@ import urllib.request
 from playwright.async_api import async_playwright, expect
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/src/components/PlateEditor.vue').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column;--reader-content:#fff;--reader-panel:#f4f4f4;--reader-text:#111;--reader-border:#ddd}</style>
     <div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Menu from '/src/components/editor-workspace/WorkspaceMenu.vue';
+    import {VueWorkspaceMenuHost as Menu} from '/src/components/editor-workspace/VueWorkspaceMenuHost.ts';
     import Editor from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
     import '/node_modules/element-plus/dist/index.css';
     window.errors=[];window.commands=[];window.writes=0;window.doc=undefined;

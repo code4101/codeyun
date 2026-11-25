@@ -13,7 +13,7 @@ import {
   buildMainPageRoutes,
   normalizeChildRoutes,
 } from '@/router/pageRegistry'
-import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
+import { markBootPerf } from '@/utils/bootPerf'
 import { installRouteLoadRecovery } from '@/router/routeLoadRecovery'
 import { installNavigationPending } from '@/router/navigationPending'
 import { getMatchedPermissionKey } from '@/router/routeAccess'
@@ -34,84 +34,6 @@ const normalizedMainChildRoutes = normalizeChildRoutes([
 const routes: Array<RouteRecordRaw> = [
   ...rootPages.map(({ path, name, load }) => ({ path, name, ...rootReactRoute(load) })),
   ...buildLegacyRedirectRoutes('root'),
-  {
-    path: '/workbook/:workbookId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
-    children: [
-      {
-        path: '',
-        name: 'PublicWorkbookResource',
-        component: () => markBootPerfAsync('route.public-workbook-resource.import', () => import('@/standard/notes/resource-view/page.vue')),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
-  {
-    path: '/kq5034/workbook/:workbookId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 0, supportsContentOnly: true },
-    children: [
-      {
-        path: '',
-        name: 'IndependentAttendanceWorkbookResource',
-        component: () => markBootPerfAsync('route.attendance-workbook-resource.import', () => import('@/standard/notes/resource-view/page.vue')),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
-  {
-    path: '/sheet/:sheetId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1, supportsContentOnly: true },
-    children: [
-      {
-        path: '',
-        name: 'PublicSheetResource',
-        component: () => markBootPerfAsync('route.public-sheet-resource.import', () => import('@/standard/notes/resource-view/page.vue')),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
-  {
-    path: '/kq5034/sheet/:sheetId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 0, supportsContentOnly: true },
-    children: [
-      {
-        path: '',
-        name: 'IndependentAttendanceSheetResource',
-        component: () => markBootPerfAsync('route.attendance-sheet-resource.import', () => import('@/standard/notes/resource-view/page.vue')),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
-  {
-    path: '/doc/:noteId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, pageLayout: 'workspace', defaultUi: 1 },
-    children: [
-      {
-        path: '',
-        name: 'NoteDocResource',
-        component: () => import('@/standard/notes/doc-view/page.vue'),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
-  {
-    path: '/fanxiu-resource/:resourceType/:resourceId',
-    component: mainFrameOutlet,
-    meta: { requiresAuth: false, skipFeatureAccess: true, defaultUi: 1 },
-    children: [
-      {
-        path: '',
-        name: 'FanxiuResource',
-        component: () => import('@/standard/fanxiu/resource-view/page.vue'),
-        meta: { requiresAuth: false, skipFeatureAccess: true },
-      },
-    ],
-  },
   {
     path: '/',
     component: mainFrameOutlet,

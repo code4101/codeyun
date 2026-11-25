@@ -36,7 +36,7 @@ async def main():
     app.use(router);await router.isReady();app.mount('#app');
     </script>'''
     for token, source, name in [
-        ('VUE', '/src/components/PlateEditor.vue', 'vue'),
+        ('VUE', '/src/components/VuePlateEditorHost.ts', 'vue'),
         ('PINIA', '/src/store/userStore.ts', 'pinia'),
         ('ROUTER', '/src/plugins/modules/project-graph/GraphWorkspace.vue', 'vue-router'),
     ]:

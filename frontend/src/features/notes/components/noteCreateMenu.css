@@ -1,0 +1,34 @@
+.note-create-menu { position: relative; }
+.note-create-menu summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--el-color-primary);
+  border-radius: 4px;
+  background: var(--el-color-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.note-create-menu summary::-webkit-details-marker { display: none; }
+.note-create-menu summary:hover { filter: brightness(1.08); }
+.note-create-options {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 4px);
+  z-index: 3;
+  display: grid;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+  background: var(--el-bg-color-overlay, #fff);
+  box-shadow: var(--el-box-shadow-light);
+}
+.note-create-options button { border: 0; border-radius: 3px; padding: 5px 8px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.note-create-options button:is(:hover, :focus-visible) { background-color: var(--el-fill-color-light); color: var(--el-color-primary); }

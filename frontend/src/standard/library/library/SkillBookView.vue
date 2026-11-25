@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader.vue'
+import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader'
 import RichTextOutlineNav from '@/components/rich-text/RichTextOutlineNav.vue'
 import { formatNoteDateTime } from '@/utils/dateFormat'
 import {
@@ -21,9 +21,7 @@ import { useReaderContextMenu } from './useReaderContextMenu'
 import BookReaderSurface from './BookReaderSurface.vue'
 import ReaderLayout from './ReaderDockLayout.vue'
 import ReaderStatus from './ReaderStatus.vue'
-import ReaderTocTree from './ReaderTocTree.vue'
-import ReaderNavigationPanel from './ReaderNavigationPanel.vue'
-import ReaderTreeSplitMenu from './ReaderTreeSplitMenu.vue'
+import { ReaderTocTreeHost as ReaderTocTree } from './vueReaderNavigationHosts'
 import { useReaderTreeSplit } from './useReaderTreeSplit'
 import { appendReaderHeadings, splitReaderTree } from './readerTree'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
@@ -719,15 +717,14 @@ onBeforeUnmount(() => {
       :dock="dock"
     >
       <template #toc>
-      <ReaderNavigationPanel>
+      <section class="reader-navigation-panel">
         <el-input v-model="searchText" clearable placeholder="搜索目录" />
         <ReaderStatus v-if="catalogLoading && !catalog" message="正在读取目录…" />
         <ReaderStatus v-else-if="errorMessage && !catalog" :message="errorMessage" error retry @retry="loadCatalog()" />
-        <ReaderTreeSplitMenu v-else v-slot="{ open }" :model-value="outlineLevel" @update:model-value="setOutlineLevel">
-          <ReaderTocTree v-context-menu="open" :items="outlineLevel ? splitTree.toc : treeItems" :active-id="outlineLevel ? splitTree.tocActiveId : selectedChapterId"
-            storage-key="codeyun.reader.tree.local-skill" :expand-all="Boolean(searchText.trim())" @select="selectTreeTarget" />
-        </ReaderTreeSplitMenu>
-      </ReaderNavigationPanel>
+        <ReaderTocTree v-else :items="outlineLevel ? splitTree.toc : treeItems" :active-id="outlineLevel ? splitTree.tocActiveId : selectedChapterId"
+          storage-key="codeyun.reader.tree.local-skill" :expand-all="Boolean(searchText.trim())"
+          :outline-level="outlineLevel" @update:outline-level="setOutlineLevel" @select="selectTreeTarget" />
+      </section>
       </template>
 
       <template #default>
@@ -799,7 +796,7 @@ onBeforeUnmount(() => {
       <template #qa><ReaderQaPanel v-if="catalog" resource-type="skill-book" :resource-id="catalog.asset_id" :book-title="catalog.title" :chapter-id="selectedChapterId" :chapter-title="selectedChapter?.title" :bookshelf-id="bookshelfId" @navigate="source => selectChapter(source.chapter_id)" /></template>
       <template #notes="{ active }"><ReaderNotesPanel v-if="catalog" resource-type="skill-book" :resource-id="catalog.asset_id" book-title="Skill 图书" :chapter-id="selectedChapterId" :items="noteTreeItems" :active="active" /></template>
       <template #outline>
-      <ReaderNavigationPanel>
+      <section class="reader-navigation-panel">
       <template v-if="outlineLevel">
         <ReaderTocTree :items="splitTree.outline" :active-id="splitTree.outlineActiveId" :storage-key="`codeyun.reader.split-outline.${'local-skill'}`" @select="selectTreeTarget" />
       </template>
@@ -809,7 +806,7 @@ onBeforeUnmount(() => {
         :document-title="currentDocument?.title"
         @select="navigateToHeading"
       />
-      </ReaderNavigationPanel>
+      </section>
       </template>
     </ReaderLayout>
   </BookReaderSurface>

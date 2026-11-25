@@ -1,0 +1,233 @@
+.calendar-month-grid {
+  height: auto;
+  /* 宽度交给工作台分栏；表头与日期共享七个等宽列。 */
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  overflow: visible;
+  min-height: 0;
+}
+
+.calendar-month-grid .weekday-header {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  background-color: #f5f7fa;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.calendar-month-grid .weekday-cell {
+  padding: 5px;
+  font-size: 12px;
+  text-align: center;
+  font-weight: bold;
+  color: #606266;
+  border-right: 1px solid #ebeef5;
+}
+
+.calendar-month-grid .weekday-cell:last-child {
+  border-right: none;
+}
+
+.calendar-month-grid .days-grid {
+  flex: none;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-auto-rows: 108px;
+  overflow: hidden;
+}
+
+.calendar-month-grid .day-cell {
+  min-width: 0;
+  box-sizing: border-box;
+  border-right: 1px solid #ebeef5;
+  border-bottom: 1px solid #ebeef5;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.calendar-month-grid .day-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.calendar-month-grid .day-cell.is-outside {
+  background-color: #fcfcfc;
+}
+
+.calendar-month-grid .day-cell.is-outside .solar-day {
+  color: #909399;
+}
+
+.calendar-month-grid .day-cell.is-outside .lunar-info {
+  color: #c0c4cc;
+}
+
+.calendar-month-grid .create-note-btn {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #409eff;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.calendar-month-grid .day-cell:hover .create-note-btn,
+.calendar-month-grid .create-note-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  background-color: #ecf5ff;
+  outline: none;
+}
+
+/* 触屏没有悬浮态，保留直接添加入口。 */
+@media (hover: none) {
+  .calendar-month-grid .create-note-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.calendar-month-grid .day-number {
+  font-size: 12px;
+  font-weight: bold;
+  color: #303133;
+  margin-bottom: 2px;
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+}
+
+.calendar-month-grid .day-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: calc(100% - 34px);
+}
+
+.calendar-notes-layout .lingnet-hours {
+  flex: none;
+  color: #168466;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.calendar-month-grid .solar-day.is-rest-text {
+  color: #f56c6c;
+}
+
+.calendar-month-grid .day-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.calendar-month-grid .lunar-info {
+  font-size: 11px;
+  font-weight: normal;
+  color: #909399;
+}
+
+.calendar-month-grid .lunar-info.is-festival {
+  color: #f56c6c;
+}
+
+.calendar-month-grid .holiday-marker {
+  font-size: 10px;
+  padding: 1px 2px;
+  border-radius: 2px;
+  line-height: 1;
+}
+
+.calendar-month-grid .holiday-marker.is-rest {
+  background-color: #fef0f0;
+  color: #f56c6c;
+}
+
+.calendar-month-grid .holiday-marker.is-work {
+  background-color: #ecf5ff;
+  color: #409eff;
+}
+
+.calendar-month-grid .is-today {
+  color: #409eff;
+}
+
+.calendar-month-grid .today-tag {
+  font-size: 10px;
+  background-color: #ecf5ff;
+  color: #409eff;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.calendar-month-grid .day-content {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.calendar-month-grid .day-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.calendar-month-grid .day-content::-webkit-scrollbar-thumb {
+  background: #dcdfe6;
+  border-radius: 999px;
+}
+
+.calendar-month-grid .day-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.calendar-month-grid .note-item {
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 2px;
+  vertical-align: top;
+}
+
+/* 展开模式让内容决定周高，滚动只发生在日历容器，表头保持可见。 */
+.calendar-workspace--expanded .calendar-month-grid { grid-template-rows: auto max-content; }
+.calendar-workspace--expanded .calendar-month-grid .days-grid { overflow: visible; }
+.calendar-workspace--expanded .calendar-month-grid .day-cell { overflow: visible; min-height: 44px; }
+.calendar-workspace--expanded .calendar-month-grid .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
+.calendar-workspace--expanded .calendar-month-grid .weekday-header { position: sticky; top: 0; z-index: 1; }
+.calendar-workspace--compact .calendar-month-grid .day-content { position: relative; }
+.calendar-month-grid .compact-day-more, .calendar-month-grid .compact-day-collapse {
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+.calendar-month-grid .compact-day-more { position: absolute; inset-inline-start: 0; height: 20px; padding: 0 6px; }
+.calendar-month-grid .compact-day-collapse { padding: 0 2px; }

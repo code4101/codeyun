@@ -1,4 +1,4 @@
-import { Position, type Edge, type Node } from '@vue-flow/core';
+import type { GraphSide, LayoutGraphEdge as Edge, LayoutGraphNode as Node } from './layoutGraphTypes';
 import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
 
 type Point = { x: number; y: number };
@@ -96,7 +96,7 @@ const getNodeDimensions = (weight: number = 0, nodeType?: string | null, weightM
 
 const getSideFromHandle = (
   handleId: string | null | undefined,
-  fallbackPosition: Position | undefined,
+  fallbackPosition: GraphSide | undefined,
   kind: 'source' | 'target'
 ): HandleSide => {
   if (handleId?.startsWith('t-')) return 't';
@@ -104,10 +104,10 @@ const getSideFromHandle = (
   if (handleId?.startsWith('l-')) return 'l';
   if (handleId?.startsWith('r-')) return 'r';
 
-  if (fallbackPosition === Position.Top) return 't';
-  if (fallbackPosition === Position.Bottom) return 'b';
-  if (fallbackPosition === Position.Left) return 'l';
-  if (fallbackPosition === Position.Right) return 'r';
+  if (fallbackPosition === 'top') return 't';
+  if (fallbackPosition === 'bottom') return 'b';
+  if (fallbackPosition === 'left') return 'l';
+  if (fallbackPosition === 'right') return 'r';
 
   return kind === 'source' ? 'b' : 't';
 };

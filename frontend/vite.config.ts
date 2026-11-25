@@ -128,7 +128,6 @@ export default defineConfig(({ command }) => ({
         hoistTransitiveImports: false,
         manualChunks: stableSharedChunks(
           path.resolve(__dirname, 'index.html'),
-          path.resolve(__dirname, 'src/startMainApp.ts'),
           path.resolve(__dirname, 'src/startReactNavigation.ts'),
         ),
       },

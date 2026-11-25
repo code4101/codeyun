@@ -61,8 +61,9 @@ INIT = '''(() => {
 
 
 async def main():
-    html = (PAGE.replace('VUE', dependency('/src/main.ts', 'vue')).replace('PINIA', dependency('/src/main.ts', 'pinia'))
-            .replace('ROUTER', dependency('/src/router/index.ts', 'vue-router')).replace('DOC', DOC))
+    bridge = '/src/router/mountResourceContent.ts'
+    html = (PAGE.replace('VUE', dependency(bridge, 'vue')).replace('PINIA', dependency(bridge, 'pinia'))
+            .replace('ROUTER', dependency(bridge, 'vue-router')).replace('DOC', DOC))
     now = 1_800_000_000
     doc = {'id': int(DOC), 'numeric_id': int(DOC), 'title': '草稿恢复验收', 'format_type': 'plate', 'content': plate('初始正文'),
            'version': 1, 'user_id': 1, 'weight': 0, 'private_level': 0, 'created_at': now, 'updated_at': now, 'start_at': now,

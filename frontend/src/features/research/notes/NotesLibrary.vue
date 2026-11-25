@@ -19,7 +19,7 @@ export interface NoteArticle { slug: string; group: string; title: string; markd
 
 const props = defineProps<{ space: string; slug: string; anchor?: string; hrefOf?: (slug: string) => string }>()
 const emit = defineEmits<{ open: [slug: string] }>()
-const NoteEditor = import.meta.env.MODE === 'offline' ? null : defineAsyncComponent(() => import('@/components/PlateEditor.vue'))
+const NoteEditor = import.meta.env.MODE === 'offline' ? null : defineAsyncComponent(() => import('@/components/VuePlateEditorHost'))
 
 const articles = ref<NoteArticle[]>([])
 const folders = ref<string[]>([])

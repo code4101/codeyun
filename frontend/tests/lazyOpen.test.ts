@@ -56,9 +56,9 @@ test('body tool access does not need the node lease, so viewing a body never blo
 
 
 test('entering edit mode (or the hand-over to a new document) focuses the body through PlateEditor.focus()', async () => {
-  const host = await readFile(new URL('../src/components/PlateEditor.vue', import.meta.url), 'utf8')
-  assert.match(host, /function focus\(\) \{\s*if \(ready && !props\.readOnly\) post\('focus'\)\s*else focusPending = true/, 'not yet editable: the next editable load carries it')
-  assert.match(host, /const focus = focusPending && !props\.readOnly/)
+  const host = await readFile(new URL('../src/components/rich-text/plateFrameController.ts', import.meta.url), 'utf8')
+  assert.match(host, /function focus\(\) \{\s*if \(ready && !options\.readOnly\) post\('focus'\)\s*else focusPending = true/, 'not yet editable: the next editable load carries it')
+  assert.match(host, /const focus = focusPending && !options\.readOnly/)
   assert.doesNotMatch(host, /old\[2\] === true/, 'a read-only flip alone never steals focus')
   const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
   // Entry/handoff focus is exercised by projectGraphNodeDetailsTool.test.mjs;

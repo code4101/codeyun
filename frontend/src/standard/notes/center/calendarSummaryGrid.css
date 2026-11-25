@@ -1,0 +1,510 @@
+:where(.calendar-summary-layout) .year-container,
+:where(.calendar-summary-layout) .volume-container,
+:where(.calendar-summary-layout) .era-container {
+  height: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  overflow: visible;
+  background: #fff;
+}
+
+:where(.calendar-summary-layout) .era-volume-table {
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+  display: block;
+}
+
+:where(.calendar-summary-layout) .era-volume-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  min-height: 78px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+:where(.calendar-summary-layout) .era-volume-row:last-child {
+  border-bottom: none;
+}
+
+:where(.calendar-summary-layout) .era-volume-label {
+  border-right: 1px solid #dcdfe6;
+  background: #f8fafc;
+  padding: 9px 10px;
+  min-width: 0;
+}
+
+:where(.calendar-summary-layout) .era-volume-name-button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #303133;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+:where(.calendar-summary-layout) .era-volume-name-segment {
+  display: block;
+}
+
+:where(.calendar-summary-layout) .era-volume-name-button:hover {
+  color: #409eff;
+}
+
+:where(.calendar-summary-layout) .era-year-list {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+}
+
+:where(.calendar-summary-layout) .era-year-item {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+
+:where(.calendar-summary-layout) .era-year-button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #303133;
+  height: 24px;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+
+:where(.calendar-summary-layout) .era-year-button:hover {
+  color: #409eff;
+}
+
+:where(.calendar-summary-layout) .era-year-content {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+:where(.calendar-summary-layout) .era-year-title {
+  flex: none;
+  max-width: 160px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  color: #303133;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(.calendar-summary-layout) .era-event {
+  max-width: min(300px, 100%);
+  padding-left: 6px;
+}
+
+:where(.calendar-summary-layout) .volume-year-table {
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+  display: block;
+}
+
+:where(.calendar-summary-layout) .volume-year-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  min-height: 74px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+:where(.calendar-summary-layout) .volume-year-row:last-child {
+  border-bottom: none;
+}
+
+:where(.calendar-summary-layout) .volume-year-row.is-current-year .volume-year-label {
+  background: #ecf5ff;
+}
+
+:where(.calendar-summary-layout) .volume-year-label {
+  border-right: 1px solid #dcdfe6;
+  background: #f8fafc;
+  color: #303133;
+  padding: 8px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:where(.calendar-summary-layout) .volume-year-name-button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #303133;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+:where(.calendar-summary-layout) .volume-year-name-button:hover {
+  color: #409eff;
+}
+
+:where(.calendar-summary-layout) .volume-year-title-text,:where(.calendar-summary-layout) .volume-year-title-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+:where(.calendar-summary-layout) .volume-year-title-text {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #606266;
+  padding: 1px 0;
+  text-align: left;
+  cursor: text;
+  display: block;
+  word-break: break-word;
+}
+
+:where(.calendar-summary-layout) .volume-year-title-text:hover {
+  color: #303133;
+}
+
+:where(.calendar-summary-layout) .volume-year-title-text.is-empty {
+  color: #c0c4cc;
+}
+
+:where(.calendar-summary-layout) .volume-year-label:not(:hover) .volume-year-title-text.is-empty .year-title-placeholder {
+  opacity: 0;
+}
+
+:where(.calendar-summary-layout) .volume-year-title-input {
+  min-height: 24px;
+  border: 1px solid #409eff;
+  border-radius: 3px;
+  background: #fff;
+  color: #303133;
+  padding: 2px 4px;
+  outline: none;
+}
+
+:where(.calendar-summary-layout) .volume-year-months {
+  background: #fff;
+  color: #303133;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+:where(.calendar-summary-layout) .volume-month-group {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:where(.calendar-summary-layout) .volume-month-label {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #606266;
+  height: 24px;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+
+:where(.calendar-summary-layout) .volume-month-label:hover {
+  color: #409eff;
+}
+
+:where(.calendar-summary-layout) .volume-month-events {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+:where(.calendar-summary-layout) .volume-event {
+  max-width: min(300px, 100%);
+  padding-left: 6px;
+}
+
+:where(.calendar-summary-layout) .year-summary {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #dcdfe6;
+  background: #f5f7fa;
+}
+
+:where(.calendar-summary-layout) .year-summary-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #303133;
+}
+
+:where(.calendar-summary-layout) .year-summary-heading {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+:where(.calendar-summary-layout) .year-title-text,:where(.calendar-summary-layout) .year-title-input {
+  min-width: 0;
+  max-width: 360px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+:where(.calendar-summary-layout) .year-title-text {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #606266;
+  padding: 0;
+  text-align: left;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(.calendar-summary-layout) .year-title-text:hover {
+  color: #303133;
+}
+
+:where(.calendar-summary-layout) .year-title-text.is-empty {
+  color: #c0c4cc;
+}
+
+:where(.calendar-summary-layout) .year-summary-heading:not(:hover) .year-title-text.is-empty .year-title-placeholder {
+  opacity: 0;
+}
+
+:where(.calendar-summary-layout) .year-title-input {
+  width: 220px;
+  height: 28px;
+  border: 1px solid #409eff;
+  border-radius: 3px;
+  background: #fff;
+  color: #303133;
+  padding: 2px 6px;
+  outline: none;
+}
+
+:where(.calendar-summary-layout) .year-summary-meta {
+  font-size: 12px;
+  color: #606266;
+  white-space: nowrap;
+}
+
+:where(.calendar-summary-layout) .year-month-table {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+  display: block;
+}
+
+:where(.calendar-summary-layout) .year-month-row {
+  display: grid;
+  grid-template-columns: min(var(--month-label-width, 118px), 50%) minmax(0, 1fr);
+  min-height: 68px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+:where(.calendar-summary-layout) .year-month-row:last-child {
+  border-bottom: none;
+}
+
+:where(.calendar-summary-layout) .month-label-resizer {position:absolute;left:min(var(--month-label-width,118px),50%);transform:translateX(-100%);top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
+:where(.calendar-summary-layout) .month-label-resizer:hover,:where(.calendar-summary-layout) .month-label-resizer:focus-visible,:where(.calendar-summary-layout) .year-month-table.is-resizing .month-label-resizer {background:#409eff44;outline:none}
+:where(.calendar-summary-layout) .month-label-resizer::after {content:"";position:absolute;right:0;top:0;bottom:0;width:2px;background:var(--el-color-primary,#409eff);opacity:0}
+:where(.calendar-summary-layout) .month-label-resizer:hover::after,:where(.calendar-summary-layout) .month-label-resizer:focus-visible::after,:where(.calendar-summary-layout) .year-month-table.is-resizing .month-label-resizer::after {opacity:1}
+:where(.calendar-summary-layout) .year-month-row.is-current-month .year-month-label {
+  background: #ecf5ff;
+}
+
+:where(.calendar-summary-layout) .year-month-label {
+  position:relative;
+  border-right: 1px solid #dcdfe6;
+  background: #f8fafc;
+  color: #303133;
+  padding: 6px 8px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:where(.calendar-summary-layout) .year-month-name-button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #303133;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+:where(.calendar-summary-layout) .year-month-name-button:hover {
+  color: #409eff;
+}
+
+:where(.calendar-summary-layout) .year-title-regenerate,:where(.calendar-summary-layout) .month-title-regenerate {border:0;background:transparent;color:#7b8492;cursor:pointer;padding:2px 4px;visibility:hidden;font-size:14px}
+:where(.calendar-summary-layout) .year-summary-heading:hover .year-title-regenerate,:where(.calendar-summary-layout) .year-summary-heading:focus-within .year-title-regenerate,:where(.calendar-summary-layout) .year-title-regenerate:disabled,:where(.calendar-summary-layout) .year-month-label:hover .month-title-regenerate,:where(.calendar-summary-layout) .year-month-label:focus-within .month-title-regenerate,:where(.calendar-summary-layout) .month-title-regenerate:focus-visible,:where(.calendar-summary-layout) .month-title-regenerate:disabled {visibility:visible}
+@media (hover:none){.month-title-regenerate{visibility:visible}}
+:where(.calendar-summary-layout) .year-month-heading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+:where(.calendar-summary-layout) .year-month-name-button {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+:where(.calendar-summary-layout) .year-month-memo,:where(.calendar-summary-layout) .year-month-memo-input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+:where(.calendar-summary-layout) .year-month-memo {
+  appearance: none;
+  min-height: 28px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #606266;
+  padding: 2px 3px;
+  text-align: left;
+  cursor: text;
+  display: block;
+  word-break: break-word;
+}
+
+:where(.calendar-summary-layout) .year-month-memo:hover {
+  color: #303133;
+}
+
+:where(.calendar-summary-layout) .year-month-memo.is-empty {
+  color: #c0c4cc;
+}
+
+:where(.calendar-summary-layout) .year-month-label:not(:hover) .year-month-memo.is-empty .year-month-memo-placeholder {
+  opacity: 0;
+}
+
+:where(.calendar-summary-layout) .year-month-memo-input {
+  min-height: 48px;
+  border: 1px solid #409eff;
+  background: #fff;
+  color: #303133;
+  padding: 4px 5px;
+  outline: none;
+  resize: vertical;
+}
+
+:where(.calendar-summary-layout) .year-month-events {
+  min-width: 0;
+  padding: 6px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  gap: 5px 4px;
+  overflow: hidden;
+}
+
+:where(.calendar-summary-layout) .year-event {
+  max-width: min(96px, 100%);
+}
+
+:where(.calendar-summary-layout) .year-month-events.is-sparse .year-event {
+  max-width: 100%;
+}
+
+:where(.calendar-summary-layout) .year-more {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px dashed #c0c4cc;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+:where(.calendar-summary-layout) .year-more:hover {
+  border-color: #409eff;
+  color: #409eff;
+  background: #ecf5ff;
+}
+
+.calendar-summary-layout .year-month-lingnet-hours {
+  font-size: 12px;
+}

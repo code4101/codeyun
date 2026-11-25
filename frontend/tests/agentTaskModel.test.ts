@@ -118,8 +118,8 @@ test('a follow-up resumes by default; 新会话提交 is a menu item that sends 
   assert.match(kit, /onClick=\{\(\) => void submit\(\)\}/)
   assert.match(kit, /role="menuitem"[\s\S]*?onClick=\{\(\) => void submit\('new'\)\}/)
   assert.match(kit, /session === 'new' \? \{ session \} : \{\}/)
-  const editor = await readFile(new URL('../src/components/PlateEditor.vue', import.meta.url), 'utf8')
-  assert.match(editor, /payload\.session === 'new' \? \{ sessionMode: 'new' as const \}/)
+  const editor = await readFile(new URL('../src/components/rich-text/plateFrameController.ts', import.meta.url), 'utf8')
+  assert.match(editor, /payload\.session === 'new' \? \{ sessionMode: 'new' \}/)
 })
 
 test('a round tab hover names the answering agent and its session', () => {

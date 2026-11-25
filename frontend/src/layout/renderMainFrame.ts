@@ -12,8 +12,8 @@ export interface MainFrameRoute extends ReactRouteLocation {
   menuPath?: string | null
 }
 
-/** The host renders the shell from a committed route. Legacy pages receive only the content target. */
-export function createMainFrameRenderer(navigation: RouteNavigation, sessions: ShellSessions, setPageTarget: FrameProps['setPageTarget']) {
+/** The React shell renders the committed route. */
+export function createMainFrameRenderer(navigation: RouteNavigation, sessions: ShellSessions) {
   const routeServices = {
     account: sessions.account,
     refreshFeatureAccess: () => sessions.permissions.loadContext(true),
@@ -54,7 +54,6 @@ export function createMainFrameRenderer(navigation: RouteNavigation, sessions: S
       ui,
       workspace: route.meta.pageLayout === 'workspace',
       loading,
-      setPageTarget,
       reactPage: loader ? { View: loadedReactRoute(loader), key: String(route.name ?? route.path), services: { ...routeServices, route } } : null,
     })
   }

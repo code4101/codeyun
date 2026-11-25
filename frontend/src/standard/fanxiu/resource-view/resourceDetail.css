@@ -1,0 +1,267 @@
+.fanxiu-resource-page {
+  position: relative;
+  min-height: 100%;
+  padding: 24px;
+  box-sizing: border-box;
+  color: #172033;
+  background: #f7f1dc;
+}
+
+:where(.fanxiu-resource-page) .resource-panel {
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  display: grid;
+  gap: 14px;
+}
+
+:where(.fanxiu-resource-page) .resource-back-link {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #7c5b28;
+  text-decoration: none;
+  border: 1px solid rgba(165, 132, 69, 0.34);
+  background: rgba(255, 252, 242, 0.74);
+}
+
+:where(.fanxiu-resource-page) .resource-back-link:hover {
+  color: #17bfc8;
+  border-color: rgba(23, 191, 200, 0.48);
+}
+
+:where(.fanxiu-resource-page) .resource-back-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+:where(.fanxiu-resource-page) .detail-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 auto;
+  width: min(100%, 1080px);
+}
+
+:where(.fanxiu-resource-page) .object-icon {
+  position: relative;
+  width: 86px;
+  height: 86px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #8a6728;
+  font-size: 34px;
+  font-weight: 800;
+  background:
+    radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.74), transparent 22%),
+    linear-gradient(135deg, #284d8d, #20b6cc 52%, #efe9ac);
+  box-shadow: 0 2px 12px rgba(24, 55, 98, 0.28), inset 0 0 22px rgba(255, 255, 255, 0.42);
+}
+
+:where(.fanxiu-resource-page) .object-icon img {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+:where(.fanxiu-resource-page) .icon-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+:where(.fanxiu-resource-page) .detail-title {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+
+:where(.fanxiu-resource-page) .detail-title h3 {
+  margin: 0;
+  color: #17bfc8;
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+:where(.fanxiu-resource-page) .detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: #8a7b61;
+  font-size: 13px;
+}
+
+:where(.fanxiu-resource-page) .object-section {
+  --wiki-term-color: #ffd45f;
+  --wiki-number-color: #b9f08f;
+  --wiki-variable-color: #44d6df;
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  padding: 18px 26px 22px;
+  box-sizing: border-box;
+  color: #f7f0df;
+  background: rgba(55, 56, 64, 0.95);
+  border: 2px solid rgba(211, 190, 132, 0.95);
+  box-shadow: 0 14px 34px rgba(50, 36, 18, 0.24);
+}
+
+:where(.fanxiu-resource-page) .intro-section {
+  --wiki-term-color: #b16a00;
+  --wiki-number-color: #2f8f1d;
+  --wiki-variable-color: #007f86;
+  color: #554733;
+  background: rgba(255, 252, 242, 0.74);
+  border-color: rgba(193, 164, 92, 0.48);
+  box-shadow: none;
+}
+
+:where(.fanxiu-resource-page) .object-section h4 {
+  width: max-content;
+  min-width: 148px;
+  margin: 0 0 12px;
+  padding-bottom: 5px;
+  color: #efe2ad;
+  font-size: 20px;
+  font-weight: 760;
+  border-bottom: 2px solid rgba(214, 196, 136, 0.56);
+}
+
+:where(.fanxiu-resource-page) .intro-section h4 {
+  color: #8a6b33;
+  border-bottom-color: rgba(138, 107, 51, 0.36);
+}
+
+:where(.fanxiu-resource-page) .game-rich-text {
+  padding-top: 12px;
+}
+
+:where(.fanxiu-resource-page) .effect-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(.fanxiu-resource-page) .effect-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #fff8e6;
+  box-shadow: inset 0 0 0 1px rgba(138, 103, 40, 0.18);
+  font-size: 13px;
+}
+
+:where(.fanxiu-resource-page) .effect-list span {
+  color: #344054;
+}
+
+:where(.fanxiu-resource-page) .effect-list strong {
+  color: #147d4f;
+}
+
+:where(.fanxiu-resource-page) .linked-item-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:where(.fanxiu-resource-page) .detail-items {
+  width: min(100%, 1080px);
+  margin: 10px auto 0;
+}
+
+:where(.fanxiu-resource-page) .linked-item {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 4px;
+  color: #6f4d17;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  text-decoration: none;
+  background: rgba(255, 251, 236, 0.82);
+  border: 1px solid rgba(191, 151, 70, 0.48);
+  cursor: pointer;
+}
+
+:where(.fanxiu-resource-page) .linked-item:hover {
+  color: #4d340e;
+  background: rgba(255, 246, 205, 0.96);
+  border-color: rgba(194, 130, 24, 0.78);
+}
+
+:where(.fanxiu-resource-page) .linked-item-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(244, 230, 170, 0.86);
+  background:
+    radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.74), transparent 22%),
+    linear-gradient(135deg, #284d8d, #20b6cc 52%, #efe9ac);
+}
+
+:where(.fanxiu-resource-page) .linked-item-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:where(.fanxiu-resource-page) .resource-source {
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  background: rgba(255, 252, 242, 0.74);
+  border: 1px solid rgba(193, 164, 92, 0.48);
+  padding: 14px 16px;
+  box-sizing: border-box;
+}
+
+:where(.fanxiu-resource-page) .resource-source summary {
+  width: max-content;
+  cursor: pointer;
+  color: #8a6728;
+  font-size: 13px;
+}
+
+:where(.fanxiu-resource-page) .resource-source pre {
+  margin: 12px 0 0;
+  overflow: auto;
+  max-height: 56vh;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+:where(.fanxiu-resource-page) .resource-empty {
+  width: min(560px, 100%);
+  margin: 16vh auto 0;
+  text-align: center;
+}
+
+:where(.fanxiu-resource-page) .resource-empty h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+:where(.fanxiu-resource-page) .resource-empty p {
+  margin: 0;
+  color: #667085;
+}

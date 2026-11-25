@@ -125,7 +125,7 @@ import {
 } from '@/features/notes/noteSemantics';
 
 const NoteEditor = defineAsyncComponent(() => import('../../../components/NoteEditor.vue'));
-const PlateEditor = defineAsyncComponent(() => import('../../../components/PlateEditor.vue'));
+const PlateEditor = defineAsyncComponent(() => import('../../../components/VuePlateEditorHost'));
 const plateEditor = ref<{ flush: () => Promise<void>; waitForImages: () => Promise<void> }>();
 
 const props = defineProps<{

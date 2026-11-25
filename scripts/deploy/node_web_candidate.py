@@ -40,7 +40,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 7  # Includes the default API mode.
+RUNNER_PROTOCOL = 8  # Includes furnace catalog configuration.
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,7 @@ class SlotRelease:
     music_instruments: dict[str, Any] | None = None
     python_port: int | None = None
     default_api: bool | None = None
+    zaohua_furnaces: dict[str, Any] | None = None
 
     @property
     def identity(self) -> str:
@@ -137,6 +138,7 @@ def verify_http(port: int, revision: str, probes: dict[str, HttpProbe]) -> None:
                 response.status != expected.status
                 or response.getheader('X-CodeYun-Web-Runtime') != 'nodejs'
                 or response.getheader('X-CodeYun-Web-Revision') != revision
+                or (expected.native_header and response.getheader(expected.native_header) != 'typescript')
                 or not expected.matches_body(response.read(), response.getheader('Content-Type'))
             ):
                 raise RuntimeError(f'Node Web verification failed for {path} on port {port}')
@@ -186,6 +188,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
                                 audio=preflight and release.audio is not None,
                                 exchange=preflight and release.exchange is not None,
                                 music_instruments=preflight and release.music_instruments is not None,
+                                zaohua_furnaces=preflight and release.zaohua_furnaces is not None,
                                 mystia_assets=preflight and bool(release.mystia and release.mystia.get('assets')))
     env = {**os.environ, 'CODEYUN_WEB_CORS': json.dumps(release.cors),
            'CODEYUN_WEB_MYSTIA': json.dumps(release.mystia) if release.mystia else '',
@@ -193,6 +196,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_AUDIO': json.dumps(release.audio) if release.audio else '',
            'CODEYUN_WEB_EXCHANGE': json.dumps(release.exchange) if release.exchange else '',
            'CODEYUN_WEB_MUSIC_INSTRUMENTS': json.dumps(release.music_instruments) if release.music_instruments else '',
+           'CODEYUN_WEB_ZAOHUA_FURNACES': json.dumps(release.zaohua_furnaces) if release.zaohua_furnaces else '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -364,7 +368,8 @@ def recycle_incompatible_runner(root: Path, port: int) -> None:
 def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any] | None = None,
           theater: dict[str, Any] | None = None, audio: dict[str, Any] | None = None,
           exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None,
-          python_port: int | None = None, default_api: bool | None = None) -> dict:
+          python_port: int | None = None, default_api: bool | None = None,
+          zaohua_furnaces: dict[str, Any] | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -372,7 +377,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
         revision, directory = install_release(root, ROOT)
         release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], cors,
                               mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                              music_instruments=music_instruments, python_port=python_port, default_api=default_api)
+                              music_instruments=music_instruments, python_port=python_port, default_api=default_api,
+                              zaohua_furnaces=zaohua_furnaces)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -459,6 +465,7 @@ def main() -> int:
             from backend.core.volcano_princess.catalog import (
                 get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
             )
+            from backend.core.zaohua.catalog import get_zaohua_catalog_path
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
@@ -471,8 +478,9 @@ def main() -> int:
             audio = {'path': str(get_audio_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
             exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
             music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
+            furnaces = {'path': str(get_zaohua_catalog_path().resolve())} if args.default_api else None
             result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                           music_instruments=music_instruments,
+                           music_instruments=music_instruments, zaohua_furnaces=furnaces,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

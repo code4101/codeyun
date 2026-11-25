@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -20,13 +21,12 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.requestAnimationFrame = () => 0
 globalThis.cancelAnimationFrame = () => {}
 dom.window.HTMLElement.prototype.scrollIntoView = function () {}
-const { nextTick } = await import('vue')
+const { h, nextTick, reactive } = await import('vue')
 const { createPinia, setActivePinia } = await import('pinia')
 const { createApp } = await import('vue')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const base = path.join(frontend, 'src/plugins/modules/project-graph')
 const mocks = {
-  share: `export default {render:()=>null};`,
   notes: `export const updateNoteDoc=async()=>({});`,
   // The independent-document editor has its own tests; the workspace only needs its public surface.
   linked: `export default {setup(_p,{expose}){expose({flush:async()=>true,canEdit:false});return()=>null}};`,
@@ -34,21 +34,16 @@ const mocks = {
   queue: `export const queueMounts={count:0}; export default {props:['documentId'],setup(_p,{expose}){queueMounts.count++;expose({reload:async()=>{}});return()=>null}};`,
   imageUpload: `export async function uploadDataImage(){throw new Error('not used in workspace tests')}; export const imageUploadFailureMessage=String;`,
   router: `import {reactive} from 'vue'; export const route=reactive({name:'ProjectGraph',params:{},query:{doc:'a'},hash:'#canvas',matched:[],meta:{supportsContentOnly:true}}); export const useRoute=()=>route; export const useRouter=()=>({replace:async value=>{route.query=value.query},resolve:target=>({href:'/'+target.name+'?doc='+target.query.doc+(target.query.ui?'&ui='+target.query.ui:'')+target.hash})}); export const onBeforeRouteLeave=()=>{};`,
-  menu: `import {h} from 'vue'; export default {props:['items'],emits:['select'],setup(p,{emit}){
-    const render=items=>items.map(item=>item.children?h('section',{'data-menu':item.id},render(item.children)):h('button',{'data-command':item.id,onClick:()=>emit('select',item.id)},item.label));
-    return()=>h('header',{class:'workspace-menu'},render(p.items))}}`,
   storage: `export const docs=[{id:'a',title:'Alpha',folderId:'nested',bytes:new Uint8Array(),revision:1},{id:'b',title:'Beta',bytes:new Uint8Array(),revision:1}]; export const browserGraphStorage={}; export const listBrowserGraphDocuments=async()=>docs; export const listGraphFolders=async()=>[{id:'parent',title:'Parent',parentId:''},{id:'nested',title:'Nested',parentId:'parent'},{id:'empty',title:'Empty',parentId:''}]; export const changeGraphLibrary=async action=>{Object.assign(docs.find(doc=>doc.id===action.id),action)}; export const portableCalls={count:0}; export const listCalls={count:0}; export const nodeDocumentCalls=[]; export const createGraphLibrary=()=>({ownerId:1,nodeDocument:async(...args)=>{nodeDocumentCalls.push(args);return {documentId:"9"}},portable:async()=>{portableCalls.count++;return {bytes:new Uint8Array([1]),unavailable:0}},storage:browserGraphStorage,change:changeGraphLibrary,migrateBrowser:async()=>{},list:async()=>(listCalls.count++,{documents:docs.map(doc=>({...doc})),folders:await listGraphFolders()})});`,
   editor: `import {h} from 'vue'; export const control={fail:false,flushes:0,downloads:0,command:null,presented:true,hold:null}; export default {props:['documentId','storage','title'],setup(p,{expose,emit}){control.command=value=>emit('command',value);control.saved=value=>emit('saved',value);control.references=[];control.persist=()=>p.storage.write(p.documentId,p.title,new Uint8Array([1]),0);expose({isPresented:()=>control.presented,setReference(id,value){control.references.push([id,value])},refreshMenu(){},executeMenu(){},focusAuxiliary(){},closeAuxiliary(){},flush:async()=>{control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},flushBeforeLeave:async()=>{if(!control.presented)return; control.flushes++; if(control.hold)await control.hold; if(control.fail)throw new Error('save failed')},exportDocument(){control.downloads++}});return()=>h('div',{'data-editor':p.documentId},'canvas')}};`,
 }
 const compiled = await build({
+  jsx: 'automatic',
   loader: { '.png': 'dataurl' },
- stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls,docs,listCalls,nodeDocumentCalls} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
+ stdin:{contents:`export {default as Page} from './src/plugins/modules/project-graph/GraphWorkspace.vue'; export {GraphGalleryHost,GraphTodoHost} from './src/plugins/modules/project-graph/GraphPanelHosts'; export {control} from 'editor-mock'; export {route} from 'vue-router'; export {portableCalls,docs,listCalls,nodeDocumentCalls} from './storage';`,resolveDir:frontend},bundle:true,write:false,format:'esm',platform:'node',
  plugins:[{name:'graph-test',setup(builder){
-  builder.onResolve({filter:/\/WorkspaceMenu\.vue$/},()=>({namespace:'mock',path:'menu'}))
   builder.onResolve({filter:/^(vue|pinia)$/},args=>({path:pathToFileURL(path.join(frontend,args.path==='vue'?'node_modules/vue/index.mjs':'node_modules/pinia/dist/pinia.mjs')).href,external:true}))
   builder.onResolve({filter:/^(vue-router|editor-mock)$/},args=>({namespace:'mock',path:args.path==='vue-router'?'router':'editor'}))
-  builder.onResolve({filter:/GraphShareDialog\.vue$/},()=>({namespace:'mock',path:'share'}))
-  builder.onResolve({filter:/NoteDocAccessDialog\.vue$/},()=>({namespace:'mock',path:'share'}))
   builder.onResolve({filter:/LinkedDocumentPanel\.vue$/},()=>({namespace:'mock',path:'linked'}))
   builder.onResolve({filter:/AgentTaskQueue\.vue$/},()=>({namespace:'mock',path:'queue'}))
   builder.onResolve({filter:/plateImageUpload$/},()=>({namespace:'mock',path:'imageUpload'}))
@@ -56,15 +51,24 @@ const compiled = await build({
   builder.onResolve({filter:/^\.\/storage$/},()=>({namespace:'mock',path:'storage'}))
   builder.onResolve({filter:/^@\/api\/notes$/},()=>({namespace:'mock',path:'notes'}))
   builder.onResolve({filter:/^@\//},args=>({path:path.join(frontend,'src',args.path.slice(2))+(path.extname(args.path)?'':'.ts')}))
+  builder.onResolve({filter:/^@lingnet\//},args=>({path:path.resolve(frontend, '../../lingnet/lingnet/web', args.path.slice(9))+(path.extname(args.path)?'':'.ts')}))
   builder.onResolve({filter:/\.css$/},args=>({path:args.path,namespace:'css'}))
   builder.onLoad({filter:/.*/,namespace:'css'},()=>({contents:''}))
   builder.onLoad({filter:/.*/,namespace:'mock'},args=>({contents:mocks[args.path],resolveDir:frontend,loader:'ts'}))
-  builder.onLoad({filter:/\.vue$/},async({path:filename})=>{const {descriptor,errors}=parse(await readFile(filename,'utf8'),{filename});assert.deepEqual(errors,[]);return {contents:compileScript(descriptor,{id:filename,inlineTemplate:true}).content,loader:'ts'}})
+  builder.onLoad({filter:/\.vue$/},async({path:filename})=>{const {descriptor,errors}=parse(await readFile(filename,'utf8'),{filename});assert.deepEqual(errors,[]);return {contents:compileScript(descriptor,{id:filename,inlineTemplate:true,fs:{fileExists:existsSync,readFile:name=>readFileSync(name,'utf8')}}).content,loader:'ts'}})
  }}]
 })
 globalThis.URL.createObjectURL=()=>'blob:test'; globalThis.URL.revokeObjectURL=()=>{}
-const {Page,control,route,portableCalls,docs,listCalls,nodeDocumentCalls}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const {Page,GraphGalleryHost,GraphTodoHost,control,route,portableCalls,docs,listCalls,nodeDocumentCalls}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const settle=async()=>{await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick()}
+async function rendered(selector) {
+ for(let attempt=0;attempt<20;attempt++){
+  const element=document.querySelector(selector)
+  if(element)return element
+  await settle()
+ }
+ return null
+}
 
 test('PG restores the last active tab, including settings, while explicit links take priority', async () => {
  localStorage.clear(); control.fail=false
@@ -88,28 +92,34 @@ test('PG restores the last active tab, including settings, while explicit links 
  app.unmount(); localStorage.clear(); route.query={doc:'a'}
 })
 test('PG uses shared tools, compact resource tree and editor tabs with save protection',async()=>{
- const app=createApp(Page);app.directive('context-menu',{});app.mount('#app');await settle();await settle()
+ let chrome
+ const app=createApp(Page,{report:state=>{chrome=state}});app.directive('context-menu',{});const workspace=app.mount('#app');await settle();await settle()
+ const findCommand=(items,id)=>{
+   for(const item of items){if(item.id===id)return item;const found=findCommand(item.children??[],id);if(found)return found}
+ }
+ const command=id=>findCommand(chrome.items.find(item=>item.id==='window').children,id)
  assert.ok(document.querySelector('.dock-workspace'))
- assert.ok(document.querySelector('.graph-workspace > .workspace-menu + .dock-workspace'),'menu is above the whole dock, outside the editor tabs')
+ assert.equal(chrome.menuHost, document.querySelector('.graph-workspace > .graph-menu-host'))
+ assert.ok(document.querySelector('.graph-workspace > .graph-menu-host + .dock-workspace'),'menu is above the whole dock, outside the editor tabs')
  assert.ok(document.querySelector('[data-editor="a"]'))
  const opened=[]
  window.open=(...args)=>opened.push(args)
- document.querySelector('[data-menu="window"] [data-command="open-standalone"]').click()
+ assert.ok(command('open-standalone')); chrome.select('open-standalone')
  assert.deepEqual(opened,[['/ProjectGraph?doc=a&ui=1#canvas','_blank','noopener,noreferrer']])
  const canvas = document.querySelector('[data-editor="a"]')
  route.query.ui='0'; await settle()
- assert.equal(document.querySelector('.workspace-menu').style.display,'none')
+ assert.equal(chrome.menuHost.style.display,'none')
  assert.equal(document.querySelector('.dock-region').style.display,'none')
  assert.equal(document.querySelector('[data-editor="a"]'),canvas,'ui changes preserve the editor instance')
  route.query.ui='1'; await settle()
- assert.notEqual(document.querySelector('.workspace-menu').style.display,'none')
+ assert.notEqual(chrome.menuHost.style.display,'none')
  assert.equal(document.querySelector('[data-editor="a"]'),canvas)
- const leftRegion=document.querySelector('[data-menu="window"] [data-command="layout:region:left"]')
- assert.ok(leftRegion.textContent.includes('✓'))
- leftRegion.click();await settle()
- assert.equal(leftRegion.textContent.includes('✓'),false)
- document.querySelector('[data-menu="window"] [data-command="layout:reset"]').click();await settle()
- assert.ok(leftRegion.textContent.includes('✓'))
+ const leftRegion=()=>command('layout:region:left')
+ assert.ok(leftRegion().label.includes('✓'))
+ chrome.select(leftRegion().id);await settle()
+ assert.equal(leftRegion().label.includes('✓'),false)
+ chrome.select('layout:reset');await settle()
+ assert.ok(leftRegion().label.includes('✓'))
  assert.ok(document.querySelector('main.reader-content [role="tablist"]'))
  assert.ok([...document.querySelectorAll('[role="treeitem"]')].some(el=>el.textContent.includes('Parent / Nested')))
  assert.equal(document.body.textContent.includes('此文件夹还没有'),false)
@@ -121,8 +131,8 @@ test('PG uses shared tools, compact resource tree and editor tabs with save prot
  control.command('new');await settle()
  assert.ok(document.querySelector('#graph-name'),'menu uses the host new-file dialog')
  ;[...document.querySelectorAll('.dialog-actions button')].find(el=>el.textContent==='取消').click();await settle()
-control.command('settings');await settle()
-assert.ok(document.querySelector('input[placeholder="搜索配置"]'))
+control.command('settings')
+assert.ok(await rendered('input[placeholder="搜索配置"]'))
 assert.equal(document.querySelectorAll('[role="tab"]').length,3,'settings opens as a central tab')
 document.querySelector('[aria-label="关闭 设置"]').click();await settle()
 assert.equal(document.querySelectorAll('[role="tab"]').length,2)
@@ -131,6 +141,7 @@ const downloads=portableCalls.count
  control.command('download');await settle()
  assert.equal(portableCalls.count,downloads+1,'menu flushes before downloading')
  control.fail=true
+ assert.equal(await workspace.prepareNavigation(),false,'navigation protects the same failed save as closing a tab')
  control.command('download');await settle()
  assert.equal(portableCalls.count,downloads+1,'failed save prevents menu export')
  document.querySelector('[aria-label="关闭 Beta.prg"]').click();await settle()
@@ -222,6 +233,64 @@ test('PG saves and node document references never re-fetch the file tree or lock
  assert.equal(document.querySelector('[inert]'),null)
  assert.equal(document.body.textContent.includes('选择一个对象，阅读正文。'),false)
  app.unmount(); route.query={doc:'a'}; localStorage.clear()
+})
+
+test('PG gallery header operates the React panel and respects its read-only state', async () => {
+ const commands=[]
+ const props=reactive({
+  scope:'a',disabled:false,
+  state:{groups:[{id:'done',title:'完成'}],items:[],selection:{ids:['n'],title:'Node'},readOnly:false},
+ })
+ const host={}
+ const app=createApp({render:()=>h(GraphGalleryHost,{...props,ref:value=>{host.gallery=value},onCommand:command=>commands.push(command)})})
+ app.mount('#app')
+ try {
+  const row=await rendered('[aria-label="收纳选中到完成"]')
+  assert.ok(row)
+  assert.equal(document.querySelector('.fold').getAttribute('aria-expanded'),'false')
+  row.click()
+  assert.deepEqual(commands,[{action:'store',groupId:'done',selectedIds:['n']}])
+  assert.equal(document.querySelector('.fold').getAttribute('aria-expanded'),'false','storing by row preserves folding')
+  host.gallery.toggleSearch()
+  assert.ok(await rendered('[aria-label="搜索图库子图"]'))
+  assert.equal(host.gallery.searchOpen,true)
+  props.state.readOnly=true
+  assert.ok(await rendered('.gallery-tool .readonly'))
+  host.gallery.toggleCreate()
+  await settle()
+  assert.equal(host.gallery.locked,true)
+  assert.equal(document.querySelector('.gallery-tool .inline-form'),null)
+ } finally { app.unmount() }
+})
+
+test('PG ignores a todo read from a previous graph and protects viewer edits', async () => {
+ const props=reactive({graphId:'a',readOnly:false})
+ const requests=[]
+ let resolvePrevious
+ const previous=new Promise(resolve=>{resolvePrevious=resolve})
+ const row=(id,title)=>({id,title,todo:{status:'todo',device:null,nextTime:null,priority:0}})
+ const request=async(id,path,method,body)=>{
+  requests.push([id,path,method,body])
+  if(path==='/graph')return {nodes:[],edges:[]}
+  return id==='a' ? previous : {items:[row('b-todo','Beta todo')]}
+ }
+ const app=createApp({render:()=>h(GraphTodoHost,{...props,request,href:id=>'#'+id,locate:()=>{}})})
+ app.mount('#app')
+ try {
+  assert.ok(await rendered('.todo-panel'))
+  await settle()
+  assert.ok(requests.some(([id,path])=>id==='a' && path.startsWith('/nodes?')))
+  props.graphId='b'
+  props.readOnly=true
+  const status=await rendered('.todo-status')
+  assert.ok(status)
+  resolvePrevious({items:[row('a-todo','Alpha todo')]})
+  await settle()
+  assert.equal(document.querySelector('.todo-title').textContent,'Beta todo')
+  assert.equal(status.disabled,true)
+  assert.equal(document.querySelector('.todo-when').disabled,true)
+  assert.ok(requests.every(([, ,method])=>method!=='PATCH'))
+ } finally { app.unmount() }
 })
 
 test('PG keeps recent presented canvases alive: switching back reuses the same editor, hidden ones are parked', async () => {

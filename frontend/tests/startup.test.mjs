@@ -19,8 +19,10 @@ async function loadRouter({ access } = {}) {
       export { installRouteAuthorization } from './src/router/routeAuthorization.ts';`, resolveDir: root },
     alias: { '@': path.join(root, 'src') },
     loader: { '.css': 'empty', '.module.css': 'empty' },
-    bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
+    bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'startup-test', setup(builder) {
+      builder.onResolve({ filter: /\?url$/ }, args => ({ path: args.path, namespace: 'asset-url' }))
+      builder.onLoad({ filter: /.*/, namespace: 'asset-url' }, args => ({ contents: args.path, loader: 'text' }))
       builder.onResolve({ filter: /\.html\?raw$/ }, args => ({
         path: path.resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'html-source',
       }))
@@ -31,8 +33,8 @@ async function loadRouter({ access } = {}) {
       if (access) {
         builder.onLoad({ filter: /[/\\]store[/\\](userStore|featureAccessStore)\.ts$/ }, ({ path: file }) => ({
           contents: file.endsWith('userStore.ts')
-            ? 'export const useUserStore = () => globalThis.__routeAccessTest.user'
-            : 'export const useFeatureAccessStore = () => globalThis.__routeAccessTest.feature',
+            ? 'export const accountSessionKey = Symbol(); export const useUserStore = () => globalThis.__routeAccessTest.user'
+            : 'export const featureAccessSessionKey = Symbol(); export const useFeatureAccessStore = () => globalThis.__routeAccessTest.feature',
           loader: 'js',
         }))
         builder.onLoad({ filter: /[/\\]router[/\\]routeLoadRecovery\.ts$/ }, () => ({
@@ -139,8 +141,26 @@ test('native author routes retain legacy matcher params, permissions, and URL st
     assert.equal(native.hash, legacy.hash)
     assert.equal(native.fullPath, legacy.fullPath)
   }
-  for (const path of ['/paper-research/authors//two', '/paper-research/authors/a/b', '/paper-research/papers/p1']) {
+  for (const path of ['/paper-research/authors//two', '/paper-research/authors/a/b']) {
     assert.equal(findNativePage(new URL(path, 'https://codeyun.invalid')), undefined, path)
+  }
+})
+
+test('public resource links resolve directly through React with the original presentation defaults', async () => {
+  const { findNativePage } = await loadRouter()
+  for (const [path, name, ui] of [
+    ['/workbook/3?sheet=6', 'PublicWorkbookResource', 1],
+    ['/sheet/6', 'PublicSheetResource', 1],
+    ['/kq5034/workbook/3', 'IndependentAttendanceWorkbookResource', 0],
+    ['/kq5034/sheet/6?view=lookup', 'IndependentAttendanceSheetResource', 0],
+    ['/doc/shared-id', 'NoteDocResource', 1],
+    ['/fanxiu-resource/item/123', 'FanxiuResource', 1],
+  ]) {
+    const page = findNativePage(new URL(path, 'https://codeyun.invalid'))
+    assert.equal(page?.name, name, path)
+    assert.equal(page.meta.defaultUi, ui)
+    assert.equal(page.meta.skipFeatureAccess, true)
+    assert.equal(typeof page.meta.reactRoute, 'function')
   }
 })
 

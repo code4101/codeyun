@@ -24,61 +24,15 @@ import {
   getCompletionProgressExprFromCustomFields,
 } from '@/features/notes/noteProgress';
 
-export type NoteDocResourceRole = 'none' | 'deny' | 'viewer' | 'editor' | 'manager';
-export type NoteDocAccessSubjectType = 'anonymous' | 'authenticated' | 'user';
+import type { NoteDocResourceAccess } from './noteDocAccess';
+export * from './noteDocAccess';
+
 export type NoteId = number;
 export type NoteRef = NoteId | string;
 export type NoteKey = string;
 
 export const noteKey = (id: NoteRef | null | undefined): NoteKey => String(id ?? '').trim();
 
-export interface NoteDocAccessCapabilities {
-  can_read: boolean;
-  can_edit_content: boolean;
-  can_manage_access: boolean;
-}
-
-export interface NoteDocResourceAccess {
-  role: NoteDocResourceRole;
-  capabilities: NoteDocAccessCapabilities;
-}
-
-export interface NoteDocResourceAccessGrantItem {
-  subject_type: NoteDocAccessSubjectType;
-  subject_key: string;
-  subject_user_id?: number | null;
-  username: string;
-  nickname: string;
-  role: Exclude<NoteDocResourceRole, 'none'>;
-  /** Explicit functions; the server derives them from `role` for legacy rows. */
-  capabilities?: AccessCapability[];
-}
-
-export type AccessCapability = 'view' | 'download' | 'edit' | 'manage';
-
-/** Send `role` (legacy) or `capabilities`; the server stores both. */
-export interface NoteDocResourceAccessGrantUpdate {
-  subject_type: NoteDocAccessSubjectType;
-  username?: string;
-  subject_user_id?: number | null;
-  role?: NoteDocResourceRole;
-  capabilities?: AccessCapability[];
-}
-
-export interface NoteDocResourceAccessResponse {
-  resource_type: 'note';
-  resource_id: number;
-  public_id: number;
-  access: NoteDocResourceAccess;
-  grants: NoteDocResourceAccessGrantItem[];
-  /** Lent by graphs referencing the document; an own grant overrides it per subject. */
-  inherited_grants?: NoteDocInheritedGrantItem[];
-}
-
-export interface NoteDocInheritedGrantItem extends Omit<NoteDocResourceAccessGrantItem, 'role'> {
-  role: 'viewer' | 'editor';
-  graphs: { id: string; title: string }[];
-}
 
 export interface NoteNode {
   id: NoteId;
@@ -437,12 +391,6 @@ const normalizeInteger = (value: unknown, fallback: number = 0) => {
 const normalizeNoteId = (value: unknown): NoteId => normalizeInteger(value, 0);
 const normalizeNoteKey = (value: NoteRef | null | undefined): NoteKey => noteKey(value);
 
-const normalizeNoteDocAccessResponse = (raw: NoteDocResourceAccessResponse): NoteDocResourceAccessResponse => ({
-  ...raw,
-  resource_id: normalizeNoteId(raw.resource_id),
-  public_id: normalizeNoteId(raw.public_id),
-});
-
 export const normalizeNote = (raw: any): NoteNode => ({
   ...raw,
   ...(() => {
@@ -521,10 +469,11 @@ export const normalizeNote = (raw: any): NoteNode => ({
 // limit. The ordinary API's 10 s budget is too short over the public tunnel.
 const NOTE_DOC_REQUEST_TIMEOUT_MS = 120_000;
 
-export async function fetchNoteDoc(noteRef: string): Promise<NoteNode | null> {
+export async function fetchNoteDoc(noteRef: string, signal?: AbortSignal): Promise<NoteNode | null> {
   try {
     const response = await api.get(`/note-docs/${encodeURIComponent(noteRef)}`, {
       timeout: NOTE_DOC_REQUEST_TIMEOUT_MS,
+      signal,
     });
     return normalizeNote(response.data);
   } catch (error: any) {
@@ -572,21 +521,6 @@ export async function updateNoteDoc(
     timeout: NOTE_DOC_REQUEST_TIMEOUT_MS,
   });
   return normalizeNote(response.data);
-}
-
-export async function fetchNoteDocAccess(noteRef: string): Promise<NoteDocResourceAccessResponse> {
-  const response = await api.get<NoteDocResourceAccessResponse>(`/note-docs/${encodeURIComponent(noteRef)}/access`);
-  return normalizeNoteDocAccessResponse(response.data);
-}
-
-export async function updateNoteDocAccess(
-  noteRef: string,
-  grants: NoteDocResourceAccessGrantUpdate[]
-): Promise<NoteDocResourceAccessResponse> {
-  const response = await api.put<NoteDocResourceAccessResponse>(`/note-docs/${encodeURIComponent(noteRef)}/access`, {
-    grants
-  });
-  return normalizeNoteDocAccessResponse(response.data);
 }
 
 const normalizeEdge = (raw: any): NoteEdge => ({
@@ -2268,10 +2202,10 @@ export const useNoteStore = defineStore('notes', () => {
     finally { if (noteDetailRequests.get(key) === request) noteDetailRequests.delete(key); }
   };
 
-  const fetchNoteDocDetail = async (noteRef: string, options: { throwOnError?: boolean } = {}) => {
+  const fetchNoteDocDetail = async (noteRef: string, options: { throwOnError?: boolean; signal?: AbortSignal } = {}) => {
     bumpPending(1);
     try {
-      const detail = await fetchNoteDoc(noteRef);
+      const detail = await fetchNoteDoc(noteRef, options.signal);
       if (!detail) return null;
       return mergeNoteDetailAndPrune(detail);
     } catch (error) {

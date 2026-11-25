@@ -1,7 +1,7 @@
 import { createApp, defineAsyncComponent, h, ref, shallowRef, watch } from 'vue'
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
-import WorkspaceMenu from '@/components/editor-workspace/WorkspaceMenu.vue'
+import { VueWorkspaceMenuHost } from '@/components/editor-workspace/VueWorkspaceMenuHost'
 import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { isLocalStudy, type Keyframe, type VideoStudy } from './studyVideoTypes'
@@ -119,7 +119,7 @@ export function mountVideoStudyDock(host: HTMLElement, owner: string, onSurfaces
         ]))
         const bilibili = resourcePanels[0]?.panel.value
         return [
-          h(WorkspaceMenu, { items: items(current), onSelect: runCommand }),
+          h(VueWorkspaceMenuHost, { items: items(current), onSelect: runCommand }),
           h(DockWorkspace, { dock, ref: workspace, mobileTools: true }, {
             ...resourceSlots,
             'resources-title': () => h('span', { class: 'video-resources-heading' }, [

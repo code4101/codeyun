@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api'
-import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vue'
+import { VueResourceExplorerHost } from '@/components/resource-explorer/VueResourceExplorerHost'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 import { isResourceExpanded, loadResourceExpansion, saveResourceExpansion } from '@/components/resource-explorer/resourceExpansion'
 import { calendarGroupingLevels, groupingKey, groupingOptions, groupResourceNodes, type ResourceGroupingLevel, type ResourceGroupPath, type ResourceSortOrder } from '@/components/resource-explorer/resourceGrouping'
@@ -43,6 +43,7 @@ function closeSearch(event: KeyboardEvent) {
 const folderDraftId = '__video-folder-draft__'
 const folderDraft = ref<{ parent: string | null; name: string; saving: boolean; error: string }>()
 const folderDraftInput = ref<HTMLInputElement>()
+watch(folderDraftInput, input => input?.focus(), { flush: 'post' })
 const folderDraftAncestors = computed(() => {
  const ancestors = new Set<string>()
  let parent = folderDraft.value?.parent
@@ -449,7 +450,7 @@ onBeforeUnmount(() => {
   <p v-if="importing" role="status">{{ importMessage }}</p>
   <p v-if="error" role="alert">{{ error }} <button @click="load">重试加载</button></p>
   <div ref="resourceList" class="resource-list" v-context-menu="context" @scroll="closeMenu">
-   <ResourceExplorer :nodes="tree.nodes" :selected-id="selectedRowId" :compact-folders="false" :label="resourceLabels[group]" multi-select :can-drag="node=>!node.virtual&&node.id!==folderDraftId" :can-drop="(source,target)=>itemId(source)!==target?.id&&!source.virtual&&!target?.virtual&&target?.id!==folderDraftId" @open="openVideo" @selection="select" @toggle="toggleExpansion" @contextmenu="context" @move="move" @command="command">
+   <VueResourceExplorerHost :nodes="tree.nodes" :selected-id="selectedRowId" :compact-folders="false" :label="resourceLabels[group]" multi-select :can-drag="node=>!node.virtual&&node.id!==folderDraftId" :can-drop="(source,target)=>itemId(source)!==target?.id&&!source.virtual&&!target?.virtual&&target?.id!==folderDraftId" @open="openVideo" @selection="select" @toggle="toggleExpansion" @contextmenu="context" @move="move" @command="command">
     <template #file-icon="{node}">
      <img v-if="avatar(node)" class="uploader-avatar" :class="{'subtitle-unfinished':subtitleUnfinished(node)}" :src="avatar(node)!.face" :alt="avatar(node)!.name" referrerpolicy="no-referrer" loading="lazy" @error="avatarFailed">
      <svg v-else class="video-icon" :class="{'subtitle-unfinished':subtitleUnfinished(node)}" viewBox="0 0 20 20" aria-label="视频"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="m8 7 5 3-5 3z"/></svg>
@@ -469,7 +470,7 @@ onBeforeUnmount(() => {
       <VideoDurationBar v-if="row.node.kind==='file'" :duration="durations.get(itemId(row.node)) ?? 0" :position="positions[itemId(row.node)]" />
      </span>
     </template>
-   </ResourceExplorer>
+   </VueResourceExplorerHost>
   </div>
   <footer>
    <template v-if="group==='chan' && progress">

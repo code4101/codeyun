@@ -129,9 +129,9 @@ def route_config(config: str, port: int | None, *, default_api: bool = False) ->
     return clean.replace(ANCHOR, block + ANCHOR)
 
 
-def remote(client, command: str, password: str | None = None) -> bytes:
+def remote(client, command: str, password: str | None = None, *, timeout: int = 40) -> bytes:
     cmd = command if password is None else "sudo -S -p '' sh -c " + shlex.quote(command)
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=40)
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
     if password is not None:
         stdin.write(password + '\n')
         stdin.flush()
@@ -155,13 +155,18 @@ def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe])
     for path, probe in expected.items():
         url = shlex.quote(f'http://127.0.0.1:{port}{path}')
         flags = websocket_probe_args() if path == ACCESS_EVENTS_URL else ''
-        wire = remote(client, f"curl -sSi --noproxy '*' --max-time 5 {flags} {url}")
+        # The catalogue probes compare complete multi-megabyte responses across STCP.
+        try:
+            wire = remote(client, f"curl -sSi --noproxy '*' --connect-timeout 5 --max-time 30 {flags} {url}")
+        except RuntimeError as error:
+            raise RuntimeError(f'Node slot request failed for {path}: {error}') from error
         metadata, separator, body = wire.partition(b'\r\n\r\n')
         headers = {key.strip().lower(): value.strip() for key, _, value in
                    (line.partition(b':') for line in metadata.splitlines()[1:])}
         status = metadata.split(maxsplit=2)[1:2]
         if (not separator or status != [str(probe.status).encode('ascii')] or headers.get(b'x-codeyun-web-runtime') != b'nodejs'
                 or headers.get(b'x-codeyun-web-revision') != revision.encode('ascii')
+                or (probe.native_header and headers.get(probe.native_header.lower().encode('ascii')) != b'typescript')
                 or not probe.matches_body(body, headers.get(b'content-type', b'').decode('ascii', 'replace') or None)):
             raise RuntimeError(f'Node slot failed tunneled response verification for {path}')
 
@@ -178,7 +183,7 @@ def switch_site(client, password: str, original: bytes, updated: bytes,
     with client.open_sftp() as sftp, sftp.open(staged, 'w') as stream:
         sftp.chmod(staged, 0o600)
         stream.write(updated)
-    curl = f"curl -sS --noproxy '*' --max-time 4 --resolve {DOMAIN}:443:127.0.0.1"
+    curl = f"curl -sS --noproxy '*' --connect-timeout 4 --max-time 30 --resolve {DOMAIN}:443:127.0.0.1"
     guard = f'https://{DOMAIN}/api/fanxiu/kernel-scheduler/status'
     probes = ' '.join(shlex.quote(f"{','.join(map(str, statuses))}|https://{DOMAIN}{path}")
                       for path, statuses in expected.items())
@@ -254,7 +259,7 @@ fi
 changed=0
 '''
     try:
-        remote(client, command, password)
+        remote(client, command, password, timeout=120)
     finally:
         try:
             with client.open_sftp() as sftp:
@@ -305,7 +310,7 @@ def deploy(client, password: str, command: str) -> dict:
     revision, files = release_content(ROOT)
     probes = expected_responses(json.loads(files[GUIDE_FILE]), mystia=True, theater=True, theater_images=True, audio=True,
                                 exchange=True, music_instruments=True, open_scores=True, multitrack_library=True,
-                                mystia_assets=True, access_gateway=True)
+                                mystia_assets=True, access_gateway=True, zaohua_furnaces=default_api)
     if default_api:
         probes.update(default_api_baselines())
     default_runtime = 'nodejs' if default_api else 'python'

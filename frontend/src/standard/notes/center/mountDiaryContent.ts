@@ -1,12 +1,12 @@
 import { createPinia, disposePinia } from 'pinia'
 import { createApp, h, ref, shallowRef, watch, watchEffect } from 'vue'
-import { createMemoryHistory, createRouter, type RouteLocationRaw } from 'vue-router'
 import { ElLoading } from 'element-plus'
 import { useNoteStore, type NoteProgramRule, type TabState } from '@/api/notes'
 import { useDockLayout } from '@/components/docking/useDockLayout'
 import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { noteWorkspaceStorageKey } from '@/features/notes/noteWorkspaceTabs'
+import { noteWorkspaceNavigation, noteWorkspaceNavigationKey } from '@/features/notes/noteWorkspaceNavigation'
 import type { RouteNavigation } from '@/router/reactRoute'
 import type { AccountSession } from '@/features/account/accountSession'
 import { accountSessionKey } from '@/store/userStore'
@@ -20,9 +20,9 @@ import 'element-plus/es/components/loading/style/css'
 
 const views = {
   calendar: asyncWorkspaceComponent(() => import('./CalendarNotes.vue'), '日历视图'),
-  list: asyncWorkspaceComponent(() => import('./ListNotes.vue'), '列表视图'),
-  timeline: asyncWorkspaceComponent(() => import('./TimelineNotes.vue'), '时间轴视图'),
-  galaxy: asyncWorkspaceComponent(() => import('./StarNotes.vue'), '星系视图'),
+  list: asyncWorkspaceComponent(() => import('./ListNotesHost'), '列表视图'),
+  timeline: asyncWorkspaceComponent(() => import('./TimelineNotesHost'), '时间轴视图'),
+  galaxy: asyncWorkspaceComponent(() => import('./StarNotesHost'), '星系视图'),
 } as const
 
 const diaryOnly: NoteProgramRule[] = [{
@@ -49,27 +49,23 @@ export interface DiaryContent {
   unmount: () => void
 }
 
+function locationTab(path: URL) {
+  const [tab, duplicate] = path.searchParams.getAll('tab')
+  return duplicate === undefined ? tab : undefined
+}
+
 export async function mountDiaryContent(host: HTMLElement, account: AccountSession, navigation: RouteNavigation,
   owner: string, initialPath: string, initialSettings: DiarySettings, signal: AbortSignal,
   publish: (snapshot: DiaryContentState) => void,
 ): Promise<DiaryContent> {
-  const router = createRouter({ history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }] })
-  const replace = router.replace.bind(router)
-  await replace(initialPath)
   signal.throwIfAborted()
-  const forward = (method: 'push' | 'replace', target: RouteLocationRaw) => {
-    if (!signal.aborted) navigation[method](router.resolve(target).fullPath)
-    return Promise.resolve(undefined)
-  }
-  router.push = target => forward('push', target)
-  router.replace = target => forward('replace', target)
+  const path = shallowRef(initialPath)
+  const location = () => new URL(path.value, window.location.origin)
 
   const pinia = createPinia()
   const store = useNoteStore(pinia)
   const settings = shallowRef(initialSettings)
-  const requestedTab = router.currentRoute.value.query.tab
-  store.restoreWorkspace(noteWorkspaceStorageKey(owner), typeof requestedTab === 'string' ? requestedTab : 'calendar')
+  store.restoreWorkspace(noteWorkspaceStorageKey(owner), locationTab(location()) ?? 'calendar')
   let executeWindowCommand = (_id: string) => {}
 
   const app = createApp({
@@ -94,14 +90,17 @@ export async function mountDiaryContent(host: HTMLElement, account: AccountSessi
       const settingsPanel = ref<HTMLElement | null>(null)
       const filterTarget = ref<HTMLElement | null>(null)
       const visited = new Set<string>()
-      watch(() => router.currentRoute.value.query.tab, tab => {
-        if (typeof tab === 'string' && tab) store.setActiveTab(tab)
+      watch(() => locationTab(location()), tab => {
+        if (tab) store.setActiveTab(tab)
       }, { immediate: true })
       watch(() => store.activeTabId, id => {
         if (id) visited.add(id)
         const tab = id || undefined
-        const current = router.currentRoute.value
-        if (current.query.tab !== tab) void router.replace({ query: { ...current.query, tab }, hash: current.hash })
+        const current = location()
+        if (signal.aborted || (locationTab(current) === tab && current.searchParams.getAll('tab').length < 2)) return
+        if (tab) current.searchParams.set('tab', tab)
+        else current.searchParams.delete('tab')
+        navigation.replace(`${current.pathname}${current.search}${current.hash}`)
       }, { immediate: true })
       watchEffect(() => {
         if (!signal.aborted) publish({
@@ -119,7 +118,7 @@ export async function mountDiaryContent(host: HTMLElement, account: AccountSessi
           dataFilterRules: diaryOnly, fixedViewFilterRules: diaryOnly,
         } : tab.type === 'planet' ? {
           ...base, targetNoteId: tab.data?.noteId, graphMode: tab.data?.mode || 'planetary',
-        } : base
+        } : tab.type === 'list' ? { ...base, owner } : base
         const View = tab.type === 'calendar' || tab.type === 'list' || tab.type === 'timeline' ? views[tab.type] : views.galaxy
         return h('div', { key: tab.id, hidden: !active, class: 'notes-view', role: 'tabpanel', 'aria-label': tab.label }, [
           h(View, props),
@@ -143,10 +142,10 @@ export async function mountDiaryContent(host: HTMLElement, account: AccountSessi
     },
   })
   app.provide(accountSessionKey, account)
+  app.provide(noteWorkspaceNavigationKey, noteWorkspaceNavigation(navigation, () => path.value, signal))
   app.directive('context-menu', contextMenuDirective)
   app.directive('loading', ElLoading.directive)
   app.use(pinia)
-  app.use(router)
   app.mount(host)
   return {
     activate: store.setActiveTab,
@@ -159,7 +158,7 @@ export async function mountDiaryContent(host: HTMLElement, account: AccountSessi
     },
     windowCommand: id => executeWindowCommand(id),
     setSettings: value => { settings.value = value },
-    setLocation: path => { if (router.currentRoute.value.fullPath !== path) void replace(path) },
+    setLocation: next => { path.value = next },
     unmount() { app.unmount(); disposePinia(pinia) },
   }
 }

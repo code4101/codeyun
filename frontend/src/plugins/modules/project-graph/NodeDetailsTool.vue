@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import PlateEditor from '@/components/PlateEditor.vue'
+import PlateEditor from '@/components/VuePlateEditorHost'
+import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import { writePlateContent, readPlateContent } from '@/components/rich-text/plateDocument'
 import type { GraphNodeDetails } from './storage'
 import { emptyPlateValue, hasPlateContent } from '@/components/rich-text/plateValue'
@@ -84,7 +85,7 @@ function documentLoaded(note: NoteNode | null) { linkedNote.value = note; loaded
 // Keep the inline editor runtime warm across selections. The bridge carries the
 // source node ID on each edit, including messages queued before a selection change.
 const content = computed(() => writePlateContent(pendingShown.value ? (pendingSeed.value.length ? pendingSeed.value : emptyPlateValue()) : body.value.kind === 'inline' ? props.node!.value : emptyPlateValue()))
-const editor = ref<InstanceType<typeof PlateEditor>>()
+const editor = ref<PlateEditorHandle>()
 // Reading is a presentation choice, separate from permission to edit.
 // Each newly selected object starts in reading mode; queued edits retain their ID.
 const editing = ref(false), switching = ref(false), switchError = ref('')

@@ -16,7 +16,7 @@
             @dirty-change="handleEditorDirtyChange"
           >
             <template #actions="{ note, readonly: editorReadonly }">
-              <NoteTitleActions
+              <VueNoteTitleActionsHost
                 v-if="note"
                 :readonly="editorReadonly"
                 :doc-href="resolveDocHref(note)"
@@ -109,7 +109,7 @@
       @success="handleCopySuccess"
     />
 
-    <NoteDocAccessDialog
+    <VueNoteDocAccessHost
       v-if="currentNote"
       v-model="showAccessDialog"
       :note-ref="getDocRouteRef(currentNote)"
@@ -127,8 +127,8 @@ import { MagicStick } from '@element-plus/icons-vue'
 import axios from 'axios'
 
 import NoteCopyDialog from '@/features/notes/components/NoteCopyDialog.vue'
-import NoteDocAccessDialog from '@/features/notes/components/NoteDocAccessDialog.vue'
-import NoteTitleActions from '@/features/notes/components/NoteTitleActions.vue'
+import { VueNoteDocAccessHost } from '@/features/notes/components/VueNoteDocAccessHost'
+import { VueNoteTitleActionsHost } from '@/features/notes/components/VueNoteTitleActionsHost'
 import SharedNoteEditor from '@/features/notes/components/SharedNoteEditor.vue'
 import {
   type NoteDocResourceAccess,
@@ -153,6 +153,7 @@ const OUTLINE_NUMBERING_KEY = 'codeyun.note-doc.outline-numbering.v1'
 
 const route = useRoute()
 const router = useRouter()
+const props = defineProps<{ signal?: AbortSignal }>()
 const noteStore = useNoteStore()
 
 const currentNote = ref<NoteNode | null>(null)
@@ -264,8 +265,8 @@ async function loadNote(id: string, options: { force?: boolean; reconnectSocket?
   }
 
   try {
-    const detail = await noteStore.fetchNoteDocDetail(id, { throwOnError: true })
-    if (requestToken !== loadToken || noteId.value !== id) return
+    const detail = await noteStore.fetchNoteDocDetail(id, { throwOnError: true, signal: props.signal })
+    if (props.signal?.aborted || requestToken !== loadToken || noteId.value !== id) return
     if (!detail) {
       currentNote.value = null
       errorText.value = '文档不存在或不可访问'
@@ -286,8 +287,8 @@ async function loadNote(id: string, options: { force?: boolean; reconnectSocket?
     }
     void nextTick().then(scheduleInitialOutlineRefresh)
   } catch (error) {
+    if (props.signal?.aborted || requestToken !== loadToken || noteId.value !== id) return
     console.error('Failed to load doc resource:', error)
-    if (requestToken !== loadToken || noteId.value !== id) return
     currentNote.value = null
     errorText.value = axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
       ? '文档加载超时，请检查网络后重试'
@@ -569,6 +570,7 @@ watch(outlineNumbering, (enabled) => {
 })
 
 onBeforeUnmount(() => {
+  loadToken += 1
   docSession.disconnect()
   if (outlineRefreshTimer) {
     clearTimeout(outlineRefreshTimer)

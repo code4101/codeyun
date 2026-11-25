@@ -41,11 +41,11 @@ export async function extractWebOutline(url: string) {
   return response.data
 }
 
-export async function readWebArticle(url: string) {
+export async function readWebArticle(url: string, signal?: AbortSignal) {
   const response = await api.post<WebArticleResult>(
     '/web-outline/read',
     { url },
-    { timeout: 30_000 },
+    { timeout: 30_000, signal },
   )
   return response.data
 }

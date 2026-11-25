@@ -88,6 +88,12 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'react-runtime')
           continue
         }
+        // The former Vue entry no longer gives the runtime a static owner.
+        // Keep it out of Element Plus chunks, which import both runtime and icons.
+        if (/\/node_modules\/(?:vue|@vue\/(?:runtime-core|runtime-dom|reactivity|shared))\//.test(module)) {
+          assignments.set(module, 'vue-runtime')
+          continue
+        }
         if (/\/node_modules\/axios\//.test(module) || [
           'src/api/index.ts', 'src/api/authSession.ts',
           'src/standard/account/authRedirect.ts',

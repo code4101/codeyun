@@ -1,107 +1,7 @@
 <template>
   <div class="calendar-notes-layout" :class="{ 'is-workbench': workbench }">
     <div class="filter-section">
-      <div class="backend-filter-panel">
-        <div v-if="!workbench" class="backend-filter-header">
-          <div class="backend-filter-title">后端筛选</div>
-          <div class="backend-filter-help">{{ backendFilterHelp }}</div>
-        </div>
-
-        <div class="backend-filter-toolbar">
-          <div class="backend-filter-controls">
-            <el-segmented
-              v-model="calendarScale"
-              :options="calendarScaleOptions"
-              size="small"
-              @change="onScaleChange"
-            />
-            <el-date-picker
-              v-if="calendarScale === 'month'"
-              v-model="currentMonth"
-              type="month"
-              placeholder="选择月份"
-              :clearable="false"
-              @change="onPeriodChange"
-            />
-            <el-date-picker
-              v-else-if="calendarScale === 'year'"
-              v-model="currentMonth"
-              type="year"
-              placeholder="选择年份"
-              :clearable="false"
-              @change="onPeriodChange"
-            />
-            <el-select
-              v-else-if="calendarScale === 'volume'"
-              class="volume-picker"
-              :model-value="currentVolume.id"
-              placeholder="选择分卷"
-              @change="onVolumeSelectChange"
-            >
-              <el-option
-                v-for="volume in calendarVolumeOptions"
-                :key="volume.id"
-                :label="volume.label"
-                :value="volume.id"
-              />
-            </el-select>
-            <div v-if="calendarScale !== 'era'" class="period-nav-buttons">
-              <el-button
-                v-if="calendarScale !== 'year'"
-                @click="prevYearPeriod"
-                :icon="DArrowLeft"
-                circle
-                title="上一年"
-              />
-              <el-button @click="prevPeriod" :icon="ArrowLeft" circle :title="prevPeriodTitle" />
-              <el-button @click="nextPeriod" :icon="ArrowRight" circle :title="nextPeriodTitle" />
-              <el-button
-                v-if="calendarScale !== 'year'"
-                @click="nextYearPeriod"
-                :icon="DArrowRight"
-                circle
-                title="下一年"
-              />
-            </div>
-            <el-button v-if="calendarScale === 'month'" @click="goToToday">今天</el-button>
-            <div
-              v-if="calendarScale === 'year' || calendarScale === 'volume' || calendarScale === 'era'"
-              class="period-limit-control"
-              :title="monthVisibleLimitTitle"
-            >
-              <span>{{ activeVisibleLimitLabel }}</span>
-              <input v-if="visibleLimitEditing" ref="visibleLimitInput" v-model="visibleLimitDraft"
-                type="text" inputmode="numeric" class="period-limit-input" aria-label="显示条数"
-                :style="{ width: `${Math.max(1, visibleLimitDraft.length)}ch` }"
-                @blur="commitVisibleLimit" @keydown.enter.stop.prevent="commitVisibleLimit"
-                @keydown.esc.stop.prevent="visibleLimitEditing = false" />
-              <button v-else type="button" class="period-limit-value" title="双击编辑显示条数"
-                @dblclick.stop="editVisibleLimit" @keydown.enter.stop.prevent="editVisibleLimit"
-              >{{ activeMonthVisibleLimit }}</button>
-              <span>条</span>
-            </div>
-          </div>
-
-          <div v-if="lingnetWorkloadStatusText || lingnetWorkloadError" class="backend-filter-tags">
-            <el-tag
-              v-if="lingnetWorkloadStatusText"
-              :type="lingnetWorkloadStatusType"
-              :title="lingnetWorkloadError || undefined"
-            >
-              {{ lingnetWorkloadStatusText }}
-            </el-tag>
-            <el-button
-              v-if="lingnetWorkloadError"
-              size="small"
-              text
-              :icon="Refresh"
-              @click="refreshLingnetWorkloadStats"
-            >
-              重试
-            </el-button>
-          </div>
-        </div>
-      </div>
+      <CalendarToolbarHost :model="calendarToolbarModel" />
     </div>
 
     <Teleport v-if="showFrontFilter && (!workbench || filterTarget)" :to="filterTarget || 'body'" :disabled="!workbench">
@@ -135,350 +35,9 @@
     <div ref="calendarWorkspaceElement" class="calendar-workspace"
       :class="{ 'calendar-workspace--month': calendarScale === 'month', 'calendar-workspace--expanded': calendarScale === 'month' && calendarLayout === 'expanded', 'calendar-workspace--compact': calendarScale === 'month' && compactEntries }">
       <div class="calendar-main-view">
-        <div v-if="calendarScale === 'month'" class="calendar-container"
-          v-context-menu.prevent.stop="($event: MouseEvent) => openDayContextMenu($event)">
-          <div class="weekday-header">
-            <div v-for="day in weekDays" :key="day" class="weekday-cell">{{ day }}</div>
-          </div>
+        <VueCalendarMonthGridHost v-if="calendarScale === 'month'" :model="monthGridModel" />
 
-          <div class="days-grid" :style="{ gridTemplateRows }">
-            <div
-              v-for="day in gridDays"
-              :key="day.dateStr"
-              class="day-cell"
-              :class="{ 'is-outside': !day.isCurrentMonth }"
-              v-context-menu.prevent.stop="($event: MouseEvent) => (openDayContextMenu($event, day.date))"
-            >
-              <div class="day-number" :class="{ 'is-today': isToday(day.date) }">
-                <div class="day-left">
-                  <span class="solar-day" :class="{ 'is-rest-text': day.isRest }">{{ day.dayNum }}</span>
-                  <span
-                    v-if="showLingnetWorkload && shouldShowLingnetDailyMetric(day.date)"
-                    class="lingnet-hours"
-                  >
-                    {{ formatLingnetDailyMetric(day.date) }}
-                  </span>
-                  <span v-if="isToday(day.date)" class="today-tag">今天</span>
-                  <button v-if="compactEntries && expandedCompactDays.has(day.dateStr)" type="button"
-                    class="compact-day-collapse" @click.stop="expandedCompactDays.delete(day.dateStr)">收起</button>
-                  <span v-if="day.holidayName" class="holiday-marker" :class="{ 'is-rest': day.isRest === true, 'is-work': day.isRest === false }">
-                    {{ day.isRest === true ? '休' : '班' }}
-                  </span>
-                  <button
-                    v-if="allowCreate"
-                    class="create-note-btn"
-                    type="button"
-                    title="添加笔记"
-                    aria-label="添加笔记"
-                    @click.stop="createNoteForDay(day.date)"
-                  >
-                    +
-                  </button>
-                </div>
-                <div class="day-right">
-                  <span class="lunar-info" :class="{ 'is-festival': day.festival || day.jieQi }">
-                    {{ day.festival || day.jieQi || day.lunarDay }}
-                  </span>
-                </div>
-              </div>
-              <div class="day-content" :style="getCompactDayStyle(day.dateStr)">
-                <CalendarNoteCard
-                  v-for="note in getDisplayedDayNotes(day.date, day.dateStr)"
-                  :key="note.id"
-                  class="note-item"
-                  v-bind="getNoteCardProps(note, day.dateStr)"
-                  :style="getMonthCardPlacementStyle(note, day.dateStr)"
-                  @click.stop="openNote(note, $event)"
-                />
-                <button v-if="compactMonthPlans.get(day.dateStr)?.hiddenCount" type="button"
-                  class="compact-day-more"
-                  :style="{ top: `${compactMonthPlans.get(day.dateStr)?.moreTop}px` }"
-                  :aria-label="`展开当天剩余 ${compactMonthPlans.get(day.dateStr)?.hiddenCount} 条节点`"
-                  @click.stop="expandedCompactDays.add(day.dateStr)">+{{ compactMonthPlans.get(day.dateStr)?.hiddenCount }}</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else-if="calendarScale === 'year'" class="year-container" v-loading="loading">
-          <div class="year-summary">
-            <div class="year-summary-heading">
-              <span class="year-summary-title">{{ currentYear }}年</span>
-              <input
-                v-if="editingYearTitleKey === currentYearTitleKey"
-                :ref="setYearTitleInputRef"
-                v-model="yearTitleDraft"
-                class="year-title-input"
-                placeholder="年标题"
-                @click.stop
-                @dblclick.stop
-                @keydown.esc.prevent.stop="cancelYearTitleEdit"
-                @keydown.enter.prevent.stop="saveYearTitleEdit"
-                @blur="saveYearTitleEdit"
-              />
-              <button
-                v-else
-                type="button"
-                class="year-title-text"
-                :class="{ 'is-empty': !getYearTitle(currentYearTitleKey) }"
-                :title="getYearTitle(currentYearTitleKey) || undefined"
-                @dblclick.stop="startYearTitleEdit(currentYearTitleKey)"
-              >
-                <span v-if="getYearTitle(currentYearTitleKey)">{{ getYearTitle(currentYearTitleKey) }}</span>
-                <span v-else class="year-title-placeholder">写标题</span>
-              </button>
-              <button type="button" class="year-title-regenerate" :disabled="generatingYearTitles.has(currentYearTitleKey)"
-                title="根据月份标题生成年度标题，缺失月份自动补齐" aria-label="重新生成年度标题"
-                @click.stop="regenerateYearTitle(currentYearTitleKey)">{{ generatingYearTitles.has(currentYearTitleKey) ? '生成中' : '↻' }}</button>
-            </div>
-            <div class="year-summary-meta">
-              {{ yearDisplayedNoteCount }}/{{ yearVisibleNoteCount }} 个节点
-            </div>
-          </div>
-
-          <div class="year-month-table" :class="{ 'is-resizing': isResizingMonthLabel }" :style="{ '--month-label-width': `${monthLabelWidth}px` }">
-                <div class="month-label-resizer" role="separator" aria-label="调整月份标题列宽度" aria-orientation="vertical"
-                  tabindex="0" :aria-valuenow="Math.round(monthLabelWidth)" :aria-valuemin="80" :aria-valuemax="600"
-                  title="拖拽调整列宽，双击恢复默认"
-                  @pointerdown.stop.prevent="startMonthLabelResize" @pointermove="moveMonthLabelResize"
-                  @pointerup="finishMonthLabelResize" @pointercancel="finishMonthLabelResize" @lostpointercapture="finishMonthLabelResize"
-                  @dblclick.stop="resetMonthLabelWidth" @keydown.left.prevent="adjustMonthLabelWidth(-8)" @keydown.right.prevent="adjustMonthLabelWidth(8)" />
-            <div
-              v-for="month in yearMonthSummaries"
-              :key="month.monthIndex"
-              class="year-month-row"
-              :class="{ 'is-current-month': month.isCurrentMonth }"
-            >
-              <div class="year-month-label">
-                <div class="year-month-heading">
-                  <button
-                    type="button"
-                    class="year-month-name-button"
-                    :title="`${month.monthLabel}，点击进入月视图`"
-                    @click="openMonthFromYear(month.monthIndex)"
-                  >
-                    {{ month.monthLabel }}
-                  </button>
-                  <span
-                    v-if="showLingnetWorkload && shouldShowLingnetHours(month.lingnetSeconds)"
-                    class="lingnet-hours year-month-lingnet-hours"
-                  >
-                    {{ formatLingnetHours(month.lingnetSeconds) }}
-                  </span>
-                  <button type="button" class="month-title-regenerate"
-                    :disabled="generatingMonthTitles.has(month.memoKey)" title="根据当月日记重新生成标题"
-                    :aria-label="`重新生成${month.monthLabel}标题`" @click.stop="regenerateMonthTitle(month.memoKey)">
-                    {{ generatingMonthTitles.has(month.memoKey) ? '生成中' : '↻' }}
-                  </button>
-                </div>
-
-                <textarea
-                  v-if="editingYearMonthMemoKey === month.memoKey"
-                  :ref="setYearMonthMemoTextareaRef"
-                  v-model="yearMonthMemoDraft"
-                  class="year-month-memo-input"
-                  rows="3"
-                  placeholder="阅读日记、总结"
-                  @click.stop
-                  @dblclick.stop
-                  @keydown.esc.prevent.stop="cancelYearMonthMemoEdit"
-                  @keydown.ctrl.enter.prevent.stop="saveYearMonthMemoEdit"
-                  @blur="saveYearMonthMemoEdit"
-                />
-                <button
-                  v-else
-                  type="button"
-                  class="year-month-memo"
-                  :class="{ 'is-empty': !getYearMonthMemo(month.memoKey) }"
-                  :title="getYearMonthMemoTitle(month.memoKey)"
-                  @click.stop
-                  @dblclick.stop="startYearMonthMemoEdit(month.memoKey)"
-                >
-                  <span v-if="getYearMonthMemo(month.memoKey)">{{ getYearMonthMemo(month.memoKey) }}</span>
-                  <span v-else class="year-month-memo-placeholder">写总结</span>
-                </button>
-
-              </div>
-
-              <div class="year-month-events" :class="{ 'is-sparse': month.isSparse }">
-                <CalendarNoteCard
-                  v-for="(note, noteIndex) in month.visibleNotes"
-                  :key="note.id"
-                  class="year-event"
-                  v-bind="getNoteCardProps(note)"
-                  :day="shouldShowYearEventDay(month.visibleNotes, noteIndex) ? formatYearEventDay(note) : undefined"
-                  @click.stop="openNote(note, $event)"
-                />
-
-                <button
-                  v-if="month.hiddenCount > 0"
-                  type="button"
-                  class="year-more"
-                  :title="`加载更多（剩余 ${month.hiddenCount} 条）`"
-                  :disabled="loadingMoreBuckets.has(getYearSummaryBucketKey(currentYear, month.monthIndex))"
-                  @click="loadMoreCalendarBucket(getYearSummaryBucketKey(currentYear, month.monthIndex))"
-                >
-                  +{{ month.hiddenCount }}
-                </button>
-
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else-if="calendarScale === 'volume'" class="volume-container" v-loading="loading">
-          <div class="year-summary">
-            <div class="year-summary-title">{{ currentVolume.label }}</div>
-            <div class="year-summary-meta">
-              {{ formatDateFull(volumeStartTs) }} - {{ formatDateFull(volumeEndTs - 1) }}
-            </div>
-          </div>
-
-          <div class="volume-year-table">
-            <div
-              v-for="year in volumeYearSummaries"
-              :key="year.year"
-              class="volume-year-row"
-              :class="{ 'is-current-year': year.isCurrentYear }"
-            >
-              <div class="volume-year-label">
-                <button
-                  type="button"
-                  class="volume-year-name-button"
-                  :title="`${year.periodLabel}，点击进入年视图`"
-                  @click="openYearFromVolume(year.year)"
-                >
-                  {{ year.yearLabel }}
-                </button>
-                <input
-                  v-if="editingYearTitleKey === year.titleKey"
-                  :ref="setYearTitleInputRef"
-                  v-model="yearTitleDraft"
-                  class="volume-year-title-input"
-                  placeholder="年标题"
-                  @click.stop
-                  @dblclick.stop
-                  @keydown.esc.prevent.stop="cancelYearTitleEdit"
-                  @keydown.enter.prevent.stop="saveYearTitleEdit"
-                  @blur="saveYearTitleEdit"
-                />
-                <button
-                  v-else
-                  type="button"
-                  class="volume-year-title-text"
-                  :class="{ 'is-empty': !year.title }"
-                  :title="getYearTitle(year.titleKey) || undefined"
-                  @dblclick.stop="startYearTitleEdit(year.titleKey)"
-                >
-                  <span v-if="year.title">{{ year.title }}</span>
-                  <span v-else class="year-title-placeholder">写标题</span>
-                </button>
-              </div>
-
-              <div class="volume-year-months">
-                <div
-                  v-for="month in year.months"
-                  :key="month.monthIndex"
-                  class="volume-month-group"
-                >
-                  <button
-                    type="button"
-                    class="volume-month-label"
-                    :title="`${year.year}年${month.monthLabel}，点击进入月视图`"
-                    @click="openMonthFromVolume(year.year, month.monthIndex)"
-                  >
-                    {{ month.monthLabel }}
-                  </button>
-                  <div class="volume-month-events">
-                    <CalendarNoteCard
-                      v-for="note in month.visibleNotes"
-                      :key="note.id"
-                      class="year-event volume-event"
-                      v-bind="getNoteCardProps(note)"
-                      @click.stop="openNote(note, $event)"
-                    />
-                    <button v-if="month.hiddenCount > 0" type="button" class="year-more"
-                      :title="`加载更多（剩余 ${month.hiddenCount} 条）`"
-                      :disabled="loadingMoreBuckets.has(getVolumeSummaryBucketKey(currentVolume.id, year.year, month.monthIndex))"
-                      @click="loadMoreCalendarBucket(getVolumeSummaryBucketKey(currentVolume.id, year.year, month.monthIndex))"
-                    >+{{ month.hiddenCount }}</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else class="era-container" v-loading="loading">
-          <div class="year-summary">
-            <div class="year-summary-title">纪</div>
-            <div class="year-summary-meta">
-              {{ formatDateFull(eraStartTs) }} - {{ formatDateFull(eraEndTs - 1) }}
-            </div>
-          </div>
-
-          <div class="era-volume-table">
-            <div
-              v-for="volume in eraVolumeSummaries"
-              :key="volume.id"
-              class="era-volume-row"
-            >
-              <div class="era-volume-label">
-                <button
-                  type="button"
-                  class="era-volume-name-button"
-                  :title="`${volume.label}，点击进入卷视图`"
-                  @click="openVolumeFromEra(volume.id)"
-                >
-                  <span
-                    v-for="(segment, index) in formatVolumeLabelSegments(volume.label)"
-                    :key="index"
-                    class="era-volume-name-segment"
-                  >
-                    {{ segment }}
-                  </span>
-                </button>
-              </div>
-
-              <div class="era-year-list">
-                <div
-                  v-for="year in volume.years"
-                  :key="year.year"
-                  class="era-year-item"
-                >
-                  <button
-                    type="button"
-                    class="era-year-button"
-                    :title="`${year.periodLabel}，点击进入年视图`"
-                    @click="openYearFromVolume(year.year)"
-                  >
-                    {{ year.yearLabel }}
-                  </button>
-                  <div class="era-year-content">
-                    <span v-if="year.title" class="era-year-title">{{ year.title }}</span>
-                    <CalendarNoteCard
-                      v-for="note in year.visibleNotes"
-                      :key="note.id"
-                      class="year-event era-event"
-                      v-bind="getNoteCardProps(note)"
-                      @click.stop="openNote(note, $event)"
-                    />
-                    <button
-                      v-if="year.hiddenCount > 0"
-                      type="button"
-                      class="year-more"
-                      :title="`加载更多（剩余 ${year.hiddenCount} 条）`"
-                      :disabled="loadingMoreBuckets.has(getEraSummaryBucketKey(volume.id, year.year))"
-                      @click="loadMoreCalendarBucket(getEraSummaryBucketKey(volume.id, year.year))"
-                    >
-                      +{{ year.hiddenCount }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <VueCalendarSummaryGridHost v-else :model="summaryGridModel" v-loading="loading" :aria-busy="loading" />
       </div>
     </div>
 
@@ -525,13 +84,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount, watch, toRaw, defineAsyncComponent, defineComponent, h } from 'vue';
+import { noteWorkspaceNavigationKey } from '@/features/notes/noteWorkspaceNavigation';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
 import { createCalendarDataCache } from './calendarDataCache';
 import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
 import { compactCalendarDay, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
-import { calendarWeightStyleViews, getCalendarWeightStyleLevel, getCalendarWeightVisual, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
+import { getCalendarWeightStyleLevel, getCalendarWeightVisual, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
 import { createCalendarDayComparator, defaultCalendarDaySort, type CalendarDaySortRule } from './calendarDaySort';
 import {
   useNoteStore,
@@ -563,18 +122,22 @@ import {
 import { useUserStore } from '@/store/userStore';
 import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
 import { fetchLingnetWorkload } from '@/api/notes';
-import { ArrowLeft, ArrowRight, DArrowLeft, DArrowRight, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Solar, HolidayUtil } from 'lunar-javascript';
 import { ensureNoteTypePaletteLoaded, getNodeTheme, NOTE_CATEGORY_UNCATEGORIZED } from '@/features/notes/nodeConfig';
 import { noteTypePaletteItemsState } from '@/features/notes/noteTypePaletteState';
-import CalendarNoteCard from './CalendarNoteCard.vue';
+import { VueCalendarMonthGridHost, VueCalendarSummaryGridHost } from './VueCalendarGridHosts';
+import type { CalendarCardEntry } from './CalendarNoteCard';
+import type { CalendarToolbarProps } from './CalendarToolbar';
+import { CalendarToolbarHost } from './CalendarToolbarHost';
+import type { CalendarMonthGridProps } from './CalendarMonthGrid';
+import type { CalendarSummaryGridProps } from './CalendarSummaryGrid';
 import { formatNoteDateShort } from '@/utils/dateFormat';
 import { NOTE_WEIGHT_MIN } from '@/features/notes/noteWeight';
 import { parseNoteProgress, type NoteProgress } from '@/features/notes/noteProgress';
 import { monitorPolledTask } from '@/utils/longTask';
 
-const router = useRouter();
+const navigation = inject(noteWorkspaceNavigationKey);
 const noteStore = useNoteStore();
 const userStore = useUserStore();
 const props = withDefaults(defineProps<{
@@ -720,7 +283,7 @@ const AsyncNoteProgramBar = defineAsyncComponent({
   loadingComponent: NoteProgramBarPlaceholder,
   loader: async () => {
     const startedAt = calendarPerfEnabled ? performance.now() : 0;
-    const component = await import('@/features/notes/components/NoteProgramBar.vue');
+    const component = await import('@/features/notes/components/VueNoteProgramBarHost');
     logCalendarPerf('NoteProgramBar import', startedAt);
     return component;
   },
@@ -800,27 +363,11 @@ const monthLabelWidth = ref((() => {
   try { const saved = Number(localStorage.getItem(monthLabelWidthKey)); return saved >= 80 && saved <= 600 ? saved : 118; }
   catch { return 118; }
 })());
-const isResizingMonthLabel = ref(false);
-let monthLabelResize: { x: number; width: number; maximum: number } | null = null;
-const persistMonthLabelWidth = () => { try { localStorage.setItem(monthLabelWidthKey, String(monthLabelWidth.value)); } catch { /* 当前页面仍可调整。 */ } };
-const startMonthLabelResize = (event: PointerEvent) => {
-  if (event.button !== 0) return;
-  const handle = event.currentTarget as HTMLElement;
-  const table = handle.parentElement!;
-  const label = table.querySelector('.year-month-label') as HTMLElement;
-  isResizingMonthLabel.value = true;
-  monthLabelResize = { x: event.clientX, width: label.getBoundingClientRect().width, maximum: Math.min(600, table.clientWidth / 2) };
-  handle.setPointerCapture(event.pointerId);
+const setMonthLabelWidth = (width: number) => {
+  monthLabelWidth.value = width;
+  try { localStorage.setItem(monthLabelWidthKey, String(width)); } catch { /* 当前页面仍可调整。 */ }
 };
-const moveMonthLabelResize = (event: PointerEvent) => {
-  if (!monthLabelResize) return;
-  monthLabelWidth.value = Math.max(80, Math.min(monthLabelResize.maximum, monthLabelResize.width + event.clientX - monthLabelResize.x));
-};
-const finishMonthLabelResize = () => { if (monthLabelResize) { monthLabelResize = null; isResizingMonthLabel.value = false; persistMonthLabelWidth(); } };
-const resetMonthLabelWidth = () => { monthLabelWidth.value = 118; persistMonthLabelWidth(); };
-const adjustMonthLabelWidth = (delta: number) => { monthLabelWidth.value = Math.max(80, Math.min(600, monthLabelWidth.value + delta)); persistMonthLabelWidth(); };
 
-const calendarScaleOptions = calendarWeightStyleViews.map(({ label, value }) => ({ label, value }));
 const defaultWeightStyleStarts = normalizeCalendarWeightStyleStarts();
 const weightStyleStart = computed(() => props.weightStyleStarts?.[calendarScale.value] ?? defaultWeightStyleStarts[calendarScale.value]);
 const currentMonth = ref<Date>(
@@ -839,18 +386,6 @@ const eraYearVisibleLimit = ref(normalizeEraYearVisibleLimit(session.value?.view
 const yearMonthMemos = ref<YearMonthMemoMap>(normalizeYearMonthMemos(session.value?.viewState.yearMonthMemos));
 const yearTitles = ref<YearTitleMap>(normalizeYearTitles(session.value?.viewState.yearTitles));
 const yearMonthMemosLoaded = ref(false);
-const editingYearMonthMemoKey = ref('');
-const yearMonthMemoDraft = ref('');
-const yearMonthMemoTextareaRef = ref<HTMLTextAreaElement | null>(null);
-const setYearMonthMemoTextareaRef = (el: unknown) => {
-  yearMonthMemoTextareaRef.value = el instanceof HTMLTextAreaElement ? el : null;
-};
-const editingYearTitleKey = ref('');
-const yearTitleDraft = ref('');
-const yearTitleInputRef = ref<HTMLInputElement | null>(null);
-const setYearTitleInputRef = (el: unknown) => {
-  yearTitleInputRef.value = el instanceof HTMLInputElement ? el : null;
-};
 const weekDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const currentNoteId = ref('');
 const loading = ref(false);
@@ -1037,7 +572,7 @@ const requireLoginForLingnetDiary = () => {
       cancelButtonText: '取消',
       type: 'info'
     }).then(() => {
-      router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } });
+      navigation?.openLogin();
     }).catch(() => {});
     return false;
   }
@@ -1278,21 +813,17 @@ const scheduleCalendarRefresh = () => {
   }, CALENDAR_REFRESH_DEBOUNCE_MS);
 };
 
-const onPeriodChange = (value: Date | string | number | undefined) => {
-  const d = value instanceof Date ? value : value ? new Date(value) : new Date();
-  if (Number.isNaN(d.getTime())) return;
-  currentMonth.value = calendarScale.value !== 'month'
-    ? new Date(d.getFullYear(), 0, 1)
-    : new Date(d.getFullYear(), d.getMonth(), 1);
+const onPeriodChange = (year: number, month: number) => {
+  currentMonth.value = new Date(year, month - 1, 1);
   scheduleCalendarRefresh();
 };
 
-const onScaleChange = () => {
+const onScaleChange = (scale: CalendarScale) => {
+  calendarScale.value = scale;
   scheduleCalendarRefresh();
 };
 
-const onVolumeSelectChange = (value: string | number | boolean | undefined) => {
-  const volumeId = String(value ?? '');
+const onVolumeSelectChange = (volumeId: string) => {
   const volume = calendarVolumeOptions.value.find(item => item.id === volumeId);
   if (!volume) return;
   currentMonth.value = dateFromTuple(volume.start);
@@ -1373,25 +904,6 @@ const openMonthFromVolume = (year: number, monthIndex: number) => {
   calendarScale.value = 'month';
   scheduleCalendarRefresh();
 };
-
-const visibleLimitEditing = ref(false);
-const visibleLimitDraft = ref('');
-const visibleLimitInput = ref<HTMLInputElement | null>(null);
-const editVisibleLimit = async () => {
-  visibleLimitDraft.value = String(activeMonthVisibleLimit.value);
-  visibleLimitEditing.value = true;
-  await nextTick();
-  visibleLimitInput.value?.focus();
-  visibleLimitInput.value?.select();
-};
-const commitVisibleLimit = () => {
-  if (!visibleLimitEditing.value) return;
-  visibleLimitEditing.value = false;
-  const text = visibleLimitDraft.value.trim();
-  // 草稿期间不加载数据；提交后沿用原有范围校验、视图偏好和查询缓存。
-  if (/^\d+$/.test(text)) setActiveMonthVisibleLimit(Number(text));
-};
-watch(calendarScale, () => { visibleLimitEditing.value = false; });
 
 const setYearMonthVisibleLimit = (value: number | undefined) => {
   yearMonthVisibleLimit.value = normalizeYearMonthVisibleLimit(value);
@@ -1638,8 +1150,8 @@ const getNotesForDay = (date: Date) => {
   return notesByDay.value.get(toDateStr(date)) || [];
 };
 
-const openNote = (note: NoteNode, event: MouseEvent) => {
-  detailsTool.select(noteKey(note.id), event.ctrlKey || event.metaKey);
+const openNote = (id: string, event: MouseEvent) => {
+  detailsTool.select(id, event.ctrlKey || event.metaKey);
 };
 
 type NoteRenderMeta = {
@@ -1719,10 +1231,6 @@ const getDisplayedDayNotes = (date: Date, key: string) => {
   const plan = compactMonthPlans.value.get(key);
   return plan?.hiddenCount ? notes.slice(0, plan.items.size) : notes;
 };
-const getCompactDayStyle = (date: string) => {
-  const plan = compactMonthPlans.value.get(date);
-  return plan ? { height: `${plan.height}px` } : undefined;
-};
 const getCompactPlacement = (note: NoteNode, date: string) => compactMonthPlans.value.get(date)?.items.get(String(note.id));
 
 const clearCalendarRenderCaches = () => {
@@ -1793,7 +1301,6 @@ const takeRepresentativeNotes = (notes: NoteNode[], key: string, pageSize: numbe
 const monthLabels = Array.from({ length: 12 }, (_, index) => `${index + 1}月`);
 const getYearMonthMemoKey = (year: number, monthIndex: number) => `${year}-${pad2(monthIndex + 1)}`;
 const getYearMonthMemo = (key: string) => yearMonthMemos.value[key]?.trim() || '';
-const getYearMonthMemoTitle = (key: string) => getYearMonthMemo(key) || undefined;
 const getYearTitle = (key: string) => yearTitles.value[key]?.trim() || '';
 
 let yearMonthMemosLoadPromise: Promise<void> | null = null;
@@ -1877,66 +1384,24 @@ const regenerateMonthTitle = async (month: string) => {
 const persistYearMonthMemos = () => persistCalendarTextSettings('保存月总结失败');
 const persistYearTitles = () => persistCalendarTextSettings('保存年标题失败');
 
-const startYearMonthMemoEdit = async (key: string) => {
-  editingYearMonthMemoKey.value = key;
-  yearMonthMemoDraft.value = getYearMonthMemo(key);
-  await nextTick();
-  yearMonthMemoTextareaRef.value?.focus();
-  yearMonthMemoTextareaRef.value?.select();
-};
-
-const saveYearMonthMemoEdit = () => {
-  const key = editingYearMonthMemoKey.value;
-  if (!key) return;
-
-  const previous = getYearMonthMemo(key);
-  const next = yearMonthMemoDraft.value.trim();
+const saveYearMonthMemo = (key: string, draft: string) => {
+  const next = draft.trim();
+  if (next === getYearMonthMemo(key)) return;
   const memos = { ...yearMonthMemos.value };
   if (next) memos[key] = next;
   else delete memos[key];
-
-  editingYearMonthMemoKey.value = '';
-  yearMonthMemoDraft.value = '';
-
-  if (next === previous) return;
   yearMonthMemos.value = memos;
   persistYearMonthMemos();
 };
 
-const cancelYearMonthMemoEdit = () => {
-  editingYearMonthMemoKey.value = '';
-  yearMonthMemoDraft.value = '';
-};
-
-const startYearTitleEdit = async (key: string) => {
-  editingYearTitleKey.value = key;
-  yearTitleDraft.value = getYearTitle(key);
-  await nextTick();
-  yearTitleInputRef.value?.focus();
-  yearTitleInputRef.value?.select();
-};
-
-const saveYearTitleEdit = () => {
-  const key = editingYearTitleKey.value;
-  if (!key) return;
-
-  const previous = getYearTitle(key);
-  const next = yearTitleDraft.value.trim();
+const saveYearTitle = (key: string, draft: string) => {
+  const next = draft.trim();
+  if (next === getYearTitle(key)) return;
   const titles = { ...yearTitles.value };
   if (next) titles[key] = next;
   else delete titles[key];
-
-  editingYearTitleKey.value = '';
-  yearTitleDraft.value = '';
-
-  if (next === previous) return;
   yearTitles.value = titles;
   persistYearTitles();
-};
-
-const cancelYearTitleEdit = () => {
-  editingYearTitleKey.value = '';
-  yearTitleDraft.value = '';
 };
 
 type YearMonthSummary = {
@@ -2306,6 +1771,43 @@ const getMonthCardPlacementStyle = (note: NoteNode, date: string) => {
   } : undefined;
 };
 
+const getSummaryCards = (notes: NoteNode[], showDays = false): CalendarCardEntry[] => notes.map((note, index) => ({
+  id: noteKey(note.id),
+  ...getNoteCardProps(note),
+  day: showDays && shouldShowYearEventDay(notes, index) ? formatYearEventDay(note) : undefined,
+}));
+
+const monthGridModel = computed<CalendarMonthGridProps>(() => ({
+  weekdays: weekDays,
+  gridTemplateRows: gridTemplateRows.value,
+  allowCreate: allowCreate.value,
+  days: gridDays.value.map(day => {
+    const plan = compactMonthPlans.value.get(day.dateStr);
+    return {
+      ...day,
+      key: day.dateStr,
+      isToday: isToday(day.date),
+      workload: showLingnetWorkload.value && shouldShowLingnetDailyMetric(day.date) ? formatLingnetDailyMetric(day.date) : undefined,
+      compactExpanded: compactEntries.value && expandedCompactDays.value.has(day.dateStr),
+      compactHeight: plan?.height,
+      compactMoreTop: plan?.moreTop,
+      hiddenCount: plan?.hiddenCount ?? 0,
+      cards: getDisplayedDayNotes(day.date, day.dateStr).map(note => ({
+        id: noteKey(note.id),
+        ...getNoteCardProps(note, day.dateStr),
+        placement: getMonthCardPlacementStyle(note, day.dateStr),
+      })),
+    };
+  }),
+  onOpenNote: openNote,
+  onCreateNote: createNoteForDay,
+  onContext: openDayContextMenu,
+  onCompactExpand: (day, expanded) => {
+    if (expanded) expandedCompactDays.value.add(day);
+    else expandedCompactDays.value.delete(day);
+  },
+}));
+
 const toApiSeconds = (value: number) => value / 1000;
 
 const getYearSummaryBucketKey = (year: number, monthIndex: number) => `year:${year}:${pad2(monthIndex + 1)}`;
@@ -2510,6 +2012,63 @@ const loadMoreCalendarBucket = async (bucketKey: string) => {
     ElMessage.error('加载失败，请重试');
   } finally { loadingMoreBuckets.value.delete(bucketKey); }
 };
+
+function summaryCards(key: string, notes: NoteNode[], hiddenCount: number, showDays = false) {
+  return { key, cards: getSummaryCards(notes, showDays), hiddenCount, loadingMore: loadingMoreBuckets.value.has(key) };
+}
+
+const summaryGridModel = computed<CalendarSummaryGridProps>(() => {
+  const actions = { onOpenNote: openNote, onLoadMore: loadMoreCalendarBucket };
+  if (calendarScale.value === 'year') {
+    const year = currentYear.value;
+    const titleKey = currentYearTitleKey.value;
+    return {
+      ...actions, scale: 'year', year, title: getYearTitle(titleKey),
+      generatingTitle: generatingYearTitles.value.has(titleKey),
+      displayedCount: yearDisplayedNoteCount.value, totalCount: yearVisibleNoteCount.value,
+      monthLabelWidth: monthLabelWidth.value, onSetMonthLabelWidth: setMonthLabelWidth,
+      months: yearMonthSummaries.value.map(month => ({
+        ...summaryCards(getYearSummaryBucketKey(year, month.monthIndex), month.visibleNotes, month.hiddenCount, true),
+        month: month.monthIndex, label: month.monthLabel, memoKey: month.memoKey, memo: getYearMonthMemo(month.memoKey),
+        current: month.isCurrentMonth, sparse: month.isSparse,
+        workload: showLingnetWorkload.value && shouldShowLingnetHours(month.lingnetSeconds)
+          ? formatLingnetHours(month.lingnetSeconds) : undefined,
+        generating: generatingMonthTitles.value.has(month.memoKey),
+      })),
+      onOpenMonth: openMonthFromYear, onSaveYearTitle: draft => saveYearTitle(titleKey, draft),
+      onSaveMonthMemo: saveYearMonthMemo, onRegenerateYearTitle: () => regenerateYearTitle(titleKey),
+      onRegenerateMonthTitle: regenerateMonthTitle,
+    };
+  }
+  if (calendarScale.value === 'volume') {
+    const volume = currentVolume.value;
+    return {
+      ...actions, scale: 'volume', id: volume.id, label: volume.label,
+      dateRange: `${formatDateFull(volumeStartTs.value)} - ${formatDateFull(volumeEndTs.value - 1)}`,
+      years: volumeYearSummaries.value.map(year => ({
+        year: year.year, label: year.yearLabel, period: year.periodLabel, title: year.title,
+        fullTitle: getYearTitle(year.titleKey), current: year.isCurrentYear,
+        months: year.months.map(month => ({
+          ...summaryCards(getVolumeSummaryBucketKey(volume.id, year.year, month.monthIndex), month.visibleNotes, month.hiddenCount),
+          month: month.monthIndex, label: month.monthLabel,
+        })),
+      })),
+      onOpenYear: openYearFromVolume, onOpenMonth: openMonthFromVolume,
+      onSaveYearTitle: (year, draft) => saveYearTitle(String(year), draft),
+    };
+  }
+  return {
+    ...actions, scale: 'era', dateRange: `${formatDateFull(eraStartTs.value)} - ${formatDateFull(eraEndTs.value - 1)}`,
+    volumes: eraVolumeSummaries.value.map(volume => ({
+      id: volume.id, label: volume.label, labelSegments: formatVolumeLabelSegments(volume.label),
+      years: volume.years.map(year => ({
+        ...summaryCards(getEraSummaryBucketKey(volume.id, year.year), year.visibleNotes, year.hiddenCount),
+        year: year.year, label: year.yearLabel, period: year.periodLabel, title: year.title,
+      })),
+    })),
+    onOpenVolume: openVolumeFromEra, onOpenYear: openYearFromVolume,
+  };
+});
 
 const getCalendarQueryCacheKey = (request: NoteProgramRequest) => JSON.stringify({
   scale: calendarScale.value,
@@ -2800,18 +2359,45 @@ watch(isActive, (active) => {
   }
 });
 
+const calendarToolbarModel = computed<CalendarToolbarProps>(() => ({
+  workbench: Boolean(props.workbench),
+  scale: calendarScale.value,
+  year: currentYear.value,
+  month: monthAnchor.value.getMonth() + 1,
+  volumeId: currentVolume.value.id,
+  volumes: calendarVolumeOptions.value,
+  help: backendFilterHelp.value,
+  previousPeriodTitle: prevPeriodTitle.value,
+  nextPeriodTitle: nextPeriodTitle.value,
+  limit: {
+    value: activeMonthVisibleLimit.value,
+    label: activeVisibleLimitLabel.value,
+    title: monthVisibleLimitTitle.value,
+  },
+  workload: {
+    text: lingnetWorkloadStatusText.value,
+    error: lingnetWorkloadError.value,
+    tone: lingnetWorkloadStatusType.value,
+  },
+  onScaleChange,
+  onPeriodChange,
+  onVolumeChange: onVolumeSelectChange,
+  onPreviousPeriod: prevPeriod,
+  onNextPeriod: nextPeriod,
+  onPreviousYear: prevYearPeriod,
+  onNextYear: nextYearPeriod,
+  onToday: goToToday,
+  onLimitChange: setActiveMonthVisibleLimit,
+  onRetryWorkload: refreshLingnetWorkloadStats,
+}));
+
 </script>
 
 <style scoped>
 .is-workbench.calendar-notes-layout { padding: 4px; }
-.is-workbench .backend-filter-panel { padding: 0 0 4px; border: 0; border-radius: 0; background: transparent; }
 .is-workbench .filter-section { margin-bottom: 0; }
-.is-workbench .backend-filter-toolbar { gap: 8px; justify-content: flex-start; }
-.is-workbench .backend-filter-controls { gap: 6px; }
-.is-workbench .backend-filter-tags { gap: 4px; }
-.is-workbench .backend-filter-controls :deep(.el-date-editor) { width: 140px; }
 .workbench-filter { margin-bottom: 0; display: grid; gap: 8px; min-width: 0; }
-.workbench-filter > :deep(.program-bar + .program-bar) { border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+.workbench-filter > :deep(.note-program-bar-host + .note-program-bar-host .program-bar) { border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
 .workbench-filter :deep(.program-bar) { padding: 4px 0; border: 0; border-radius: 0; background: transparent; }
 .workbench-filter :deep(.add-row) { flex-wrap: wrap; }
 
@@ -2865,817 +2451,6 @@ watch(isActive, (active) => {
   width: 100%;
 }
 
-.backend-filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid #ebeef5;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #fcfdff 0%, #f7f9fc 100%);
-}
-
-.backend-filter-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.backend-filter-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.backend-filter-help {
-  font-size: 11px;
-  color: #909399;
-  line-height: 1.5;
-}
-
-.backend-filter-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.backend-filter-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.period-nav-buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.period-nav-buttons :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-.backend-filter-tags {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.period-limit-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #606266;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.period-limit-value,.period-limit-input{font:inherit;font-variant-numeric:tabular-nums;color:inherit}
-.period-limit-value{padding:0;border:0;background:transparent;cursor:text}
-.period-limit-input{box-sizing:content-box;min-width:1ch;padding:1px 2px;border:1px solid var(--el-color-primary);border-radius:3px;outline:none}
-
-.volume-picker {
-  width: 280px;
-}
-
-.calendar-container {
-  height: auto;
-  /* 宽度交给工作台分栏；表头与日期共享七个等宽列。 */
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: auto minmax(0, 1fr);
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  overflow: visible;
-  min-height: 0;
-}
-
-
-.year-container,
-.volume-container,
-.era-container {
-  height: auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  overflow: visible;
-  background: #fff;
-}
-
-.era-volume-table {
-  flex: none;
-  min-height: 0;
-  overflow: visible;
-  display: block;
-}
-
-.era-volume-row {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  min-height: 78px;
-  border-bottom: 1px solid #ebeef5;
-}
-
-.era-volume-row:last-child {
-  border-bottom: none;
-}
-
-.era-volume-label {
-  border-right: 1px solid #dcdfe6;
-  background: #f8fafc;
-  padding: 9px 10px;
-  min-width: 0;
-}
-
-.era-volume-name-button {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #303133;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.era-volume-name-segment {
-  display: block;
-}
-
-.era-volume-name-button:hover {
-  color: #409eff;
-}
-
-.era-year-list {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 8px 10px;
-}
-
-.era-year-item {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 5px;
-  align-items: center;
-  min-width: 0;
-}
-
-.era-year-button {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #303133;
-  height: 24px;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-}
-
-.era-year-button:hover {
-  color: #409eff;
-}
-
-.era-year-content {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-}
-
-.era-year-title {
-  flex: none;
-  max-width: 160px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  color: #303133;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.era-event {
-  max-width: min(300px, 100%);
-  padding-left: 6px;
-}
-
-.volume-year-table {
-  flex: none;
-  min-height: 0;
-  overflow: visible;
-  display: block;
-}
-
-.volume-year-row {
-  display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
-  min-height: 74px;
-  border-bottom: 1px solid #ebeef5;
-}
-
-.volume-year-row:last-child {
-  border-bottom: none;
-}
-
-.volume-year-row.is-current-year .volume-year-label {
-  background: #ecf5ff;
-}
-
-.volume-year-label {
-  border-right: 1px solid #dcdfe6;
-  background: #f8fafc;
-  color: #303133;
-  padding: 8px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.volume-year-name-button {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #303133;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.volume-year-name-button:hover {
-  color: #409eff;
-}
-
-.volume-year-title-text,
-.volume-year-title-input {
-  width: 100%;
-  box-sizing: border-box;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.volume-year-title-text {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #606266;
-  padding: 1px 0;
-  text-align: left;
-  cursor: text;
-  display: block;
-  word-break: break-word;
-}
-
-.volume-year-title-text:hover {
-  color: #303133;
-}
-
-.volume-year-title-text.is-empty {
-  color: #c0c4cc;
-}
-
-.volume-year-label:not(:hover) .volume-year-title-text.is-empty .year-title-placeholder {
-  opacity: 0;
-}
-
-.volume-year-title-input {
-  min-height: 24px;
-  border: 1px solid #409eff;
-  border-radius: 3px;
-  background: #fff;
-  color: #303133;
-  padding: 2px 4px;
-  outline: none;
-}
-
-.volume-year-months {
-  background: #fff;
-  color: #303133;
-  padding: 7px 10px;
-  font-size: 13px;
-  line-height: 1.35;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.volume-month-group {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.volume-month-label {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #606266;
-  height: 24px;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-}
-
-.volume-month-label:hover {
-  color: #409eff;
-}
-
-.volume-month-events {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.volume-event {
-  max-width: min(300px, 100%);
-  padding-left: 6px;
-}
-
-.year-summary {
-  flex: none;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid #dcdfe6;
-  background: #f5f7fa;
-}
-
-.year-summary-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: #303133;
-}
-
-.year-summary-heading {
-  min-width: 0;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.year-title-text,
-.year-title-input {
-  min-width: 0;
-  max-width: 360px;
-  box-sizing: border-box;
-  font-family: inherit;
-  font-size: 16px;
-  line-height: 1.3;
-}
-
-.year-title-text {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #606266;
-  padding: 0;
-  text-align: left;
-  cursor: text;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.year-title-text:hover {
-  color: #303133;
-}
-
-.year-title-text.is-empty {
-  color: #c0c4cc;
-}
-
-.year-summary-heading:not(:hover) .year-title-text.is-empty .year-title-placeholder {
-  opacity: 0;
-}
-
-.year-title-input {
-  width: 220px;
-  height: 28px;
-  border: 1px solid #409eff;
-  border-radius: 3px;
-  background: #fff;
-  color: #303133;
-  padding: 2px 6px;
-  outline: none;
-}
-
-.year-summary-meta {
-  font-size: 12px;
-  color: #606266;
-  white-space: nowrap;
-}
-
-.year-month-table {
-  position: relative;
-  flex: none;
-  min-height: 0;
-  overflow: visible;
-  display: block;
-}
-
-.year-month-row {
-  display: grid;
-  grid-template-columns: min(var(--month-label-width, 118px), 50%) minmax(0, 1fr);
-  min-height: 68px;
-  border-bottom: 1px solid #ebeef5;
-}
-
-.year-month-row:last-child {
-  border-bottom: none;
-}
-
-.month-label-resizer{position:absolute;left:min(var(--month-label-width,118px),50%);transform:translateX(-100%);top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
-.month-label-resizer:hover,.month-label-resizer:focus-visible,.year-month-table.is-resizing .month-label-resizer{background:#409eff44;outline:none}
-.month-label-resizer::after{content:"";position:absolute;right:0;top:0;bottom:0;width:2px;background:var(--el-color-primary,#409eff);opacity:0}
-.month-label-resizer:hover::after,.month-label-resizer:focus-visible::after,.year-month-table.is-resizing .month-label-resizer::after{opacity:1}
-.year-month-row.is-current-month .year-month-label {
-  background: #ecf5ff;
-}
-
-.year-month-label {
-  position:relative;
-  border-right: 1px solid #dcdfe6;
-  background: #f8fafc;
-  color: #303133;
-  padding: 6px 8px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.year-month-name-button {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #303133;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-
-.year-month-name-button:hover {
-  color: #409eff;
-}
-
-.year-title-regenerate,.month-title-regenerate{border:0;background:transparent;color:#7b8492;cursor:pointer;padding:2px 4px;visibility:hidden;font-size:14px}
-.year-summary-heading:hover .year-title-regenerate,.year-summary-heading:focus-within .year-title-regenerate,.year-title-regenerate:disabled,.year-month-label:hover .month-title-regenerate,.year-month-label:focus-within .month-title-regenerate,.month-title-regenerate:focus-visible,.month-title-regenerate:disabled{visibility:visible}
-@media (hover:none){.month-title-regenerate{visibility:visible}}
-.year-month-heading {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-
-.year-month-name-button {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.year-month-memo,
-.year-month-memo-input {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: 3px;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.year-month-memo {
-  appearance: none;
-  min-height: 28px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #606266;
-  padding: 2px 3px;
-  text-align: left;
-  cursor: text;
-  display: block;
-  word-break: break-word;
-}
-
-.year-month-memo:hover {
-  color: #303133;
-}
-
-.year-month-memo.is-empty {
-  color: #c0c4cc;
-}
-
-.year-month-label:not(:hover) .year-month-memo.is-empty .year-month-memo-placeholder {
-  opacity: 0;
-}
-
-.year-month-memo-input {
-  min-height: 48px;
-  border: 1px solid #409eff;
-  background: #fff;
-  color: #303133;
-  padding: 4px 5px;
-  outline: none;
-  resize: vertical;
-}
-
-.year-month-events {
-  min-width: 0;
-  padding: 6px 8px;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: flex-start;
-  gap: 5px 4px;
-  overflow: hidden;
-}
-
-.year-event {
-  max-width: min(96px, 100%);
-}
-
-.year-month-events.is-sparse .year-event {
-  max-width: 100%;
-}
-
-.year-more {
-  height: 24px;
-  padding: 0 7px;
-  border: 1px dashed #c0c4cc;
-  border-radius: 4px;
-  background: #fff;
-  color: #606266;
-  font-size: 12px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-}
-
-.year-more:hover {
-  border-color: #409eff;
-  color: #409eff;
-  background: #ecf5ff;
-}
-
-.weekday-header {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  background-color: #f5f7fa;
-  border-bottom: 1px solid #ebeef5;
-}
-
-.weekday-cell {
-  padding: 5px;
-  font-size: 12px;
-  text-align: center;
-  font-weight: bold;
-  color: #606266;
-  border-right: 1px solid #ebeef5;
-}
-
-.weekday-cell:last-child {
-  border-right: none;
-}
-
-.days-grid {
-  flex: none;
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  grid-auto-rows: 108px;
-  overflow: hidden;
-}
-
-.day-cell {
-  min-width: 0;
-  box-sizing: border-box;
-  border-right: 1px solid #ebeef5;
-  border-bottom: 1px solid #ebeef5;
-  padding: 3px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.day-cell:nth-child(7n) {
-  border-right: none;
-}
-
-.padding-cell {
-  background-color: #fcfcfc;
-}
-
-.day-cell.is-outside {
-  background-color: #fcfcfc;
-}
-
-.day-cell.is-outside .solar-day {
-  color: #909399;
-}
-
-.day-cell.is-outside .lunar-info {
-  color: #c0c4cc;
-}
-
-.create-note-btn {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-left: 0;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: #409eff;
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-.day-cell:hover .create-note-btn,
-.create-note-btn:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  background-color: #ecf5ff;
-  outline: none;
-}
-
-/* 触屏没有悬浮态，保留直接添加入口。 */
-@media (hover: none) {
-  .create-note-btn {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-.day-number {
-  font-size: 12px;
-  font-weight: bold;
-  color: #303133;
-  margin-bottom: 2px;
-  flex: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  min-width: 0;
-}
-
-.day-left {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: calc(100% - 34px);
-}
-
-.lingnet-hours {
-  flex: none;
-  color: #168466;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.year-month-lingnet-hours {
-  font-size: 12px;
-}
-
-.solar-day.is-rest-text {
-  color: #f56c6c;
-}
-
-.day-right {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.lunar-info {
-  font-size: 11px;
-  font-weight: normal;
-  color: #909399;
-}
-
-.lunar-info.is-festival {
-  color: #f56c6c;
-}
-
-.holiday-marker {
-  font-size: 10px;
-  padding: 1px 2px;
-  border-radius: 2px;
-  line-height: 1;
-}
-
-.holiday-marker.is-rest {
-  background-color: #fef0f0;
-  color: #f56c6c;
-}
-
-.holiday-marker.is-work {
-  background-color: #ecf5ff;
-  color: #409eff;
-}
-
-.is-today {
-  color: #409eff;
-}
-
-.today-tag {
-  font-size: 10px;
-  background-color: #ecf5ff;
-  color: #409eff;
-  padding: 1px 4px;
-  border-radius: 2px;
-}
-
-.day-content {
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
-}
-
-.day-content::-webkit-scrollbar {
-  width: 6px;
-}
-
-.day-content::-webkit-scrollbar-thumb {
-  background: #dcdfe6;
-  border-radius: 999px;
-}
-
-.day-content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.note-item {
-  width: 100%;
-  max-width: 100%;
-  margin-bottom: 2px;
-  vertical-align: top;
-}
-
 .day-context-menu {
   position: fixed;
   z-index: 2200;
@@ -3694,24 +2469,7 @@ watch(isActive, (active) => {
 .day-context-menu-heading { padding: 4px 10px; color: #909399; font-size: 12px; }
 .day-context-menu-divider { height: 1px; margin: 4px 0; background: #ebeef5; }
 .layout-check { width: 14px; flex: none; color: #409eff; }
-/* 展开模式让内容决定周高，滚动只发生在日历容器，表头保持可见。 */
-.calendar-workspace.calendar-workspace--expanded .calendar-container { grid-template-rows: auto max-content; }
-.calendar-workspace--expanded .days-grid { overflow: visible; }
-.calendar-workspace--expanded .day-cell { overflow: visible; min-height: 44px; }
-.calendar-workspace--expanded .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
-.calendar-workspace--expanded .weekday-header { position: sticky; top: 0; z-index: 1; }
 .calendar-workspace--compact { scrollbar-gutter: stable; }
-.calendar-workspace--compact .day-content { position: relative; }
-.compact-day-more, .compact-day-collapse {
-  border: 0;
-  background: transparent;
-  color: var(--el-color-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-.compact-day-more { position: absolute; inset-inline-start: 0; height: 20px; padding: 0 6px; }
-.compact-day-collapse { padding: 0 2px; }
 
 .day-context-menu-item {
   width: 100%;

@@ -1,0 +1,22 @@
+.resource-tree { min-height: 100%; box-sizing: border-box; font-size: 12px; color: var(--resource-tree-text, var(--reader-text, var(--el-text-color-primary))); }
+.resource-tree .resource-row { display: flex; align-items: center; gap: 4px; box-sizing: border-box; width: 100%; height: 24px; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; }
+.resource-tree .resource-row:hover { background: var(--resource-tree-hover, var(--reader-hover, var(--el-fill-color-light))); }
+.resource-tree .resource-row[aria-selected=true] { background: var(--resource-tree-active, var(--reader-active, var(--el-color-primary-light-9))); color: var(--resource-tree-accent, var(--reader-active-text, var(--el-color-primary))); }
+.resource-tree .resource-row:focus-visible { outline: 1px solid var(--resource-tree-accent, var(--reader-active-text, var(--el-color-primary))); outline-offset: -1px; }
+.resource-tree .row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resource-tree .row-leading { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
+.resource-tree .row-leading img { pointer-events: none; }
+.resource-tree .chevron { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; opacity: .7; }
+.resource-tree .chevron.expanded { transform: rotate(90deg); }
+.resource-tree .status { padding: 4px 6px; font-size: 11px; color: var(--resource-tree-muted, var(--reader-muted, var(--el-text-color-secondary))); }
+.resource-tree .retry { border: 0; background: transparent; cursor: pointer; }
+.resource-tree .root-drop { padding: 6px; margin-bottom: 4px; border: 1px dashed var(--reader-border, var(--el-border-color)); border-radius: 3px; }
+.resource-tree .drop-target { outline: 1px solid var(--reader-active-text, var(--el-color-primary)); outline-offset: -1px; background: var(--reader-hover, var(--el-fill-color-light)); }
+.resource-tree :is(.dragging,.cut) { opacity: .5; }
+.resource-tree.root-drop-target { box-shadow: inset 0 0 0 1px var(--reader-active-text, var(--el-color-primary)); }
+.resource-file-icon { width:16px;height:16px;flex:none;object-fit:contain;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;color:var(--reader-muted,#778899); }
+.resource-file-icon.pdf { color:#c96c66; }
+.resource-file-icon.ebook { color:#63a585; }
+.resource-file-icon.html { color:#cb9766; }
+.resource-file-icon.markdown { color:#669dcd; }
+.resource-file-icon.image { color:#ad87c4; }

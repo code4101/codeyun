@@ -1,0 +1,28 @@
+.access-dialog {
+  width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0;
+  border: 0; border-radius: 6px; overflow: auto; box-shadow: 0 12px 32px #0003;
+  background: var(--el-bg-color-overlay, #fff); color: var(--el-text-color-primary, #303133);
+}
+.access-dialog::backdrop { background: #0007; }
+.access-dialog-card { padding: 18px 20px; }
+.access-dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.access-dialog h2 { min-width: 0; margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.access-dialog .access-dialog-close {
+  border: 0; padding: 0 4px; background: transparent; color: var(--el-text-color-secondary, #606266);
+  font: inherit; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.access-dialog-note, .access-dialog [role='status'] { margin: 0 0 14px; color: var(--el-text-color-secondary, #606266); font-size: 13px; }
+.access-dialog .permission-panel-options [role='status'] { margin: 0; }
+.access-dialog-note-after { margin: 12px 0 0; }
+.access-dialog-error { margin: 10px 0 0; color: var(--el-color-danger, #b42318); font-size: 13px; }
+.access-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.access-dialog footer button {
+  padding: 6px 13px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+}
+.access-dialog footer button:hover:not(:disabled) { color: var(--el-color-primary, #246ac4); }
+.access-dialog footer .access-dialog-primary {
+  border-color: var(--el-color-primary, #246ac4); background: var(--el-color-primary, #246ac4); color: #fff;
+}
+.access-dialog footer .access-dialog-primary:hover:not(:disabled) { color: #fff; filter: brightness(.95); }
+.access-dialog button:disabled { opacity: .55; cursor: default; }

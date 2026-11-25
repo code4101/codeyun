@@ -1,0 +1,74 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #ebeef5;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fcfdff, #f7f9fc);
+}
+
+.workbench {
+  padding: 0 0 4px;
+  border: 0;
+  background: transparent;
+}
+
+.heading { display: grid; gap: 4px; }
+.title { color: #303133; font-size: 13px; font-weight: 600; }
+.help { color: #909399; font-size: 11px; line-height: 1.5; }
+
+.toolbar, .controls, .status, .nav, .limit { display: flex; align-items: center; }
+.toolbar, .controls, .status { flex-wrap: wrap; }
+.toolbar { gap: 16px; }
+.controls { gap: 10px; min-width: 0; }
+.status { gap: 8px; }
+.nav, .limit { gap: 6px; }
+.workbench .toolbar { gap: 8px; }
+.workbench .controls { gap: 6px; }
+.workbench .status { gap: 4px; }
+
+.scales {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 5px;
+  background: #f0f2f5;
+  font-size: 12px;
+}
+
+.scales label { position: relative; cursor: pointer; }
+.scales input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.scales span { display: block; padding: 2px 8px; border-radius: 4px; color: #606266; }
+.scales input:checked + span { background: #409eff; color: #fff; }
+.scales input:focus-visible + span { outline: 2px solid #409eff; outline-offset: 1px; }
+
+.button, .dateInput, .volume {
+  box-sizing: border-box;
+  min-height: 32px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background-color: #fff;
+  color: #606266;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.button { cursor: pointer; }
+.button:hover { color: #409eff; border-color: #c6e2ff; background-color: #ecf5ff; }
+.dateInput { width: 140px; max-width: 100%; }
+.volume { width: 280px; max-width: 100%; }
+.periodButton { width: 32px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }
+.workbench .button { min-height: 24px; padding: 0 8px; font-size: 12px; }
+.workbench .periodButton { width: 24px; padding: 0; font-size: 16px; }
+
+.limit { color: #606266; font-size: 13px; white-space: nowrap; }
+.limitValue, .limitInput { color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.limitValue { padding: 0; border: 0; background: transparent; cursor: text; }
+.limitInput { box-sizing: content-box; min-width: 1ch; padding: 1px 2px; border: 1px solid #409eff; border-radius: 3px; }
+
+.status span { padding: 4px 8px; border: 1px solid #e9e9eb; border-radius: 4px; background: #f4f4f5; color: #606266; font-size: 12px; }
+.status span[data-tone='warning'] { border-color: #faecd8; background: #fdf6ec; color: #8a550d; }
+.retry { padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: #606266; cursor: pointer; font-size: 12px; }
+.retry:hover { background: #ecf5ff; }

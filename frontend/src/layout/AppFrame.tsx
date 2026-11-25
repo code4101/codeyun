@@ -8,26 +8,23 @@ interface Props {
   sidebar: ComponentProps<typeof AppSidebar>
   ui: number
   workspace: boolean
-  loading: 'navigation' | 'page' | null
-  setPageTarget: (target: HTMLDivElement | null) => void
+  loading: 'navigation' | null
   reactPage: { View: ReactRouteView; key: string; services: ReactRouteServices } | null
 }
 
-export function AppFrame({ sidebar, ui, workspace, loading, setPageTarget, reactPage }: Props) {
+export function AppFrame({ sidebar, ui, workspace, loading, reactPage }: Props) {
   return <div className="common-layout" data-ui={ui}>
     <div className="workbench-shell">
       <div className="shell-body">
         <AppSidebar {...sidebar} />
         <main className="shell-center">
           <section className="workbench-pane page-shell-main">
-            <div key={reactPage ? 'react' : 'vue'} className={`pane-body${workspace ? '' : ' is-document'}`}
-              style={{ overflow: workspace ? 'hidden' : 'auto' }}
-              ref={reactPage ? undefined : setPageTarget}>
+            <div className={`pane-body${workspace ? '' : ' is-document'}`} style={{ overflow: workspace ? 'hidden' : 'auto' }}>
               {reactPage && <reactPage.View key={reactPage.key} {...reactPage.services} />}
             </div>
             {loading && <div className="page-navigation-loading" role="status" aria-live="polite">
               <span className="page-navigation-spinner" aria-hidden="true" />
-              <span>{loading === 'navigation' ? '正在加载页面…' : '正在加载页面内容…'}</span>
+              <span>正在加载页面…</span>
             </div>}
           </section>
         </main>

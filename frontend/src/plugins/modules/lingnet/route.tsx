@@ -1,0 +1,128 @@
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { errorMessage } from '@/api/httpErrors'
+import type { ReactRouteServices } from '@/router/reactRoute'
+import { compatibilityHref } from '@/router/resolveCompatibility'
+import { lingnetGroups, lingnetTabFromHash, rememberLingnetTab, savedLingnetTab, type LingnetTab } from './lingnetNavigation'
+import { lingnetHelp } from './lingnetHelp'
+import type { LingnetPanelsState, mountLingnetPanels } from './mountLingnetPanels'
+import './lingnetRoute.css'
+
+declare const __LINGNET_UI_VERSION__: string
+const uiVersion = typeof __LINGNET_UI_VERSION__ === 'string' ? __LINGNET_UI_VERSION__ : 'development'
+
+export default function LingnetRoute(services: ReactRouteServices) {
+  const { account } = services
+  const generation = useSyncExternalStore(account.subscribe, account.getGeneration)
+  return <LingnetWorkspace key={generation} {...services} />
+}
+
+function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
+  const [preferred, setPreferred] = useState(savedLingnetTab)
+  const active = lingnetTabFromHash(route.hash) ?? preferred
+  const [visited, visit] = useState<LingnetTab[]>([active])
+  const activated = visited.includes(active) ? visited : [...visited, active]
+  const locations = useRef(new Map<LingnetTab, string>())
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [help, setHelp] = useState<{ tab: LingnetTab; text?: string; error?: string } | null>(null)
+  const docs = lingnetHelp(active)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const panels = useRef<HTMLDivElement>(null)
+  const sync = useRef<HTMLDivElement>(null)
+  const helpContent = useRef<HTMLDivElement>(null)
+  const mounted = useRef<ReturnType<typeof mountLingnetPanels> | null>(null)
+  const [ready, setReady] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [attempt, retry] = useState(0)
+
+  useLayoutEffect(() => {
+    if (lingnetTabFromHash(route.hash) === active) locations.current.set(active, route.hash)
+    if (!visited.includes(active)) visit(current => [...current, active])
+  }, [active, route.hash, visited])
+
+  function href(hash: string) { return compatibilityHref({ path: route.path, query: route.query, hash }) }
+  function navigateHash(hash: string, replace = false) {
+    if (hash === route.hash || !hash.startsWith('#')) return
+    navigation[replace ? 'replace' : 'push'](href(hash))
+  }
+  function select(event: React.MouseEvent<HTMLAnchorElement>, tab: LingnetTab) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    event.preventDefault()
+    rememberLingnetTab(tab)
+    setPreferred(tab)
+    if (lingnetTabFromHash(route.hash) !== tab) navigateHash(locations.current.get(tab) ?? `#${tab}`, true)
+  }
+
+  useEffect(() => {
+    if (!helpOpen || !docs) return
+    let live = true
+    setHelp(null)
+    void docs().then(text => { if (live) setHelp({ tab: active, text }) })
+      .catch(error => { if (live) setHelp({ tab: active, error: errorMessage(error) }) })
+    return () => { live = false }
+  }, [active, docs, helpOpen])
+
+  useLayoutEffect(() => {
+    const view = dialog.current
+    if (!view) return
+    if (helpOpen && !view.open) view.showModal()
+    else if (!helpOpen && view.open) view.close()
+  }, [helpOpen])
+
+  const current: LingnetPanelsState = { active, visited: activated, hash: route.hash,
+    help: helpOpen && help?.tab === active ? help.text ?? null : null }
+  const latest = useRef({ current, navigateHash })
+  latest.current = { current, navigateHash }
+
+  useLayoutEffect(() => {
+    if (!panels.current || !sync.current || !helpContent.current) return
+    const host = panels.current
+    const targets = { sync: sync.current, help: helpContent.current }
+    const lifetime = new AbortController()
+    const generation = account.getGeneration()
+    function dispose() {
+      lifetime.abort()
+      mounted.current?.unmount()
+      mounted.current = null
+    }
+    const unsubscribe = account.subscribe(() => { if (generation !== account.getGeneration()) dispose() })
+    setReady(false)
+    setFailure('')
+    void import('./mountLingnetPanels').then(({ mountLingnetPanels }) => {
+      if (lifetime.signal.aborted) return
+      mounted.current = mountLingnetPanels(host, targets, account, lifetime.signal, latest.current.current,
+        (hash, replace) => { if (!lifetime.signal.aborted) latest.current.navigateHash(hash, replace) })
+      setReady(true)
+    }).catch(error => { if (!lifetime.signal.aborted) setFailure(errorMessage(error)) })
+    return () => { unsubscribe(); dispose() }
+  }, [account, attempt])
+
+  useLayoutEffect(() => { mounted.current?.update(current) })
+
+  return <section className="lingnet lingnet-route" data-lingnet-ui-version={uiVersion}>
+    <header className="lingnet-route-header">
+      <nav aria-label="灵网主导航">
+        {lingnetGroups.map((group, index) => <React.Fragment key={group[0].key}>
+          {index > 0 && <span className="lingnet-route-separator" aria-hidden="true" />}
+          {group.map(tab => <a href={href(`#${tab.key}`)} key={tab.key} title={tab.hint}
+            aria-current={tab.key === active ? 'page' : undefined} onClick={event => select(event, tab.key)}>{tab.label}</a>)}
+        </React.Fragment>)}
+      </nav>
+      <div ref={sync} className="lingnet-route-sync" />
+      {docs && <button className="lingnet-route-help-button" type="button" onClick={() => setHelpOpen(true)}
+        aria-label="这一页的说明" title="这一页的说明">?</button>}
+    </header>
+    {failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
+      : !ready && <p role="status">正在加载灵网工作区…</p>}
+    <div className="lingnet-panels" ref={panels} />
+    <dialog className="lingnet-route-help" ref={dialog} aria-label="这一页的说明"
+      onClose={() => setHelpOpen(false)} onCancel={event => { event.preventDefault(); setHelpOpen(false) }}
+      onClick={event => { if (event.target === event.currentTarget) setHelpOpen(false) }}>
+      <div className="lingnet-route-help-inner">
+        <button type="button" onClick={() => setHelpOpen(false)}>关闭</button>
+        {helpOpen && (docs ? (help?.tab === active && help.error ? <p role="alert">{help.error}</p>
+          : !ready || current.help === null ? <p role="status">正在加载说明…</p> : null) : <p>此页暂无说明。</p>)}
+        <div ref={helpContent} />
+      </div>
+    </dialog>
+  </section>
+}

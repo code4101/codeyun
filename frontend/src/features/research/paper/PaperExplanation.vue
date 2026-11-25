@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import PlateEditor from '@/components/PlateEditor.vue'
+import PlateEditor from '@/components/VuePlateEditorHost'
+import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import MarkdownRenderer from '@/components/rich-text/MarkdownRenderer.vue'
 import type { FaqEntry, FaqSource } from './paperFaq'
 
 const props = defineProps<{ item: FaqEntry; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ detach: []; save: [change: { question: string; answer: string }]; promote: []; source: [source: FaqSource] }>()
 const editing = ref(false), question = ref(''), answer = ref('')
-const editor = ref<InstanceType<typeof PlateEditor>>()
+const editor = ref<PlateEditorHandle>()
 function edit() { question.value = props.item.question; answer.value = props.item.answer; editing.value = true }
 async function save() {
   const current = editor.value

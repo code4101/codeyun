@@ -96,7 +96,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import ReaderOutlineLevelOptions from '../library/ReaderOutlineLevelOptions.vue'
+import { ReaderOutlineLevelOptionsHost as ReaderOutlineLevelOptions } from '../library/vueReaderNavigationHosts'
 
 interface OutlineEntry {
   id: string

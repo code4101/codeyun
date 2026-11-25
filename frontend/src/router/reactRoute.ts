@@ -15,6 +15,8 @@ export interface ReactRouteLocation {
 export interface RouteNavigation {
   push: (path: string) => void
   replace: (path: string) => void
+  /** Normalize the committed location only while it remains the active destination. */
+  replaceCurrent?: (from: string, path: string) => void
   resolve: (path: string) => string
   /** Return false to retain the current view and address. */
   beforeLeave?: (guard: (destination: string) => boolean | Promise<boolean>) => () => void

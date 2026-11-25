@@ -5,7 +5,7 @@ export default {
     routeName: 'ProjectGraphPlayground',
     pageLayout: 'workspace',
     canonicalPath: '/notes/project-graph',
-    component: () => import('./page.vue'),
+    react: () => import('./route'),
     permissionKey: 'plugins.project-graph',
     requiresAuth: true,
     supportsContentOnly: true,

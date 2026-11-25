@@ -16,10 +16,10 @@
  * 不要求绑定文件。工具视图（Tool View）放在周边停靠区，辅助导航或处理当前内容。
  *
  * 当前框架由以下组件组合，尚无单一 Workbench.vue：
- * - 本目录 WorkspaceMenu.vue / EditorTabs.vue：顶层菜单与中央标签。
+ * - 本目录 WorkspaceMenuView.tsx / EditorTabsView.tsx：顶层菜单与中央标签。
  * - ../docking/DockWorkspace.vue / useDockLayout.ts：活动栏、工具停靠与分栏布局。
- * - ../resource-explorer/ResourceExplorer.vue：可复用资源目录树。
- * - DockWorkspace、EditorTabs 等本地组件转接 ../lingnet/lingnet/web/workbench/ 的共享实现
+ * - ../resource-explorer/ResourceExplorerView.tsx：可复用资源目录树。
+ * - DockWorkspace 等本地组件转接 ../lingnet/lingnet/web/workbench/ 的共享实现
  *   （路径相对 CodeYun 仓库根目录）；修改交互前同时检查真实实现，宿主声明业务内容。
  * - ../../standard/library/library/ReaderWorkspace.tsx：图书馆的业务装配入口。
  * - ../../plugins/modules/project-graph/GraphWorkspace.vue：PG 的业务装配入口。

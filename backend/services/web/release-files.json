@@ -14,7 +14,9 @@
   "backend/services/reference_data/http.mts",
   "backend/services/music_tools/http.mts",
   "backend/services/music_tools/open_scores.mts",
+  "backend/services/zaohua/furnaces.mts",
   "backend/core/freebill/open_score_catalog.json",
   "backend/core/music/multitrack_catalog.json",
-  "backend/core/guigubahuang/guide.json"
+  "backend/core/guigubahuang/guide.json",
+  "backend/core/zaohua/grade_definitions.json"
 ]

@@ -38,6 +38,8 @@ EXCHANGE_URL = '/api/exchange-rates'
 MUSIC_INSTRUMENTS_URL = '/api/music-tools/instrument-registry'
 OPEN_SCORES_URL = '/api/music-tools/open-scores'
 MULTITRACK_LIBRARY_URL = '/api/music-tools/multitrack-library'
+ZAOHUA_FURNACES_URL = '/api/zaohua/furnaces'
+ZAOHUA_FURNACES_HEADER = 'X-CodeYun-Zaohua-Furnaces'
 ACCESS_CONTEXT_URL = '/api/access/context'
 ACCESS_REVISION_URL = f'{ACCESS_CONTEXT_URL}/revision'
 ACCESS_EVENTS_URL = f'{ACCESS_CONTEXT_URL}/events'
@@ -60,6 +62,7 @@ class HttpProbe:
     body: object
     status: int = 200
     media_type: str | None = None
+    native_header: str | None = None
 
     def matches_body(self, body: bytes, media_type: str | None) -> bool:
         if isinstance(self.body, bytes):
@@ -204,10 +207,29 @@ def theater_image_baselines() -> dict[str, HttpProbe]:
     return protected_baselines(f'{THEATER_URL}/access', samples, media_type='image/png')
 
 
+def zaohua_furnace_baselines() -> dict[str, HttpProbe]:
+    path = ZAOHUA_FURNACES_URL
+    samples = {
+        f'{path}/meta': 200,
+        f'{path}?page_size=3&sort_by=grade&sort_order=desc': 200,
+        f'{path}?sort_by=invalid&page=0&page_size=201': 422,
+        f'{path}/invalid-id': 422,
+    }
+    baseline = {url: local_http_baseline(url, {status}) for url, status in samples.items()}
+    listing = baseline[f'{path}?page_size=3&sort_by=grade&sort_order=desc'].body
+    if not isinstance(listing, dict) or not listing.get('items') or type(listing['items'][0]['item_id']) is not int:
+        raise RuntimeError('Original furnace catalog is empty or has no valid furnace identifier')
+    detail = f"{path}/{listing['items'][0]['item_id']}"
+    baseline[detail] = local_http_baseline(detail, {200})
+    return {url: HttpProbe(probe.body, probe.status, native_header=ZAOHUA_FURNACES_HEADER)
+            for url, probe in baseline.items()}
+
+
 def expected_responses(guide: object, *, mystia: bool, theater: bool = False, theater_images: bool = False,
                        audio: bool = False, exchange: bool = False,
                        music_instruments: bool = False, open_scores: bool = False, multitrack_library: bool = False,
-                       mystia_assets: bool = False, access_gateway: bool = False) -> dict[str, HttpProbe]:
+                       mystia_assets: bool = False, access_gateway: bool = False,
+                       zaohua_furnaces: bool = False) -> dict[str, HttpProbe]:
     responses = {'/health': HttpProbe(HEALTH), GUIDE_URL: HttpProbe(guide)}
     if mystia:
         try:
@@ -243,6 +265,8 @@ def expected_responses(guide: object, *, mystia: bool, theater: bool = False, th
         responses[OPEN_SCORES_URL] = local_http_baseline(OPEN_SCORES_URL, {200})
     if multitrack_library:
         responses[MULTITRACK_LIBRARY_URL] = local_http_baseline(MULTITRACK_LIBRARY_URL, {200})
+    if zaohua_furnaces:
+        responses.update(zaohua_furnace_baselines())
     if mystia_assets:
         responses.update(mystia_asset_baselines())
     if access_gateway:

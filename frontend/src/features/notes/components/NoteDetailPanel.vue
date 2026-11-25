@@ -33,7 +33,7 @@
         >
           {{ bodyReading ? '编辑' : '只读' }}
         </el-button>
-        <NoteTitleActions
+        <VueNoteTitleActionsHost
           v-if="note"
           compact
           :readonly="readonly"
@@ -101,7 +101,7 @@
       @success="handleCopySuccess"
     />
 
-    <NoteDocAccessDialog
+    <VueNoteDocAccessHost
       v-if="currentNote"
       v-model="showAccessDialog"
       :note-ref="getDocRouteRef(currentNote)"
@@ -112,16 +112,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { noteWorkspaceNavigationKey } from '@/features/notes/noteWorkspaceNavigation';
 import { EditPen, MagicStick, View } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from 'axios';
 import SharedNoteEditor from './SharedNoteEditor.vue';
 import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '@/features/notes/noteEditorHeader';
 import NoteCopyDialog from './NoteCopyDialog.vue';
-import NoteDocAccessDialog from './NoteDocAccessDialog.vue';
-import NoteTitleActions from './NoteTitleActions.vue';
+import { VueNoteDocAccessHost } from './VueNoteDocAccessHost';
+import { VueNoteTitleActionsHost } from './VueNoteTitleActionsHost';
 import { noteKey, useNoteStore, type NoteDocResourceAccess, type NoteNode } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
 import { putJsonKeepalive } from '@/utils/keepaliveRequest';
@@ -144,7 +144,7 @@ const emit = defineEmits<{
   (e: 'create', note: NoteNode): void;
 }>();
 
-const router = useRouter();
+const navigation = inject(noteWorkspaceNavigationKey);
 const noteStore = useNoteStore();
 const userStore = useUserStore();
 const currentNote = ref<NoteNode | undefined>();
@@ -167,9 +167,10 @@ const canManageDocAccess = computed(() => (
 const getDocRouteRef = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
   note.numeric_id && note.numeric_id > 0 ? String(note.numeric_id) : noteKey(note.id)
 );
-const resolveDocHref = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => (
-  router.resolve(`/doc/${encodeURIComponent(getDocRouteRef(note))}`).href
-);
+const resolveDocHref = (note: Pick<NoteNode, 'id' | 'numeric_id'>) => {
+  const id = getDocRouteRef(note);
+  return navigation?.documentHref(id) ?? `/doc/${encodeURIComponent(id)}`;
+};
 
 const toApiPatch = (patch: EditableNotePatch | Partial<NoteNode>) => {
   const outgoing = { ...patch } as Record<string, any>;

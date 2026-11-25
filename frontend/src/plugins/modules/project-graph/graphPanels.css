@@ -1,0 +1,75 @@
+.graph-react-panel-host { display: contents; }
+
+.gallery-tool { display: flex; flex-direction: column; min-height: 0; height: 100%; box-sizing: border-box; color: var(--reader-text); font-size: 12px; position: relative }
+.gallery-tool button, .gallery-tool input { font: inherit; color: inherit; box-sizing: border-box; min-width: 0 }
+.gallery-tool button { cursor: pointer; border: 0; background: transparent }
+.gallery-tool button:disabled { opacity: .4; cursor: default }
+.gallery-tool button:focus-visible, .gallery-tool input:focus-visible { outline: 2px solid var(--reader-active-text,#609ef8); outline-offset: -2px }
+.gallery-tool svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none }
+.gallery-tool small, .gallery-tool .empty, .gallery-tool .readonly { color: var(--reader-muted) }
+.gallery-tool p { margin: 0 }
+.gallery-tool .empty { padding: 14px 12px; font-size: 11px }
+.gallery-tool .readonly { padding: 6px 12px; font-size: 10px }
+.gallery-tool .search, .gallery-tool .inline-form { display: flex; align-items: center; gap: 6px; margin: 8px 10px; padding: 5px 7px; background: var(--reader-content); border: 1px solid var(--reader-border); border-radius: 6px }
+.gallery-tool .search svg { width: 14px; height: 14px; color: var(--reader-muted) }
+.gallery-tool input { flex: 1; width: 0; background: transparent; border: 0; padding: 3px; outline: none }
+.gallery-tool .inline-form button { padding: 2px 4px }
+.gallery-tool .groups { flex: 1; overflow: auto; min-height: 0; padding: 2px 0 }
+.gallery-tool .group { border-bottom: 1px solid var(--reader-border); position: relative }
+.gallery-tool .group.over { background: var(--reader-hover); box-shadow: inset 3px 0 var(--reader-active-text,#609ef8) }
+.gallery-tool .group-heading { display: flex; align-items: center; gap: 4px; padding: 0 10px; min-height: 42px; border-radius: 6px; margin: 0 4px }
+.gallery-tool .fold { display: flex; align-items: center; justify-content: center; padding: 6px 4px; margin-left: -4px; border-radius: 3px }
+.gallery-tool .fold:hover { background: var(--reader-hover) }
+.gallery-tool .group-heading.storing { cursor: copy }
+.gallery-tool .group-heading.storing .group-title { cursor: copy }
+.gallery-tool .group-heading.storing:hover { background: var(--reader-hover) }
+.gallery-tool .store-hint { margin-left: auto; font-size: 10px; font-weight: 400; color: var(--reader-active-text,#609ef8); opacity: .45 }
+.gallery-tool .group-heading.storing:hover .store-hint { opacity: 1 }
+.gallery-tool .group-title { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; text-align: left; font-weight: 600; padding: 10px 0 }
+.gallery-tool .group-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.gallery-tool .chevron { width: 12px; height: 12px; color: var(--reader-muted); transition: transform .15s }
+.gallery-tool .chevron.expanded { transform: rotate(90deg) }
+.gallery-tool .count { font-size: 10px; font-weight: 400; background: var(--reader-hover); border-radius: 4px; padding: 2px 5px; line-height: 1.2 }
+.gallery-tool .icon { display: flex; justify-content: center; align-items: center; width: 26px; height: 26px; flex: none; border-radius: 4px; font-size: 16px }
+.gallery-tool .hover-action { opacity: 0; pointer-events: none }
+.gallery-tool .group-heading:hover .hover-action, .gallery-tool .group-heading:focus-within .hover-action, .gallery-tool .item:hover .hover-action, .gallery-tool .item:focus-within .hover-action { opacity: 1; pointer-events: auto }
+.gallery-tool .item { margin: 0 7px; border-radius: 6px; cursor: grab }
+.gallery-tool .item-row { display: flex; align-items: center; gap: 9px; padding: 6px 5px; border-top: 1px solid var(--reader-border) }
+.gallery-tool .item:hover, .gallery-tool .item:focus-within { background: var(--reader-hover) }
+.gallery-tool .thumbnail { width: 70px; height: 46px; flex: none; background: var(--reader-content); border: 1px solid var(--reader-border); border-radius: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden }
+.gallery-tool .thumbnail>svg { width: 100%; height: 100% }
+.gallery-tool .thumbnail>svg.fallback { width: 22px; height: 22px; color: var(--reader-muted) }
+.gallery-tool .preview-edge { stroke: var(--reader-muted); stroke-width: 1; vector-effect: non-scaling-stroke }
+.gallery-tool .preview-node { fill: var(--reader-hover); stroke: var(--reader-active-text,#609ef8); stroke-width: .8; vector-effect: non-scaling-stroke }
+.gallery-tool .item-copy { flex: 1; min-width: 0 }
+.gallery-tool .item-title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; line-height: 1.6; font-weight: 500 }
+.gallery-tool .item-actions { display: flex; flex: none; gap: 1px }
+.gallery-tool .take { color: var(--reader-active-text,#609ef8) }
+.gallery-tool .inline-name { flex: 1; width: 100%; box-sizing: border-box; min-width: 0; padding: 2px 4px; border: 1px solid var(--reader-border); border-radius: 3px; background: var(--reader-content); color: inherit; font: inherit }
+.gallery-tool .notice { font-size: 10px; color: var(--reader-muted) }
+.gallery-tool .group-heading[draggable=true] { cursor: grab }
+.gallery-tool .search-empty { padding: 4px 12px 10px }
+@media (hover: none) {
+  .gallery-tool .hover-action { opacity: 1; pointer-events: auto }
+}
+
+.todo-panel { display: flex; flex-direction: column; gap: 2px; padding: 4px; font-size: 12px; overflow: auto; min-height: 0 }
+.todo-panel .todo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px }
+.todo-panel .todo-row:hover { background: var(--reader-hover) }
+.todo-panel .todo-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; background: #9ca3af }
+.todo-panel .todo-closed { align-self: flex-end; border: 0; background: transparent; color: var(--reader-muted); font: inherit; font-size: 11px; cursor: pointer }
+.todo-panel .todo-dot[data-status="todo"] { background: #f59e0b }
+.todo-panel .todo-dot[data-status="doing"] { background: #3b82f6 }
+.todo-panel .todo-dot[data-status="done"] { background: #22c55e }
+.todo-panel .todo-title { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none }
+.todo-panel .todo-title:hover { text-decoration: underline }
+.todo-panel .todo-device { color: var(--reader-muted) }
+.todo-panel .todo-status, .todo-panel .todo-time { font: inherit; font-size: 11px; background: transparent; color: inherit; border: 1px solid var(--border, #555); border-radius: 3px }
+.todo-panel .todo-time { width: 150px }
+.todo-panel .todo-when { min-width: 44px; min-height: 16px; padding: 0 2px; border: 0; background: transparent; color: var(--reader-muted); font: inherit; font-size: 11px; cursor: pointer; text-align: left }
+.todo-panel .todo-when:hover { background: var(--reader-hover); color: inherit }
+.todo-panel .todo-blocked { width: 100%; padding-left: 14px; color: var(--reader-muted) }
+.todo-panel .todo-error { color: #ef4444 }
+
+.share-graphs { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; font-size: 12px; }
+.share-graphs span { color: var(--el-text-color-secondary); width: 100%; }

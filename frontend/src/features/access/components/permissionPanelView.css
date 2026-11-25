@@ -1,0 +1,34 @@
+.permission-panel-view { display: grid; gap: 16px; }
+.permission-panel-row { display: grid; gap: 6px; }
+.permission-panel-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
+.permission-panel-label span { color: var(--el-text-color-secondary, #606266); font-size: 12px; }
+.permission-panel-members {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; box-sizing: border-box;
+  min-height: 38px; padding: 4px 6px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 6px;
+}
+.permission-panel-member {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere;
+  padding: 2px 6px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px;
+  color: var(--el-color-primary, #246ac4); background: var(--el-color-primary-light-9, #ecf5ff); font-size: 12px;
+}
+.permission-panel-member.inherited { border-style: dashed; background: transparent; color: var(--el-text-color-secondary, #606266); }
+.permission-panel-member small { color: var(--el-text-color-secondary, #606266); }
+.permission-panel-member button {
+  border: 0; padding: 0 2px; background: transparent; color: inherit; font: inherit; font-size: 15px; cursor: pointer;
+}
+.permission-panel-picker { flex: 0 1 140px; min-width: 0; }
+.permission-panel-picker input {
+  box-sizing: border-box; width: 100%; min-height: 27px; padding: 4px 6px; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px;
+}
+.permission-panel-picker input:focus-visible { outline: 2px solid var(--el-color-primary, #409eff); }
+.permission-panel-options {
+  position: fixed; z-index: 1; box-sizing: border-box;
+  width: max-content; min-width: 130px; max-width: min(240px, calc(100vw - 48px)); max-height: 130px; overflow: auto;
+  padding: 4px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 5px;
+  background: var(--el-bg-color-overlay, #fff); box-shadow: 0 4px 16px #0002;
+}
+.permission-panel-options [role='option'] { padding: 4px 7px; border-radius: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.permission-panel-options [aria-selected='true'] { background: var(--el-color-primary-light-9, #ecf5ff); }
+.permission-panel-options small { display: block; padding: 4px 7px; color: var(--el-text-color-secondary, #606266); }
+

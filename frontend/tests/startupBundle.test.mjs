@@ -11,7 +11,6 @@ const dist = process.env.CODEYUN_FRONTEND_DIST
   : new URL('../dist/', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'))
 const mainApp = 'src/startReactNavigation.ts'
-const legacyDriver = 'src/startMainApp.ts'
 const feedbackMount = 'src/standard/attendance/feedback/mount.tsx'
 const questionnaireData = 'src/standard/attendance/questionnaire/data/route.tsx'
 const accountMount = 'src/standard/account/mount.tsx'
@@ -20,7 +19,7 @@ const standaloneMounts = [feedbackMount, accountMount, forbiddenMount]
 
 test('lazy/shared chunks do not import the application boot entry for code or CSS', () => {
   const backwards = Object.entries(manifest).filter(([key, chunk]) => key !== 'index.html'
-    && chunk.imports?.some(dependency => dependency === 'index.html' || dependency === mainApp || dependency === legacyDriver))
+    && chunk.imports?.some(dependency => dependency === 'index.html' || dependency === mainApp))
   assert.deepEqual(backwards.map(([key]) => key), [], 'boot entry imports invalidate unrelated pages')
 })
 
@@ -40,7 +39,13 @@ function staticFiles(entries) {
   return files
 }
 
-const legacyApp = 'src/layout/mountLegacyApp.ts'
+const graphWorkspace = 'src/plugins/modules/project-graph/mountGraphWorkspace.ts'
+const projectGraph = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(graphWorkspace)) ?? 'src/plugins/modules/project-graph/route.tsx'
+const lingnetPanels = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].name === 'mountLingnetPanels')
+  ?? 'src/plugins/modules/lingnet/mountLingnetPanels.ts'
+const lingnet = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].dynamicImports?.includes(lingnetPanels)) ?? 'src/plugins/modules/lingnet/route.tsx'
 const home = 'src/standard/home/route.ts'
 const auth = 'src/standard/account/authRoutes.ts'
 const myAccount = 'src/standard/admin/my-account/route.tsx'
@@ -60,6 +65,7 @@ const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamic
 const musicAnalysis = 'src/standard/music/music-tools/mountMusicAnalysis.ts'
 const musicTools = 'src/standard/music/music-tools/route.tsx'
 const recharge = 'src/standard/fanxiu/recharge/route.tsx'
+const fanxiuResource = 'src/standard/fanxiu/resource-view/route.tsx'
 const treeSize = 'src/standard/cluster/storage/route.tsx'
 const wechatStorage = 'src/standard/messaging/wechat/storage/route.tsx'
 const storageDuplicates = 'src/features/storage/StorageDuplicateAnalysis.tsx'
@@ -97,7 +103,8 @@ const runtimeOperations = 'src/standard/cluster/tasks/mountRuntimeOperations.ts'
 const clusterRuntime = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(runtimeOperations)) ?? 'src/standard/cluster/tasks/route.tsx'
 const hardwareTemperatures = 'src/standard/cluster/tasks/HardwareTemperatures.tsx'
-const annotationWorkspace = 'src/standard/fanxiu/data-annotation/mountAnnotationWorkspace.ts'
+const annotationWorkspace = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].name === 'mountAnnotationWorkspace') ?? 'src/standard/fanxiu/data-annotation/mountAnnotationWorkspace.ts'
 const dataAnnotation = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(annotationWorkspace)) ?? 'src/standard/fanxiu/data-annotation/route.tsx'
 const wikiCatalog = 'src/standard/fanxiu/wiki/mountWikiCatalog.ts'
@@ -207,9 +214,8 @@ for (const page of [home, auth]) {
     const independentRoutes = page === auth ? [home] : [auth]
     for (const feature of [
       ...independentRoutes,
-      legacyDriver,
-      legacyApp,
-      'src/plugins/modules/project-graph/page.vue',
+      projectGraph,
+      lingnet,
       readerWorkspace,
       privateLibrary,
       readerContent,
@@ -324,7 +330,7 @@ for (const page of [home, auth]) {
 for (const mount of standaloneMounts) {
   test(`${mount} loads React without the Vue application or other standalone pages`, () => {
     const files = staticFiles(['index.html', mount])
-    for (const entry of [mainApp, legacyDriver, legacyApp, auth, ...standaloneMounts.filter(entry => entry !== mount)]) {
+    for (const entry of [mainApp, auth, ...standaloneMounts.filter(entry => entry !== mount)]) {
       assert.ok(!files.has(manifest[entry].file), entry)
     }
     assert.ok([...files].some(file => /react-runtime/.test(file)))
@@ -354,6 +360,7 @@ test('React pages load independently of the Vue route renderer', () => {
     researchPapers,
     musicTools,
     recharge,
+    fanxiuResource,
     treeSize,
     wechatStorage,
     chatArchive,
@@ -437,7 +444,6 @@ test('React pages load independently of the Vue route renderer', () => {
     questionnaireData,
   ]) {
     for (const file of staticFiles([entry])) {
-      assert.notEqual(file, manifest[legacyApp].file, entry)
       assert.doesNotMatch(file, /app-shared|vue-route-registry|reactPage|(?:^|[/_-])vue(?:[-_.]|$)/i, entry)
     }
   }
@@ -469,6 +475,7 @@ test('React routes with legacy tools load their Vue components separately', () =
     [fileBrowser, fileMedia], [aiChat, chatWorkspace], [aiConfig, configSettings],
     [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
     [clusterLabelme, labelmeEditor], [fanxiuLabelme, labelmeEditor],
+    [projectGraph, graphWorkspace], [lingnet, lingnetPanels],
     [workbookManager, sheetGrid], [sheetEditor, sheetGrid],
   ]) {
     assert.ok(manifest[widget]?.isDynamicEntry, widget)
@@ -476,6 +483,26 @@ test('React routes with legacy tools load their Vue components separately', () =
     assert.ok(!files.has(manifest[widget].file), page)
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
+  }
+})
+
+test('diary and chat calendar hosts use the application router', () => {
+  for (const file of staticFiles([diaryContent, chatCalendar])) {
+    assert.doesNotMatch(file, /vue-router/i)
+  }
+})
+
+test('production has one application router', () => {
+  assert.ok(!Object.keys(manifest).some(key => /startMainApp|mountLegacyApp|LegacyRouteOutlet|src\/router\/index\.ts/.test(key)))
+  assert.ok(!Object.keys(manifest).some(key => /^_?vue-route-registry[-.]/.test(key)))
+})
+
+test('Element Plus utilities and icons do not introduce a static chunk cycle', () => {
+  const utilities = Object.keys(manifest).find(key => /^_el-utils-/.test(key))
+  const icons = Object.keys(manifest).find(key => /^_ui-icons-/.test(key))
+  if (utilities && icons) {
+    assert.ok(!staticFiles([utilities]).has(manifest[icons].file)
+      || !staticFiles([icons]).has(manifest[utilities].file), 'utilities and icons must evaluate without a chunk cycle')
   }
 })
 

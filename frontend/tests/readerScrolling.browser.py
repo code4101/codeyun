@@ -59,6 +59,11 @@ async def verify_reader_options(page):
     await book.click(button='right')
     await menu.get_by_role('menuitem', name='编辑正文').click()
     await expect(book).to_have_class(re.compile('is-editing'))
+    editor = book.get_by_role('textbox', name='编辑正文')
+    await editor.press('Home')
+    await editor.press('X')
+    await editor.press('Y')
+    await expect(editor).to_contain_text('xy', ignore_case=True)
     await page.get_by_role('button', name='取消', exact=True).click()
     await book.click(button='right')
     async with page.expect_request(lambda request: request.url.endswith('/source-sync')) as preview:
@@ -77,16 +82,78 @@ async def verify_reader_options(page):
     print('PASS React settings and context menu: search, font limits, keyboard, theme, edit, sync preview')
 
 
+async def verify_annotation(page):
+    paragraph = page.locator('.book-document:visible .rich-text-document-reader p').first
+    await paragraph.scroll_into_view_if_needed()
+    await paragraph.evaluate('''element => {
+        const range = document.createRange()
+        range.setStart(element.firstChild, 0)
+        range.setEnd(element.firstChild, 6)
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.dispatchEvent(new Event('selectionchange'))
+    }''')
+    toolbar = page.get_by_role('toolbar', name='文本批注')
+    async with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/library-annotations')) as saved:
+        await toolbar.get_by_role('button', name='高亮').click()
+    annotation = (await saved.value).post_data_json
+    assert annotation['quote_text'] == 'scroll' and annotation['end_offset'] - annotation['start_offset'] == 6
+    await expect(paragraph.locator('mark[data-annotation-id="scroll-highlight"]')).to_have_text('scroll')
+    await expect(toolbar).to_have_count(0)
+
+
+async def verify_reader_tree(page):
+    toc = page.locator('.dock-region.left .reader-tree:visible')
+    first = toc.locator('button[title="Chapter 0"]')
+    child = toc.locator('button[title="Chapter 3"]')
+    await expect(child).to_be_visible()
+    await toc.get_by_role('button', name='收起Chapter 0', exact=True).click()
+    await expect(child).to_have_count(0)
+    assert await page.evaluate("localStorage.getItem('codeyun.reader.tree.scroll-fixture')") == '["c0"]'
+    await toc.get_by_role('button', name='展开Chapter 0', exact=True).click()
+    await expect(child).to_be_visible()
+    await expect(toc).to_have_attribute('data-overflow', '')
+    assert await toc.evaluate("""e => Math.abs((e.scrollHeight - e.firstElementChild.offsetHeight) / e.clientHeight - .2) < .01""")
+
+    await first.click(button='right')
+    menu = page.get_by_role('menu', name='目录操作')
+    trigger = menu.get_by_role('menuitem', name='大纲起始层级')
+    await trigger.press('ArrowRight')
+    auto = menu.get_by_role('menuitemradio', name='自动')
+    await expect(auto).to_be_focused()
+    await auto.press('End')
+    last = menu.get_by_role('menuitemradio', name='4 级')
+    await expect(last).to_be_focused()
+    await last.press('Escape')
+    await expect(trigger).to_be_focused()
+    await trigger.press('Escape')
+    await expect(menu).to_have_count(0)
+    await expect(first).to_be_focused()
+
+    await first.press('Shift+F10')
+    await trigger.press('ArrowRight')
+    await menu.get_by_role('menuitemradio', name='2 级').click()
+    await expect(menu).to_have_count(0)
+    await expect(child).to_have_count(0)
+    assert await page.evaluate("localStorage.getItem('codeyun.reader.outline-level.scroll-fixture')") == '2'
+    await first.press('Shift+F10')
+    await trigger.press('ArrowRight')
+    await auto.click()
+    await expect(child).to_be_visible()
+    print('PASS React TOC: collapse persistence, keyboard outline levels, focus and overflow tail')
+
+
 async def main():
-    toc = [dict(title=f'Chapter {i}', number=str(i), level=1, anchor=f'c{i}',
-                parent_anchor=None, source_post_number=None, inferred=False) for i in range(180)]
+    toc = [dict(title=f'Chapter {i}', number=str(i), level=2 if i == 3 else 1, anchor=f'c{i}',
+                parent_anchor='c0' if i == 3 else None, source_post_number=None, inferred=False) for i in range(180)]
     content = '<a href="https://fde-wiki.github.io/">Source fixture</a>' + ''.join(
         f'<article data-article-id="c{i}"><h1>Chapter {i}</h1>'
         + ''.join(f'<h2>Section {j}</h2><p>{"scroll fixture " * 6}</p>'
                   for j in range(60 if i < 3 else 1)) + '</article>' for i in range(180))
     book = dict(id='scroll-fixture', title='Scroll fixture', author='', revision='1',
                 book_kind='html', format='html', content_html=content, content_markdown='', toc=toc,
-                capabilities=dict(edit_mode='html', can_annotate=False, can_edit_content=True,
+                capabilities=dict(edit_mode='html', can_annotate=True, can_edit_content=True,
                                   source_policy='owned'), bookshelf_placement={})
 
     async def fixture(route):
@@ -106,6 +173,8 @@ async def main():
                     'title': 'Second fixture' if second else book['title']}
         elif path == 'linux-do-books/scroll-fixture/source-sync':
             data = dict(checked=1, updated=[], added=[], conflicts=[], errors={}, revision='1')
+        elif path == 'library-annotations' and route.request.method == 'POST':
+            data = dict(**route.request.post_data_json, id='scroll-highlight', position_json={}, created_at=1, updated_at=1)
         elif path.endswith('reading-state'):
             data = dict(chapter_id='c0', character_offset=0)
         await route.fulfill(json=data)
@@ -197,9 +266,10 @@ async def main():
                     area = page.locator('.book-document:visible')
                     await area.evaluate('e => e.scrollTop = e.scrollHeight')
                     await page.locator('.reader-tree:visible').locator(f'button[title="Chapter {chapter}"]').click()
-                    await page.wait_for_timeout(150)
                     heading = area.locator('.rich-text-document-reader h1').first
-                    assert await heading.inner_text() == f'Chapter {chapter}'
+                    await expect(heading).to_have_text(f'Chapter {chapter}')
+                    await page.wait_for_function("""() => [...document.querySelectorAll('.book-document')]
+                        .some(element => element.getClientRects().length && element.scrollTop < 2)""")
                     assert await area.evaluate('e => e.scrollTop') < 2
                     frame = await area.bounding_box()
                     heading_bounds = await heading.bounding_box()
@@ -207,7 +277,9 @@ async def main():
                 print(f'PASS ui={ui}: 6 long-chapter switches show first heading without extra input')
 
                 if ui == 1:
+                    await verify_reader_tree(page)
                     await verify_reader_options(page)
+                    await verify_annotation(page)
 
                 await page.get_by_role('menuitem', name='窗口', exact=True).click()
                 await page.get_by_role('menuitem', name='沉浸式全屏').click()

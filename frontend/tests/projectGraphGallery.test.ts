@@ -142,33 +142,33 @@ test('inline rename commits on Enter or blur, but not blank or unchanged titles'
 
 test('gallery inline inputs commit on blur and Esc cancels before blur', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
-  const inputs = source.match(/<input v-if="editing\?\.kind === '(?:item|group)'[^>]*>/g) ?? [];
-  assert.equal(inputs.length, 2);
-  for (const input of inputs) {
-    assert.match(input, /@blur="rename"/);
-    assert.match(input, /@keydown\.enter\.prevent="rename"/);
-    assert.match(input, /@keydown\.esc\.stop\.prevent="editing = undefined"/);
-  }
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.tsx', import.meta.url), 'utf8');
+  assert.match(source, /nameInput\(groupEdit\)/);
+  assert.match(source, /nameInput\(editing\)/);
+  assert.match(source, /onKeyDown=\{nameKeyDown\} onBlur=\{rename\}/);
+  assert.match(source, /if \(event\.key === 'Escape'\) \{\s*event\.preventDefault\(\)\s*event\.stopPropagation\(\)\s*changeEdit\(null\)/);
+  assert.match(source, /if \(event\.key === 'Enter'\) \{\s*event\.preventDefault\(\)\s*rename\(\)/);
+  assert.match(source, /const edit = renaming\.current\s*if \(!edit\) return\s*changeEdit\(null\)/, 'a trailing blur cannot duplicate the command');
 });
 
 test('gallery rows carry no repeated filler text', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.tsx', import.meta.url), 'utf8');
+  const style = await readFile(new URL('../src/plugins/modules/project-graph/graphPanels.css', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /<span>收纳<\/span>/, 'store destinations list only group names');
   assert.doesNotMatch(source, /item\.objectCount|个对象/, 'item rows show only the thumbnail and title');
-  assert.doesNotMatch(source, /\.item-row\{[^}]*min-height/, 'row height follows the thumbnail');
+  assert.doesNotMatch(style, /\.item-row\s*\{[^}]*min-height/, 'row height follows the thumbnail');
 });
 
 test('with a canvas selection the group row stores in one click; the chevron alone folds', async () => {
   const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.vue', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../src/plugins/modules/project-graph/GalleryTool.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /收纳选中<|choosingGroup|selection-area|gallery-selection/, 'no bottom store button or destination list');
-  assert.match(source, /<button class="fold"[^>]*@click="toggle\(group\.id\)"/);
-  assert.match(source, /<button class="group-title"[^>]*@click="clickGroup\(group\.id\)"[^>]*@dblclick\.prevent="dblclickGroup\(group\)"/);
-  assert.match(source, /class="store-hint"[^>]*>\+\{\{ selected \}\}</);
-  assert.match(source, /if \(!selected\.value\) return toggle\(groupId\)/, 'without a selection the row still folds');
-  assert.match(source, /!selected\.value && Date\.now\(\) - storedAt >= 500\) edit\('group'/, 'rename only without a selection, never right after a store');
+  assert.match(source, /<button className="fold"[\s\S]*?onClick=\{\(\) => toggle\(group\.id\)\}/);
+  assert.match(source, /<button className="group-title"[\s\S]*?onClick=\{\(\) => clickGroup\(group\.id\)\} onDoubleClick=\{\(\) => doubleClickGroup\(group\)\}/);
+  assert.match(source, /className="store-hint"[^>]*>\+\{selected\}</);
+  assert.match(source, /if \(!selected\) return toggle\(groupId\)/, 'without a selection the row still folds');
+  assert.match(source, /!selected && Date\.now\(\) - storedAt\.current >= 500/, 'rename only without a selection, never right after a store');
 });
 
 test('gallery applies per entry: one changed item rebuilds only that preview', async () => {

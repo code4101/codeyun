@@ -17,7 +17,7 @@ async def main():
     value = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')) if len(sys.argv) > 1 else [
         {'type': 'p', 'children': [{'text': '正文 ' * 100}]} for _ in range(25)
     ]
-    source = urllib.request.urlopen('http://localhost:5173/src/components/PlateEditor.vue').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:900px"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';

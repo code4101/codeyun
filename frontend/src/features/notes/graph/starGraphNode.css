@@ -1,0 +1,65 @@
+.custom-note-node {
+  padding: 0;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  text-align: center;
+  box-shadow: 0 2px 12px #0000001a;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+}
+
+.custom-note-node .node-content {
+  width: 100%;
+  padding: 0 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+}
+
+.custom-note-node:hover {
+  border-color: #409eff;
+  box-shadow: 0 4px 16px #00000026;
+  z-index: 10;
+}
+
+.custom-note-node .node-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-weight: 500;
+  color: #303133;
+  pointer-events: none;
+}
+
+.custom-note-node .node-title-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.custom-note-node .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  background: #409eff;
+  border: 2px solid #fff;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.custom-note-node:hover .react-flow__handle,
+.custom-note-node:focus-within .react-flow__handle {
+  opacity: 1;
+}
+
+.custom-note-node .react-flow__handle:hover {
+  width: 10px;
+  height: 10px;
+  background: #66b1ff;
+}

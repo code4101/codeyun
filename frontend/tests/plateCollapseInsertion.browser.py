@@ -8,11 +8,11 @@ from playwright.async_api import async_playwright, expect
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/src/components/PlateEditor.vue').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:550px;width:400px"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/src/components/PlateEditor.vue';
+    import Editor from '/src/components/VuePlateEditorHost.ts';
     const content=ref(''),generation=ref(0);
     window.load=value=>{content.value=JSON.stringify({schema:'codeyun.plate',version:1,value});generation.value++};
     window.load(Array.from({length:40},(_,i)=>({type:'p',children:[{text:'Paragraph '+i+' text '.repeat(20)}]})));

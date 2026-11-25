@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import api from '@/api'
-import PlateEditor from '@/components/PlateEditor.vue'
+import PlateEditor from '@/components/VuePlateEditorHost'
+import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import MarkdownRenderer from '@/components/rich-text/MarkdownRenderer.vue'
 import type { Segment } from './transcriptParagraphs'
 import { seekFragments } from './seekFragments'
@@ -38,7 +39,7 @@ const rows = ref<HTMLElement>()
 const editing = ref(-1), draft = ref('')
 const editingBlock = ref(''), blockDraft = ref('')
 const noteDraft = ref<{ id?: string; before: string | null; text: string }>()
-const noteEditor = ref<InstanceType<typeof PlateEditor>>()
+const noteEditor = ref<PlateEditorHandle>()
 function bindNoteEditor(editor: unknown) { noteEditor.value = (editor ?? undefined) as typeof noteEditor.value }
 const noteBusy = ref(false)
 const sourceChanged = ref(false)

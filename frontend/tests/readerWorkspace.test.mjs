@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -50,7 +51,12 @@ const compiled = await build({
     builder.onResolve({ filter: /^(api|@\/api|@\/store\/userStore|element-plus)$/ }, args => ({ namespace: 'mock', path: ({ api:'api', '@/api':'api', '@/store/userStore':'user', 'element-plus':'element' })[args.path] }))
     builder.onResolve({ filter: /(?:readerPlugins|BookshelfView\.vue)$/ }, args => ({ namespace: 'mock', path: args.path.includes('BookshelfView') ? 'shelf' : 'plugins' }))
     builder.onResolve({ filter: /\.css$/ }, args => ({ path: args.path, namespace: 'css' }))
-    builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
+    builder.onResolve({ filter: /^@\// }, args => {
+      const base = path.join(frontend, 'src', args.path.slice(2))
+      if (path.extname(base)) return { path: base }
+      const resolved = [`${base}.ts`, `${base}.tsx`].find(existsSync)
+      return resolved ? { path: resolved } : undefined
+    })
     builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', args.path.slice(9)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onResolve({ filter: /^element-plus\/.*\/style\/css$/ }, args => ({ path: args.path, namespace: 'css' }))
     builder.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '' }))

@@ -1,0 +1,134 @@
+.rich-text-reader-shell {
+  display: contents;
+}
+
+.rich-text-document-reader {
+  box-sizing: border-box;
+  color: var(--reader-text, #273447);
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.rich-text-selection-toolbar {
+  position: fixed;
+  z-index: 4000;
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--reader-border, #d7dde5);
+  border-radius: 5px;
+  background: var(--reader-surface, #fff);
+  box-shadow: 0 5px 16px rgb(31 45 61 / 18%);
+}
+
+.rich-text-selection-toolbar button {
+  border: 0;
+  border-right: 1px solid var(--reader-border, #e5e9ef);
+  background: transparent;
+  padding: 7px 11px;
+  color: var(--reader-text, #344256);
+  cursor: pointer;
+}
+
+.rich-text-selection-toolbar button:last-child {
+  border-right: 0;
+}
+
+.rich-text-selection-toolbar button:hover {
+  background: var(--reader-hover, #f1f5f9);
+  color: var(--reader-active-text, #1f5fbe);
+}
+
+.rich-text-document-reader mark.library-annotation {
+  border-radius: 2px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rich-text-document-reader mark.library-annotation.is-yellow { background: #fff1a8; }
+.rich-text-document-reader mark.library-annotation.is-green { background: #ccefd8; }
+.rich-text-document-reader mark.library-annotation.is-blue { background: #cfe5ff; }
+.rich-text-document-reader mark.library-annotation.is-pink { background: #f8d4e1; }
+
+.rich-text-document-reader h1,
+.rich-text-document-reader h2,
+.rich-text-document-reader h3,
+.rich-text-document-reader h4 {
+  color: var(--reader-heading, #172033);
+  line-height: 1.35;
+}
+
+.rich-text-document-reader h1 { margin: 0 0 24px; font-size: 26px; }
+.rich-text-document-reader h2 { margin: 32px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--reader-border, #e8ecf1); font-size: 20px; }
+.rich-text-document-reader h3 { margin: 24px 0 10px; font-size: 17px; }
+
+.rich-text-document-reader p,
+.rich-text-document-reader ul,
+.rich-text-document-reader ol,
+.rich-text-document-reader pre,
+.rich-text-document-reader blockquote,
+.rich-text-document-reader figure { margin: 0 0 14px; }
+
+.rich-text-document-reader img,
+.rich-text-document-reader video { max-width: 100%; height: auto; }
+.rich-text-document-reader .imported-book-image { margin: 0 0 14px; line-height: 0; }
+.rich-text-document-reader .imported-book-image-link { display: inline-block; max-width: 100%; line-height: 0; }
+.rich-text-document-reader .imported-book-image img { display: block; margin: 0; }
+.rich-text-document-reader code { border-radius: 3px; background: var(--reader-code, #f1f4f7); padding: 1px 4px; color: var(--reader-code-text, #9a3412); font-family: Consolas, 'SFMono-Regular', monospace; font-size: 0.9em; }
+.rich-text-document-reader pre { padding: 14px 16px; border: 1px solid var(--reader-border, #e1e7ee); background: var(--reader-panel, #f7f9fb); white-space: pre-wrap; overflow: auto; }
+.rich-text-document-reader pre code { background: transparent; padding: 0; color: var(--reader-text, #273447); }
+.rich-text-document-reader a { color: var(--reader-link, #2368d1); }
+.rich-text-document-reader .rich-text-footnote-ref {
+  color: var(--reader-link, #315f9d);
+  font-size: 0.72em;
+  line-height: 0;
+  text-decoration: none;
+  vertical-align: super;
+}
+
+.rich-text-document-reader.is-editable {
+  cursor: text;
+  caret-color: var(--reader-active-text, #1f5fbe);
+}
+
+.rich-text-document-reader.is-editable:focus {
+  outline: none;
+}
+.rich-text-document-reader .rich-text-footnote-ref.is-unresolved {
+  color: var(--reader-muted, #8a96a8);
+  cursor: help;
+}
+.rich-text-document-reader .rich-text-page-footnotes {
+  margin-top: 28px;
+  border-top: 1px solid var(--reader-border, #dfe5ec);
+  padding-top: 12px;
+  color: var(--reader-muted, #58677a);
+  font-size: 0.84em;
+  line-height: 1.65;
+}
+.rich-text-document-reader .rich-text-page-footnotes ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rich-text-document-reader .rich-text-page-footnotes li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.55em;
+  margin: 0 0 8px;
+  scroll-margin-top: 18px;
+}
+.rich-text-document-reader .rich-text-page-footnotes li:last-child { margin-bottom: 0; }
+.rich-text-document-reader .rich-text-footnote-backref,
+.rich-text-document-reader .rich-text-footnote-label {
+  color: var(--reader-link, #315f9d);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.rich-text-document-reader .rich-text-footnote-content > :last-child { margin-bottom: 0; }
+.rich-text-document-reader table { display: block; max-width: 100%; border-collapse: collapse; overflow-x: auto; }
+.rich-text-document-reader th,
+.rich-text-document-reader td { padding: 7px 10px; border: 1px solid var(--reader-border, #dfe5ec); text-align: left; }
+.rich-text-document-reader blockquote { padding-left: 14px; border-left: 3px solid var(--reader-border, #d8e0e9); color: var(--reader-muted, #58677a); }
+.rich-text-document-reader .katex-display { margin: 20px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.rich-text-document-reader .katex { color: var(--reader-heading, #172033); font-size: 1.05em; }

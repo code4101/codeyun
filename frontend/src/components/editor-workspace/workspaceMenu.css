@@ -1,0 +1,72 @@
+.workspace-menu {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--reader-border, #dcdfe6);
+  background: var(--reader-panel, #fff);
+  color: var(--reader-text, #303133);
+}
+
+.workspace-menu[hidden] { display: none; }
+.workspace-menubar { display: flex; flex-wrap: wrap; min-height: 31px; }
+
+.workspace-menu-item > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-menubar > .workspace-menu-item > button { white-space: nowrap; }
+.workspace-menu-item > button:is(:hover, [aria-expanded=true]):not([aria-disabled=true]) { background: var(--reader-hover, #ecf5ff); }
+.workspace-menu-item > button:focus-visible { outline: 2px solid var(--reader-active-text, #409eff); outline-offset: -2px; }
+.workspace-menu-item > button[aria-disabled=true] { opacity: .55; cursor: default; }
+
+.workspace-menu-popup {
+  position: fixed;
+  z-index: 31;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(98px, calc(100vw - 8px));
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--reader-border, #dcdfe6);
+  border-radius: 5px;
+  background: var(--reader-panel, #fff);
+  box-shadow: 0 6px 18px #0002;
+}
+
+.workspace-menu-popup button { justify-content: space-between; overflow-wrap: anywhere; }
+.workspace-menu-popup hr { height: 1px; margin: 4px 8px; border: 0; background: var(--reader-border, #dcdfe6); }
+.workspace-menu-popup[role=tooltip] {
+  min-width: 0;
+  max-width: min(280px, calc(100vw - 8px));
+  padding: 6px 8px;
+  font-size: 12px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+.workspace-menu-reason {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+}

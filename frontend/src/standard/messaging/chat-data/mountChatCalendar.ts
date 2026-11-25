@@ -1,12 +1,12 @@
 import { createPinia, disposePinia } from 'pinia'
 import { createApp, h } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
 import { useNoteStore, type NoteProgramRule } from '@/api/notes'
 import { useDockLayout } from '@/components/docking/useDockLayout'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import type { AccountSession } from '@/features/account/accountSession'
 import type { RouteNavigation } from '@/router/reactRoute'
 import { accountSessionKey } from '@/store/userStore'
+import { noteWorkspaceNavigation, noteWorkspaceNavigationKey } from '@/features/notes/noteWorkspaceNavigation'
 import CalendarNotes from '../../notes/center/CalendarNotes.vue'
 import NoteWorkspaceDock from '../../notes/center/NoteWorkspaceDock.vue'
 import '@/directives/contextMenu.css'
@@ -29,16 +29,7 @@ export async function mountChatCalendar(
   fullPath: string,
   signal: AbortSignal,
 ) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
-  })
-  await router.replace(fullPath)
   signal.throwIfAborted()
-  router.beforeEach(to => {
-    navigation.push(to.fullPath)
-    return false
-  })
 
   const pinia = createPinia()
   const app = createApp({
@@ -61,9 +52,9 @@ export async function mountChatCalendar(
     },
   })
   app.provide(accountSessionKey, account)
+  app.provide(noteWorkspaceNavigationKey, noteWorkspaceNavigation(navigation, () => fullPath, signal))
   app.directive('context-menu', contextMenuDirective)
   app.use(pinia)
-  app.use(router)
   app.mount(host)
   return () => {
     app.unmount()

@@ -1,0 +1,34 @@
+.star-graph-host { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.star-graph-filter-section { padding: 16px 20px 12px; background: #fff; border-bottom: 1px solid #ebeef5; }
+.star-graph-front-filter { padding-top: 0; }
+.star-graph-canvas { position: relative; width: 100%; height: 100%; }
+.star-graph-toolbar, .star-graph-mode {
+  position: absolute;
+  top: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 4px;
+}
+.star-graph-toolbar { inset-inline-end: 10px; background: rgb(255 255 255 / 80%); }
+.star-graph-mode { inset-inline-start: 10px; background: rgb(0 0 0 / 60%); color: white; }
+.star-graph-toolbar .note-create-options { inset-inline-end: 0; inset-inline-start: auto; }
+.star-graph-toolbar > button, .star-graph-mode button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.star-graph-toolbar > button:enabled:hover, .star-graph-mode button:enabled:hover { border-color: var(--el-color-primary); }
+.star-graph-toolbar > button:disabled, .star-graph-mode button:disabled { opacity: .6; cursor: default; }
+.star-graph-toolbar > .delete-star-edge { color: var(--el-color-danger); }
+.star-graph-mode span { padding: 3px 6px; border-radius: 3px; background: var(--el-color-primary); font-size: 12px; }
+.star-graph-mode[data-mode="satellite"] span { background: var(--el-color-success); }
+@media (max-width: 640px) { .star-graph-mode { top: 48px; } }

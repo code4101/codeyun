@@ -7,14 +7,14 @@ export default {
   pages: [{
     routeName: 'ClusterLingnet',
     canonicalPath: '/cluster/lingnet',
-    component: () => import('./page.vue'),
+    react: () => import('./route'),
     permissionKey: 'cluster.lingnet',
     requiresAuth: true,
     requiresAdmin: false,
   }, ...(previewEnabled ? [{
     routeName: 'ClusterLingnet2Preview',
     canonicalPath: '/cluster/lingnet2-preview',
-    component: () => import('./preview.vue'),
+    react: () => import('./preview'),
     permissionKey: 'cluster.lingnet',
     requiresAuth: true,
     requiresAdmin: false,

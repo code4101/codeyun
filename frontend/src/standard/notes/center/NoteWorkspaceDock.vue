@@ -1,5 +1,5 @@
 <template>
-  <DockWorkspace :dock="dock" mobile-tools content-scroll="hidden">
+  <VueWorkbenchDockHost :dock="dock">
     <template v-for="name in forwardedSlots" #[name]><slot :name="name" /></template>
     <template #details-title>
       <div ref="titleTarget" class="detail-title-target" />
@@ -15,7 +15,7 @@
       <el-empty v-if="!noteId" description="请选择一个节点" />
     </template>
     <slot />
-  </DockWorkspace>
+  </VueWorkbenchDockHost>
   <!-- One editor survives Tool switches. Its body may stay hidden while auxiliary
        actions/history are teleported into their own independent Tool Panel. -->
   <div class="detail-editor-staging">
@@ -34,7 +34,7 @@ import { computed, defineAsyncComponent, defineComponent, h, ref, toRef, useSlot
 import { useNoteStore } from '@/api/notes';
 import { useUserStore } from '@/store/userStore';
 import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
-import DockWorkspace from '@/components/docking/DockWorkspace.vue';
+import { VueWorkbenchDockHost } from '@/components/docking/VueWorkbenchDockHost';
 import type { DockController } from '@/components/docking/useDockLayout';
 import { provideNoteDetailsWorkspace } from './noteDetailsWorkspace';
 

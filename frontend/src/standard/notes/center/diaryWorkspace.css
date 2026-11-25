@@ -17,8 +17,6 @@
 .notes-center-content { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .notes-center .notes-view[hidden] { display: none; }
 .notes-center .notes-view { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
-.notes-center .backend-filter-controls .el-button { height: 24px; padding: 0 8px; font-size: 12px; }
-.notes-center .backend-filter-controls .el-button.is-circle { width: 24px; padding: 0; }
 /* 覆盖分栏组件的 fill / flow 边距，避免其异步加载后恢复为 20px。 */
 .notes-center .notes-view .note-editor-pane .note-editor-content { padding: 8px; }
 /* 正文属性区的间距与字段布局由 SharedNoteEditor 统一维护。 */

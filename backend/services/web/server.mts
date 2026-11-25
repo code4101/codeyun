@@ -13,6 +13,7 @@ import { readOpenScoreCatalog } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
 import { createPythonForwarder } from './forward-python.mts'
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
+import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -45,6 +46,8 @@ const gateway = process.env.CODEYUN_WEB_PYTHON_PORT
   : null
 const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
+const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
+const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -130,7 +133,7 @@ function createAudioRoute(config: CatalogConfig): ProtectedCatalog {
   const handle = createVolcanoAudioHandler(config.path)
   return {
     authorize: createFeatureAccessCheck('/api/volcano-princess/access/audio', config.decisionPort),
-    respond: (request, response, path) => handle(request, response, path, sendJson),
+    respond: (request, response, path) => { handle(request, response, path, sendJson) },
   }
 }
 
@@ -159,7 +162,7 @@ function protectedRoute(path: string) {
 function isDefaultApiPath(path: string, selected = protectedRoute(path)) {
   // Match the original Nginx location /api prefix, apart from pre-existing Node routes.
   return defaultApi && path.startsWith('/api') && !nativePaths.has(path) && !selected
-    && !(mystiaAssets && path.startsWith(mystiaAssetPrefix))
+    && !(mystiaAssets && path.startsWith(mystiaAssetPrefix)) && !(furnaces && isFurnacePath(path))
 }
 
 const server = createServer((request, response) => {
@@ -170,6 +173,12 @@ const server = createServer((request, response) => {
   const protectedCatalog = protectedRoute(path)
   if (gateway && isDefaultApiPath(path, protectedCatalog)) return gateway.relayHttp(request, response, true)
   if (applyCors(request, response)) return
+  // The furnace reads are public in FastAPI. Their fallback preserves data failures
+  // and parser edge cases, and disabling the default gateway restores the Python routes.
+  if (gateway && furnaces && isFurnacePath(path)) {
+    if (!furnaces(request, response, path, sendJson)) return gateway.relayHttp(request, response, true)
+    return
+  }
   if (mystiaAssets?.(request, response, path, sendJson)) return
   if (mystia?.(request, response, path, sendJson)) return
   if (exchange?.(request, response, path, sendJson)) return

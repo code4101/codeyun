@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { useUiPresentation } from '@/router/useUiPresentation'
 const { showWorkbench } = useUiPresentation()
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowReactive, watch } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { buildStandaloneRouteLocation } from '@/router/standalone'
 import ReaderSettingsPanel from '@/features/reader/ReaderSettingsPanel.vue'
 import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/features/reader/readerTheme'
-import GalleryTool from './GalleryTool.vue'
+import { GraphGalleryHost, GraphTodoHost } from './GraphPanelHosts'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
 import NodeDetailsTool from './NodeDetailsTool.vue'
-import NoteDocAccessDialog from '@/features/notes/components/NoteDocAccessDialog.vue'
-import DocumentGraphLinks from './DocumentGraphLinks.vue'
-import TodoPanel from './TodoPanel.vue'
-import GraphShareDialog from './GraphShareDialog.vue'
 import ProjectGraphEditor from './ProjectGraphEditor.vue'
 import { graphBaseName, graphFileName } from './fileName'
 import { createGraphLibrary, type GraphDocument, type GraphFolder, type GraphNodeDetails } from './storage'
@@ -22,17 +19,19 @@ import { writePlateContent } from '@/components/rich-text/plateDocument'
 
 import DockWorkspace from '@/components/docking/DockWorkspace.vue'
 import { useDockLayout } from '@/components/docking/useDockLayout'
-import WorkspaceMenu from '@/components/editor-workspace/WorkspaceMenu.vue'
 import { dockWindowMenuItems, executeDockWindowCommand, type WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
-import EditorTabs from '@/components/editor-workspace/EditorTabs.vue'
-import ResourceExplorer from '@/components/resource-explorer/ResourceExplorer.vue'
+import type { GraphWorkspaceChrome } from './workspaceChrome'
+import { VueEditorTabsHost } from '@/components/editor-workspace/VueEditorTabsHost'
+import { VueResourceExplorerHost } from '@/components/resource-explorer/VueResourceExplorerHost'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
 import { graphResourceTree } from './resourceTree'
 import { canManageResource, canMoveResource, resourceDestination } from './resourceOperations'
 
 // Generic owner-global queue, shared with the standalone document page; loaded only when the pane opens.
 const AgentTaskQueue = defineAsyncComponent(() => import('@/features/agent-tasks/AgentTaskQueue.vue'))
-const library = createGraphLibrary()
+const props = defineProps<{ signal?: AbortSignal; report?: (state: GraphWorkspaceChrome) => void }>()
+const library = createGraphLibrary({ signal: props.signal })
+const menuHost = ref<HTMLElement | null>(null)
 const editorKey = ref('')
 const graphStorage = library.storage
 const changeGraphLibrary = library.change
@@ -136,7 +135,7 @@ function activateEditor(id: string, fileTitle: string, fresh: boolean) {
 const editor = computed(() => editors.get(editorKey.value))
 const activeEditor = computed(() => editor.value)
 const activeGallery = ref<GallerySnapshot | null>(null)
-const galleryTool = ref<InstanceType<typeof GalleryTool>>()
+const galleryTool = ref<InstanceType<typeof GraphGalleryHost> & import('./GalleryTool').GalleryControls>()
 const canvasGalleryDrag = ref<(GalleryCanvasDrag & { destination?: string }) | null>(null)
 function galleryDrag(value: GalleryCanvasDrag) {
   if (busy.value || auxiliary.value.active) { galleryTool.value?.canvasDrag({ ...value, phase: 'cancel' }); canvasGalleryDrag.value = null; return }
@@ -185,10 +184,14 @@ async function nodeDocument(nodeId: string, action: NodeDocumentAction, docId?: 
 /** Share the selected node's document: its own access dialog, plus the graphs that reference it. */
 const shareOpen = ref(false)
 const shareTarget = ref<{ documentId: string; graphs: { id: string; title: string }[] }>({ documentId: '', graphs: [] })
+let shareRequest = 0
+const closeDocumentShare = () => { shareOpen.value = false; shareRequest++ }
+const notifyShareSaved = () => ElMessage.success('权限设置已保存')
 async function openShare(documentId: string) {
+  const request = ++shareRequest
   shareTarget.value = { documentId, graphs: [] }
-  await nextTick(); shareOpen.value = true
-  try { const result = await library.documentGraphs(documentId); if (shareTarget.value.documentId === documentId) shareTarget.value.graphs = result.graphs }
+  shareOpen.value = true
+  try { const result = await library.documentGraphs(documentId); if (request === shareRequest) shareTarget.value.graphs = result.graphs }
   catch { /* The dialog still manages access; the reference list is informational. */ }
 }
 const pendingHost = computed(() => {
@@ -281,6 +284,7 @@ async function organizeDocument() {
   } catch (reason) { organizationMessage.value = reason instanceof Error ? reason.message : String(reason) }
 }
 const shareDocument = ref<GraphDocument>()
+const closeGraphShare = () => { shareDocument.value = undefined }
 const currentTabId = documentId
 function ensureDocumentTab(id: string) { if (id && !opened.value.includes(id)) opened.value.push(id) }
 const fileTabs = computed(() => opened.value.map(id => ({ id, title: graphFileName(documents.value.find(doc => doc.id === id)?.title ?? (id === documentId.value ? title.value : id)) })))
@@ -460,7 +464,7 @@ async function mountDocument(id: string, fileTitle: string, target = '', fresh =
   // The same document again means reopen (reload, rename, mode change): never reuse its editor.
   activateEditor(id, fileTitle, fresh || id === documentId.value)
   loadFailed.value = false
-  await router.replace({ query: { ...route.query, doc: id || undefined } })
+  await router.replace({ query: { ...route.query, doc: id || undefined }, hash: route.hash })
   if (id) ensureDocumentTab(id)
   title.value = fileTitle; mounted.value = !!id
   await nextTick()
@@ -619,7 +623,9 @@ function warmDocumentEditor() {
   }
   'requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : setTimeout(warm, 2000)
 }
-onMounted(() => setTimeout(warmDocumentEditor, 15000))
+let warmTimer: ReturnType<typeof setTimeout> | undefined
+onMounted(() => { warmTimer = setTimeout(warmDocumentEditor, 15000) })
+onBeforeUnmount(() => clearTimeout(warmTimer))
 // Serve the page/iframe HTML shells from cache on the next visit (see public/pgraph-sw.js).
 onMounted(() => { if (import.meta.env?.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/pgraph-sw.js').catch(() => undefined) })
 onMounted(() => run(async () => {
@@ -653,20 +659,42 @@ onMounted(() => run(async () => {
   } else if (early) await mountDocument('', '')
   if (!explicitDocument && restoredSelection.active === 'view:settings') openSettings()
 }))
-onBeforeRouteLeave(async () => {
-  try { await flushForLeave(); await settleLeaving(); return true } catch (reason) { error.value = String(reason); return false }
-})
+async function prepareNavigation() {
+  try { await flushForLeave(); await settleLeaving(); return true }
+  catch (reason) { if (!props.signal?.aborted) error.value = String(reason); return false }
+}
+
+async function synchronizeDocument() {
+  const id = documentId.value
+  if (props.signal?.aborted || (slots.value.find(slot => slot.key === editorKey.value)?.id ?? '') === id) return
+  const target = documents.value.find(doc => doc.id === id)
+  await mountDocument(id, target?.title ?? '')
+}
+
+const refreshMenu = () => activeEditor.value?.refreshMenu()
+watchEffect(() => {
+  if (!props.signal?.aborted) props.report?.({ menuHost: menuHost.value, items: workspaceMenus.value,
+    busy: busy.value || (mounted.value && !menuReady.value), refresh: refreshMenu, select: selectMenu,
+    sharing: shareDocument.value && {
+      documentId: shareDocument.value.id, title: shareDocument.value.title, library, onClose: closeGraphShare,
+    },
+    documentSharing: shareOpen.value ? {
+      noteRef: shareTarget.value.documentId, graphs: shareTarget.value.graphs, onClose: closeDocumentShare, onSaved: notifyShareSaved,
+    } : undefined })
+}, { flush: 'post' })
+
+defineExpose({ prepareNavigation, synchronizeDocument })
 const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新建文件夹', rename: '重命名', 'rename-folder': '重命名文件夹', 'delete-folder': '删除文件夹', move: '移动到', copy: '另存为副本', delete: '删除图文件', 'explorer-rename': '重命名', 'explorer-delete': '删除所选资源', 'explorer-move': '移动到' }
 </script>
 
 <template>
   <main class="graph-workspace library-reader-theme-dialog" :class="`is-reader-theme-${theme}`" :aria-busy="busy">
     <Teleport to="body"><div v-if="canvasGalleryDrag" class="gallery-drag-preview" :class="{ accepted: canvasGalleryDrag.destination }" :style="{ left: `${canvasGalleryDrag.x + 16}px`, top: `${canvasGalleryDrag.y + 16}px` }"><strong>{{ canvasGalleryDrag.title }}</strong><small>{{ canvasGalleryDrag.destination ? `移入 ${canvasGalleryDrag.destination}` : '拖入图库分组' }}</small></div></Teleport>
-    <WorkspaceMenu v-show="showWorkbench" :items="workspaceMenus" :disabled="busy || (mounted && !menuReady)" @refresh="activeEditor?.refreshMenu()" @select="selectMenu" />
+    <div v-show="showWorkbench" ref="menuHost" class="graph-menu-host" />
     <DockWorkspace :dock="dock" :content-only="!showWorkbench">
       <template #files>
         <div class="graph-files" v-context-menu.prevent="($event: MouseEvent) => showContext($event)">
-          <ResourceExplorer :nodes="tree" :selected-id="`file:${documentId}`" multi-select :cut-ids="cutIds" :can-drag="canDragFile" :can-drop="canDropFile" @selection="selectResources" @command="explorerCommand" @move="moveFile" @open="openNode" @toggle="toggleFolders" @contextmenu="treeContext" />
+          <VueResourceExplorerHost :nodes="tree" :selected-id="`file:${documentId}`" multi-select :cut-ids="cutIds" :can-drag="canDragFile" :can-drop="canDropFile" @selection="selectResources" @command="explorerCommand" @move="moveFile" @open="openNode" @toggle="toggleFolders" @contextmenu="treeContext" />
         </div>
       </template>
       <template #gallery-actions>
@@ -674,7 +702,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <button class="gallery-header-action" title="添加分组" aria-label="添加分组" :aria-pressed="galleryTool?.creating" :disabled="!galleryTool || galleryTool.locked" @click="galleryTool?.toggleCreate()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       </template>
       <template #gallery>
-        <GalleryTool ref="galleryTool" :state="activeGallery" :scope="galleryScope" :disabled="busy || !mounted || !!auxiliary.active" @command="galleryAction" @item-drag="value => activeEditor?.previewGalleryItem(value)" />
+        <GraphGalleryHost ref="galleryTool" :state="activeGallery" :scope="galleryScope" :disabled="busy || !mounted || !!auxiliary.active" @command="galleryAction" @item-drag="value => activeEditor?.previewGalleryItem(value)" />
       </template>
       <!-- One header line, no visible "正文" title: [mode] #number (link; sharing lives on the document page) …… times. -->
       <template #details-title>
@@ -691,8 +719,8 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         <button v-if="agentQueue" class="gallery-header-action" title="刷新任务队列" aria-label="刷新任务队列" @click="agentQueue.reload()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
       </template>
       <template #todos>
-        <TodoPanel :graph-id="documentId" :request="(path, method, body) => library.agentView(documentId, path, method, body)"
-          :href="nodeId => router.resolve({ path: '/notes/project-graph', query: { doc: documentId, node: nodeId } }).href" @locate="id => editor?.focusNode(id)" />
+        <GraphTodoHost :graph-id="documentId" :request="library.agentView" :read-only="!current || current.role === 'viewer'"
+          :href="nodeId => router.resolve({ path: '/notes/project-graph', query: { doc: documentId, node: nodeId } }).href" :locate="id => editor?.focusNode(id)" />
       </template>
       <template #agent>
         <div class="agent-pane">
@@ -703,7 +731,7 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
       <template #details>
         <NodeDetailsTool :key="documentId" ref="detailsTool" :warm-editor="editorWarm" :inert="referenceBusy || undefined" :pending-host="pendingHost" :node="details" :read-only="current?.role === 'viewer'" @change="editDetails" @document="nodeDocument" />
       </template>
-      <EditorTabs v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
+      <VueEditorTabsHost v-show="showWorkbench" :tabs="tabs" :evict="closeTab" :eviction-paused="busy" :active="settingsActive ? 'view:settings' : auxiliary.active ? `aux:${auxiliary.active}` : currentTabId" @activate="activateTab" @close="closeTab" @move="moveTab" @contextmenu="tabContext" />
       <div v-if="leaveFailure && leaveFailure.id !== documentId" class="error" role="alert">「{{ leaveFailure.title }}」未保存：{{ leaveFailure.message }} <button @click="() => { const doc = documents.find(item => item.id === leaveFailure?.id); if (doc) void open(doc) }">切回该图</button></div>
       <div v-if="error" class="error" role="alert">{{ error }} <button v-if="mounted && loadFailed" @click="run(() => mountDocument(documentId, title))">重新打开</button><button v-if="mounted && !loadFailed" @click="run(flush)">重试保存</button><button v-if="mounted && !loadFailed" title="本地未保存草稿；关联文档只保留引用，不含其正文（文档正文由文档自身保存）" @click="activeEditor?.exportDocument()">下载本地草稿（仅含文档引用）</button><button v-if="mounted && !loadFailed" title="最后保存的版本，含可读关联文档的快照" @click="run(() => downloadPortable(documentId, title))">下载已保存版本（含文档）</button></div>
       <div v-show="!settingsActive" class="canvas">
@@ -748,11 +776,6 @@ const dialogTitles: Record<string, string> = { new: '新建.prg', folder: '新�
         </template>
       </div>
     </template>
-    <!-- Always mounted: ElDialog renders its body only when modelValue turns true after mount. -->
-    <NoteDocAccessDialog v-model="shareOpen" :note-ref="shareTarget.documentId" :title="`#${shareTarget.documentId}`">
-      <DocumentGraphLinks :graphs="shareTarget.graphs" :href="id => router.resolve({ path: '/notes/project-graph', query: { doc: id } }).href" />
-    </NoteDocAccessDialog>
-    <GraphShareDialog v-if="shareDocument" :document-id="shareDocument.id" :title="shareDocument.title" :library="library" @close="shareDocument = undefined" />
     <div v-if="dialog" class="modal-backdrop" @keydown.esc="!busy && (dialog = '')">
       <form class="modal" role="dialog" aria-modal="true" :aria-label="dialogTitles[dialog]" @submit.prevent="submit">
         <h3>{{ dialogTitles[dialog] }}</h3>

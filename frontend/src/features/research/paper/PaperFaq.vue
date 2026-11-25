@@ -2,7 +2,8 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { errorMessage, http } from '@/api/httpErrors'
-import PlateEditor from '@/components/PlateEditor.vue'
+import PlateEditor from '@/components/VuePlateEditorHost'
+import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import MarkdownRenderer from '@/components/rich-text/MarkdownRenderer.vue'
 import { emptyFaq, knowledgeChanged, PAPER_KNOWLEDGE_CHANGED, type FaqDraft, type FaqEntry, type FaqSource } from './paperFaq'
 
@@ -14,7 +15,7 @@ const editable = ref(false), loading = ref(false), busy = ref(false)
 const error = ref(''), query = ref(''), expanded = ref('')
 const form = ref<FaqDraft | null>(null)
 const editing = ref<FaqEntry | null>(null)
-const editor = ref<InstanceType<typeof PlateEditor>>()
+const editor = ref<PlateEditorHandle>()
 const endpoint = () => `/paper-research/papers/${encodeURIComponent(props.paper)}/faq`
 const shown = computed(() => {
   const term = query.value.trim().toLocaleLowerCase()

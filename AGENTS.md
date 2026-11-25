@@ -10,7 +10,7 @@
 ## 前端交互
 
 - 能用拖拽、双击、快捷键直接操作的，不再另做菜单项或按钮（如拖动换组/排序、双击改名、Delete 删除）；必须弹出的菜单和浮层按内容宽度（`width: max-content`），不撑满容器。
-- Markdown 正文编辑统一复用 `PlateEditor.vue` 的 `markdown` 模式，格式扩展放在共享的 `plateMarkdownKit.tsx`。HTML 正文编辑复用 `NoteEditor.vue`（wangEditor）。AI 消息流式阅读复用灵网 `MarkdownContent.vue`。
+- Markdown 正文编辑统一复用 `frontend/src/components/rich-text/PlateEditor.tsx` 的 `markdown` 模式，Vue 页面经 `VuePlateEditorHost.ts` 接入，格式扩展放在共享的 `plateMarkdownKit.tsx`。HTML 正文编辑复用 `NoteEditor.vue`（wangEditor）。AI 消息流式阅读复用灵网 `MarkdownContent.vue`。
 
 ## 运行约定
 
