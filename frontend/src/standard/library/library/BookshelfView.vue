@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
+import { BookshelfCatalogHost } from './BookshelfCatalogHost'
+import type { BookshelfCatalogModel, BookshelfViewMode as PdfViewMode, ShelfMenu } from './BookshelfCatalog'
+import type { BookshelfGalleryModel, GalleryItemModel } from './BookshelfGallery'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Grid, List, Plus, Search } from '@element-plus/icons-vue'
 
 import {
   createPdfBookshelf,
@@ -12,7 +14,6 @@ import {
   deletePdfBookshelf,
   deleteLibraryFolder,
   fetchLibraryFolders,
-  fetchPdfBookshelfAccess,
   fetchPdfBookshelves,
   fetchPdfDocuments,
   fetchPdfPagePreview,
@@ -24,12 +25,9 @@ import {
   uploadPdfDocument,
   updatePdfBookshelfLayout,
   updateLibraryBookshelfLayout,
-  updatePdfBookshelfAccess,
   updatePdfDocumentMetadata,
   updateLibraryFolder,
   type PdfBookshelfOrientation,
-  type PdfAccessGrantItem,
-  type PdfAccessGrantUpdate,
   type PdfBookshelfPlacement,
   type PdfDocumentSummary,
   type PdfLibraryBookshelf,
@@ -38,7 +36,8 @@ import {
   type PdfResourceRole,
 } from '@/api/pdfDocuments'
 import { useUserStore } from '@/store/userStore'
-import OfflineDownloadDialog from '@/features/reader/offline/OfflineDownloadDialog.vue'
+import type { ArticleReadingMode, ArticleReadingModeOverride, BookshelfDialogModel, FolderSettings, ShelfSettings } from './BookshelfDialogs'
+import type { BookMetadataValues, PdfMetadataValues } from './BookshelfMetadataDialogs'
 import type { OfflineDownloadTarget } from '@/features/reader/offline/download'
 const offlineDownloadVisible = ref(false)
 const offlineDownloadTarget = ref<OfflineDownloadTarget | null>(null)
@@ -47,8 +46,6 @@ function openOfflineDownload(target: OfflineDownloadTarget) {
   offlineDownloadTarget.value = target
   offlineDownloadVisible.value = true
 }
-import type { AccountUserOption } from '@/api/accountUsers'
-import AccountUserSelect from '@/features/access/components/AccountUserSelect.vue'
 import {
   deleteLocalSkillBook,
   fetchLocalSkillBookCatalog,
@@ -79,9 +76,6 @@ import {
   type CommonSite,
 } from './commonSites'
 
-type PdfViewMode = 'bookshelf' | 'list' | 'structured'
-type ArticleReadingMode = 'scroll' | 'paginated'
-type ArticleReadingModeOverride = ArticleReadingMode | 'inherit'
 
 interface BookContextMenuState {
   pdfId: number
@@ -224,15 +218,8 @@ const selectedWallSiteIds = ref<string[]>([])
 const wallSiteMarquee = ref<WallSiteMarquee | null>(null)
 const wallSiteEditorVisible = ref(false)
 const wallSiteEditorId = ref<string | null>(null)
-const wallSiteEditorTitle = ref('')
-const wallSiteEditorUrl = ref('')
-const wallSiteEditorDescription = ref('')
-const wallSiteEditorLogoSize = ref(46)
+const wallSiteInitial = ref<Omit<CommonSite, 'id'>>({ title: '', url: '' })
 const wallSiteEditorPlacement = ref<WallSitePosition | null>(null)
-const wallSiteLogoRefreshing = ref(false)
-const wallSiteEditorLogoPreviewUrl = ref('')
-let wallSiteEditorLogoPreviewOwned = false
-let wallSiteEditorRefreshedLogoBlob: Blob | null = null
 const importingDroppedPdfs = ref(false)
 let wallSitePressTimer: ReturnType<typeof setTimeout> | null = null
 let pendingWallSiteId: string | null = null
@@ -250,18 +237,6 @@ const shelfContextMenu = ref<ShelfContextMenuState | null>(null)
 const metadataEditorVisible = ref(false)
 const metadataEditorSaving = ref(false)
 const metadataEditorPdfId = ref<number | null>(null)
-const metadataEditorTitle = ref('')
-const metadataEditorAuthor = ref('')
-const metadataEditorStartDate = ref('')
-const metadataEditorSubtitle = ref('')
-const metadataEditorTranslator = ref('')
-const metadataEditorEdition = ref('')
-const metadataEditorVolume = ref('')
-const metadataEditorSourceName = ref('')
-const metadataEditorImportedFilename = ref('')
-const metadataEditorDescription = ref('')
-const metadataEditorTags = ref('')
-const metadataEditorCoverColor = ref('')
 const deleteBookDialogVisible = ref(false)
 const deleteBookDialogDocument = ref<PdfDocumentSummary | null>(null)
 const deleteBookDialogBookshelfName = ref('')
@@ -270,53 +245,47 @@ const libraryFolders = ref<LibraryFolder[]>([])
 const folderEditorVisible = ref(false)
 const folderEditorSaving = ref(false)
 const editingFolder = ref<LibraryFolder | null>(null)
-const folderEditorName = ref('')
-const folderEditorColor = ref('')
-const folderEditorMinThickness = ref<number | undefined>()
-const folderEditorFixedThickness = ref<number | undefined>()
 const folderContentsVisible = ref(false)
+const folderRemovalPending = ref(false)
+const dialogErrors = ref<Partial<Record<BookshelfDialogModel['kind'], string>>>({})
 // 切到正文后，书架保留浏览状态，但不能留下传送到 body 的菜单或资料夹弹窗。
 watch(() => readerWorkspace.shelfActive, active => {
-  if (!active) { folderContentsVisible.value = false; closeContextMenus() }
+  if (active) return
+  folderContentsVisible.value = false
+  folderEditorVisible.value = false
+  offlineDownloadVisible.value = false
+  deleteBookDialogVisible.value = false
+  copyBookVisible.value = false
+  bookshelfSettingsVisible.value = false
+  bookReadingSettingsVisible.value = false
+  bookshelfShareVisible.value = false
+  wallSiteEditorVisible.value = false
+  metadataEditorVisible.value = false
+  skillBookMetadataVisible.value = false
+  linuxDoBookMetadataVisible.value = false
+  closeContextMenus()
 })
 const openedFolder = ref<LibraryFolder | null>(null)
 const copyBookVisible = ref(false)
 const copyBookSaving = ref(false)
 const copyBookPdfId = ref<number | null>(null)
-const copyTargetBookshelfId = ref('')
-const copyIncludeNotes = ref(true)
 const skillBookCatalog = ref<SkillBookCatalog | null>(null)
 const skillBookReadingState = ref<SkillBookReadingState | null>(null)
 const skillBookMetadataVisible = ref(false)
 const skillBookMetadataSaving = ref(false)
-const skillBookPageFormat = ref('A4')
-const skillBookStartDate = ref('')
 const linuxDoBooks = ref<LinuxDoBookSummary[]>([])
 const selectedLinuxDoBookId = ref('')
 const linuxDoBookMetadataVisible = ref(false)
 const linuxDoBookMetadataSaving = ref(false)
 const linuxDoBookMetadataId = ref('')
-const linuxDoBookMetadataTitle = ref('')
-const linuxDoBookMetadataAuthor = ref('')
-const linuxDoBookMetadataStartDate = ref('')
-const linuxDoBookMetadataCoverColor = ref('')
 const bookshelfShareVisible = ref(false)
-const bookshelfShareLoading = ref(false)
 const bookshelfShareBookshelf = ref<PdfLibraryBookshelf | null>(null)
-const bookshelfShareGrants = ref<PdfAccessGrantItem[]>([])
-const bookshelfShareUsername = ref('')
-const bookshelfShareSelectedUser = ref<AccountUserOption | null>(null)
 const bookshelfSettingsVisible = ref(false)
 const bookshelfSettingsSaving = ref(false)
 const bookshelfSettingsId = ref('')
-const bookshelfSettingsName = ref('')
-const bookshelfSettingsPageTarget = ref(1600)
-const bookshelfSettingsReadingMode = ref<ArticleReadingMode>('scroll')
 const bookReadingSettingsVisible = ref(false)
 const bookReadingSettingsSaving = ref(false)
 const bookReadingSettingsBookId = ref('')
-const bookReadingSettingsTitle = ref('')
-const bookReadingSettingsMode = ref<ArticleReadingModeOverride>('inherit')
 const bookCoverImageUrls = ref(new Map<number, string>())
 let titleRefreshTimer: ReturnType<typeof setTimeout> | null = null
 let layoutSaveQueue = Promise.resolve()
@@ -748,10 +717,8 @@ function extendBookshelfRightward(scroller: HTMLElement) {
   })
 }
 
-function handleBookshelfScroll(event: Event) {
+function handleBookshelfScroll(scroller: HTMLElement) {
   closeBookContextMenu()
-  const scroller = event.currentTarget
-  if (!(scroller instanceof HTMLElement)) return
   const remainingBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   if (scroller.scrollHeight > scroller.clientHeight && remainingBottom <= BOOKSHELF_EDGE_THRESHOLD) {
     extendBookshelfDownward()
@@ -860,16 +827,14 @@ function selectedWallSitesForShelf(shelfIndex: number) {
 function openWallSiteEditor(event: MouseEvent, site: CommonSite) {
   event.preventDefault()
   event.stopPropagation()
+  if (!selectedBookshelfIsOwned.value) return
   selectedWallSiteIds.value = []
   wallSiteEditorId.value = site.id
-  wallSiteEditorTitle.value = site.title
-  wallSiteEditorUrl.value = site.url
-  wallSiteEditorDescription.value = site.description ?? ''
-  wallSiteEditorLogoSize.value = Math.min(96, Math.max(24, Number(site.logo_size) || 46))
+  wallSiteInitial.value = {
+    title: site.title, url: site.url, description: site.description,
+    logo_size: Math.min(96, Math.max(24, Number(site.logo_size) || 46)),
+  }
   wallSiteEditorPlacement.value = null
-  wallSiteEditorLogoPreviewUrl.value = commonSiteIconUrls.value[site.id] ?? ''
-  wallSiteEditorLogoPreviewOwned = false
-  wallSiteEditorRefreshedLogoBlob = null
   wallSiteEditorVisible.value = true
 }
 
@@ -877,106 +842,37 @@ function openNewWallSiteEditor() {
   const menu = shelfContextMenu.value
   if (!menu || !selectedBookshelfIsOwned.value) return
   wallSiteEditorId.value = null
-  wallSiteEditorTitle.value = ''
-  wallSiteEditorUrl.value = ''
-  wallSiteEditorDescription.value = ''
-  wallSiteEditorLogoSize.value = 46
-  wallSiteEditorPlacement.value = {
-    shelfIndex: menu.shelfIndex,
-    xRatio: menu.xRatio,
-    yRatio: menu.yRatio,
-  }
-  releaseWallSiteEditorLogoPreview()
+  wallSiteInitial.value = { title: '', url: '', description: '', logo_size: 46 }
+  wallSiteEditorPlacement.value = { shelfIndex: menu.shelfIndex, xRatio: menu.xRatio, yRatio: menu.yRatio }
   closeContextMenus()
   wallSiteEditorVisible.value = true
 }
 
-function releaseWallSiteEditorLogoPreview() {
-  if (wallSiteEditorLogoPreviewOwned && wallSiteEditorLogoPreviewUrl.value) {
-    URL.revokeObjectURL(wallSiteEditorLogoPreviewUrl.value)
-  }
-  wallSiteEditorLogoPreviewUrl.value = ''
-  wallSiteEditorLogoPreviewOwned = false
-  wallSiteEditorRefreshedLogoBlob = null
-}
-
-function saveWallSiteEditor() {
-  let url = wallSiteEditorUrl.value.trim()
-  if (!/^https?:\/\//i.test(url)) url = `https://${url}`
-  try {
-    new URL(url)
-  } catch {
-    ElMessage.warning('网址格式不正确')
-    return
-  }
-  const existingSite = commonSites.value.find((item) => item.id === wallSiteEditorId.value)
-  const site: CommonSite = existingSite ?? {
-    id: typeof crypto.randomUUID === 'function'
-      ? `site-${crypto.randomUUID()}`
-      : `site-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    title: '',
-    url,
-  }
-  const previousUrl = existingSite?.url ?? ''
-  site.title = wallSiteEditorTitle.value.trim()
-  site.url = url
-  site.description = wallSiteEditorDescription.value.trim()
-  site.logo_size = Math.min(96, Math.max(24, Number(wallSiteEditorLogoSize.value) || 46))
-  if (existingSite) {
-    commonSites.value = [...commonSites.value]
-  } else {
+function saveWallSiteEditor(values: Omit<CommonSite, 'id'>, logo?: Blob) {
+  if (!selectedBookshelfIsOwned.value) return
+  const existing = commonSites.value.find(item => item.id === wallSiteEditorId.value)
+  const previousUrl = existing?.url
+  const id = existing?.id ?? (typeof crypto.randomUUID === 'function'
+    ? `site-${crypto.randomUUID()}`
+    : `site-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+  const site = { id, ...values }
+  if (existing) commonSites.value = commonSites.value.map(item => item.id === id ? site : item)
+  else {
     commonSites.value = [...commonSites.value, site]
     wallSitePositions.value = {
       ...wallSitePositions.value,
-      [site.id]: wallSiteEditorPlacement.value ?? {
-        shelfIndex: 0,
-        xRatio: 0.5,
-        yRatio: 0.25,
-      },
+      [site.id]: wallSiteEditorPlacement.value ?? { shelfIndex: 0, xRatio: .5, yRatio: .25 },
     }
     saveWallSitePositions()
   }
   saveCommonSites(commonSites.value)
   wallSiteEditorVisible.value = false
-  if (wallSiteEditorRefreshedLogoBlob) {
-    setCommonSiteIconBlob(site.id, wallSiteEditorRefreshedLogoBlob)
-  } else {
+  if (logo) setCommonSiteIconBlob(site.id, logo)
+  else {
     try {
-      if (new URL(previousUrl).origin !== new URL(site.url).origin) removeCommonSiteIcon(site.id)
-    } catch {
-      removeCommonSiteIcon(site.id)
-    }
-    void loadCommonSiteIcon(site).catch((error) => {
-      console.warn(`Failed to load cached logo for ${site.url}:`, error)
-    })
-  }
-}
-
-async function refreshWallSiteLogo() {
-  let url = wallSiteEditorUrl.value.trim()
-  if (!/^https?:\/\//i.test(url)) url = `https://${url}`
-  try {
-    new URL(url)
-  } catch {
-    ElMessage.warning('网址格式不正确')
-    return
-  }
-  wallSiteLogoRefreshing.value = true
-  try {
-    const blob = await loadCommonSiteLogoBlob(url, { refresh: true })
-    if (wallSiteEditorLogoPreviewOwned && wallSiteEditorLogoPreviewUrl.value) {
-      URL.revokeObjectURL(wallSiteEditorLogoPreviewUrl.value)
-    }
-    wallSiteEditorLogoPreviewUrl.value = URL.createObjectURL(blob)
-    wallSiteEditorLogoPreviewOwned = true
-    wallSiteEditorRefreshedLogoBlob = blob
-    wallSiteEditorUrl.value = url
-    ElMessage.success('Logo 已重新获取')
-  } catch (error) {
-    console.warn('Failed to refresh common site logo:', error)
-    ElMessage.error('Logo 获取失败')
-  } finally {
-    wallSiteLogoRefreshing.value = false
+      if (!previousUrl || new URL(previousUrl).origin !== new URL(site.url).origin) removeCommonSiteIcon(site.id)
+    } catch { removeCommonSiteIcon(site.id) }
+    void loadCommonSiteIcon(site).catch(error => { console.warn('Failed to load website logo:', error) })
   }
 }
 
@@ -1046,11 +942,10 @@ function wallSiteMarqueeStyle(shelfIndex: number) {
   }
 }
 
-function handleWallSelectionPointerDown(event: PointerEvent, shelfIndex: number) {
+function handleWallSelectionPointerDown(event: PointerEvent, shelfIndex: number, row: HTMLElement) {
   if (event.button !== 0 || !selectedBookshelfIsOwned.value || !commonSites.value.length) return
   const target = event.target as Element | null
   if (target?.closest('.book-group, .bookshelf-wall-site, .wall-site-selection-toolbar')) return
-  const row = event.currentTarget as HTMLElement
   const layer = row.querySelector<HTMLElement>('.bookshelf-wall-sites')
   if (!layer) return
   materializeWallSitePositions()
@@ -1387,33 +1282,28 @@ function openLinuxDoBookMetadataEditor() {
   linuxDoBookContextMenu.value = null
   if (!book) return
   linuxDoBookMetadataId.value = book.id
-  linuxDoBookMetadataTitle.value = book.title
-  linuxDoBookMetadataAuthor.value = book.author
-  linuxDoBookMetadataStartDate.value = book.start_date
-  linuxDoBookMetadataCoverColor.value = book.cover_color
+  dialogErrors.value['ebook-metadata'] = ''
   linuxDoBookMetadataVisible.value = true
 }
 
-async function saveLinuxDoBookMetadata() {
-  const title = linuxDoBookMetadataTitle.value.trim()
-  if (!title) {
-    ElMessage.warning('书名不能为空')
-    return
-  }
+async function saveLinuxDoBookMetadata(values: BookMetadataValues) {
+  const title = values.title.trim()
+  if (!title || linuxDoBookMetadataSaving.value || !linuxDoBooks.value.some(book => book.id === linuxDoBookMetadataId.value)) return
+  dialogErrors.value['ebook-metadata'] = ''
   linuxDoBookMetadataSaving.value = true
   try {
     const updated = await updateLinuxDoBookMetadata(linuxDoBookMetadataId.value, {
       title,
-      author: linuxDoBookMetadataAuthor.value.trim(),
-      start_date: linuxDoBookMetadataStartDate.value.trim(),
-      cover_color: linuxDoBookMetadataCoverColor.value || '#294f6d',
+      author: values.author.trim(),
+      start_date: values.startDate.trim(),
+      cover_color: values.color || '#294f6d',
     })
     linuxDoBooks.value = linuxDoBooks.value.map((book) => book.id === updated.id ? updated : book)
     linuxDoBookMetadataVisible.value = false
     ElMessage.success('动态书本元数据已保存')
   } catch (error) {
     console.warn('Failed to update dynamic book metadata:', error)
-    ElMessage.error('保存动态书本元数据失败')
+    dialogErrors.value['ebook-metadata'] = '保存动态书本元数据失败'
   } finally {
     linuxDoBookMetadataSaving.value = false
   }
@@ -1699,24 +1589,27 @@ function handleLinuxDoBookPointerCancel() {
 
 function openSkillBookMetadataEditor() {
   skillBookContextMenu.value = null
-  skillBookPageFormat.value = skillBookCatalog.value?.page_format ?? 'A4'
-  skillBookStartDate.value = skillBookCatalog.value?.start_date ?? ''
+  if (!skillBookCatalog.value?.is_owned) return
+  dialogErrors.value['skill-metadata'] = ''
   skillBookMetadataVisible.value = true
 }
 
-async function saveSkillBookMetadata() {
+async function saveSkillBookMetadata(format: string, date: string) {
+  if (!skillBookCatalog.value?.is_owned || skillBookMetadataSaving.value) return
+  dialogErrors.value['skill-metadata'] = ''
   skillBookMetadataSaving.value = true
   try {
     skillBookCatalog.value = await updateLocalSkillBookMetadata({
-      page_format: skillBookPageFormat.value,
-      start_date: skillBookStartDate.value.trim(),
+      page_format: format,
+      start_date: date.trim(),
     })
     skillBookMetadataVisible.value = false
-    skillBookReadingState.value = await fetchLocalSkillBookReadingState()
+    void fetchLocalSkillBookReadingState().then(state => { skillBookReadingState.value = state })
+      .catch(error => { console.warn('Failed to refresh Skill book reading state:', error) })
     ElMessage.success('动态书本元数据已保存')
   } catch (error) {
     console.warn('Failed to update Skill book metadata:', error)
-    ElMessage.error('保存动态书本元数据失败')
+    dialogErrors.value['skill-metadata'] = '保存动态书本元数据失败'
   } finally {
     skillBookMetadataSaving.value = false
   }
@@ -2650,19 +2543,19 @@ async function rotateContextLinuxDoBook() {
 function openCopyBookDialog() {
   copyBookPdfId.value = bookContextMenu.value?.pdfId ?? null
   closeBookContextMenu()
-  copyTargetBookshelfId.value = ownedBookshelves.value[0]?.id ?? ''
-  copyIncludeNotes.value = true
-  copyBookVisible.value = copyBookPdfId.value != null && Boolean(copyTargetBookshelfId.value)
+  dialogErrors.value.copy = ''
+  copyBookVisible.value = copyBookPdfId.value != null && ownedBookshelves.value.length > 0
 }
 
-async function saveCopyBook() {
-  if (copyBookPdfId.value == null || !copyTargetBookshelfId.value) return
+async function saveCopyBook(targetBookshelfId: string, includeNotes: boolean) {
+  if (copyBookPdfId.value == null || copyBookSaving.value || !ownedBookshelves.value.some(shelf => shelf.id === targetBookshelfId)) return
+  dialogErrors.value.copy = ''
   copyBookSaving.value = true
   try {
     await copyPdfToOwnLibrary(copyBookPdfId.value, {
-      target_bookshelf_id: copyTargetBookshelfId.value,
+      target_bookshelf_id: targetBookshelfId,
       shelf_index: 0,
-      include_notes: copyIncludeNotes.value,
+      include_notes: includeNotes,
       include_reading_progress: false,
     })
     copyBookVisible.value = false
@@ -2670,7 +2563,7 @@ async function saveCopyBook() {
     ElMessage.success('已复制到自己的书柜，笔记与原书互不影响')
   } catch (error) {
     console.warn('Failed to copy shared PDF:', error)
-    ElMessage.error('复制图书失败')
+    dialogErrors.value.copy = '复制图书失败'
   } finally {
     copyBookSaving.value = false
   }
@@ -2708,12 +2601,14 @@ function deleteContextBook() {
   if (!document || !canDeleteBook(document)) return
   deleteBookDialogDocument.value = document
   deleteBookDialogBookshelfName.value = selectedBookshelf.value?.name || '当前书柜'
+  dialogErrors.value.delete = ''
   deleteBookDialogVisible.value = true
 }
 
 async function deleteBookReference() {
   const document = deleteBookDialogDocument.value
   if (!document || deleteBookDialogSaving.value) return
+  dialogErrors.value.delete = ''
   deleteBookDialogSaving.value = true
   try {
     await removePdfDocumentFromMyLibrary(document.id)
@@ -2723,7 +2618,7 @@ async function deleteBookReference() {
     ElMessage.success('图书引用已删除')
   } catch (error) {
     console.warn('Failed to remove PDF reference:', error)
-    ElMessage.error('删除图书引用失败')
+    dialogErrors.value.delete = '删除图书引用失败'
   } finally {
     deleteBookDialogSaving.value = false
   }
@@ -2732,6 +2627,7 @@ async function deleteBookReference() {
 async function deleteBookOriginalFile() {
   const document = deleteBookDialogDocument.value
   if (!document || !canDeleteBookOriginalFile.value || deleteBookDialogSaving.value) return
+  dialogErrors.value.delete = ''
   deleteBookDialogSaving.value = true
   try {
     await deletePdfDocument(document.id)
@@ -2741,7 +2637,7 @@ async function deleteBookOriginalFile() {
     ElMessage.success('图书原文件已删除')
   } catch (error) {
     console.warn('Failed to delete PDF source resource:', error)
-    ElMessage.error('删除图书原文件失败')
+    dialogErrors.value.delete = '删除图书原文件失败'
   } finally {
     deleteBookDialogSaving.value = false
   }
@@ -2755,42 +2651,30 @@ function openMetadataEditorFromContext() {
     return
   }
   metadataEditorPdfId.value = document.id
-  metadataEditorTitle.value = document.display_title
-  metadataEditorAuthor.value = document.display_author
-  metadataEditorStartDate.value = document.start_date
-  metadataEditorSubtitle.value = document.display_subtitle
-  metadataEditorTranslator.value = document.display_translator
-  metadataEditorEdition.value = document.display_edition
-  metadataEditorVolume.value = document.display_volume
-  metadataEditorSourceName.value = document.title
-  metadataEditorImportedFilename.value = document.imported_filename
-  metadataEditorDescription.value = document.description
-  metadataEditorTags.value = document.tags.join('，')
-  metadataEditorCoverColor.value = document.appearance.cover_color_override ?? ''
+  dialogErrors.value['pdf-metadata'] = ''
   metadataEditorVisible.value = true
 }
 
-async function saveMetadataEditor() {
+async function saveMetadataEditor(values: PdfMetadataValues) {
   const pdfId = metadataEditorPdfId.value
-  const displayTitle = metadataEditorTitle.value.trim()
-  if (pdfId == null || !displayTitle) {
-    ElMessage.warning('书名不能为空')
-    return
-  }
+  const document = documents.value.find(book => book.id === pdfId)
+  const displayTitle = values.title.trim()
+  if (pdfId == null || !document || !canEditBookMetadata(document) || !displayTitle || metadataEditorSaving.value) return
+  dialogErrors.value['pdf-metadata'] = ''
   metadataEditorSaving.value = true
   try {
     const updatedDocument = await updatePdfDocumentMetadata(pdfId, {
       display_title: displayTitle,
-      display_author: metadataEditorAuthor.value.trim(),
-      start_date: metadataEditorStartDate.value.trim(),
-      display_subtitle: metadataEditorSubtitle.value.trim(),
-      display_translator: metadataEditorTranslator.value.trim(),
-      display_edition: metadataEditorEdition.value.trim(),
-      display_volume: metadataEditorVolume.value.trim(),
-      source_display_name: metadataEditorSourceName.value.trim() || null,
-      description: metadataEditorDescription.value.trim(),
-      tags: metadataEditorTags.value.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean),
-      cover_color_override: metadataEditorCoverColor.value.trim() || null,
+      display_author: values.author.trim(),
+      start_date: values.startDate.trim(),
+      display_subtitle: values.subtitle.trim(),
+      display_translator: values.translator.trim(),
+      display_edition: values.edition.trim(),
+      display_volume: values.volume.trim(),
+      source_display_name: values.filename.trim() || null,
+      description: values.description.trim(),
+      tags: values.tags.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean),
+      cover_color_override: values.color.trim() || null,
     })
     documents.value = documents.value.map((document) => (
       document.id === updatedDocument.id ? updatedDocument : document
@@ -2799,7 +2683,7 @@ async function saveMetadataEditor() {
     ElMessage.success('图书元数据已保存')
   } catch (error) {
     console.warn('Failed to update PDF metadata:', error)
-    ElMessage.error('保存图书元数据失败')
+    dialogErrors.value['pdf-metadata'] = '保存图书元数据失败'
   } finally {
     metadataEditorSaving.value = false
   }
@@ -2830,7 +2714,7 @@ async function createFolderAtShelf(shelfIndex: number) {
   }
 }
 
-function handleShelfContextMenu(event: MouseEvent, shelfIndex: number) {
+function handleShelfContextMenu(event: MouseEvent, shelfIndex: number, row: HTMLElement) {
   event.preventDefault()
   const clickedOnBookObject = event.composedPath().some((target) => (
     target instanceof Element
@@ -2839,7 +2723,6 @@ function handleShelfContextMenu(event: MouseEvent, shelfIndex: number) {
   if (clickedOnBookObject || !selectedBookshelfIsOwned.value) return
   event.stopPropagation()
   closeContextMenus()
-  const row = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const wall = row?.querySelector<HTMLElement>('.bookshelf-wall-sites')
   const bounds = wall?.getBoundingClientRect() ?? row?.getBoundingClientRect()
   const width = bounds?.width ?? 1
@@ -2866,6 +2749,7 @@ function createFolderFromShelfMenu() {
 
 function openFolder(folder: LibraryFolder) {
   openedFolder.value = folder
+  dialogErrors.value.folder = ''
   folderContentsVisible.value = true
 }
 
@@ -2875,27 +2759,25 @@ function openFolderEditor(folder: LibraryFolder) {
     return
   }
   editingFolder.value = folder
-  folderEditorName.value = folder.name
-  folderEditorColor.value = folder.color_override ?? ''
-  folderEditorMinThickness.value = folder.min_thickness_mm ?? undefined
-  folderEditorFixedThickness.value = folder.fixed_thickness_mm ?? undefined
+  dialogErrors.value['folder-settings'] = ''
   folderEditorVisible.value = true
 }
 
-async function saveFolderEditor() {
-  if (!editingFolder.value || !folderEditorName.value.trim()) return
+async function saveFolderEditor(settings: FolderSettings) {
+  if (!selectedBookshelfIsOwned.value || !editingFolder.value || !settings.name.trim() || folderEditorSaving.value) return
+  dialogErrors.value['folder-settings'] = ''
   folderEditorSaving.value = true
   try {
     await updateLibraryFolder(editingFolder.value.id, {
-      name: folderEditorName.value.trim(),
-      color_override: folderEditorColor.value.trim() || null,
-      min_thickness_mm: folderEditorMinThickness.value ?? null,
-      fixed_thickness_mm: folderEditorFixedThickness.value ?? null,
+      name: settings.name.trim(),
+      color_override: settings.color.trim() || null,
+      min_thickness_mm: settings.minThickness ?? null,
+      fixed_thickness_mm: settings.fixedThickness ?? null,
     })
     folderEditorVisible.value = false
     await reloadFolders()
   } catch (error) {
-    ElMessage.error('保存资料夹失败')
+    dialogErrors.value['folder-settings'] = '保存资料夹失败'
   } finally {
     folderEditorSaving.value = false
   }
@@ -2903,14 +2785,17 @@ async function saveFolderEditor() {
 
 async function removeOpenedFolder() {
   const folder = openedFolder.value
-  if (!folder || folder.member_count > 0) return
+  if (!selectedBookshelfIsOwned.value || !folder || folder.member_count > 0 || folderRemovalPending.value) return
+  dialogErrors.value.folder = ''
+  folderRemovalPending.value = true
   try {
-    await ElMessageBox.confirm('只允许删除空资料夹。确定删除？', '删除资料夹', { type: 'warning' })
     await deleteLibraryFolder(folder.id)
     folderContentsVisible.value = false
     await reloadFolders()
-  } catch (error) {
-    if (error !== 'cancel' && error !== 'close') ElMessage.error('删除资料夹失败')
+  } catch {
+    dialogErrors.value.folder = '删除资料夹失败'
+  } finally {
+    folderRemovalPending.value = false
   }
 }
 
@@ -3323,24 +3208,21 @@ async function handleCreateBookshelf() {
 
 function openBookshelfSettings(bookshelf: PdfLibraryBookshelf) {
   bookshelfSettingsId.value = bookshelf.id
-  bookshelfSettingsName.value = bookshelf.name
-  bookshelfSettingsPageTarget.value = bookshelf.logical_page_target_characters || 1600
-  bookshelfSettingsReadingMode.value = bookshelf.article_reading_mode || 'scroll'
+  dialogErrors.value['shelf-settings'] = ''
   bookshelfSettingsVisible.value = true
 }
 
-async function saveBookshelfSettings() {
-  const name = bookshelfSettingsName.value.trim()
-  if (!name) {
-    ElMessage.warning('请输入书柜名称')
-    return
-  }
+async function saveBookshelfSettings(settings: ShelfSettings) {
+  const name = settings.name.trim()
+  const bookcase = bookshelves.value.find(shelf => shelf.id === bookshelfSettingsId.value)
+  if (!name || !bookcase?.is_owned || bookshelfSettingsSaving.value) return
+  dialogErrors.value['shelf-settings'] = ''
   bookshelfSettingsSaving.value = true
   try {
     const updated = await updatePdfBookshelf(bookshelfSettingsId.value, {
       name,
-      logical_page_target_characters: bookshelfSettingsPageTarget.value,
-      article_reading_mode: bookshelfSettingsReadingMode.value,
+      logical_page_target_characters: settings.pageTarget,
+      article_reading_mode: settings.readingMode,
     })
     const index = bookshelves.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) {
@@ -3351,7 +3233,7 @@ async function saveBookshelfSettings() {
     ElMessage.success('书柜设置已保存')
   } catch (error) {
     console.warn('Failed to update PDF bookshelf:', error)
-    ElMessage.error('保存失败，请检查书柜名称是否重复')
+    dialogErrors.value['shelf-settings'] = '保存失败，请检查书柜名称是否重复'
   } finally {
     bookshelfSettingsSaving.value = false
   }
@@ -3363,28 +3245,26 @@ function openContextBookReadingSettings() {
   closeBookContextMenu()
   if (!book || !selectedBookshelfIsOwned.value) return
   bookReadingSettingsBookId.value = book.id
-  bookReadingSettingsTitle.value = book.title
-  bookReadingSettingsMode.value = book.bookshelf_placement.article_reading_mode ?? 'inherit'
+  dialogErrors.value['reading-settings'] = ''
   bookReadingSettingsVisible.value = true
 }
 
-async function saveBookReadingSettings() {
+async function saveBookReadingSettings(mode: ArticleReadingModeOverride) {
   const book = linuxDoBooks.value.find(item => item.id === bookReadingSettingsBookId.value)
-  if (!book || !selectedBookshelfIsOwned.value) return
+  if (!book || !selectedBookshelfIsOwned.value || bookReadingSettingsSaving.value) return
+  dialogErrors.value['reading-settings'] = ''
   bookReadingSettingsSaving.value = true
   try {
     book.bookshelf_placement = await updateLinuxDoBookPlacement(book.id, {
       ...book.bookshelf_placement,
-      article_reading_mode: bookReadingSettingsMode.value === 'inherit'
-        ? null
-        : bookReadingSettingsMode.value,
+      article_reading_mode: mode === 'inherit' ? null : mode,
     })
     linuxDoBooks.value = [...linuxDoBooks.value]
     bookReadingSettingsVisible.value = false
     ElMessage.success('图书阅读方式已保存')
   } catch (error) {
     console.warn('Failed to update book reading mode:', error)
-    ElMessage.error('保存图书阅读方式失败')
+    dialogErrors.value['reading-settings'] = '保存图书阅读方式失败'
   } finally {
     bookReadingSettingsSaving.value = false
   }
@@ -3399,81 +3279,12 @@ function settingsContextBookshelf() {
   }
 }
 
-async function shareContextBookshelf() {
+function shareContextBookshelf() {
   const bookshelf = contextBookshelf.value
   closeBookshelfContextMenu()
-  if (!bookshelf?.is_owned) {
-    return
-  }
+  if (!bookshelf?.is_owned) return
   bookshelfShareBookshelf.value = bookshelf
   bookshelfShareVisible.value = true
-  bookshelfShareUsername.value = ''
-  bookshelfShareSelectedUser.value = null
-  bookshelfShareLoading.value = true
-  try {
-    const access = await fetchPdfBookshelfAccess(bookshelf.id)
-    bookshelfShareGrants.value = access.grants.filter((grant) => grant.subject_type === 'user')
-  } catch (error) {
-    console.warn('Failed to load bookshelf access:', error)
-    ElMessage.error('读取书柜分享设置失败')
-    bookshelfShareVisible.value = false
-  } finally {
-    bookshelfShareLoading.value = false
-  }
-}
-
-function addBookshelfShareUser() {
-  const username = bookshelfShareUsername.value.trim()
-  const selectedUser = bookshelfShareSelectedUser.value
-  if (!username || !selectedUser || selectedUser.username !== username) {
-    ElMessage.warning('请从下拉清单中选择账号')
-    return
-  }
-  if (bookshelfShareGrants.value.some((grant) => grant.username.toLowerCase() === username.toLowerCase())) {
-    ElMessage.warning('该账号已在分享清单中')
-    return
-  }
-  bookshelfShareGrants.value.push({
-    subject_type: 'user',
-    subject_key: `draft:${username}`,
-    subject_user_id: selectedUser.id,
-    username,
-    nickname: selectedUser.nickname,
-    role: 'viewer',
-  })
-  bookshelfShareUsername.value = ''
-  bookshelfShareSelectedUser.value = null
-}
-
-function removeBookshelfShareUser(subjectKey: string) {
-  bookshelfShareGrants.value = bookshelfShareGrants.value.filter(
-    (grant) => grant.subject_key !== subjectKey,
-  )
-}
-
-async function saveBookshelfShare() {
-  const bookshelf = bookshelfShareBookshelf.value
-  if (!bookshelf) {
-    return
-  }
-  bookshelfShareLoading.value = true
-  try {
-    const grants: PdfAccessGrantUpdate[] = bookshelfShareGrants.value.map((grant) => ({
-      subject_type: 'user',
-      subject_user_id: grant.subject_user_id ?? null,
-      username: grant.username,
-      role: 'viewer',
-    }))
-    const access = await updatePdfBookshelfAccess(bookshelf.id, grants)
-    bookshelfShareGrants.value = access.grants.filter((grant) => grant.subject_type === 'user')
-    bookshelfShareVisible.value = false
-    ElMessage.success('书柜分享已更新')
-  } catch (error) {
-    console.warn('Failed to update bookshelf access:', error)
-    ElMessage.error('更新分享失败，请确认账号名称')
-  } finally {
-    bookshelfShareLoading.value = false
-  }
 }
 
 async function leaveContextBookshelf() {
@@ -3775,969 +3586,309 @@ onBeforeUnmount(() => {
   finishWallSelection()
   releaseBookCoverImages()
   releaseCommonSiteIconUrls()
-  releaseWallSiteEditorLogoPreview()
 })
+
+function setBookshelfScroller(element: HTMLElement | null) {
+  bookshelfScrollRef.value = element
+}
+
+function galleryTitle(segments: ReturnType<typeof verticalTitleSegments>) {
+  return segments.map(segment => ({ ...segment, compact: isCompactVerticalToken(segment) }))
+}
+
+function galleryItems(group: BookshelfBookGroup): GalleryItemModel[] {
+  const { folder, linuxDoBook: ebook } = group
+  if (group.kind === 'folder' && folder) return [{
+    kind: 'folder', key: group.key, id: String(folder.id), name: folder.name, count: folder.member_count,
+    className: 'library-folder', style: folderStyle(folder), tooltip: `${folder.name}\n${folder.member_count} 个文件`,
+    onClick: () => openFolder(folder), onContext: () => openFolderEditor(folder),
+  }]
+  if (group.kind === 'skill-book') {
+    const book = skillBookCatalog.value
+    return [{
+      kind: 'book', key: group.key, style: skillBookSpineStyle.value, tooltip: skillBookTooltip(),
+      className: ['book-item skill-book-item', dynamicBookOrientationClass(book?.bookshelf_placement.orientation),
+        draggingSkillBook.value && 'dragging'].filter(Boolean).join(' '),
+      title: [{ text: '本地' }, { text: 'Skill', compact: true }, { text: '手册' }],
+      author: bookAuthorWithYear(book?.author, book?.start_date), year: bookStartYear(book?.start_date),
+      bookmarked: Boolean(skillBookReadingState.value?.updated_at),
+      onPointerDown: handleSkillBookPointerDown, onClick: openSkillBookReader, onContext: openSkillBookContextMenu,
+    }]
+  }
+  if (group.kind === 'linux-do-book' && ebook) return [{
+    kind: 'book', key: group.key, style: linuxDoBookSpineStyle(ebook), tooltip: linuxDoBookTooltip(ebook),
+    className: ['book-item skill-book-item linux-do-book-item', dynamicBookOrientationClass(ebook.bookshelf_placement.orientation),
+      draggingLinuxDoBookId.value === ebook.id && 'dragging'].filter(Boolean).join(' '),
+    title: galleryTitle(verticalTitleSegments(ebook.title.replace(/\s+/g, ''))),
+    author: bookAuthorWithYear(ebook.author, ebook.start_date), year: bookStartYear(ebook.start_date),
+    bookmarked: Boolean(ebook.reading_state?.updated_at),
+    onPointerDown: event => handleLinuxDoBookPointerDown(event, ebook.id),
+    onClick: event => handleLinuxDoBookClick(event, ebook.id), onContext: event => openLinuxDoBookContextMenu(event, ebook.id),
+  }]
+  if (group.kind === 'folder' || group.kind === 'linux-do-book') return []
+  return group.documents.map(document => ({
+    kind: 'book', key: `book-${document.id}`, pdfId: document.id,
+    style: bookSpineStyle(document), tone: spineTone(document), tooltip: bookTooltip(document),
+    className: ['book-item', bookOrientationClass(document),
+      externalFileDragActive.value && externalPdfDropTarget.value?.beforePdfId === document.id && 'insert-before',
+      draggingPdfId.value === document.id && 'dragging', bookCoverImageUrls.value.has(document.id) && 'has-cover-image']
+      .filter(Boolean).join(' '),
+    title: galleryTitle(bookSpineDisplayTitleSegments(document)), qualifier: bookSpineQualifier(document),
+    author: bookAuthorWithYear(document.display_author, document.start_date), year: bookStartYear(document.start_date),
+    bookmarked: hasReadingBookmark(document), onPointerDown: event => handleBookPointerDown(event, document.id),
+    onClick: event => handleBookClick(event, document), onContext: event => openBookContextMenu(event, document.id),
+  }))
+}
+
+const galleryModel = computed<BookshelfGalleryModel>(() => ({
+  style: bookshelfGridStyle.value,
+  onScroll: handleBookshelfScroll,
+  onRowPointerDown: handleWallSelectionPointerDown,
+  onRowContext: handleShelfContextMenu,
+  rows: bookshelfDisplayRows.value.map((row, index) => {
+    const sites = selectedBookshelfIsOwned.value ? wallSitesForShelf(index) : []
+    const align = selectedWallSitesForShelf(index).length >= 2
+    return {
+      index,
+      groups: row.map(group => ({
+        key: group.key, position: bookshelfGroupPosition(group), stacked: group.kind === 'horizontal-stack',
+        insertBefore: bookshelfGroupContainsPlacementKey(group, dragOverPlacementKey.value), items: galleryItems(group),
+      })),
+      dragTarget: (dragOverShelfIndex.value === index && dragOverPdfId.value == null)
+        || Boolean(externalFileDragActive.value && externalPdfDropTarget.value?.shelfIndex === index),
+      dropEnd: dragOverShelfIndex.value === index && dragOverPlacementKey.value == null
+        && (draggingPdfId.value != null || draggingLinuxDoBookId.value != null || draggingSkillBook.value),
+      wall: sites.length ? {
+        marquee: wallSiteMarqueeStyle(index) || undefined,
+        toolbar: align ? { style: wallSiteSelectionToolbarStyle(index) || undefined, align: () => standardizeSelectedWallSites(index) } : undefined,
+        sites: sites.map(site => ({
+          id: site.id, title: site.title, url: site.url, tooltip: site.description?.trim() || undefined,
+          icon: commonSiteIconUrl(site) || undefined, fallback: commonSiteFallbackLabel(site), style: wallSiteStyle(site),
+          dragging: draggingWallSiteId.value === site.id, selected: selectedWallSiteIds.value.includes(site.id),
+          onClick: event => handleWallSiteClick(event, site.id), onPointerDown: event => handleWallSitePointerDown(event, site.id),
+          onContext: event => openWallSiteEditor(event, site), onIconError: () => handleCommonSiteIconError(site),
+        })),
+      } : undefined,
+    }
+  }),
+}))
+
+function catalogTab(bookshelf: PdfLibraryBookshelf, shared = false) {
+  return {
+    id: bookshelf.id,
+    title: shared ? `${bookshelf.owner_username}/${bookshelf.name}` : bookshelf.name,
+    tooltip: shared
+      ? `${bookshelf.owner_username} 分享的“${bookshelf.name}”（${bookshelf.book_count} 本）`
+      : `${bookshelf.name}（${bookshelf.book_count} 本）`,
+    active: bookshelf.id === selectedBookshelfId.value,
+    onSelect: () => selectBookshelf(bookshelf.id),
+    onContext: (event: MouseEvent) => openBookshelfContextMenu(event, bookshelf.id),
+  }
+}
+
+const catalogBody = computed<BookshelfCatalogModel['body']>(() => {
+  if (viewMode.value === 'structured') return {
+    kind: 'structured', loading: loading.value,
+    links: filteredDocuments.value.map(document => {
+      const target = structuredReadingLocation(document)
+      return {
+        key: String(document.id), title: document.display_title || document.title, author: document.display_author,
+        href: router.resolve(target).href, onOpen: () => { void router.push(target) },
+      }
+    }),
+  }
+  if (viewMode.value === 'bookshelf' && selectedBookshelfId.value) {
+    return { kind: 'gallery', gallery: galleryModel.value, setScroller: setBookshelfScroller }
+  }
+  if (!hasVisibleLibraryItems.value) return {
+    kind: 'empty', description: documents.value.length || skillBookCatalog.value ? '没有匹配的图书' : '暂无藏书',
+  }
+  const rows: Extract<BookshelfCatalogModel['body'], { kind: 'list' }>['rows'] = filteredLinuxDoBooks.value.map(book => ({
+    key: `ebook-${book.id}`, title: book.title,
+    role: selectedBookshelfIsOwned.value ? '可管理' : '只读', location: '-', size: '-', updated: formatDateTime(book.updated_at),
+    onOpen: () => openLinuxDoBookReader(book.id),
+    onContext: event => openLinuxDoBookContextMenu(event, book.id),
+  }))
+  const skill = skillBookCatalog.value
+  const state = skillBookReadingState.value
+  if (showLocalSkillBook.value && skill) rows.push({
+    key: 'local-skill-book', title: skill.title, role: accessRoleLabel(skill.access_role),
+    location: state?.updated_at ? `第 ${state.current_page} 页` : '-', size: '-', updated: formatDateTime(skill.updated_at),
+    onOpen: openSkillBookReader, onContext: openSkillBookContextMenu,
+  })
+  for (const book of filteredDocuments.value) rows.push({
+    key: `pdf-${book.id}`, title: book.display_title, tooltip: book.source_absolute_path || book.title, href: resolvePdfHref(book.id),
+    role: accessRoleLabel(book.access?.role), location: formatCurrentPage(book), size: formatFileSize(book.size_bytes),
+    updated: formatDateTime(book.updated_at), onOpen: event => handleBookClick(event, book),
+    onContext: event => openBookContextMenu(event, book.id),
+  })
+  return { kind: 'list', rows }
+})
+
+const catalogMenus = computed<ShelfMenu[]>(() => {
+  const menus: ShelfMenu[] = []
+  const add = (key: string, point: { x: number; y: number }, actions: ShelfMenu['actions']) => {
+    menus.push({ key, x: point.x, y: point.y, actions })
+  }
+  const bookshelfMenu = bookshelfContextMenu.value
+  const bookshelf = contextBookshelf.value
+  if (bookshelfMenu) {
+    const actions: ShelfMenu['actions'] = bookshelf?.is_owned
+      ? [{ label: '书柜设置', run: settingsContextBookshelf }, { label: '分享', run: shareContextBookshelf }]
+      : [{ label: '退出共享', run: leaveContextBookshelf }]
+    if (bookshelf?.is_owned && bookshelf.book_count === 0 && bookshelf.folder_count === 0) {
+      actions.push({ label: '删除书柜', run: deleteContextBookshelf, danger: true, separated: true })
+    }
+    add('bookshelf', bookshelfMenu, actions)
+  }
+  const shelfMenu = shelfContextMenu.value
+  if (shelfMenu) add('shelf', shelfMenu, [
+    { label: '新建文件夹', run: createFolderFromShelfMenu }, { label: '新建网站链接', run: openNewWallSiteEditor },
+  ])
+  const skill = skillBookCatalog.value
+  const skillMenu = skillBookContextMenu.value
+  if (skillMenu && skill) {
+    const bookshelfId = selectedBookshelfId.value
+    const actions: ShelfMenu['actions'] = [{
+      label: '下载供离线阅读', run: () => openOfflineDownload({ kind: 'skill', id: skill.asset_id, bookshelfId }),
+    }]
+    if (skill.is_owned) actions.push(
+      { label: '编辑元数据', run: openSkillBookMetadataEditor }, { label: '旋转', run: rotateContextSkillBook },
+      { label: '删除图书', run: deleteContextSkillBook, danger: true, separated: true },
+    )
+    add('skill', skillMenu, actions)
+  }
+  const ebookMenu = linuxDoBookContextMenu.value
+  const owned = selectedBookshelfIsOwned.value
+  if (ebookMenu) {
+    const actions: ShelfMenu['actions'] = [
+      { label: '下载供离线阅读', run: () => openOfflineDownload({ kind: 'ebook', id: ebookMenu.bookId }) },
+      { label: '编辑元数据', run: openLinuxDoBookMetadataEditor },
+    ]
+    if (owned) actions.push(
+      { label: '阅读方式', run: openContextBookReadingSettings }, { label: '旋转', run: rotateContextLinuxDoBook },
+    )
+    actions.push({ label: '删除图书', run: deleteContextLinuxDoBook, danger: true, separated: true })
+    add('ebook', ebookMenu, actions)
+  }
+  const pdfMenu = bookContextMenu.value
+  if (pdfMenu) {
+    const pdf = documents.value.find(book => book.id === pdfMenu.pdfId)
+    const actions: ShelfMenu['actions'] = [{
+      label: '下载供离线阅读', run: () => openOfflineDownload({ kind: 'pdf', id: String(pdfMenu.pdfId) }),
+    }]
+    if (!owned) actions.push({ label: '复制到我的书柜', run: openCopyBookDialog })
+    if (pdf && canEditBookMetadata(pdf)) actions.push({ label: '编辑元数据', run: openMetadataEditorFromContext })
+    if (owned) actions.push({ label: '旋转', run: rotateContextBook })
+    if (pdf && canDeleteBook(pdf)) actions.push({ label: '删除图书', run: deleteContextBook, danger: true, separated: true })
+    add('pdf', pdfMenu, actions)
+  }
+  return menus
+})
+
+const catalogDialogs = computed<BookshelfDialogModel[]>(() => {
+  if (!readerWorkspace.shelfActive) return []
+  const dialogs: BookshelfDialogModel[] = []
+  const target = offlineDownloadTarget.value
+  if (offlineDownloadVisible.value && target) dialogs.push({
+    kind: 'offline', target, onClose: () => { offlineDownloadVisible.value = false },
+  })
+  const pdf = deleteBookDialogDocument.value
+  if (deleteBookDialogVisible.value && pdf) dialogs.push({
+    kind: 'delete', title: pdf.display_title, shelf: deleteBookDialogBookshelfName.value,
+    busy: deleteBookDialogSaving.value, error: dialogErrors.value.delete, canDeleteOriginal: canDeleteBookOriginalFile.value,
+    removeReference: deleteBookReference, removeOriginal: deleteBookOriginalFile,
+    onClose: () => { deleteBookDialogVisible.value = false },
+  })
+  if (copyBookVisible.value) dialogs.push({
+    kind: 'copy', shelves: ownedBookshelves.value, busy: copyBookSaving.value, error: dialogErrors.value.copy,
+    save: saveCopyBook, onClose: () => { copyBookVisible.value = false },
+  })
+  const folder = openedFolder.value
+  const owned = selectedBookshelfIsOwned.value
+  if (folderContentsVisible.value && folder) {
+    const items: Extract<BookshelfDialogModel, { kind: 'folder' }>['items'] = openedFolderDocuments.value.map(book => ({
+      id: `pdf-${book.id}`, title: book.display_title, open: event => handleBookClick(event, book),
+      takeOut: owned ? () => takeBookOutOfFolder(book) : undefined,
+    }))
+    const skill = skillBookCatalog.value
+    if (skill?.bookshelf_placement.folder_id === folder.id) items.unshift({
+      id: 'skill', title: skill.title, open: openSkillBookReader, takeOut: owned ? takeSkillBookOutOfFolder : undefined,
+    })
+    dialogs.push({
+      kind: 'folder', name: folder.name, items, remove: owned && folder.member_count === 0 ? removeOpenedFolder : undefined,
+      busy: folderRemovalPending.value, error: dialogErrors.value.folder,
+      onClose: () => { folderContentsVisible.value = false },
+    })
+  }
+  if (folderEditorVisible.value && editingFolder.value) dialogs.push({
+    kind: 'folder-settings', folder: editingFolder.value, busy: folderEditorSaving.value, error: dialogErrors.value['folder-settings'],
+    save: saveFolderEditor, onClose: () => { folderEditorVisible.value = false },
+  })
+  const shelf = bookshelves.value.find(shelf => shelf.id === bookshelfSettingsId.value)
+  if (bookshelfSettingsVisible.value && shelf?.is_owned) dialogs.push({
+    kind: 'shelf-settings', shelf, busy: bookshelfSettingsSaving.value, error: dialogErrors.value['shelf-settings'],
+    save: saveBookshelfSettings, onClose: () => { bookshelfSettingsVisible.value = false },
+  })
+  const ebook = linuxDoBooks.value.find(book => book.id === bookReadingSettingsBookId.value)
+  if (bookReadingSettingsVisible.value && ebook && owned) dialogs.push({
+    kind: 'reading-settings', title: ebook.title, mode: ebook.bookshelf_placement.article_reading_mode ?? 'inherit',
+    busy: bookReadingSettingsSaving.value, error: dialogErrors.value['reading-settings'],
+    save: saveBookReadingSettings, onClose: () => { bookReadingSettingsVisible.value = false },
+  })
+  const shareShelf = bookshelfShareBookshelf.value
+  if (bookshelfShareVisible.value && shareShelf?.is_owned) dialogs.push({
+    kind: 'shelf-share', shelf: shareShelf, onClose: () => { bookshelfShareVisible.value = false },
+    onSaved: () => { bookshelfShareVisible.value = false; ElMessage.success('书柜分享已更新') },
+  })
+  if (wallSiteEditorVisible.value && owned) {
+    const id = wallSiteEditorId.value
+    dialogs.push({
+      kind: 'site', site: wallSiteInitial.value, editing: id != null, icon: id ? commonSiteIconUrls.value[id] : undefined,
+      save: saveWallSiteEditor, onClose: () => { wallSiteEditorVisible.value = false },
+    })
+  }
+  const editedPdf = documents.value.find(book => book.id === metadataEditorPdfId.value)
+  if (metadataEditorVisible.value && editedPdf && canEditBookMetadata(editedPdf)) dialogs.push({
+    kind: 'pdf-metadata', book: editedPdf, busy: metadataEditorSaving.value, error: dialogErrors.value['pdf-metadata'],
+    save: saveMetadataEditor, onClose: () => { metadataEditorVisible.value = false },
+  })
+  const editedEbook = linuxDoBooks.value.find(book => book.id === linuxDoBookMetadataId.value)
+  if (linuxDoBookMetadataVisible.value && editedEbook) dialogs.push({
+    kind: 'ebook-metadata', book: editedEbook, busy: linuxDoBookMetadataSaving.value, error: dialogErrors.value['ebook-metadata'],
+    save: saveLinuxDoBookMetadata, onClose: () => { linuxDoBookMetadataVisible.value = false },
+  })
+  const skillBook = skillBookCatalog.value
+  if (skillBookMetadataVisible.value && skillBook?.is_owned) dialogs.push({
+    kind: 'skill-metadata', book: skillBook, busy: skillBookMetadataSaving.value, error: dialogErrors.value['skill-metadata'],
+    save: saveSkillBookMetadata, onClose: () => { skillBookMetadataVisible.value = false },
+  })
+  return dialogs
+})
+
+
+const catalogModel = computed<BookshelfCatalogModel>(() => ({
+  mode: viewMode.value, search: searchText.value,
+  owned: ownedBookshelves.value.map(bookshelf => catalogTab(bookshelf)),
+  shared: sharedBookshelves.value.map(bookshelf => catalogTab(bookshelf, true)),
+  menus: catalogMenus.value, dialogs: catalogDialogs.value, body: catalogBody.value,
+  dropLabel: externalFileDragActive.value ? externalDropShelfLabel.value : undefined,
+  onSearch: search => { searchText.value = search },
+  onSetMode: setViewMode, onCreateShelf: handleCreateBookshelf,
+  onFileDragEnter: handleExternalFileDragEnter, onFileDragOver: handleExternalFileDragOver,
+  onFileDragLeave: handleExternalFileDragLeave, onFileDrop: handleExternalFileDrop,
+}))
 </script>
 
 <template>
   <div class="pdf-library-page library-reader-theme-dialog" :class="libraryReaderThemeClass" v-loading="loading || importingDroppedPdfs">
-    <header class="library-header">
-      <a href="/offline-library/" target="_blank" rel="noopener" class="offline-library-link">离线书架</a>
-      <nav class="library-bookshelves" aria-label="书柜">
-        <div
-          v-for="bookshelf in ownedBookshelves"
-          :key="bookshelf.id"
-          class="library-bookshelf-tab"
-          :class="{ active: bookshelf.id === selectedBookshelfId }"
-        >
-          <button
-            type="button"
-            class="library-bookshelf-select"
-            :aria-current="bookshelf.id === selectedBookshelfId ? 'page' : undefined"
-            :title="`${bookshelf.name}（${bookshelf.book_count} 本）`"
-            @click="selectBookshelf(bookshelf.id)"
-            v-context-menu="($event: MouseEvent) => (openBookshelfContextMenu($event, bookshelf.id))"
-          >
-            {{ bookshelf.name }}
-          </button>
-        </div>
-        <button
-          type="button"
-          class="library-bookshelf-add"
-          title="新建书柜"
-          aria-label="新建书柜"
-          @click="handleCreateBookshelf"
-        >
-          <el-icon><Plus /></el-icon>
-        </button>
-        <span v-if="sharedBookshelves.length" class="library-bookshelf-group-label">与我共享</span>
-        <div
-          v-for="bookshelf in sharedBookshelves"
-          :key="bookshelf.id"
-          class="library-bookshelf-tab is-shared"
-          :class="{ active: bookshelf.id === selectedBookshelfId }"
-        >
-          <button
-            type="button"
-            class="library-bookshelf-select"
-            :aria-current="bookshelf.id === selectedBookshelfId ? 'page' : undefined"
-            :title="`${bookshelf.owner_username} 分享的“${bookshelf.name}”（${bookshelf.book_count} 本）`"
-            @click="selectBookshelf(bookshelf.id)"
-            v-context-menu="($event: MouseEvent) => (openBookshelfContextMenu($event, bookshelf.id))"
-          >
-            {{ bookshelf.owner_username }}/{{ bookshelf.name }}
-          </button>
-        </div>
-      </nav>
-
-      <div class="library-actions">
-        <el-input
-          v-model="searchText"
-          class="library-search"
-          :prefix-icon="Search"
-          clearable
-          placeholder="搜索图书"
-        />
-        <div class="view-switch" role="group" aria-label="视图方式">
-          <button type="button" class="view-switch-button structured-view-button"
-            :class="{ active: viewMode === 'structured' }" :aria-pressed="viewMode === 'structured'"
-            @click="setViewMode('structured')">结构化阅读</button>
-          <button
-            type="button"
-            class="view-switch-button"
-            :class="{ active: viewMode === 'bookshelf' }"
-            title="书柜视图"
-            aria-label="书柜视图"
-            :aria-pressed="viewMode === 'bookshelf'"
-            @click="setViewMode('bookshelf')"
-          >
-            <el-icon><Grid /></el-icon>
-          </button>
-          <button
-            type="button"
-            class="view-switch-button"
-            :class="{ active: viewMode === 'list' }"
-            title="清单视图"
-            aria-label="清单视图"
-            :aria-pressed="viewMode === 'list'"
-            @click="setViewMode('list')"
-          >
-            <el-icon><List /></el-icon>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <div
-      v-if="bookshelfContextMenu"
-      class="book-context-menu bookshelf-context-menu"
-      role="menu"
-      :style="{ left: `${bookshelfContextMenu.x}px`, top: `${bookshelfContextMenu.y}px` }"
-      @pointerdown.stop
-      @contextmenu.prevent
-    >
-      <template v-if="contextBookshelf?.is_owned">
-        <button type="button" role="menuitem" @click="settingsContextBookshelf">书柜设置</button>
-        <button type="button" role="menuitem" @click="shareContextBookshelf">分享</button>
-      </template>
-      <button v-if="!contextBookshelf?.is_owned" type="button" role="menuitem" @click="leaveContextBookshelf">退出共享</button>
-      <template v-if="contextBookshelf?.is_owned && contextBookshelf.book_count === 0 && contextBookshelf.folder_count === 0">
-        <div class="book-context-menu-separator" role="separator"></div>
-        <button class="danger" type="button" role="menuitem" @click="deleteContextBookshelf">删除书柜</button>
-      </template>
-    </div>
-
-    <div
-      v-if="shelfContextMenu"
-      class="book-context-menu shelf-context-menu"
-      role="menu"
-      :style="{ left: `${shelfContextMenu.x}px`, top: `${shelfContextMenu.y}px` }"
-      @pointerdown.stop
-      @contextmenu.prevent
-    >
-      <button type="button" role="menuitem" @click="createFolderFromShelfMenu">新建文件夹</button>
-      <button type="button" role="menuitem" @click="openNewWallSiteEditor">新建网站链接</button>
-    </div>
-
-    <section
-      class="pdf-library-content"
-      aria-label="图书馆藏书"
-      @dragenter="handleExternalFileDragEnter"
-      @dragover="handleExternalFileDragOver"
-      @dragleave="handleExternalFileDragLeave"
-      @drop="handleExternalFileDrop"
-    >
-      <div v-if="externalFileDragActive" class="pdf-drop-indicator" role="status">
-        松开导入到{{ externalDropShelfLabel }}
-      </div>
-      <div v-if="viewMode === 'structured'" class="structured-library" aria-label="结构化阅读藏书">
-        <h2>结构化阅读</h2>
-        <p>按章节阅读、搜索正文，随时对照原书。</p>
-        <div class="structured-library-books">
-          <RouterLink v-for="document in filteredDocuments" :key="document.id"
-            :to="structuredReadingLocation(document)" class="structured-library-book">
-            <strong>{{ document.display_title || document.title }}</strong>
-            <span v-if="document.display_author">{{ document.display_author }}</span>
-            <small>进入结构化阅读 →</small>
-          </RouterLink>
-        </div>
-        <p v-if="!loading && !filteredDocuments.length">当前书柜没有匹配的 PDF 图书。</p>
-      </div>
-      <div
-        v-else-if="viewMode === 'bookshelf' && selectedBookshelfId"
-        ref="bookshelfScrollRef"
-        class="bookshelf-scroll"
-        @scroll="handleBookshelfScroll"
-      >
-        <div class="bookshelf-grid" :style="bookshelfGridStyle">
-          <div
-            v-for="(row, shelfIndex) in bookshelfDisplayRows"
-            :key="shelfIndex"
-            class="bookshelf-row"
-            :data-shelf-index="shelfIndex"
-            :class="{
-              'drag-target': (dragOverShelfIndex === shelfIndex && dragOverPdfId == null)
-                || (externalFileDragActive && externalPdfDropTarget?.shelfIndex === shelfIndex),
-            }"
-            @pointerdown="handleWallSelectionPointerDown($event, shelfIndex)"
-            v-context-menu="($event: MouseEvent) => (handleShelfContextMenu($event, shelfIndex))"
-          >
-            <div
-              v-for="group in row"
-              :key="group.key"
-              class="book-group"
-              :class="{
-                'horizontal-book-stack': group.kind === 'horizontal-stack',
-                'insert-before': bookshelfGroupContainsPlacementKey(group, dragOverPlacementKey),
-              }"
-              :data-group-key="group.key"
-              :data-position-index="bookshelfGroupPosition(group)"
-            >
-              <button
-                v-if="group.kind === 'folder' && group.folder"
-                type="button"
-                class="library-folder"
-                :data-folder-id="group.folder.id"
-                :style="folderStyle(group.folder)"
-                :title="`${group.folder.name}\n${group.folder.member_count} 个文件`"
-                @click="openFolder(group.folder)"
-                v-context-menu.prevent.stop="($event: MouseEvent) => (group.folder && openFolderEditor(group.folder))"
-              >
-                <span>{{ group.folder.name }}</span>
-                <small>{{ group.folder.member_count }}</small>
-              </button>
-              <button
-                v-if="group.kind === 'skill-book'"
-                type="button"
-                class="book-item skill-book-item"
-                :class="[
-                  dynamicBookOrientationClass(skillBookCatalog?.bookshelf_placement.orientation),
-                  { dragging: draggingSkillBook },
-                ]"
-                :style="skillBookSpineStyle"
-                :title="skillBookTooltip()"
-                @pointerdown="handleSkillBookPointerDown"
-                @click="openSkillBookReader"
-                v-context-menu.prevent.stop="openSkillBookContextMenu"
-              >
-                <span
-                  v-if="skillBookReadingState?.updated_at"
-                  class="book-progress-bookmark"
-                  aria-hidden="true"
-                ></span>
-                <span class="book-spine">
-                  <span class="book-spine-title">
-                    <span class="book-spine-title-token">本地</span>
-                    <span class="book-spine-title-token is-compact-vertical-token">Skill</span>
-                    <span class="book-spine-title-token">手册</span>
-                  </span>
-                  <span class="book-spine-author">
-                    {{ bookAuthorWithYear(skillBookCatalog?.author, skillBookCatalog?.start_date) }}
-                  </span>
-                  <span
-                    v-if="bookStartYear(skillBookCatalog?.start_date)"
-                    class="book-spine-start-year"
-                  >{{ bookStartYear(skillBookCatalog?.start_date) }}</span>
-                </span>
-              </button>
-              <button
-                v-if="group.kind === 'linux-do-book' && group.linuxDoBook"
-                type="button"
-                class="book-item skill-book-item linux-do-book-item"
-                :class="[
-                  dynamicBookOrientationClass(group.linuxDoBook.bookshelf_placement.orientation),
-                  { dragging: draggingLinuxDoBookId === group.linuxDoBook.id },
-                ]"
-                :style="linuxDoBookSpineStyle(group.linuxDoBook)"
-                :title="linuxDoBookTooltip(group.linuxDoBook)"
-                @pointerdown="handleLinuxDoBookPointerDown($event, group.linuxDoBook.id)"
-                @click="handleLinuxDoBookClick($event, group.linuxDoBook.id)"
-                v-context-menu.prevent.stop="($event: MouseEvent) => (group.linuxDoBook && openLinuxDoBookContextMenu($event, group.linuxDoBook.id))"
-              >
-                <span
-                  v-if="group.linuxDoBook.reading_state?.updated_at"
-                  class="book-progress-bookmark"
-                  aria-hidden="true"
-                ></span>
-                <span class="book-spine">
-                  <span class="book-spine-title">
-                    <span
-                      v-for="(segment, segmentIndex) in verticalTitleSegments(group.linuxDoBook.title.replace(/\s+/g, ''))"
-                      :key="segmentIndex"
-                      class="book-spine-title-token"
-                      :class="{
-                        'is-combined': segment.combined,
-                        'is-vertical-colon': /^[:：]$/.test(segment.text),
-                        'is-compact-vertical-token': isCompactVerticalToken(segment),
-                      }"
-                    >{{ segment.text }}</span>
-                  </span>
-                  <span class="book-spine-author">
-                    {{ bookAuthorWithYear(group.linuxDoBook.author, group.linuxDoBook.start_date) }}
-                  </span>
-                  <span
-                    v-if="bookStartYear(group.linuxDoBook.start_date)"
-                    class="book-spine-start-year"
-                  >{{ bookStartYear(group.linuxDoBook.start_date) }}</span>
-                </span>
-              </button>
-              <button
-                v-for="document in ['skill-book', 'linux-do-book', 'folder'].includes(group.kind) ? [] : group.documents"
-                :key="document.id"
-                class="book-item"
-                :class="[
-                  bookOrientationClass(document),
-                  {
-                    'insert-before': externalFileDragActive && externalPdfDropTarget?.beforePdfId === document.id,
-                    dragging: draggingPdfId === document.id,
-                    'has-cover-image': bookCoverImageUrls.has(document.id),
-                  },
-                ]"
-                type="button"
-                draggable="false"
-                :data-pdf-id="document.id"
-                :style="bookSpineStyle(document)"
-                :title="bookTooltip(document)"
-                @pointerdown="handleBookPointerDown($event, document.id)"
-                v-context-menu.prevent.stop="($event: MouseEvent) => (openBookContextMenu($event, document.id))"
-                @click="handleBookClick($event, document)"
-              >
-                <span
-                  v-if="hasReadingBookmark(document)"
-                  class="book-progress-bookmark"
-                  aria-hidden="true"
-                ></span>
-                <span class="book-spine" :class="spineTone(document)">
-                  <span class="book-spine-title">
-                    <span
-                      v-for="(segment, segmentIndex) in bookSpineDisplayTitleSegments(document)"
-                      :key="segmentIndex"
-                      class="book-spine-title-token"
-                      :class="{
-                        'is-combined': segment.combined,
-                        'is-vertical-colon': /^[:：]$/.test(segment.text),
-                        'is-compact-vertical-token': isCompactVerticalToken(segment),
-                      }"
-                    >{{ segment.text }}</span>
-                  </span>
-                  <span v-if="bookSpineQualifier(document)" class="book-spine-qualifier">
-                    {{ bookSpineQualifier(document) }}
-                  </span>
-                  <span
-                    v-if="bookAuthorWithYear(document.display_author, document.start_date)"
-                    class="book-spine-author"
-                  >
-                    {{ bookAuthorWithYear(document.display_author, document.start_date) }}
-                  </span>
-                  <span
-                    v-if="bookStartYear(document.start_date)"
-                    class="book-spine-start-year"
-                  >{{ bookStartYear(document.start_date) }}</span>
-                </span>
-              </button>
-            </div>
-            <span
-              v-if="dragOverShelfIndex === shelfIndex
-                && dragOverPlacementKey == null
-                && (draggingPdfId != null || draggingLinuxDoBookId != null || draggingSkillBook)"
-              class="book-drop-end-marker"
-              aria-hidden="true"
-            ></span>
-            <nav
-              v-if="selectedBookshelfIsOwned && wallSitesForShelf(shelfIndex).length"
-              class="bookshelf-wall-sites"
-              aria-label="常用网站"
-              :data-wall-shelf-index="shelfIndex"
-              @contextmenu.stop
-            >
-              <span
-                v-if="wallSiteMarqueeStyle(shelfIndex)"
-                class="wall-site-selection-marquee"
-                :style="wallSiteMarqueeStyle(shelfIndex)"
-                aria-hidden="true"
-              ></span>
-              <a
-                v-for="site in wallSitesForShelf(shelfIndex)"
-                :key="site.id"
-                class="bookshelf-wall-site"
-                :class="{
-                  dragging: draggingWallSiteId === site.id,
-                  selected: selectedWallSiteIds.includes(site.id),
-                }"
-                :href="site.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                :title="site.description?.trim() || undefined"
-                :data-wall-site-id="site.id"
-                :style="wallSiteStyle(site)"
-                draggable="false"
-                @dragstart.prevent
-                @pointerdown="handleWallSitePointerDown($event, site.id)"
-                @click="handleWallSiteClick($event, site.id)"
-                v-context-menu="($event: MouseEvent) => (openWallSiteEditor($event, site))"
-              >
-                <span class="bookshelf-wall-site-icon">
-                  <img
-                    v-if="commonSiteIconUrl(site)"
-                    :src="commonSiteIconUrl(site)"
-                    alt=""
-                    draggable="false"
-                    loading="lazy"
-                    @dragstart.prevent
-                    @error="handleCommonSiteIconError(site)"
-                  />
-                  <span v-else>{{ commonSiteFallbackLabel(site) }}</span>
-                </span>
-                <span v-if="site.title.trim()" class="bookshelf-wall-site-title">{{ site.title }}</span>
-              </a>
-              <div
-                v-if="selectedWallSitesForShelf(shelfIndex).length >= 2"
-                class="wall-site-selection-toolbar"
-                :style="wallSiteSelectionToolbarStyle(shelfIndex)"
-                role="toolbar"
-                aria-label="Logo 排版"
-              >
-                <button
-                  type="button"
-                  title="自动对齐并等距排列"
-                  @click.stop="standardizeSelectedWallSites(shelfIndex)"
-                >整理</button>
-              </div>
-            </nav>
-          </div>
-        </div>
-      </div>
-
-      <div v-else-if="hasVisibleLibraryItems" class="pdf-table-scroll">
-        <table class="pdf-table-inner">
-          <thead>
-            <tr>
-              <th scope="col">藏书</th>
-              <th scope="col">权限</th>
-              <th scope="col">阅读位置</th>
-              <th scope="col">大小</th>
-              <th scope="col">更新时间</th>
-              <th scope="col" class="pdf-spacer-cell" aria-hidden="true"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="book in filteredLinuxDoBooks" :key="book.id" class="pdf-row skill-book-table-row" v-context-menu.prevent.stop="($event: MouseEvent) => openLinuxDoBookContextMenu($event, book.id)">
-              <td class="pdf-name-cell">
-                <button class="pdf-title-button skill-book-title-button" type="button" @click="openLinuxDoBookReader(book.id)">
-                  <span class="pdf-title">{{ book.title }}</span>
-                </button>
-              </td>
-              <td class="pdf-role">{{ selectedBookshelfIsOwned ? '可管理' : '只读' }}</td>
-              <td class="pdf-current-page">-</td>
-              <td class="pdf-size">-</td>
-              <td class="pdf-updated">{{ formatDateTime(book.updated_at) }}</td>
-              <td class="pdf-spacer-cell" aria-hidden="true"></td>
-            </tr>
-            <tr v-if="showLocalSkillBook && skillBookCatalog" class="pdf-row skill-book-table-row" v-context-menu.prevent.stop="openSkillBookContextMenu">
-              <td class="pdf-name-cell">
-                <button class="pdf-title-button skill-book-title-button" type="button" @click="openSkillBookReader">
-                  <span class="pdf-title">{{ skillBookCatalog.title }}</span>
-                </button>
-              </td>
-              <td class="pdf-role">{{ accessRoleLabel(skillBookCatalog.access_role) }}</td>
-              <td class="pdf-current-page">
-                {{ skillBookReadingState?.updated_at
-                  ? `第 ${skillBookReadingState.current_page} 页`
-                  : '-' }}
-              </td>
-              <td class="pdf-size">-</td>
-              <td class="pdf-updated">{{ formatDateTime(skillBookCatalog.updated_at) }}</td>
-              <td class="pdf-spacer-cell" aria-hidden="true"></td>
-            </tr>
-            <tr
-              v-for="document in filteredDocuments"
-              :key="document.id"
-              class="pdf-row"
-              v-context-menu.prevent.stop="($event: MouseEvent) => openBookContextMenu($event, document.id)"
-            >
-              <td class="pdf-name-cell">
-                <a
-                  class="pdf-title-button"
-                  :href="resolvePdfHref(document.id)"
-                  @click="!($event.ctrlKey || $event.metaKey || $event.shiftKey) && handleBookClick($event, document)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  :title="document.source_absolute_path || document.title"
-                >
-                  <span class="pdf-title">{{ document.display_title }}</span>
-                </a>
-              </td>
-              <td class="pdf-role">{{ accessRoleLabel(document.access?.role) }}</td>
-              <td class="pdf-current-page">{{ formatCurrentPage(document) }}</td>
-              <td class="pdf-size">{{ formatFileSize(document.size_bytes) }}</td>
-              <td class="pdf-updated">{{ formatDateTime(document.updated_at) }}</td>
-              <td class="pdf-spacer-cell" aria-hidden="true"></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <el-empty
-        v-else
-        class="pdf-empty"
-        :description="documents.length || skillBookCatalog ? '没有匹配的图书' : '暂无藏书'"
-      />
-
-      <div
-        v-if="skillBookContextMenu && skillBookCatalog"
-        class="book-context-menu"
-        role="menu"
-        :style="{ left: `${skillBookContextMenu.x}px`, top: `${skillBookContextMenu.y}px` }"
-        @pointerdown.stop
-        @contextmenu.prevent
-      >
-        <button type="button" role="menuitem" @click="openOfflineDownload({ kind: 'skill', id: skillBookCatalog.asset_id, bookshelfId: selectedBookshelfId })">下载供离线阅读</button>
-        <template v-if="skillBookCatalog.is_owned">
-          <button type="button" role="menuitem" @click="openSkillBookMetadataEditor">编辑元数据</button>
-          <button type="button" role="menuitem" @click="rotateContextSkillBook">旋转</button>
-          <div class="book-context-menu-separator" role="separator"></div>
-          <button class="danger" type="button" role="menuitem" @click="deleteContextSkillBook">删除图书</button>
-        </template>
-      </div>
-
-      <div
-        v-if="linuxDoBookContextMenu"
-        class="book-context-menu"
-        role="menu"
-        :style="{ left: `${linuxDoBookContextMenu.x}px`, top: `${linuxDoBookContextMenu.y}px` }"
-        @pointerdown.stop
-        @contextmenu.prevent
-      >
-        <button type="button" role="menuitem" @click="openOfflineDownload({ kind: 'ebook', id: linuxDoBookContextMenu.bookId })">下载供离线阅读</button>
-        <button type="button" role="menuitem" @click="openLinuxDoBookMetadataEditor">编辑元数据</button>
-        <button
-          v-if="selectedBookshelfIsOwned"
-          type="button"
-          role="menuitem"
-          @click="openContextBookReadingSettings"
-        >阅读方式</button>
-        <button
-          v-if="selectedBookshelfIsOwned"
-          type="button"
-          role="menuitem"
-          @click="rotateContextLinuxDoBook"
-        >旋转</button>
-        <div class="book-context-menu-separator" role="separator"></div>
-        <button class="danger" type="button" role="menuitem" @click="deleteContextLinuxDoBook">删除图书</button>
-      </div>
-
-      <div
-        v-if="bookContextMenu"
-        class="book-context-menu"
-        role="menu"
-        :style="{ left: `${bookContextMenu.x}px`, top: `${bookContextMenu.y}px` }"
-        @pointerdown.stop
-        @contextmenu.prevent
-      >
-        <button type="button" role="menuitem" @click="openOfflineDownload({ kind: 'pdf', id: String(bookContextMenu.pdfId) })">下载供离线阅读</button>
-        <button
-          v-if="!selectedBookshelfIsOwned"
-          type="button"
-          role="menuitem"
-          @click="openCopyBookDialog"
-        >复制到我的书柜</button>
-        <button
-          v-if="documents.find((document) => document.id === bookContextMenu?.pdfId && canEditBookMetadata(document))"
-          type="button"
-          role="menuitem"
-          @click="openMetadataEditorFromContext"
-        >编辑元数据</button>
-        <button v-if="selectedBookshelfIsOwned" type="button" role="menuitem" @click="rotateContextBook">旋转</button>
-        <template v-if="documents.find((document) => document.id === bookContextMenu?.pdfId && canDeleteBook(document))">
-          <div class="book-context-menu-separator" role="separator"></div>
-          <button class="danger" type="button" role="menuitem" @click="deleteContextBook">删除图书</button>
-        </template>
-      </div>
-    </section>
-
-    <OfflineDownloadDialog v-model="offlineDownloadVisible" :target="offlineDownloadTarget" />
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="deleteBookDialogVisible"
-      title="删除图书"
-      width="min(520px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-      :close-on-click-modal="!deleteBookDialogSaving"
-      :close-on-press-escape="!deleteBookDialogSaving"
-    >
-      <div v-if="deleteBookDialogDocument" class="delete-book-dialog-content">
-        <div class="delete-book-dialog-title">《{{ deleteBookDialogDocument.display_title }}》</div>
-        <div class="delete-book-dialog-option">
-          <strong>删除引用</strong>
-          <span>只从书柜“{{ deleteBookDialogBookshelfName }}”移除这本书；图书原文件、原拥有者的数据和笔记均保留。</span>
-        </div>
-        <div
-          class="delete-book-dialog-option"
-          :class="{ disabled: !canDeleteBookOriginalFile }"
-        >
-          <strong>删除原文件</strong>
-          <span v-if="canDeleteBookOriginalFile">永久删除图书资源，同时删除所有书柜引用、阅读进度、笔记和分享权限。</span>
-          <span v-else>当前账号不是图书资源所有者，无权删除原文件。</span>
-        </div>
-      </div>
-      <template #footer>
-        <el-button :disabled="deleteBookDialogSaving" @click="deleteBookDialogVisible = false">取消</el-button>
-        <el-button :loading="deleteBookDialogSaving" @click="deleteBookReference">删除引用</el-button>
-        <el-button
-          type="danger"
-          :loading="deleteBookDialogSaving"
-          :disabled="!canDeleteBookOriginalFile"
-          @click="deleteBookOriginalFile"
-        >删除原文件</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="bookshelfShareVisible"
-      :title="`分享书柜“${bookshelfShareBookshelf?.name ?? ''}”`"
-      width="min(460px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-    >
-      <div v-loading="bookshelfShareLoading" class="bookshelf-share-editor">
-        <div class="bookshelf-share-picker">
-          <AccountUserSelect
-            v-model="bookshelfShareUsername"
-            class="bookshelf-share-select"
-            placeholder="搜索账号或昵称"
-            :exclude-usernames="bookshelfShareGrants.map(grant => grant.username)"
-            @selected="user => bookshelfShareSelectedUser = user"
-          />
-          <el-button
-            :disabled="!bookshelfShareSelectedUser || bookshelfShareSelectedUser.username !== bookshelfShareUsername"
-            @click="addBookshelfShareUser"
-          >添加</el-button>
-        </div>
-        <div v-if="bookshelfShareGrants.length" class="bookshelf-share-list">
-          <div
-            v-for="grant in bookshelfShareGrants"
-            :key="grant.subject_key"
-            class="bookshelf-share-user"
-          >
-            <span>{{ grant.nickname || grant.username }}</span>
-            <span v-if="grant.nickname && grant.username" class="bookshelf-share-username">{{ grant.username }}</span>
-            <span class="bookshelf-share-role">只读</span>
-            <el-button text type="danger" @click="removeBookshelfShareUser(grant.subject_key)">移除</el-button>
-          </div>
-        </div>
-        <div v-else class="bookshelf-share-empty">尚未分享给其他账号</div>
-      </div>
-      <template #footer>
-        <el-button @click="bookshelfShareVisible = false">取消</el-button>
-        <el-button type="primary" :loading="bookshelfShareLoading" @click="saveBookshelfShare">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="wallSiteEditorVisible"
-      :title="wallSiteEditorId ? '编辑网站链接' : '新建网站链接'"
-      width="min(460px, calc(100vw - 32px))"
-      append-to-body
-      @closed="releaseWallSiteEditorLogoPreview"
-    >
-      <el-form label-width="88px" @submit.prevent>
-        <el-form-item label="Logo">
-          <span class="wall-site-editor-logo-preview">
-            <img
-              v-if="wallSiteEditorLogoPreviewUrl"
-              :src="wallSiteEditorLogoPreviewUrl"
-              alt=""
-            />
-            <span v-else>站</span>
-          </span>
-          <el-button text :loading="wallSiteLogoRefreshing" @click="refreshWallSiteLogo">
-            重新获取
-          </el-button>
-        </el-form-item>
-        <el-form-item label="标题">
-          <el-input v-model="wallSiteEditorTitle" placeholder="可留空" />
-        </el-form-item>
-        <el-form-item label="链接">
-          <el-input v-model="wallSiteEditorUrl" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="wallSiteEditorDescription" />
-        </el-form-item>
-        <el-form-item label="Logo 大小">
-          <el-slider
-            v-model="wallSiteEditorLogoSize"
-            :min="24"
-            :max="96"
-            :step="2"
-            show-input
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="wallSiteEditorVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveWallSiteEditor">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="metadataEditorVisible"
-      title="编辑图书元数据"
-      width="min(560px, calc(100vw - 32px))"
-      append-to-body
-      align-center
-      destroy-on-close
-    >
-      <form class="metadata-editor-form" @submit.prevent="saveMetadataEditor">
-        <div class="metadata-editor-field">
-          <label for="pdf-metadata-title">书名</label>
-          <el-input
-            id="pdf-metadata-title"
-            v-model="metadataEditorTitle"
-            maxlength="80"
-            autocomplete="off"
-          />
-        </div>
-        <div class="metadata-editor-field">
-          <label for="pdf-metadata-author">作者</label>
-          <el-input
-            id="pdf-metadata-author"
-            v-model="metadataEditorAuthor"
-            maxlength="60"
-            autocomplete="off"
-          />
-        </div>
-        <div class="metadata-editor-field">
-          <label for="pdf-metadata-start-date">起始时间</label>
-          <el-input
-            id="pdf-metadata-start-date"
-            v-model="metadataEditorStartDate"
-            maxlength="10"
-            placeholder="YYYY / YYYY-MM / YYYY-MM-DD"
-            autocomplete="off"
-          />
-        </div>
-        <div class="metadata-editor-field">
-          <label>副标题</label>
-          <el-input v-model="metadataEditorSubtitle" maxlength="120" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>译者</label>
-          <el-input v-model="metadataEditorTranslator" maxlength="60" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>版本</label>
-          <el-input v-model="metadataEditorEdition" maxlength="60" placeholder="例如：第 3 版" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>卷册</label>
-          <el-input v-model="metadataEditorVolume" maxlength="60" placeholder="例如：上册" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>显示文件名</label>
-          <el-input v-model="metadataEditorSourceName" maxlength="512" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>原始导入名</label>
-          <el-input
-            :model-value="metadataEditorImportedFilename"
-            disabled
-            title="仅用于追溯导入来源"
-          />
-        </div>
-        <div class="metadata-editor-field">
-          <label>标签</label>
-          <el-input v-model="metadataEditorTags" placeholder="使用逗号分隔" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>简介</label>
-          <el-input v-model="metadataEditorDescription" type="textarea" :rows="2" maxlength="4000" />
-        </div>
-        <div class="metadata-editor-field metadata-appearance-field">
-          <label>书脊颜色</label>
-          <el-color-picker v-model="metadataEditorCoverColor" />
-          <el-button text @click="metadataEditorCoverColor = ''">自动取色</el-button>
-        </div>
-      </form>
-      <template #footer>
-        <el-button @click="metadataEditorVisible = false">取消</el-button>
-        <el-button type="primary" :loading="metadataEditorSaving" @click="saveMetadataEditor">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog class="library-reader-theme-dialog bookshelf-dialog" :class="libraryReaderThemeClass" v-model="copyBookVisible" title="复制到我的书柜" width="min(420px, calc(100vw - 32px))" append-to-body>
-      <div class="metadata-editor-form">
-        <div class="metadata-editor-field">
-          <label>目标书柜</label>
-          <el-select v-model="copyTargetBookshelfId">
-            <el-option v-for="bookshelf in ownedBookshelves" :key="bookshelf.id" :label="bookshelf.name" :value="bookshelf.id" />
-          </el-select>
-        </div>
-        <el-checkbox v-model="copyIncludeNotes">同时复制原书主人的笔记快照</el-checkbox>
-        <small>复制后成为你的独立藏书；原分享撤销不影响阅读，笔记也不会继续同步。</small>
-      </div>
-      <template #footer>
-        <el-button @click="copyBookVisible = false">取消</el-button>
-        <el-button type="primary" :loading="copyBookSaving" @click="saveCopyBook">复制</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog class="library-reader-theme-dialog bookshelf-dialog" :class="libraryReaderThemeClass" v-model="folderContentsVisible" :title="openedFolder?.name ?? '资料夹'" width="min(620px, calc(100vw - 32px))" append-to-body>
-      <div v-if="openedFolderDocuments.length || skillBookCatalog?.bookshelf_placement.folder_id === openedFolder?.id" class="folder-content-list">
-        <div v-if="skillBookCatalog && openedFolder && skillBookCatalog.bookshelf_placement.folder_id === openedFolder.id" class="folder-content-item">
-          <button type="button" @click="openSkillBookReader">{{ skillBookCatalog.title }}</button>
-          <el-button v-if="selectedBookshelfIsOwned" text @click="takeSkillBookOutOfFolder">取出到当前书层</el-button>
-        </div>
-        <div v-for="document in openedFolderDocuments" :key="document.id" class="folder-content-item">
-          <button type="button" @click="handleBookClick($event, document)">{{ document.display_title }}</button>
-          <el-button v-if="selectedBookshelfIsOwned" text @click="takeBookOutOfFolder(document)">取出到当前书层</el-button>
-        </div>
-      </div>
-      <el-empty v-else description="空资料夹" />
-      <template #footer>
-        <el-button v-if="selectedBookshelfIsOwned && openedFolder?.member_count === 0" type="danger" plain @click="removeOpenedFolder">删除空资料夹</el-button>
-        <el-button @click="folderContentsVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog class="library-reader-theme-dialog bookshelf-dialog" :class="libraryReaderThemeClass" v-model="folderEditorVisible" title="资料夹设置" width="min(440px, calc(100vw - 32px))" append-to-body>
-      <div class="metadata-editor-form">
-        <div class="metadata-editor-field"><label>名称</label><el-input v-model="folderEditorName" /></div>
-        <div class="metadata-editor-field metadata-appearance-field"><label>颜色</label><el-color-picker v-model="folderEditorColor" /><el-button text @click="folderEditorColor = ''">恢复默认</el-button></div>
-        <div class="metadata-editor-field"><label>最小厚度（毫米）</label><el-input-number v-model="folderEditorMinThickness" :min="0.1" :max="200" :step="0.1" /></div>
-        <div class="metadata-editor-field"><label>固定厚度（毫米）</label><el-input-number v-model="folderEditorFixedThickness" :min="0.1" :max="200" :step="0.1" /><el-button text @click="folderEditorFixedThickness = undefined">按内容自动</el-button></div>
-      </div>
-      <template #footer><el-button @click="folderEditorVisible = false">取消</el-button><el-button type="primary" :loading="folderEditorSaving" @click="saveFolderEditor">保存</el-button></template>
-    </el-dialog>
-
-
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="bookshelfSettingsVisible"
-      title="书柜设置"
-      width="min(420px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-    >
-      <form class="metadata-editor-form" @submit.prevent="saveBookshelfSettings">
-        <div class="metadata-editor-field">
-          <label for="bookshelf-settings-name">名称</label>
-          <el-input id="bookshelf-settings-name" v-model="bookshelfSettingsName" maxlength="80" />
-        </div>
-        <div class="metadata-editor-field">
-          <label>默认阅读方式</label>
-          <el-radio-group v-model="bookshelfSettingsReadingMode">
-            <el-radio-button value="scroll">连续滚动</el-radio-button>
-            <el-radio-button value="paginated">翻页</el-radio-button>
-          </el-radio-group>
-        </div>
-        <div v-if="bookshelfSettingsReadingMode === 'paginated'" class="metadata-editor-field">
-          <label for="bookshelf-page-target">每页目标字数</label>
-          <el-input-number
-            id="bookshelf-page-target"
-            v-model="bookshelfSettingsPageTarget"
-            :min="500"
-            :max="5000"
-            :step="100"
-            controls-position="right"
-          />
-        </div>
-      </form>
-      <template #footer>
-        <el-button @click="bookshelfSettingsVisible = false">取消</el-button>
-        <el-button type="primary" :loading="bookshelfSettingsSaving" @click="saveBookshelfSettings">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="bookReadingSettingsVisible"
-      :title="`阅读方式 · ${bookReadingSettingsTitle}`"
-      width="min(440px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-    >
-      <form class="metadata-editor-form" @submit.prevent="saveBookReadingSettings">
-        <div class="metadata-editor-field">
-          <label>阅读方式</label>
-          <el-radio-group v-model="bookReadingSettingsMode">
-            <el-radio-button value="inherit">跟随书柜</el-radio-button>
-            <el-radio-button value="scroll">连续滚动</el-radio-button>
-            <el-radio-button value="paginated">翻页</el-radio-button>
-          </el-radio-group>
-        </div>
-      </form>
-      <template #footer>
-        <el-button @click="bookReadingSettingsVisible = false">取消</el-button>
-        <el-button type="primary" :loading="bookReadingSettingsSaving" @click="saveBookReadingSettings">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="skillBookMetadataVisible"
-      title="编辑动态书本元数据"
-      width="min(440px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-    >
-      <form class="metadata-editor-form" @submit.prevent="saveSkillBookMetadata">
-        <div class="metadata-editor-field">
-          <label for="skill-book-page-format">纸张规格</label>
-          <el-select id="skill-book-page-format" v-model="skillBookPageFormat">
-            <el-option
-              v-for="option in skillBookCatalog?.page_format_options ?? []"
-              :key="option.value"
-              :label="`${option.label}（${option.width_mm} × ${option.height_mm} mm）`"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="metadata-editor-field">
-          <label for="skill-book-start-date">起始时间</label>
-          <el-input
-            id="skill-book-start-date"
-            v-model="skillBookStartDate"
-            maxlength="10"
-            placeholder="YYYY / YYYY-MM / YYYY-MM-DD"
-          />
-        </div>
-      </form>
-      <template #footer>
-        <el-button @click="skillBookMetadataVisible = false">取消</el-button>
-        <el-button type="primary" :loading="skillBookMetadataSaving" @click="saveSkillBookMetadata">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="library-reader-theme-dialog bookshelf-dialog"
-      :class="libraryReaderThemeClass"
-      v-model="linuxDoBookMetadataVisible"
-      title="编辑动态书本元数据"
-      width="min(440px, calc(100vw - 32px))"
-      append-to-body
-      destroy-on-close
-    >
-      <form class="metadata-editor-form" @submit.prevent="saveLinuxDoBookMetadata">
-        <div class="metadata-editor-field">
-          <label for="dynamic-book-title">书名</label>
-          <el-input id="dynamic-book-title" v-model="linuxDoBookMetadataTitle" maxlength="240" />
-        </div>
-        <div class="metadata-editor-field">
-          <label for="dynamic-book-author">作者</label>
-          <el-input id="dynamic-book-author" v-model="linuxDoBookMetadataAuthor" maxlength="160" />
-        </div>
-        <div class="metadata-editor-field">
-          <label for="dynamic-book-start-date">起始时间</label>
-          <el-input
-            id="dynamic-book-start-date"
-            v-model="linuxDoBookMetadataStartDate"
-            maxlength="10"
-            placeholder="YYYY / YYYY-MM / YYYY-MM-DD"
-          />
-        </div>
-        <div class="metadata-editor-field metadata-appearance-field">
-          <label>书脊颜色</label>
-          <el-color-picker v-model="linuxDoBookMetadataCoverColor" />
-          <el-button text @click="linuxDoBookMetadataCoverColor = '#294f6d'">恢复默认</el-button>
-        </div>
-      </form>
-      <template #footer>
-        <el-button @click="linuxDoBookMetadataVisible = false">取消</el-button>
-        <el-button type="primary" :loading="linuxDoBookMetadataSaving" @click="saveLinuxDoBookMetadata">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
+    <BookshelfCatalogHost :model="catalogModel" />
 
   </div>
 </template>
 
 <style scoped>
-.pdf-library-page,
-:global(.bookshelf-dialog) {
+.pdf-library-page {
   --el-color-primary: var(--reader-active-text);
   --el-color-primary-light-3: color-mix(in srgb, var(--reader-active-text) 70%, var(--reader-content));
   --el-color-primary-light-5: color-mix(in srgb, var(--reader-active-text) 50%, var(--reader-content));
@@ -4749,62 +3900,6 @@ onBeforeUnmount(() => {
   --el-text-color-placeholder: var(--reader-muted);
   --el-text-color-secondary: var(--reader-muted);
   --el-mask-color: color-mix(in srgb, var(--reader-surface) 85%, transparent);
-}
-
-.metadata-editor-form {
-  display: grid;
-  gap: 10px;
-}
-
-.metadata-editor-field {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.metadata-editor-field label {
-  color: var(--reader-muted);
-  line-height: 32px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.metadata-editor-field > small {
-  grid-column: 2 / -1;
-  margin-top: -5px;
-  color: var(--reader-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.metadata-editor-field > :deep(.el-input),
-.metadata-editor-field > :deep(.el-select),
-.metadata-editor-field > :deep(.el-textarea) {
-  min-width: 0;
-  width: 100%;
-}
-
-.metadata-appearance-field {
-  grid-template-columns: 112px max-content minmax(0, 1fr);
-}
-
-.metadata-appearance-field > :deep(.el-button) {
-  justify-self: start;
-  margin-left: 0;
-  padding-right: 4px;
-  padding-left: 4px;
-}
-
-@media (max-width: 520px) {
-  .metadata-editor-field {
-    grid-template-columns: 96px minmax(0, 1fr);
-  }
-
-  .metadata-appearance-field {
-    grid-template-columns: 96px max-content minmax(0, 1fr);
-  }
 }
 
 .pdf-library-page {
@@ -4823,1069 +3918,9 @@ onBeforeUnmount(() => {
   gap: 14px;
 }
 
-.library-bookshelves {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 32px;
-  overflow-x: auto;
-}
-
-.library-bookshelf-tab {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  height: 30px;
-  border-radius: 6px;
-  color: var(--reader-muted);
-}
-
-.library-bookshelf-tab:hover {
-  background: var(--reader-hover);
-  color: var(--reader-text);
-}
-
-.library-bookshelf-tab.active {
-  background: var(--reader-active);
-  color: var(--reader-active-text);
-}
-
-.library-bookshelf-select,
-.library-bookshelf-add {
-  display: inline-grid;
-  place-items: center;
-  height: 30px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.library-bookshelf-select {
-  min-width: 34px;
-  max-width: 180px;
-  padding: 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-bookshelf-add {
-  flex: 0 0 auto;
-  width: 30px;
-  border: 1px dashed var(--reader-border);
-  border-radius: 6px;
-  color: var(--reader-muted);
-  font-size: 15px;
-}
-
-.library-bookshelf-add:hover {
-  border-color: var(--reader-active-text);
-  background: var(--reader-active);
-  color: var(--reader-active-text);
-}
-
-.library-bookshelf-group-label {
-  flex: 0 0 auto;
-  margin-left: 8px;
-  padding-left: 12px;
-  border-left: 1px solid var(--reader-border);
-  color: var(--reader-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.library-bookshelf-tab.is-shared {
-  color: var(--reader-muted);
-}
-
-.bookshelf-share-editor {
-  display: grid;
-  gap: 12px;
-  min-height: 96px;
-}
-
-.bookshelf-share-picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.bookshelf-share-select {
-  flex: 1;
-  min-width: 0;
-}
-
-.bookshelf-share-list {
-  display: grid;
-  border-top: 1px solid var(--reader-border);
-}
-
-.bookshelf-share-user {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  border-bottom: 1px solid var(--reader-border);
-}
-
-.bookshelf-share-username,
-.bookshelf-share-role,
-.bookshelf-share-empty {
-  color: var(--reader-muted);
-  font-size: 12px;
-}
-
-.bookshelf-share-empty {
-  padding: 14px 0;
-  text-align: center;
-}
-
-.library-header {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.view-switch .structured-view-button { width: auto; white-space: nowrap; padding-inline: 12px; font-size: 13px; }
-.structured-library { overflow: auto; padding: 24px; }
-.structured-library h2 { margin: 0 0 8px; font-size: 20px; }
-.structured-library p { margin: 0 0 20px; color: var(--reader-muted); font-size: 13px; }
-.structured-library-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 16px; }
-.structured-library-book { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--reader-border); border-radius: 8px; color: var(--reader-text); text-decoration: none; }
-.structured-library-book:hover, .structured-library-book:focus-visible { border-color: var(--el-color-primary); }
-.structured-library-book strong { font-size: 18px; overflow-wrap: anywhere; }
-.structured-library-book span { color: var(--reader-muted); font-size: 13px; }
-.structured-library-book small { color: var(--el-color-primary); margin-top: auto; }
-
-.library-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.library-search {
-  width: 240px;
-}
-
-.pdf-library-content {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--reader-border);
-  border-radius: 8px;
-  background: var(--reader-content);
-  overflow: hidden;
-}
-
-.pdf-drop-indicator {
-  position: absolute;
-  z-index: 100;
-  inset: 8px;
-  display: grid;
-  place-items: start center;
-  padding-top: 18px;
-  border: 2px dashed var(--reader-active-text);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--reader-active) 30%, transparent);
-  color: var(--reader-active-text);
-  font-size: 16px;
-  font-weight: 700;
-  pointer-events: none;
-}
-
-.view-switch {
-  display: inline-flex;
-  flex-shrink: 0;
-  height: 32px;
-  border: 1px solid var(--reader-border);
-  border-radius: 6px;
-  background: var(--reader-content);
-  overflow: hidden;
-}
-
-.view-switch-button {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  border: 0;
-  background: transparent;
-  color: var(--reader-muted);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.view-switch-button + .view-switch-button {
-  border-left: 1px solid var(--reader-border);
-}
-
-.view-switch-button:hover {
-  color: var(--reader-active-text);
-}
-
-.view-switch-button.active {
-  background: var(--reader-active);
-  color: var(--reader-active-text);
-}
-
-.bookshelf-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
-.bookshelf-grid {
-  box-sizing: border-box;
-  display: grid;
-  align-content: start;
-  grid-auto-rows: auto;
-  row-gap: 0;
-  width: max-content;
-  min-width: max(100%, var(--bookshelf-canvas-min-width, 0px));
-  min-height: 100%;
-  padding: 0 24px 12px;
-  background: var(--shelf-wall);
-}
-
-.bookshelf-row {
-  position: relative;
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  width: max-content;
-  min-width: 100%;
-  min-height: 220px;
-  padding: 24px 0 12px;
-  transition: background-color 120ms ease;
-}
-
-.bookshelf-wall-sites {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  inset: 16px 0 20px;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 4px 18px 0 48px;
-  pointer-events: none;
-}
-
-.bookshelf-wall-site {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  width: max(58px, calc(var(--wall-site-logo-size) + 12px));
-  color: var(--reader-text);
-  text-decoration: none;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  pointer-events: auto;
-}
-
-.bookshelf-wall-site.dragging {
-  z-index: 4;
-  cursor: grabbing;
-  pointer-events: none;
-}
-
-.bookshelf-wall-site.selected .bookshelf-wall-site-icon {
-  border-color: var(--reader-active-text);
-  outline: 2px solid color-mix(in srgb, var(--reader-active-text) 30%, transparent);
-  outline-offset: 2px;
-}
-
-.wall-site-selection-marquee {
-  position: absolute;
-  z-index: 5;
-  box-sizing: border-box;
-  border: 1px dashed var(--reader-active-text);
-  background: color-mix(in srgb, var(--reader-active-text) 8%, transparent);
-  pointer-events: none;
-}
-
-.wall-site-selection-toolbar {
-  position: absolute;
-  z-index: 6;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
-}
-
-.wall-site-selection-toolbar button {
-  min-width: 44px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--reader-border);
-  border-radius: 4px;
-  background: var(--reader-content);
-  color: var(--reader-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.wall-site-selection-toolbar button:hover,
-.wall-site-selection-toolbar button:focus-visible {
-  border-color: var(--reader-active-text);
-  color: var(--reader-link);
-}
-
-.bookshelf-wall-site-icon {
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  width: var(--wall-site-logo-size);
-  height: var(--wall-site-logo-size);
-  overflow: hidden;
-  border: 1px solid var(--reader-border);
-  border-radius: 5px;
-  background: var(--reader-panel);
-  color: var(--reader-muted);
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.bookshelf-wall-site-icon img {
-  width: 70%;
-  height: 70%;
-  object-fit: contain;
-}
-
-.bookshelf-wall-site-title {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 1.25;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bookshelf-wall-site:hover .bookshelf-wall-site-icon,
-.bookshelf-wall-site:focus-visible .bookshelf-wall-site-icon {
-  border-color: var(--reader-active-text);
-}
-
-.bookshelf-wall-site:focus-visible {
-  border-radius: 5px;
-  outline: 2px solid color-mix(in srgb, var(--reader-active-text) 32%, transparent);
-  outline-offset: 3px;
-}
-
-.wall-site-editor-logo-preview {
-  box-sizing: border-box;
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-right: 8px;
-  overflow: hidden;
-  border: 1px solid var(--el-border-color);
-  border-radius: 4px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.wall-site-editor-logo-preview img {
-  width: 72%;
-  height: 72%;
-  object-fit: contain;
-}
-
-.library-folder {
-  width: var(--folder-width);
-  min-width: 28px;
-  height: 224px;
-  align-self: flex-end;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 4px;
-  border: 1px solid color-mix(in srgb, var(--folder-color), #000 18%);
-  border-bottom: 5px solid color-mix(in srgb, var(--folder-color), #000 22%);
-  border-radius: 4px 4px 1px 1px;
-  background: var(--folder-color);
-  color: #fff;
-  cursor: pointer;
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  overflow: hidden;
-}
-
-.library-folder small {
-  opacity: .72;
-  font-size: 10px;
-}
-
-.folder-content-list {
-  display: grid;
-  gap: 8px;
-}
-
-.folder-content-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 40px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.folder-content-item > button {
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--el-text-color-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.bookshelf-row::after {
-  position: absolute;
-  z-index: 0;
-  right: 0;
-  bottom: 8px;
-  left: 0;
-  height: 6px;
-  background: var(--shelf-board);
-  content: '';
-  pointer-events: none;
-}
-
-.bookshelf-row.drag-target {
-  background-color: color-mix(in srgb, var(--reader-active-text) 6%, transparent);
-}
-
-.book-group {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-end;
-  height: auto;
-}
-
-.book-group.insert-before::before {
-  position: absolute;
-  z-index: 30;
-  top: 0;
-  bottom: 0;
-  left: -3px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--reader-active-text);
-  content: '';
-  pointer-events: none;
-}
-
-.book-drop-end-marker {
-  z-index: 30;
-  align-self: flex-end;
-  width: 3px;
-  height: 88px;
-  border-radius: 2px;
-  background: var(--reader-active-text);
-  pointer-events: none;
-}
-
-.book-group.horizontal-book-stack {
-  flex-direction: column-reverse;
-  align-items: center;
-  align-self: flex-end;
-  height: auto;
-}
-
-.horizontal-book-stack .book-item.orientation-spine-horizontal {
-  height: var(--spine-width);
-}
-
-.book-item {
-  position: relative;
-  z-index: 1;
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  width: var(--book-item-width, var(--spine-width));
-  height: var(--spine-height);
-  color: inherit;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  text-decoration: none;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.book-item.dragging {
-  z-index: 20;
-  opacity: 0.9;
-  transform: translate3d(var(--book-drag-x, 0), var(--book-drag-y, 0), 0);
-  pointer-events: none;
-  will-change: transform;
-}
-
-.book-item:active {
-  cursor: grabbing;
-}
-
-.skill-book-item {
-  cursor: pointer;
-}
-
-.skill-book-item .book-spine {
-  border-color: rgb(20 42 36 / 28%);
-}
-
-.skill-book-item .book-spine-title {
-  flex: none;
-}
-
-.skill-book-title-button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-.book-item.insert-before {
-  border-left: 3px solid var(--reader-active-text);
-}
-
-.book-spine {
-  position: relative;
-  z-index: 2;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: var(--book-spine-justify-content, center);
-  gap: var(--book-spine-column-gap, 2px);
-  width: var(--spine-width);
-  height: var(--spine-height);
-  padding: 10px var(--book-spine-inline-padding, 5px) 8px;
-  border: var(--book-physical-border-width, 1px) solid rgb(26 31 37 / 15%);
-  border-radius: 3px 3px 1px 1px;
-  background: var(--book-cover-color, var(--book-fallback-color, #3d6383));
-  color: var(--book-cover-ink, #fff);
-  transform-origin: bottom center;
-  transform: rotateZ(var(--book-lean, 0deg));
-  transition: transform 140ms ease;
-}
-
-.book-progress-bookmark {
-  position: absolute;
-  z-index: 1;
-  bottom: calc(var(--spine-height) - 7px);
-  left: clamp(6px, var(--book-reading-progress, 0%), calc(100% - 10px));
-  width: 2px;
-  height: 13px;
-  border: 0;
-  border-radius: 1px 1px 0 0;
-  background: #c43b35;
-  transform: rotateZ(var(--book-bookmark-tilt, 0deg));
-  transform-origin: center bottom;
-  transition: transform 140ms ease;
-  pointer-events: none;
-}
-
-.book-item.orientation-spine-horizontal .book-progress-bookmark {
-  right: auto;
-  bottom: clamp(6px, var(--book-reading-progress, 0%), calc(100% - 8px));
-  left: -6px;
-  width: 13px;
-  height: 2px;
-  border-radius: 1px 0 0 1px;
-  transform-origin: right center;
-}
-
-.book-item.orientation-cover-front .book-progress-bookmark {
-  bottom: calc(var(--cover-flat-height) - 6px);
-  left: clamp(
-    calc(3% + 9px),
-    var(--book-cover-bookmark-progress, 0%),
-    calc(97% - 9px)
-  );
-  width: 18px;
-  height: 12px;
-  border-radius: 2px 2px 0 0;
-  transform: translateX(-50%);
-}
-
-.book-item:hover .book-progress-bookmark,
-.book-item:focus-visible .book-progress-bookmark {
-  transform: translateY(-5px) rotateZ(var(--book-bookmark-tilt, 0deg));
-}
-
-.book-item.orientation-cover-front:hover .book-progress-bookmark,
-.book-item.orientation-cover-front:focus-visible .book-progress-bookmark {
-  transform: translateX(-50%);
-}
-
-.book-item:hover .book-spine,
-.book-item:focus-visible .book-spine {
-  transform: translateY(-5px) rotateZ(var(--book-lean, 0deg));
-}
-
-.book-item:focus-visible {
-  outline: none;
-}
-
-.book-item:focus-visible .book-spine {
-  outline: 2px solid var(--reader-active-text);
-  outline-offset: 2px;
-}
-
-.book-spine-title {
-  position: relative;
-  z-index: 3;
-  display: var(--book-title-display, block);
-  flex: none;
-  max-height: 100%;
-  color: var(--book-cover-ink, #fff);
-  font-size: var(--spine-font-size, 12px);
-  font-weight: 700;
-  line-height: var(--book-spine-title-line-height, 1.35);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  writing-mode: vertical-lr;
-  text-orientation: upright;
-  transform: scaleX(var(--book-spine-title-scale-x, 1));
-  transform-origin: center;
-}
-
-.book-item.orientation-spine-vertical .book-spine-title {
-  text-overflow: clip;
-  transform: translateX(-0.13em) scaleX(var(--book-spine-title-scale-x, 1));
-}
-
-.book-spine-title-token.is-combined {
-  text-combine-upright: all;
-}
-
-/* A sideways half-width colon keeps the two dots across the vertical spine. */
-.book-item.orientation-spine-vertical .book-spine-title-token.is-vertical-colon {
-  font-size: 0;
-}
-
-.book-item.orientation-spine-vertical .book-spine-title-token.is-vertical-colon::after {
-  content: ':';
-  font-size: var(--spine-font-size, 12px);
-  text-orientation: sideways;
-  display: inline-block;
-  inline-size: 0.5em;
-  text-align: center;
-}
-
-.book-item.orientation-spine-vertical .book-spine-title-token.is-compact-vertical-token {
-  margin-inline-end: 0.22em;
-  letter-spacing: -0.22em;
-}
-
-.book-spine-qualifier {
-  position: relative;
-  z-index: 3;
-  display: var(--book-qualifier-display, block);
-  flex: none;
-  margin: 0;
-  color: var(--book-cover-ink, #fff);
-  font-size: var(--book-qualifier-font-size, 11px);
-  font-weight: 600;
-  line-height: var(--book-qualifier-line-height, 1.2);
-  white-space: nowrap;
-  writing-mode: vertical-lr;
-  text-orientation: upright;
-}
-
-.book-spine-author {
-  position: relative;
-  z-index: 3;
-  display: var(--book-author-display, none);
-  flex: none;
-  margin: 0;
-  color: var(--book-cover-ink, #fff);
-  font-size: var(--book-author-font-size, 11px);
-  font-weight: 500;
-  line-height: var(--book-author-line-height, 1.2);
-  writing-mode: vertical-lr;
-  text-orientation: upright;
-}
-
-.book-item.orientation-spine-vertical .book-spine-qualifier,
-.book-item.orientation-spine-vertical .book-spine-author {
-  transform: translateX(-0.13em);
-}
-
-/* 作者姓名中的空格也不能把一条竖排作者栏折成多列。 */
-.book-item.orientation-spine-vertical .book-spine-author {
-  max-height: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.book-item.orientation-spine-horizontal .book-spine {
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  width: var(--spine-height);
-  height: var(--spine-width);
-  padding: var(--book-spine-block-padding, 7px) 12px;
-  border-radius: 3px 2px 2px 3px;
-}
-
-.book-item.orientation-spine-horizontal .book-spine-title {
-  width: auto;
-  max-height: none;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  writing-mode: horizontal-tb;
-}
-
-.book-item.orientation-spine-horizontal .book-spine-author {
-  max-width: 100%;
-  margin: 0;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  writing-mode: horizontal-tb;
-}
-
-.book-item.orientation-spine-horizontal .book-spine-qualifier,
-.book-item.orientation-cover-front .book-spine-qualifier {
-  display: none;
-}
-
-.book-item.orientation-cover-front .book-spine {
-  flex-direction: column;
-  justify-content: center;
-  width: var(--page-depth);
-  height: var(--cover-flat-height);
-  padding: 20px 16px;
-  border-width: 1px;
-  border-radius: 2px;
-  background-image: var(--book-cover-image, none);
-  background-position: center;
-  background-size: cover;
-  transform: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .book-spine {
-    transition: none;
-  }
-}
-
-.book-item.orientation-cover-front .book-spine-title {
-  width: 100%;
-  max-height: 100%;
-  color: var(--book-cover-ink, #fff);
-  font-size: var(--cover-font-size, 18px);
-  line-height: 1.45;
-  overflow: hidden;
-  text-align: center;
-  writing-mode: horizontal-tb;
-}
-
-.book-item.orientation-cover-front .book-spine-author {
-  margin: 8px 0 0;
-  writing-mode: horizontal-tb;
-}
-
-.book-item.orientation-cover-front.has-cover-image .book-spine-title,
-.book-item.orientation-cover-front.has-cover-image .book-spine-author {
-  visibility: hidden;
-}
-
-.book-context-menu {
-  position: fixed;
-  z-index: 3000;
-  box-sizing: border-box;
-  width: 176px;
-  padding: 4px;
-  border: 1px solid var(--reader-border);
-  border-radius: 6px;
-  background: var(--reader-content);
-}
-
-.bookshelf-context-menu {
-  width: 128px;
-}
-
-.shelf-context-menu {
-  width: 152px;
-}
-
-.book-context-menu-separator {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--reader-border);
-}
-
-.book-context-menu button {
-  width: 100%;
-  height: 32px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  padding: 0 10px;
-  color: var(--reader-text);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.book-context-menu button:hover,
-.book-context-menu button:focus-visible {
-  background: var(--reader-active);
-  color: var(--reader-active-text);
-  outline: none;
-}
-
-.book-context-menu button.danger {
-  color: var(--el-color-danger);
-}
-
-.book-context-menu button.danger:hover,
-.book-context-menu button.danger:focus-visible {
-  background: color-mix(in srgb, var(--el-color-danger) 12%, var(--reader-content));
-  color: var(--el-color-danger);
-}
-
-.delete-book-dialog-content {
-  display: grid;
-  gap: 14px;
-}
-
-.delete-book-dialog-title {
-  color: var(--reader-heading);
-  font-weight: 600;
-}
-
-.delete-book-dialog-option {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  color: var(--reader-muted);
-  line-height: 1.6;
-}
-
-.delete-book-dialog-option strong {
-  color: var(--reader-heading);
-  font-weight: 600;
-}
-
-.delete-book-dialog-option.disabled,
-.delete-book-dialog-option.disabled strong {
-  color: #a8abb2;
-}
-
-.tone-0 { --book-fallback-color: #315c78; }
-.tone-1 { --book-fallback-color: #705b46; }
-.tone-2 { --book-fallback-color: #41685b; }
-.tone-3 { --book-fallback-color: #665579; }
-.tone-4 { --book-fallback-color: #87554f; }
-.tone-5 { --book-fallback-color: #485f86; }
-
-.pdf-table-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
-.pdf-table-inner {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: auto;
-}
-
-.pdf-table-inner th,
-.pdf-table-inner td {
-  box-sizing: border-box;
-  padding: 0 14px;
-  text-align: left;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.pdf-table-inner th {
-  height: 38px;
-  border-bottom: 1px solid var(--reader-border);
-  background: var(--reader-panel);
-  color: var(--reader-muted);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.pdf-table-inner td {
-  height: 48px;
-  border-bottom: 1px solid var(--reader-border);
-}
-
-.pdf-table-inner th + th,
-.pdf-table-inner td + td {
-  padding-left: 24px;
-}
-
-.pdf-row:hover {
-  background: var(--reader-hover);
-}
-
-.pdf-name-cell {
-  max-width: min(52vw, 560px);
-}
-
-.pdf-title-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: min(52vw, 560px);
-  color: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.pdf-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--reader-heading);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 22px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pdf-title-button:hover .pdf-title {
-  color: var(--reader-link);
-}
-
-.pdf-role,
-.pdf-current-page,
-.pdf-size,
-.pdf-updated {
-  color: var(--reader-muted);
-  font-size: 13px;
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.pdf-current-page {
-  color: var(--reader-heading);
-  font-weight: 700;
-}
-
-.pdf-spacer-cell {
-  width: 100%;
-  padding: 0 !important;
-}
-
-.pdf-empty {
-  flex: 1 1 auto;
-  min-height: 220px;
-}
-
-.book-spine-start-year {
-  position: absolute;
-  z-index: 4;
-  bottom: 5px;
-  left: 50%;
-  display: var(--book-start-year-display, none);
-  padding: 2px 0;
-  border-radius: 2px;
-  background: var(--book-cover-color, var(--book-fallback-color, #3d6383));
-  color: var(--book-cover-ink, #fff);
-  font-size: 9px;
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.08em;
-  writing-mode: vertical-lr;
-  text-orientation: upright;
-  transform: translateX(-50%);
-}
-
-.book-item.orientation-spine-horizontal .book-spine-start-year,
-.book-item.orientation-cover-front .book-spine-start-year {
-  padding: 2px 4px;
-  letter-spacing: 0;
-  writing-mode: horizontal-tb;
-}
-
-@media (max-width: 1100px) {
-  .library-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .library-actions {
-    justify-content: flex-start;
-    width: 100%;
-  }
-
-  .pdf-table-inner th,
-  .pdf-table-inner td {
-    padding-right: 12px;
-  }
-
-  .pdf-table-inner th + th,
-  .pdf-table-inner td + td {
-    padding-left: 18px;
-  }
-
-  .pdf-name-cell,
-  .pdf-title-button {
-    max-width: min(48vw, 440px);
-  }
-}
-
 @media (max-width: 760px) {
   .pdf-library-page {
     padding: 12px;
-  }
-
-  .library-search {
-    width: 100%;
-  }
-
-  .bookshelf-scroll {
-    padding: 0;
-  }
-
-  .bookshelf-grid {
-    padding-right: 14px;
-    padding-left: 14px;
-  }
-
-  .pdf-table-inner {
-    min-width: 720px;
-  }
-
-  .pdf-name-cell,
-  .pdf-title-button {
-    max-width: 260px;
   }
 
 

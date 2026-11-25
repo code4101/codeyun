@@ -1153,6 +1153,17 @@ export interface NoteRepositoryOptions {
 /** Owns the cache and query sessions for one workspace or standalone consumer. */
 export function createNoteRepository({ observe = state => state, onError = () => {} }: NoteRepositoryOptions = {}) {
   const lifetime = new AbortController();
+  const tabDataListeners = new Set<() => void>();
+  let tabDataNotificationPending = false;
+  // Coalesce cache and tab data changes into one notification.
+  const notifyTabData = () => {
+    if (!tabDataListeners.size || tabDataNotificationPending) return;
+    tabDataNotificationPending = true;
+    queueMicrotask(() => {
+      tabDataNotificationPending = false;
+      for (const listener of [...tabDataListeners]) listener();
+    });
+  };
   const readSignal = (signal?: AbortSignal) => signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
   const tabReads = new Map<string, AbortController>();
   const beginTabRead = (id: string, caller?: AbortSignal) => {
@@ -1408,7 +1419,10 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       }
       ids.push(key);
     });
-    if (changed) state.noteRevision += 1;
+    if (changed) {
+      state.noteRevision += 1;
+      notifyTabData();
+    }
     touchNotes(ids);
     return ids;
   };
@@ -1426,6 +1440,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       ids.push(key);
     });
     touchNoteDetails(ids);
+    if (ids.length) notifyTabData();
     return ids;
   };
 
@@ -1439,7 +1454,10 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       }
       ids.push(edge.id);
     });
-    if (changed) state.edgeRevision += 1;
+    if (changed) {
+      state.edgeRevision += 1;
+      notifyTabData();
+    }
     touchEdges(ids);
     return ids;
   };
@@ -1522,7 +1540,10 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       state.tabSessions[tabId] = createTabSession(tab);
     }
 
-    if (tab.type === 'planet') {
+    if (tab.type === 'planet' && (
+      state.tabSessions[tabId].viewState.targetNoteId !== (tab.data?.noteId ?? null)
+      || state.tabSessions[tabId].viewState.graphMode !== (tab.data?.mode ?? 'planetary')
+    )) {
       state.tabSessions[tabId].viewState = {
         ...state.tabSessions[tabId].viewState,
         targetNoteId: tab.data?.noteId ?? null,
@@ -1593,6 +1614,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
     if (edgeIdsChanged) session.edgeDataVersion += 1;
     if (noteIdsChanged) tabNoteListCache.delete(tabId);
     if (edgeIdsChanged) tabEdgeListCache.delete(tabId);
+    if (noteIdsChanged || edgeIdsChanged) notifyTabData();
 
     touchNotes(session.noteIds);
     touchEdges(session.edgeIds);
@@ -1633,6 +1655,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
     session.edgeDataVersion += 1;
     tabNoteListCache.delete(tabId);
     tabEdgeListCache.delete(tabId);
+    notifyTabData();
   };
 
   const updateTabViewState = (tabId: string, patch: Record<string, any>) => {
@@ -1644,6 +1667,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       ...patch
     };
     saveTabViewState(tabId, session.viewState);
+    notifyTabData();
   };
 
   const addNoteToTab = (tabId: string, noteId: NoteRef) => {
@@ -1658,6 +1682,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       session.noteDataVersion += 1;
       tabNoteListCache.delete(tabId);
       touchNotes([key]);
+      notifyTabData();
     }
 
     const visibleNoteIds = new Set(session.noteIds);
@@ -1671,6 +1696,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       session.dataVersion += 1;
       session.edgeDataVersion += 1;
       tabEdgeListCache.delete(tabId);
+      notifyTabData();
     }
 
     pruneCaches();
@@ -1687,6 +1713,20 @@ export function createNoteRepository({ observe = state => state, onError = () =>
     if (!summary && !detail) return undefined;
 
     return detail ? { ...summary, ...detail } : summary;
+  };
+
+  // React subscribers need the same snapshot until the underlying cache entries change.
+  const noteSnapshots = new WeakMap<NoteNode, { summary?: NoteNode; note: NoteNode }>();
+  const getNoteSnapshot = (id: NoteRef): NoteNode | undefined => {
+    const key = normalizeNoteKey(id);
+    const summary = state.noteMap[key];
+    const detail = state.noteDetailMap[key];
+    if (!detail) return summary;
+    const previous = noteSnapshots.get(detail);
+    if (previous && previous.summary === summary) return previous.note;
+    const note = { ...summary, ...detail };
+    noteSnapshots.set(detail, { summary, note });
+    return note;
   };
 
   const getEdgeById = (id: string) => state.edgeMap[id];
@@ -2152,6 +2192,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       if (removedEdgeIds.length > 0) {
         state.edgeRevision += 1;
       }
+      notifyTabData();
 
       const removedEdgeIdSet = new Set(removedEdgeIds);
       Object.entries(state.tabSessions).forEach(([tabId, session]) => {
@@ -2221,6 +2262,9 @@ export function createNoteRepository({ observe = state => state, onError = () =>
         const visibleNotes = new Set(session.noteIds);
         if (visibleNotes.has(noteKey(sourceId)) && visibleNotes.has(noteKey(targetId)) && !session.edgeIds.includes(newEdge.id)) {
           session.edgeIds = [...session.edgeIds, newEdge.id];
+          session.dataVersion += 1;
+          session.edgeDataVersion += 1;
+          notifyTabData();
         }
       });
 
@@ -2253,8 +2297,16 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       });
 
       Object.values(state.tabSessions).forEach(session => {
-        session.edgeIds = session.edgeIds.filter(edgeId => !removedEdgeIds.includes(edgeId));
+        const next = session.edgeIds.filter(edgeId => !removedEdgeIds.includes(edgeId));
+        if (next.length === session.edgeIds.length) return;
+        session.edgeIds = next;
+        session.dataVersion += 1;
+        session.edgeDataVersion += 1;
       });
+      if (removedEdgeIds.length) {
+        state.edgeRevision += 1;
+        notifyTabData();
+      }
 
       return true;
     } catch (error) {
@@ -2272,9 +2324,14 @@ export function createNoteRepository({ observe = state => state, onError = () =>
     get tabs() { return state.workspaceSnapshot.tabs; },
     get activeTabId() { return state.workspaceSnapshot.activeTabId; },
     get tabSessions() { return state.tabSessions; },
+    subscribeTabData(listener: () => void) {
+      tabDataListeners.add(listener);
+      return () => { tabDataListeners.delete(listener); };
+    },
     dispose() {
       if (lifetime.signal.aborted) return;
       lifetime.abort();
+      tabDataListeners.clear();
       stopWorkspace();
       stopLocalSync();
       stopRestorations();
@@ -2289,6 +2346,7 @@ export function createNoteRepository({ observe = state => state, onError = () =>
     getTabNotes,
     getTabEdges,
     getNoteById,
+    getNoteSnapshot,
     queryNotesForTab,
     queryNoteProgramForTab,
     queryNoteCalendarSummaryForTab,

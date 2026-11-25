@@ -92,9 +92,12 @@ const privateLibrary = 'src/standard/library/library/route.tsx'
 // Rollup may merge the reader bridge and shared legacy helpers into an unnamed chunk.
 const readerContent = Object.keys(manifest).find(key => /^_mountReaderContent-.*\.js$/.test(key))
   ?? 'src/standard/library/library/mountReaderContent.ts'
-const diaryContent = 'src/standard/notes/center/mountDiaryContent.ts'
+const diaryCalendar = 'src/standard/notes/center/calendarController.ts'
+const diaryCalendarView = 'src/standard/notes/center/DiaryCalendarView.tsx'
+const diaryReactViews = ['DiaryCalendarView', 'DiaryGraphView', 'DiaryListView', 'DiaryTimelineView']
+  .map(name => `src/standard/notes/center/${name}.tsx`)
 const diary = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(diaryContent)) ?? 'src/standard/notes/center/route.tsx'
+  && manifest[key].dynamicImports?.includes(diaryCalendarView)) ?? 'src/standard/notes/center/route.tsx'
 const codexWorkbenchFrame = 'src/standard/cluster/codex/mountWorkbenchFrame.ts'
 const codexWorkbench = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(codexWorkbenchFrame)) ?? 'src/standard/cluster/codex/workbenchRoute.tsx'
@@ -145,7 +148,7 @@ const spiritArtifactHall = 'src/standard/fanxiu/spirit-artifact-hall/route.tsx'
 const xianzhouRace = 'src/standard/fanxiu/xianzhou-race/route.tsx'
 const workbookRedirect = 'src/standard/notes/workbook-view/route.tsx'
 const imageBrowser = 'src/standard/tools/image-browser/route.tsx'
-const chatCalendar = 'src/standard/messaging/chat-data/mountChatCalendar.ts'
+const chatCalendar = 'src/standard/messaging/chat-data/ChatCalendarView.tsx'
 const chatData = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatCalendar)) ?? 'src/standard/messaging/chat-data/route.tsx'
 const videoStudyDock = 'src/standard/video/video-study/mountVideoStudyDock.ts'
@@ -467,8 +470,8 @@ test('schedule ranking pages load legacy activity details only on demand', () =>
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
     [researchPapers, paperReading], [musicTools, musicAnalysis],
-    [chatData, chatCalendar], [videoStudy, videoStudyDock], [chanCourse, chanFileBrowser],
-    [diary, diaryContent],
+    [videoStudy, videoStudyDock], [chanCourse, chanFileBrowser],
+    [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
     [codexWorkbench, codexWorkbenchFrame],
     [codexHistory, codexHistoryPanels],
     [rimeContext, rimeCorpus], [attendanceOrders, refundExecution],
@@ -486,9 +489,17 @@ test('React routes with legacy tools load their Vue components separately', () =
   }
 })
 
-test('diary and chat calendar hosts use the application router', () => {
-  for (const file of staticFiles([diaryContent, chatCalendar])) {
-    assert.doesNotMatch(file, /vue-router/i)
+test('diary and chat calendar load their shared controller on demand, without Vue', () => {
+  assert.ok(manifest[diary].dynamicImports?.includes(diaryCalendarView))
+  assert.ok(manifest[chatData].dynamicImports?.includes(chatCalendar))
+  for (const view of [diaryCalendarView, chatCalendar]) {
+    const files = staticFiles([view])
+    assert.ok(!files.has(manifest[diaryCalendar].file), view)
+    assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
+      && chunk.dynamicImports?.includes(diaryCalendar)), view)
+  }
+  for (const file of staticFiles([diary, ...diaryReactViews, chatData, chatCalendar, diaryCalendar])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]/i)
   }
 })
 

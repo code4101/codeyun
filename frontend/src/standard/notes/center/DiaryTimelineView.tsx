@@ -9,12 +9,11 @@ import { createNoteSelection, type NoteDetailsState } from './noteDetailsState'
 export interface DiaryTimelineProps {
   tabId: string
   details: NoteDetailsState
-  notes: NoteNode[]
   signal?: AbortSignal
-  repository: Pick<NoteRepository, 'queryNoteProgramForTab' | 'updateTabViewState'>
-  initialAxisCount: TimelineAxisCount
-  initialGroupBy: TimelineGroupBy
+  repository: Pick<NoteRepository, 'queryNoteProgramForTab' | 'updateTabViewState' | 'getTabSession' | 'getTabNotes' | 'subscribeTabData'>
 }
+
+const emptyNotes: NoteNode[] = []
 
 const presentation: TimelinePresentation = {
   color: note => getNodeTheme(note.node_type, note.color, note.note_types).baseColor,
@@ -22,16 +21,26 @@ const presentation: TimelinePresentation = {
 }
 
 export default function DiaryTimelineView({
-  tabId, notes, details, signal: workspaceSignal, repository, initialAxisCount, initialGroupBy,
+  tabId, details, signal: workspaceSignal, repository,
 }: DiaryTimelineProps) {
   const [selection] = useState(createNoteSelection)
   const selected = useSyncExternalStore(selection.subscribe, selection.getNoteId)
-  const [preferences, setPreferences] = useState({ axisCount: initialAxisCount, groupBy: initialGroupBy })
+  const [preferences, setPreferences] = useState<{ axisCount: TimelineAxisCount; groupBy: TimelineGroupBy }>(() => {
+    const saved = repository.getTabSession(tabId)?.viewState
+    return {
+      axisCount: saved?.timelineAxisCount === 2 || saved?.timelineAxisCount === 3 ? saved.timelineAxisCount : 1,
+      groupBy: saved?.timelineGroupBy === 'form' ? 'form' : 'category',
+    }
+  })
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState(false)
   const [total, setTotal] = useState(0)
   const scope = useRef<{ signal: AbortSignal; pending: boolean } | null>(null)
+  const notes = useSyncExternalStore(repository.subscribeTabData, () => {
+    const notes = repository.getTabNotes(tabId)
+    return notes.length ? notes : emptyNotes
+  })
   const visibleNotes = useMemo(() => notes.filter(note => Number.isFinite(note.start_at)), [notes])
   useSyncExternalStore(subscribeNoteTypePalette, getNoteTypePaletteState)
   useLayoutEffect(() => details.register(tabId, { ...selection, remove: () => selection.setNoteId('') }), [details, selection, tabId])

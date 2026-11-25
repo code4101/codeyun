@@ -101,7 +101,6 @@ declare module 'vue' {
     NotesLibrary: typeof import('./features/research/notes/NotesLibrary.vue')['default']
     NoteSplitView: typeof import('./components/NoteSplitView.vue')['default']
     NotesTree: typeof import('./features/research/notes/NotesTree.vue')['default']
-    OfflineDownloadDialog: typeof import('./features/reader/offline/OfflineDownloadDialog.vue')['default']
     OfflineLibrary: typeof import('./features/reader/offline/OfflineLibrary.vue')['default']
     OutlineTree: typeof import('./features/research/notes/OutlineTree.vue')['default']
     PaperBadges: typeof import('./features/research/paper/PaperBadges.vue')['default']

@@ -1,9 +1,8 @@
-import { useVueNoteTypePalette } from '@/features/notes/useVueNoteTypePalette'
-import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect, type PropType } from 'vue';
-import { ElMessage } from 'element-plus';
+import { subscribeNoteTypePalette } from '@/features/notes/noteTypePaletteState';
+import type { HtmlEditorNotice } from '@/components/rich-text/HtmlNoteEditor';
 import { EdgeChangeset, NodeChangeset, MarkerType, type Connection } from '@xyflow/react';
 import {
-  useNoteStore,
+  type NoteRepository,
   type NoteEdge,
   type NoteRef,
   type NoteNode,
@@ -19,19 +18,18 @@ import {
   noteProgramChannelNeedsCustomFieldsLocally,
   noteKey,
   normalizeNoteProgramChannel,
-} from '@/api/notes';
+} from '@/api/noteRepository';
 import { useLayout } from '@/features/notes/graph/useLayout';
 import { buildOrthogonalSegments, routeOrthogonalEdge } from '@/features/notes/graph/orthogonalEdgeRouter';
 import { getNodeStyle, getOrderedNodeTypes, getOrderedNoteForms } from '@/features/notes/nodeConfig';
 import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
 import { parseNoteProgress } from '@/features/notes/noteProgress';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
-import { useNoteDetailsSource } from './noteDetailsWorkspace';
+import { createNoteSelection, type NoteDetailsState } from './noteDetailsState';
 import type { StarFlowNode, StarFlowEdge } from './StarGraphCanvas';
-import { createStarGraphViewState, type StarGraphOutlet } from './starGraphOutlet';
+import type { StarGraphViewState } from './starGraphOutlet';
 
-const NOTES_STAR_GRAPH_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache:v1';
-const NOTES_STAR_GRAPH_SHARED_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache-shared:v1';
+const NOTES_STAR_GRAPH_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache:v2';
 const NOTES_STAR_GRAPH_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
 
 type GraphMode = 'global' | 'planetary' | 'satellite';
@@ -40,87 +38,74 @@ type GraphEdgeRecord = Pick<NoteEdge, 'id' | 'label' | 'source_handle' | 'target
   target_id: NoteRef;
 };
 
-/** Supplies the remaining graph controller state to the diary's React canvas. */
-export default defineComponent({
-  props: {
-    tabId: { type: String, required: true },
-    active: { type: Boolean, default: true },
-    lifecycleSignal: Object as PropType<AbortSignal>,
-    filterTarget: Object as PropType<HTMLElement | null>,
-    targetNoteId: String,
-    graphMode: String as PropType<GraphMode>,
-    publish: { type: Function as PropType<(id: string, outlet?: StarGraphOutlet) => void>, required: true },
-  },
-  setup(props) {
-    const palette = useVueNoteTypePalette();
-    const noteStore = useNoteStore();
-    const session = computed(() => noteStore.getTabSession(props.tabId));
+export interface StarGraphViewport {
+  active: boolean;
+  filterTarget: HTMLElement | null;
+}
 
-    // Computed source of truth for graph data
-    const sourceNotes = computed(() => {
-        return noteStore.getTabNotes(props.tabId);
-    });
+export interface StarGraphControllerOptions extends StarGraphViewport {
+  tabId: string;
+  workspaceSignal: AbortSignal;
+  owner: string;
+  token: string | null;
+  targetNoteId?: string;
+  graphMode?: GraphMode;
+  repository: NoteRepository;
+  details: NoteDetailsState;
+  notice: (notice: HtmlEditorNotice) => void;
+}
 
-    const sourceEdges = computed(() => {
-        return noteStore.getTabEdges(props.tabId);
-    });
-
-    const sourceNotesVersion = computed(() => `${session.value?.noteDataVersion ?? 0}:${noteStore.noteRevision}`);
-    const sourceEdgesVersion = computed(() => `${session.value?.edgeDataVersion ?? 0}:${noteStore.edgeRevision}`);
+/** Owns query, layout and editing for one open graph tab. */
+export function mountStarGraphController(props: StarGraphControllerOptions, canvas: StarGraphViewState) {
+    const { tabId, repository: noteStore, graphMode, details, notice } = props;
+    const lifetime = new AbortController();
+    const signal = AbortSignal.any([lifetime.signal, props.workspaceSignal]);
+    let { active, filterTarget } = props;
+    const session = () => noteStore.getTabSession(tabId);
+    const sourceNotes = () => noteStore.getTabNotes(tabId);
+    const sourceEdges = () => noteStore.getTabEdges(tabId);
+    const sourceNotesVersion = () => `${session()?.noteDataVersion ?? 0}:${noteStore.noteRevision}`;
+    const sourceEdgesVersion = () => `${session()?.edgeDataVersion ?? 0}:${noteStore.edgeRevision}`;
     const starPerfEnabled = isBootPerfEnabled();
     const getPerfNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     let lastGraphReadyPerfVersion = '';
 
 
-    // Graph state
-    const nodes = shallowRef<StarFlowNode[]>([]);
-    const edges = shallowRef<StarFlowEdge[]>([]);
-    const graphCanvas = ref<HTMLElement | null>(null);
-    const nodesInitialized = ref(false);
-    const canvas = createStarGraphViewState();
-
-    const selectedEdgeId = ref<string | null>(null);
-    const nodePositionCache = ref<Record<string, { x: number; y: number }>>({});
-    const edgeHandleCache = ref<Record<string, { sourceHandle?: string; targetHandle?: string }>>({});
-    const edgeRouteCache = ref<Record<string, any[]>>({});
-    const edgeLocalRouteCache = ref<Record<string, Array<{ x: number; y: number }>>>({});
+    let nodesInitialized = false;
+    const nodeReadyListeners = new Set<() => void>();
+    let nodePositionCache: Record<string, { x: number; y: number }> = {};
+    let edgeHandleCache: Record<string, { sourceHandle?: string; targetHandle?: string }> = {};
+    let edgeRouteCache: Record<string, any[]> = {};
+    let edgeLocalRouteCache: Record<string, Array<{ x: number; y: number }>> = {};
     let suppressNodePositionWatch = false;
     let dragRerouteFrame: number | null = null;
     let pendingDragEdgeIds = new Set<string>();
 
-    // Editor state
-    const currentNoteId = ref<string>('');
-    const isRefreshing = ref(false);
-    const isGraphUpdating = ref(false);
+    const selection = createNoteSelection();
     let graphFilterQueued = false;
     let graphRelayoutQueued = false;
     let inactiveGraphRefreshPending = false;
     let initialGraphMountPending = true;
     let graphFilterTimer: ReturnType<typeof setTimeout> | null = null;
     let deferredInitialRelayoutTimer: ReturnType<typeof setTimeout> | null = null;
-    const isGlobalGraph = computed(() => !props.graphMode || props.graphMode === 'global');
-    const isActive = computed(() => props.active !== false);
-    const shouldOnlyRenderVisibleElements = computed(() => (
-      isGlobalGraph.value
-      && edges.value.length === 0
-      && nodes.value.length > 120
-    ));
+    const isGlobalGraph = !graphMode || graphMode === 'global';
     const getAppliedDataProgram = () => normalizeNoteProgramChannel(
-      session.value?.viewState.dataProgram ?? createDefaultRecentMonthProgram('start_at')
+      session()?.viewState.dataProgram ?? createDefaultRecentMonthProgram('start_at')
     );
     const getViewProgram = () => normalizeNoteProgramChannel(
-      session.value?.viewState.viewProgram ?? createIncludeAllProgram()
+      session()?.viewState.viewProgram ?? createIncludeAllProgram()
     );
-    const dataProgram = ref(normalizeNoteProgramChannel(getAppliedDataProgram()));
-    const viewProgram = ref(normalizeNoteProgramChannel(getViewProgram()));
-    const filterFields = computed(() => {
-      void palette.value;
-      return {
+    const state = {
+      nodes: [] as StarFlowNode[], edges: [] as StarFlowEdge[], selectedEdgeId: null as string | null,
+      isRefreshing: false, isGraphUpdating: false,
+      dataProgram: getAppliedDataProgram(), viewProgram: getViewProgram(),
+    };
+    const getFilterFields = () => ({
         categories: getOrderedNodeTypes().map(({ id, label }) => ({ value: id, label })),
         forms: getOrderedNoteForms().map(({ id, label }) => ({ value: id, label })),
-      };
     });
-    const graphViewNeedsCustomFields = computed(() => noteProgramChannelNeedsCustomFieldsLocally(viewProgram.value));
+    let filterFields = getFilterFields();
+    const graphViewNeedsCustomFields = () => noteProgramChannelNeedsCustomFieldsLocally(state.viewProgram);
     const AUTO_LAYOUT_NODE_LIMIT = 300;
     const AUTO_LAYOUT_EDGE_LIMIT = 600;
     const DETAILED_EDGE_ROUTING_NODE_LIMIT = 600;
@@ -135,10 +120,7 @@ export default defineComponent({
       data: NoteProgramResponse;
     };
 
-    const hashStarGraphCacheToken = (value: string | null) => {
-      if (!value) {
-        return 'anonymous';
-      }
+    const hashStarGraphCacheToken = (value: string) => {
       let hash = 2166136261;
       for (let index = 0; index < value.length; index += 1) {
         hash ^= value.charCodeAt(index);
@@ -205,7 +187,7 @@ export default defineComponent({
           )
         : { sourceHandle: undefined, targetHandle: undefined };
 
-      const cachedHandles = edgeHandleCache.value[edge.id];
+      const cachedHandles = edgeHandleCache[edge.id];
 
       if (options?.preferDynamicHandles) {
         sourceHandle = sourceHandle ?? relativeHandles.sourceHandle ?? cachedHandles?.sourceHandle;
@@ -236,10 +218,10 @@ export default defineComponent({
       label: edge.label,
       type: 'elk',
       data:
-        edgeRouteCache.value[edge.id] || edgeLocalRouteCache.value[edge.id]
+        edgeRouteCache[edge.id] || edgeLocalRouteCache[edge.id]
           ? {
-              elkSections: edgeRouteCache.value[edge.id],
-              routePoints: options?.includeLocalRoute === false ? undefined : edgeLocalRouteCache.value[edge.id]
+              elkSections: edgeRouteCache[edge.id],
+              routePoints: options?.includeLocalRoute === false ? undefined : edgeLocalRouteCache[edge.id]
             }
           : undefined,
       markerEnd: {
@@ -252,36 +234,33 @@ export default defineComponent({
     });
 
     const applyDataProgram = async () => {
-      await refreshGraph(dataProgram.value, true);
+      await refreshGraph(state.dataProgram, true);
     };
 
     const resetDataProgram = () => {
-      dataProgram.value = createDefaultRecentMonthProgram('start_at');
+      updateView({ dataProgram: createDefaultRecentMonthProgram('start_at') });
     };
 
     const applyViewProgram = () => {
-      viewProgram.value = cloneNoteProgramChannel(viewProgram.value);
+      setViewProgram(cloneNoteProgramChannel(state.viewProgram));
     };
 
     const resetViewProgram = () => {
-      viewProgram.value = createIncludeAllProgram();
+      setViewProgram(createIncludeAllProgram());
     };
 
     const buildGlobalGraphRequest = (program = getAppliedDataProgram()) => (
       buildScanNoteProgramRequest(normalizeNoteProgramChannel(program), {
-        include_custom_fields: graphViewNeedsCustomFields.value,
+        include_custom_fields: graphViewNeedsCustomFields(),
         limit: 5000,
         include_edges: true
       })
     );
 
-    const getStarGraphQueryCacheStorageKey = () => `${NOTES_STAR_GRAPH_QUERY_CACHE_KEY}:${props.tabId}`;
-    const getSharedStarGraphQueryCacheStorageKey = () => {
-      if (typeof window === 'undefined') {
-        return `${NOTES_STAR_GRAPH_SHARED_QUERY_CACHE_KEY}:anonymous:${props.tabId}`;
-      }
-      return `${NOTES_STAR_GRAPH_SHARED_QUERY_CACHE_KEY}:${hashStarGraphCacheToken(window.localStorage.getItem('token'))}:${props.tabId}`;
-    };
+    // Query results may contain private notes. Both storage tiers use the mounting account's scope.
+    const queryCacheKey = props.token && props.owner !== 'local'
+      ? `${NOTES_STAR_GRAPH_QUERY_CACHE_KEY}:${props.owner}:${hashStarGraphCacheToken(props.token)}:${tabId}`
+      : undefined;
 
     const parseStarGraphQueryCachePayload = (raw: string | null, request: NoteProgramRequest): StarGraphQueryCachePayload | null => {
       if (!raw) {
@@ -305,32 +284,18 @@ export default defineComponent({
     };
 
     const readStarGraphQueryCache = (request: NoteProgramRequest): StarGraphQueryCachePayload | null => {
-      if (typeof window === 'undefined') {
+      if (!queryCacheKey || typeof window === 'undefined') {
         return null;
       }
-      const sessionPayload = parseStarGraphQueryCachePayload(
-        window.sessionStorage.getItem(getStarGraphQueryCacheStorageKey()),
-        request,
-      );
-      if (sessionPayload) {
-        return sessionPayload;
+      try {
+        return parseStarGraphQueryCachePayload(window.localStorage.getItem(queryCacheKey), request);
+      } catch {
+        return null;
       }
-      const sharedPayload = parseStarGraphQueryCachePayload(
-        window.localStorage.getItem(getSharedStarGraphQueryCacheStorageKey()),
-        request,
-      );
-      if (sharedPayload) {
-        try {
-          window.sessionStorage.setItem(getStarGraphQueryCacheStorageKey(), JSON.stringify(sharedPayload));
-        } catch {
-          // Ignore sessionStorage write failures and keep using the shared cache payload.
-        }
-      }
-      return sharedPayload;
     };
 
     const writeStarGraphQueryCache = (request: NoteProgramRequest, data: NoteProgramResponse) => {
-      if (typeof window === 'undefined') {
+      if (!queryCacheKey || typeof window === 'undefined') {
         return;
       }
       try {
@@ -339,9 +304,7 @@ export default defineComponent({
           request,
           data,
         };
-        const serialized = JSON.stringify(payload);
-        window.sessionStorage.setItem(getStarGraphQueryCacheStorageKey(), serialized);
-        window.localStorage.setItem(getSharedStarGraphQueryCacheStorageKey(), serialized);
+        window.localStorage.setItem(queryCacheKey, JSON.stringify(payload));
       } catch {
         // Storage may be unavailable or full; the live query result remains the source of truth.
       }
@@ -352,7 +315,7 @@ export default defineComponent({
       if (!cached) {
         return false;
       }
-      noteStore.applyQueryResponseToTab(props.tabId, cached.request, cached.data, {
+      noteStore.applyQueryResponseToTab(tabId, cached.request, cached.data, {
         loadedAt: cached.savedAt,
       });
       if (starPerfEnabled) {
@@ -366,19 +329,19 @@ export default defineComponent({
     };
 
     const currentGlobalGraphIncludesCustomFields = () => {
-      const lastQuery = session.value?.lastQuery as { result?: { include_custom_fields?: boolean } } | null | undefined;
+      const lastQuery = session()?.lastQuery as { result?: { include_custom_fields?: boolean } } | null | undefined;
       return Boolean(lastQuery?.result?.include_custom_fields);
     };
 
     const canUseCachedGlobalGraph = (program = getAppliedDataProgram()) => {
-      if (!isGlobalGraph.value) return false;
-      const currentSession = session.value;
+      if (!isGlobalGraph) return false;
+      const currentSession = session();
       if (!currentSession || currentSession.noteIds.length === 0) return false;
       return areNoteRequestsEquivalent(currentSession.lastQuery, buildGlobalGraphRequest(program));
     };
 
     const isCachedGlobalGraphFresh = () => {
-      const loadedAt = session.value?.lastLoadedAt || 0;
+      const loadedAt = session()?.lastLoadedAt || 0;
       return loadedAt > 0 && Date.now() - loadedAt <= GLOBAL_GRAPH_CACHE_TTL_MS;
     };
 
@@ -399,25 +362,30 @@ export default defineComponent({
       }
     };
 
-    const hasCachedNodePositions = () => Object.keys(nodePositionCache.value).length > 0;
+    const hasCachedNodePositions = () => Object.keys(nodePositionCache).length > 0;
 
     const shouldDeferAutoRelayout = (hadCachedNodePositions: boolean = hasCachedNodePositions()) => (
-      isGlobalGraph.value
+      isGlobalGraph
       && shouldAutoRelayoutGraph()
-      && sourceEdges.value.length > 0
+      && sourceEdges().length > 0
       && !hadCachedNodePositions
     );
 
     const scheduleDeferredInitialRelayout = () => {
+      if (signal.aborted) return;
       clearDeferredInitialRelayout();
       deferredInitialRelayoutTimer = setTimeout(() => {
         deferredInitialRelayoutTimer = null;
-        if (!isActive.value || isRefreshing.value || isGraphUpdating.value) {
+        if (!active) {
+          inactiveGraphRefreshPending = true;
+          return;
+        }
+        if (state.isRefreshing || state.isGraphUpdating) {
           scheduleDeferredInitialRelayout();
           return;
         }
         void applyGraphFilters(true, true);
-      }, 0);
+      }, 16);
     };
 
     const waitForAnimationFrame = () =>
@@ -426,50 +394,41 @@ export default defineComponent({
       });
 
     const waitForNodesReady = async () => {
-      if (nodes.value.length === 0) {
+      if (state.nodes.length === 0) {
         return;
       }
 
-      if (nodesInitialized.value) {
+      if (nodesInitialized || signal.aborted) {
         return;
       }
 
       await new Promise<void>(resolve => {
-        const stop = watch(
-          nodesInitialized,
-          value => {
-            if (value) {
-              stop();
-              resolve();
-            }
-          },
-          { immediate: true }
-        );
-
-        window.setTimeout(() => {
-          stop();
+        const finish = () => {
+          nodeReadyListeners.delete(finish);
+          window.clearTimeout(timer);
           resolve();
-        }, 500);
+        };
+        const timer = window.setTimeout(finish, 500);
+        nodeReadyListeners.add(finish);
       });
     };
 
     const refreshNodeInternals = async (nodeIds?: string[]) => {
-      await nextTick();
       await waitForAnimationFrame();
-      canvas.updateHandles(nodeIds ?? nodes.value.map(node => node.id));
-      await nextTick();
+      if (signal.aborted) return;
+      canvas.updateHandles(nodeIds ?? state.nodes.map(node => node.id));
       await waitForNodesReady();
     };
 
-    const refreshRenderedEdges = (graphEdges = edges.value) => {
-      edges.value = graphEdges.map(edge => ({
+    const refreshRenderedEdges = (graphEdges = state.edges) => {
+      updateView({ edges: graphEdges.map(edge => ({
         ...edge,
         data: edge.data ? { ...edge.data } : edge.data
-      }));
+      })) });
     };
 
-    const cacheNodePositions = (graphNodes = nodes.value) => {
-      const nextCache = { ...nodePositionCache.value };
+    const cacheNodePositions = (graphNodes = state.nodes) => {
+      const nextCache = { ...nodePositionCache };
       graphNodes.forEach(node => {
         const id = String(node.id);
         nextCache[id] = {
@@ -477,13 +436,13 @@ export default defineComponent({
           y: Number(node.position?.y) || 0
         };
       });
-      nodePositionCache.value = nextCache;
+      nodePositionCache = nextCache;
     };
 
     const cacheDraggedNodePositions = (graphNodes: Array<{ id: string; position?: { x?: number; y?: number } }> = []) => {
       if (graphNodes.length === 0) return;
 
-      const nextCache = { ...nodePositionCache.value };
+      const nextCache = { ...nodePositionCache };
       graphNodes.forEach(node => {
         const id = String(node.id);
         nextCache[id] = {
@@ -491,11 +450,11 @@ export default defineComponent({
           y: Number(node.position?.y) || 0
         };
       });
-      nodePositionCache.value = nextCache;
+      nodePositionCache = nextCache;
     };
 
     const buildNodeLookup = (
-      graphNodes = nodes.value,
+      graphNodes = state.nodes,
       options: {
         useCachedPositions?: boolean;
       } = {}
@@ -504,7 +463,7 @@ export default defineComponent({
 
       return new Map(graphNodes.map(node => {
         const id = String(node.id);
-        const cachedPosition = useCachedPositions ? nodePositionCache.value[id] : null;
+        const cachedPosition = useCachedPositions ? nodePositionCache[id] : null;
 
         if (!cachedPosition) {
           return [id, node];
@@ -521,52 +480,52 @@ export default defineComponent({
       }));
     };
 
-    const cacheEdgeHandles = (graphEdges = edges.value) => {
-      const nextCache = { ...edgeHandleCache.value };
+    const cacheEdgeHandles = (graphEdges = state.edges) => {
+      const nextCache = { ...edgeHandleCache };
       graphEdges.forEach(edge => {
         nextCache[String(edge.id)] = {
           sourceHandle: edge.sourceHandle ?? undefined,
           targetHandle: edge.targetHandle ?? undefined
         };
       });
-      edgeHandleCache.value = nextCache;
+      edgeHandleCache = nextCache;
     };
 
-    const cacheEdgeRoutes = (graphEdges = edges.value) => {
-      const nextCache = { ...edgeRouteCache.value };
+    const cacheEdgeRoutes = (graphEdges = state.edges) => {
+      const nextCache = { ...edgeRouteCache };
       graphEdges.forEach(edge => {
         if (Array.isArray(edge.data?.elkSections) && edge.data.elkSections.length > 0) {
           nextCache[String(edge.id)] = edge.data.elkSections;
         }
       });
-      edgeRouteCache.value = nextCache;
+      edgeRouteCache = nextCache;
     };
 
-    const cacheLocalEdgeRoutes = (graphEdges = edges.value) => {
-      const nextCache = { ...edgeLocalRouteCache.value };
+    const cacheLocalEdgeRoutes = (graphEdges = state.edges) => {
+      const nextCache = { ...edgeLocalRouteCache };
       graphEdges.forEach(edge => {
         if (Array.isArray(edge.data?.routePoints) && edge.data.routePoints.length > 1) {
           nextCache[String(edge.id)] = edge.data.routePoints;
         }
       });
-      edgeLocalRouteCache.value = nextCache;
+      edgeLocalRouteCache = nextCache;
     };
 
     const clearLocalEdgeRoutes = (edgeIds: string[]) => {
       if (edgeIds.length === 0) return;
-      const nextCache = { ...edgeLocalRouteCache.value };
+      const nextCache = { ...edgeLocalRouteCache };
       edgeIds.forEach(edgeId => {
         delete nextCache[edgeId];
       });
-      edgeLocalRouteCache.value = nextCache;
+      edgeLocalRouteCache = nextCache;
     };
 
     const removeEdgeCaches = (edgeIds: string[]) => {
       if (edgeIds.length === 0) return;
 
-      const nextHandleCache = { ...edgeHandleCache.value };
-      const nextElkRouteCache = { ...edgeRouteCache.value };
-      const nextLocalRouteCache = { ...edgeLocalRouteCache.value };
+      const nextHandleCache = { ...edgeHandleCache };
+      const nextElkRouteCache = { ...edgeRouteCache };
+      const nextLocalRouteCache = { ...edgeLocalRouteCache };
 
       edgeIds.forEach(edgeId => {
         delete nextHandleCache[edgeId];
@@ -574,9 +533,9 @@ export default defineComponent({
         delete nextLocalRouteCache[edgeId];
       });
 
-      edgeHandleCache.value = nextHandleCache;
-      edgeRouteCache.value = nextElkRouteCache;
-      edgeLocalRouteCache.value = nextLocalRouteCache;
+      edgeHandleCache = nextHandleCache;
+      edgeRouteCache = nextElkRouteCache;
+      edgeLocalRouteCache = nextLocalRouteCache;
     };
 
     const extractHintPointsFromSections = (sections: any[] | undefined) => {
@@ -600,11 +559,11 @@ export default defineComponent({
     };
 
     const getEdgeHintPoints = (edgeId: string) => {
-      const localRoute = edgeLocalRouteCache.value[edgeId];
+      const localRoute = edgeLocalRouteCache[edgeId];
       if (Array.isArray(localRoute) && localRoute.length > 1) {
         return localRoute;
       }
-      return extractHintPointsFromSections(edgeRouteCache.value[edgeId]);
+      return extractHintPointsFromSections(edgeRouteCache[edgeId]);
     };
 
     const withRoutePointsFromElk = (graphEdges: any[]) =>
@@ -683,7 +642,7 @@ export default defineComponent({
       } = {}
     ) => {
       const visibleNodeLookup = new Map(graphNodes.map(node => [String(node.id), node]));
-      const nextLocalRouteCache = { ...edgeLocalRouteCache.value };
+      const nextLocalRouteCache = { ...edgeLocalRouteCache };
       const edgeIdsToRoute = options.rerouteAll
         ? new Set(graphEdges.map(edge => String(edge.id)))
         : options.rerouteEdgeIds
@@ -744,7 +703,7 @@ export default defineComponent({
 
       const routedEdges = graphEdges.map(edge => routedEdgeMap.get(String(edge.id)) ?? edge);
 
-      edgeLocalRouteCache.value = nextLocalRouteCache;
+      edgeLocalRouteCache = nextLocalRouteCache;
       return routedEdges;
     };
 
@@ -760,16 +719,16 @@ export default defineComponent({
         return;
       }
 
-      const nodeLookup = buildNodeLookup(nodes.value, {
+      const nodeLookup = buildNodeLookup(state.nodes, {
         useCachedPositions: true
       });
-      const currentEdges = edges.value;
+      const currentEdges = state.edges;
       const currentEdgeIds = new Set(currentEdges.map(edge => String(edge.id)));
-      const nextLocalRouteCache = { ...edgeLocalRouteCache.value };
+      const nextLocalRouteCache = { ...edgeLocalRouteCache };
       const occupiedSegments: ReturnType<typeof buildOrthogonalSegments> = [];
       const edgeIndexMap = new Map(currentEdges.map((edge, index) => [String(edge.id), index]));
 
-      const affectedEdges = sourceEdges.value
+      const affectedEdges = sourceEdges()
         .filter(edge =>
           rerouteEdgeIds.has(String(edge.id)) &&
           currentEdgeIds.has(String(edge.id)) &&
@@ -822,26 +781,26 @@ export default defineComponent({
         nextEdges[index] = edge;
       });
 
-      edges.value = nextEdges;
-      edgeLocalRouteCache.value = nextLocalRouteCache;
+      updateView({ edges: nextEdges });
+      edgeLocalRouteCache = nextLocalRouteCache;
       cacheEdgeHandles(nextEdges);
       cacheLocalEdgeRoutes(nextEdges);
     };
 
     const rebuildVisibleEdges = (rerouteEdgeIds?: Set<string>) => {
-      const nodeIds = new Set(nodes.value.map(node => String(node.id)));
-      const nodeLookup = new Map(nodes.value.map(node => [String(node.id), node]));
-      const graphEdges = sourceEdges.value
+      const nodeIds = new Set(state.nodes.map(node => String(node.id)));
+      const nodeLookup = new Map(state.nodes.map(node => [String(node.id), node]));
+      const graphEdges = sourceEdges()
         .filter(edge => nodeIds.has(noteKey(edge.source_id)) && nodeIds.has(noteKey(edge.target_id)))
         .map(edge => buildGraphEdge(edge, {
           nodeLookup,
           preferDynamicHandles: true
         }));
 
-      const nextEdges = shouldUseDetailedEdgeRouting(nodes.value, graphEdges)
-        ? routeGraphEdges(nodes.value, graphEdges, { rerouteEdgeIds })
+      const nextEdges = shouldUseDetailedEdgeRouting(state.nodes, graphEdges)
+        ? routeGraphEdges(state.nodes, graphEdges, { rerouteEdgeIds })
         : graphEdges;
-      edges.value = nextEdges;
+      updateView({ edges: nextEdges });
       cacheEdgeHandles(nextEdges);
       cacheLocalEdgeRoutes(nextEdges);
     };
@@ -850,19 +809,19 @@ export default defineComponent({
       rerouteEdgeIds?: Set<string>;
       rerouteAll?: boolean;
     } = {}) => {
-      const nodeIds = new Set(nodes.value.map(node => String(node.id)));
-      const nodeLookup = new Map(nodes.value.map(node => [String(node.id), node]));
-      const graphEdges = sourceEdges.value
+      const nodeIds = new Set(state.nodes.map(node => String(node.id)));
+      const nodeLookup = new Map(state.nodes.map(node => [String(node.id), node]));
+      const graphEdges = sourceEdges()
         .filter(edge => nodeIds.has(noteKey(edge.source_id)) && nodeIds.has(noteKey(edge.target_id)))
         .map(edge => buildGraphEdge(edge, {
           nodeLookup,
           preferDynamicHandles: true
         }));
 
-      const nextEdges = shouldUseDetailedEdgeRouting(nodes.value, graphEdges)
-        ? routeGraphEdges(nodes.value, graphEdges, options)
+      const nextEdges = shouldUseDetailedEdgeRouting(state.nodes, graphEdges)
+        ? routeGraphEdges(state.nodes, graphEdges, options)
         : graphEdges;
-      edges.value = nextEdges;
+      updateView({ edges: nextEdges });
       cacheEdgeHandles(nextEdges);
       cacheLocalEdgeRoutes(nextEdges);
     };
@@ -870,7 +829,7 @@ export default defineComponent({
     const getAffectedEdgeIdsForNodes = (nodeIds: Iterable<string>) => {
       const draggedNodeIds = new Set(Array.from(nodeIds, nodeId => String(nodeId)));
       return new Set(
-        sourceEdges.value
+        sourceEdges()
           .filter(edge => draggedNodeIds.has(noteKey(edge.source_id)) || draggedNodeIds.has(noteKey(edge.target_id)))
           .map(edge => String(edge.id))
       );
@@ -882,7 +841,7 @@ export default defineComponent({
         dragRerouteFrame = null;
       }
 
-      if (isRefreshing.value || isGraphUpdating.value) {
+      if (state.isRefreshing || state.isGraphUpdating) {
         pendingDragEdgeIds = new Set<string>();
         return;
       }
@@ -912,11 +871,11 @@ export default defineComponent({
     };
 
     const getGraphDataForRender = () => {
-      const filteredNotes = isGlobalGraph.value
-        ? applyNoteProgramChannelLocally(sourceNotes.value, viewProgram.value)
-        : sourceNotes.value;
+      const filteredNotes = isGlobalGraph
+        ? applyNoteProgramChannelLocally(sourceNotes(), state.viewProgram)
+        : sourceNotes();
       const visibleNodeIds = new Set(filteredNotes.map(note => noteKey(note.id)));
-      const filteredEdges = sourceEdges.value.filter(edge =>
+      const filteredEdges = sourceEdges().filter(edge =>
         visibleNodeIds.has(noteKey(edge.source_id)) && visibleNodeIds.has(noteKey(edge.target_id))
       );
 
@@ -928,13 +887,13 @@ export default defineComponent({
     };
 
     const shouldAutoRelayoutGraph = () => {
-      const noteCount = sourceNotes.value.length;
-      const edgeCount = sourceEdges.value.length;
+      const noteCount = sourceNotes().length;
+      const edgeCount = sourceEdges().length;
       return noteCount <= AUTO_LAYOUT_NODE_LIMIT && edgeCount <= AUTO_LAYOUT_EDGE_LIMIT;
     };
 
     const getFallbackNodePosition = (index: number) => {
-      const cachedPositions = Object.values(nodePositionCache.value);
+      const cachedPositions = Object.values(nodePositionCache);
       if (cachedPositions.length > 0) {
         const xs = cachedPositions.map(position => position.x);
         const ys = cachedPositions.map(position => position.y);
@@ -985,7 +944,7 @@ export default defineComponent({
 
     const buildGraphNode = (note: NoteNode, index: number, useCachedPosition: boolean): StarFlowNode => {
       const key = noteKey(note.id);
-      const cachedPosition = useCachedPosition ? nodePositionCache.value[key] : null;
+      const cachedPosition = useCachedPosition ? nodePositionCache[key] : null;
       return {
         id: key,
         deletable: false,
@@ -996,14 +955,15 @@ export default defineComponent({
     };
 
     const applyGraphFilters = async (force: boolean = false, relayout: boolean = false) => {
-      if (!force && isRefreshing.value) return;
-      if (isGraphUpdating.value) {
+      if (signal.aborted) return;
+      if (!force && state.isRefreshing) return;
+      if (state.isGraphUpdating) {
         graphFilterQueued = true;
         graphRelayoutQueued = graphRelayoutQueued || relayout;
         return;
       }
       const startedAt = starPerfEnabled ? getPerfNow() : 0;
-      isGraphUpdating.value = true;
+      updateView({ isGraphUpdating: true });
       suppressNodePositionWatch = true;
       try {
         const { filteredNotes, filteredEdges, visibleNodeIds } = getGraphDataForRender();
@@ -1021,6 +981,7 @@ export default defineComponent({
             position: { x: 0, y: 0 }
           }));
           const layouted = await useLayout(layoutSeedNodes, graphEdges);
+          if (signal.aborted) return;
           nextNodes = layouted.nodes;
           const finalNodeIds = new Set(nextNodes.map(node => String(node.id)));
           clearLocalEdgeRoutes(graphEdges.map(edge => String(edge.id)));
@@ -1046,16 +1007,15 @@ export default defineComponent({
 
         const hasVisibleEdges = nextEdges.length > 0;
         const detailedRenderRefresh = hasVisibleEdges && (relayout || shouldUseDetailedEdgeRouting(nextNodes, nextEdges));
-        edges.value = [];
-        nodes.value = nextNodes;
+        updateView({ edges: [], nodes: nextNodes });
         if (hasVisibleEdges) {
           await refreshNodeInternals(nextNodes.map(node => String(node.id)));
-        } else {
-          await nextTick();
         }
-        edges.value = nextEdges;
+        if (signal.aborted) return;
+        updateView({ edges: nextEdges });
         if (detailedRenderRefresh) {
           await refreshNodeInternals(nextNodes.map(node => String(node.id)));
+          if (signal.aborted) return;
           refreshRenderedEdges(nextEdges);
         }
         cacheNodePositions(nextNodes);
@@ -1064,7 +1024,7 @@ export default defineComponent({
         cacheLocalEdgeRoutes(nextEdges);
 
         if (starPerfEnabled) {
-          const perfVersion = `${session.value?.noteDataVersion ?? 0}:${session.value?.edgeDataVersion ?? 0}:${nextNodes.length}:${nextEdges.length}:${relayout ? 1 : 0}`;
+          const perfVersion = `${session()?.noteDataVersion ?? 0}:${session()?.edgeDataVersion ?? 0}:${nextNodes.length}:${nextEdges.length}:${relayout ? 1 : 0}`;
           if (perfVersion !== lastGraphReadyPerfVersion) {
             lastGraphReadyPerfVersion = perfVersion;
             markBootPerf('notes-star.graph.ready', {
@@ -1076,12 +1036,12 @@ export default defineComponent({
           }
         }
 
-        if (currentNoteId.value && !visibleNodeIds.has(currentNoteId.value)) {
-          currentNoteId.value = '';
+        if (selection.getNoteId() && !visibleNodeIds.has(selection.getNoteId())) {
+          selection.setNoteId('');
         }
       } finally {
         suppressNodePositionWatch = false;
-        isGraphUpdating.value = false;
+        updateView({ isGraphUpdating: false });
         if (graphFilterQueued) {
           const queuedRelayout = graphRelayoutQueued;
           graphFilterQueued = false;
@@ -1091,29 +1051,21 @@ export default defineComponent({
       }
     };
 
-    const syncEdgesFromStore = async () => {
-        if (isRefreshing.value) return;
-        if (isGraphUpdating.value) {
-            await nextTick();
-            if (isGraphUpdating.value) return;
-        }
-        rebuildVisibleEdges();
-    };
-
-    const selectNote = async (noteId: string) => {
-      currentNoteId.value = noteId;
-      detailsTool.open();
+    const selectNote = (noteId: string) => {
+      selection.setNoteId(noteId);
+      details.open(tabId);
     };
 
     const handleNoteUpdate = (note: NoteNode) => {
         // Update graph node data
         const key = noteKey(note.id);
-        const node = nodes.value.find(n => n.id === key);
+        const node = state.nodes.find(n => n.id === key);
         if (node) {
-            nodes.value = nodes.value.map(item => item.id === key
+            updateView({ nodes: state.nodes.map(item => item.id === key
               ? { ...item, data: { ...item.data, ...buildGraphNodeData(note) } }
-              : item);
+              : item) });
             void refreshNodeInternals([key]).then(() => {
+              if (signal.aborted) return;
               const affectedEdgeIds = getAffectedEdgeIdsForNodes([key]);
               if (affectedEdgeIds.size > 0) {
                 rebuildVisibleEdgesWithOptions({ rerouteEdgeIds: affectedEdgeIds });
@@ -1127,8 +1079,8 @@ export default defineComponent({
         let pos = { x: Math.random() * 500, y: Math.random() * 300 };
 
         // Try to place near source node if possible
-        if (currentNoteId.value) {
-            const sourceNode = nodes.value.find(n => n.id === currentNoteId.value);
+        if (selection.getNoteId()) {
+            const sourceNode = state.nodes.find(n => n.id === selection.getNoteId());
             if (sourceNode) {
                 pos = {
                     x: sourceNode.position.x + 50,
@@ -1144,75 +1096,73 @@ export default defineComponent({
           data: buildGraphNodeData(note),
           type: 'custom'
         };
-        nodePositionCache.value = {
-          ...nodePositionCache.value,
+        nodePositionCache = {
+          ...nodePositionCache,
           [key]: { ...pos }
         };
-        nodes.value = [...nodes.value, newNode];
-        noteStore.addNoteToTab(props.tabId, note.id);
+        updateView({ nodes: [...state.nodes, newNode] });
+        noteStore.addNoteToTab(tabId, note.id);
         selectNote(key);
     };
 
     const handleNoteDelete = (noteId: string) => {
-        nodes.value = nodes.value.filter(n => n.id !== noteId);
-        const { [noteId]: _removedNodePosition, ...restNodePositions } = nodePositionCache.value;
-        nodePositionCache.value = restNodePositions;
-        if (currentNoteId.value === noteId) {
-            currentNoteId.value = '';
+        updateView({ nodes: state.nodes.filter(n => n.id !== noteId) });
+        const { [noteId]: _removedNodePosition, ...restNodePositions } = nodePositionCache;
+        nodePositionCache = restNodePositions;
+        if (selection.getNoteId() === noteId) {
+            selection.setNoteId('');
         }
     };
 
-    const detailsTool = useNoteDetailsSource(props.tabId, {
-      noteId: currentNoteId,
-      update: handleNoteUpdate, remove: handleNoteDelete, create: handleNoteCreate,
-    });
-
-    watch(sourceEdgesVersion, async () => {
-        if (!isActive.value) {
-            inactiveGraphRefreshPending = true;
-            return;
+    let notesVersion = sourceNotesVersion();
+    let edgesVersion = sourceEdgesVersion();
+    const onTabData = () => {
+        if (signal.aborted) return;
+        const nextNotesVersion = sourceNotesVersion();
+        const nextEdgesVersion = sourceEdgesVersion();
+        const notesChanged = notesVersion !== nextNotesVersion;
+        const edgesChanged = edgesVersion !== nextEdgesVersion;
+        notesVersion = nextNotesVersion;
+        edgesVersion = nextEdgesVersion;
+        if (!notesChanged && !edgesChanged) return;
+        if (!active) {
+          inactiveGraphRefreshPending = true;
+          return;
         }
-        await syncEdgesFromStore();
-    });
+        if ((initialGraphMountPending || state.isRefreshing) && !state.isGraphUpdating) return;
+        if (notesChanged || state.isGraphUpdating) void applyGraphFilters(true, false);
+        else rebuildVisibleEdges();
+    };
 
-    watch(sourceNotesVersion, async () => {
-        if (!isActive.value) {
-            inactiveGraphRefreshPending = true;
-            return;
-        }
-        if (initialGraphMountPending) return;
-        if (!isRefreshing.value) {
-            await applyGraphFilters(true, false);
-        }
-    });
-
-    watch(viewProgram, async (value) => {
-        noteStore.updateTabViewState(props.tabId, {
+    const setViewProgram = (value: NoteProgramChannel) => {
+        if (signal.aborted) return;
+        updateView({ viewProgram: value });
+        noteStore.updateTabViewState(tabId, {
             viewProgram: normalizeNoteProgramChannel(value)
         });
 
-        if (isGlobalGraph.value && isActive.value && !isRefreshing.value) {
-            if (graphViewNeedsCustomFields.value && !currentGlobalGraphIncludesCustomFields()) {
+        if (isGlobalGraph && active && !state.isRefreshing) {
+            if (graphViewNeedsCustomFields() && !currentGlobalGraphIncludesCustomFields()) {
                 void refreshGraph(getAppliedDataProgram(), false);
                 return;
             }
             scheduleGraphFilterApply();
-        } else if (isGlobalGraph.value) {
+        } else if (isGlobalGraph) {
             inactiveGraphRefreshPending = true;
         }
-    }, { deep: true });
+    };
 
-    onMounted(async () => {
+    const initializeGraph = async () => {
         const hydratedFromQueryCache = (
-          isGlobalGraph.value
-          && noteStore.getTabNotes(props.tabId).length === 0
+          isGlobalGraph
+          && noteStore.getTabNotes(tabId).length === 0
           && hydrateStarGraphQueryCache(buildGlobalGraphRequest())
         );
         if (starPerfEnabled) {
           markBootPerf('notes-star.mounted', {
-            hasCachedNotes: noteStore.getTabNotes(props.tabId).length > 0,
+            hasCachedNotes: noteStore.getTabNotes(tabId).length > 0,
             hydratedFromQueryCache,
-            isGlobalGraph: isGlobalGraph.value,
+            isGlobalGraph: isGlobalGraph,
           });
         }
         if (canUseCachedGlobalGraph()) {
@@ -1222,17 +1172,16 @@ export default defineComponent({
               scheduleDeferredInitialRelayout();
             }
             if (!isCachedGlobalGraphFresh()) {
-              void nextTick(() => refreshGraph(getAppliedDataProgram(), false, { background: true }));
+              void refreshGraph(getAppliedDataProgram(), false, { background: true });
             }
             initialGraphMountPending = false;
             return;
         }
         await refreshGraph();
         initialGraphMountPending = false;
-    });
+    };
 
-    watch(isActive, async (active) => {
-        if (!active) return;
+    const reactivateGraph = async () => {
         if (canUseCachedGlobalGraph()) {
             const shouldDeferRelayout = inactiveGraphRefreshPending && shouldDeferAutoRelayout(hasCachedNodePositions());
             await applyGraphFilters(true, false);
@@ -1241,15 +1190,22 @@ export default defineComponent({
                 scheduleDeferredInitialRelayout();
             }
             if (!isCachedGlobalGraphFresh()) {
-                void nextTick(() => refreshGraph(getAppliedDataProgram(), false, { background: true }));
+                void refreshGraph(getAppliedDataProgram(), false, { background: true });
             }
             return;
         }
         inactiveGraphRefreshPending = false;
         await refreshGraph();
-    });
+    };
 
-    onUnmounted(() => {
+    const dispose = () => {
+        signal.removeEventListener('abort', dispose);
+        if (lifetime.signal.aborted) return;
+        lifetime.abort();
+        stopDetails();
+        stopTabData();
+        stopPalette();
+        for (const finish of nodeReadyListeners) finish();
         if (graphFilterTimer) {
             clearTimeout(graphFilterTimer);
             graphFilterTimer = null;
@@ -1259,56 +1215,57 @@ export default defineComponent({
             window.cancelAnimationFrame(dragRerouteFrame);
             dragRerouteFrame = null;
         }
-    });
+    };
 
     const refreshGraph = async (
       program = getAppliedDataProgram(),
       persist: boolean = false,
       options: { background?: boolean } = {}
     ) => {
-      if (isRefreshing.value) return;
-      isRefreshing.value = true;
+      if (signal.aborted || state.isRefreshing) return;
+      updateView({ isRefreshing: true });
       try {
         let deferredStoreRefresh = false;
         const hadCachedNodePositions = hasCachedNodePositions();
-        if (isGlobalGraph.value) {
+        if (isGlobalGraph) {
           const normalizedProgram = normalizeNoteProgramChannel(program);
           const request = buildGlobalGraphRequest(normalizedProgram);
-          const requestOptions = { signal: props.lifecycleSignal };
+          const requestOptions = { signal };
           if (options.background && canUseCachedGlobalGraph(normalizedProgram)) {
-            void noteStore.queryNoteProgramForTab(props.tabId, request, requestOptions).then(result => {
-              if (result?.data) {
+            void noteStore.queryNoteProgramForTab(tabId, request, requestOptions).then(result => {
+              if (!signal.aborted && result?.data) {
                 writeStarGraphQueryCache(request, result.data);
               }
             });
             deferredStoreRefresh = true;
           } else {
-            const result = await noteStore.queryNoteProgramForTab(props.tabId, request, requestOptions);
+            const result = await noteStore.queryNoteProgramForTab(tabId, request, requestOptions);
+            if (signal.aborted) return;
             if (result?.data) {
               writeStarGraphQueryCache(request, result.data);
             }
           }
           if (persist) {
-            noteStore.updateTabViewState(props.tabId, {
+            noteStore.updateTabViewState(tabId, {
               dataProgram: normalizedProgram
             });
           }
         } else if (props.targetNoteId) {
           await noteStore.fetchConnectedComponentForTab(
-              props.tabId,
+              tabId,
               props.targetNoteId,
-              props.graphMode === 'satellite' ? 'satellite' : 'planetary'
+              graphMode === 'satellite' ? 'satellite' : 'planetary'
           );
         }
 
-        if (!deferredStoreRefresh) {
+        if (!signal.aborted && !deferredStoreRefresh) {
           await applyGraphFilters(true, false);
           if (shouldDeferAutoRelayout(hadCachedNodePositions)) {
             scheduleDeferredInitialRelayout();
           }
         }
       } finally {
-          isRefreshing.value = false;
+          updateView({ isRefreshing: false });
       }
     };
 
@@ -1334,7 +1291,7 @@ export default defineComponent({
             target_handle: params.targetHandle ?? undefined,
         });
 
-        edges.value = [...edges.value, tempEdge];
+        updateView({ edges: [...state.edges, tempEdge] });
 
         const persistedEdge = await noteStore.createEdge(
             params.source,
@@ -1343,37 +1300,40 @@ export default defineComponent({
             params.targetHandle ?? undefined
         );
 
+        if (signal.aborted) return;
         if (!persistedEdge) {
-            edges.value = edges.value.filter(edge => edge.id !== tempEdge.id);
-            ElMessage.error('创建边失败，已回滚');
+            updateView({ edges: state.edges.filter(edge => edge.id !== tempEdge.id) });
+            notice({ kind: 'error', message: '创建边失败，已回滚' });
             return;
         }
 
-        edges.value = edges.value.map(edge => (
+        updateView({ edges: state.edges.map(edge => (
             edge.id === tempEdge.id
                 ? buildGraphEdge(persistedEdge)
                 : edge
-        ));
+        )) });
         rebuildVisibleEdges(new Set([String(persistedEdge.id)]));
     };
 
     const deleteGraphEdge = async (id: string) => {
       if (!ensureNoteWritable()) return;
-      const edge = edges.value.find(item => item.id === id);
+      const edge = state.edges.find(item => item.id === id);
       if (!edge) return;
-      edges.value = edges.value.filter(item => item.id !== id);
-      if (selectedEdgeId.value === id) selectedEdgeId.value = null;
-      if (await noteStore.deleteEdge(edge.source, edge.target)) {
+      updateView({ edges: state.edges.filter(item => item.id !== id) });
+      if (state.selectedEdgeId === id) updateView({ selectedEdgeId: null });
+      const deleted = await noteStore.deleteEdge(edge.source, edge.target);
+      if (signal.aborted) return;
+      if (deleted) {
         removeEdgeCaches([id]);
-        ElMessage.success('边已删除');
+        notice({ kind: 'success', message: '边已删除' });
         return;
       }
-      if (!edges.value.some(item => item.id === id)) edges.value = [...edges.value, edge];
-      ElMessage.error('删除边失败，已恢复');
+      if (!state.edges.some(item => item.id === id)) updateView({ edges: [...state.edges, edge] });
+      notice({ kind: 'error', message: '删除边失败，已恢复' });
     };
 
     const deleteSelectedEdge = () => {
-      if (selectedEdgeId.value) void deleteGraphEdge(selectedEdgeId.value);
+      if (state.selectedEdgeId) void deleteGraphEdge(state.selectedEdgeId);
     };
 
     const onGraphEdgesChange = (changeset: EdgeChangeset<StarFlowEdge>) => {
@@ -1381,11 +1341,11 @@ export default defineComponent({
       for (const change of changes) {
         if (change.type === 'remove') void deleteGraphEdge(change.id);
         if (change.type === 'select') {
-          if (change.selected) selectedEdgeId.value = change.id;
-          else if (selectedEdgeId.value === change.id) selectedEdgeId.value = null;
+          if (change.selected) updateView({ selectedEdgeId: change.id });
+          else if (state.selectedEdgeId === change.id) updateView({ selectedEdgeId: null });
         }
       }
-      edges.value = new EdgeChangeset(changes.filter(change => change.type !== 'remove')).applyTo(edges.value);
+      updateView({ edges: new EdgeChangeset(changes.filter(change => change.type !== 'remove')).applyTo(state.edges) });
     };
 
     const generateDefaultTitle = () => {
@@ -1402,7 +1362,7 @@ export default defineComponent({
     };
 
     // The store and API still enforce note/edge write permissions.
-    const ensureNoteWritable = () => isActive.value && !props.lifecycleSignal?.aborted;
+    const ensureNoteWritable = () => active && !signal.aborted;
 
     const createNewNote = async (targetPosition?: { x: number, y: number }, format: 'html' | 'plate' = 'html') => {
       if (!ensureNoteWritable()) return;
@@ -1420,7 +1380,7 @@ export default defineComponent({
       const defaultTitle = generateDefaultTitle();
       // Calculate center position or random
       const newNote = await noteStore.createDocument({ title: defaultTitle, format });
-      if (newNote) {
+      if (!signal.aborted && newNote) {
         const key = noteKey(newNote.id);
         // Add to graph
         const newNode: StarFlowNode = {
@@ -1430,58 +1390,87 @@ export default defineComponent({
           data: buildGraphNodeData(newNote),
           type: 'custom'
         };
-        nodePositionCache.value = {
-          ...nodePositionCache.value,
+        nodePositionCache = {
+          ...nodePositionCache,
           [key]: { ...pos }
         };
-        nodes.value = [...nodes.value, newNode];
-        noteStore.addNoteToTab(props.tabId, newNote.id);
+        updateView({ nodes: [...state.nodes, newNode] });
+        noteStore.addNoteToTab(tabId, newNote.id);
 
         selectNote(key);
       }
     };
 
-    onMounted(() => {
-      if (!graphCanvas.value) return;
-      props.publish(props.tabId, { target: graphCanvas.value, view: canvas });
-      const onInitialized = (value: boolean) => { nodesInitialized.value = value; };
-      watchEffect(() => {
+    const onInitialized = (value: boolean) => {
+        nodesInitialized = value;
+        if (value) for (const finish of nodeReadyListeners) finish();
+    };
+
+    const publish = () => {
         canvas.publish({
-          nodes: nodes.value, edges: edges.value, onlyVisible: shouldOnlyRenderVisibleElements.value,
-          active: isActive.value, onInitialized,
-          busy: isGraphUpdating.value || isRefreshing.value,
-          hasSelectedEdge: selectedEdgeId.value !== null, mode: props.graphMode,
-          filters: props.filterTarget && isGlobalGraph.value ? {
-            target: props.filterTarget, active: isActive.value, loading: isRefreshing.value,
-            fields: filterFields.value,
-            data: { value: dataProgram.value, change: value => { dataProgram.value = value; }, apply: applyDataProgram, reset: resetDataProgram },
-            view: { value: viewProgram.value, change: value => { viewProgram.value = value; }, apply: applyViewProgram, reset: resetViewProgram },
+          nodes: state.nodes, edges: state.edges,
+          onlyVisible: isGlobalGraph && state.edges.length === 0 && state.nodes.length > 120,
+          active, onInitialized,
+          busy: state.isGraphUpdating || state.isRefreshing,
+          hasSelectedEdge: state.selectedEdgeId !== null, mode: graphMode,
+          filters: filterTarget && isGlobalGraph ? {
+            target: filterTarget, active, loading: state.isRefreshing,
+            fields: filterFields,
+            data: { value: state.dataProgram, change: value => { updateView({ dataProgram: value }); }, apply: applyDataProgram, reset: resetDataProgram },
+            view: { value: state.viewProgram, change: value => { setViewProgram(value); }, apply: applyViewProgram, reset: resetViewProgram },
           } : undefined,
           onDeleteEdge: deleteSelectedEdge, onRelayout: () => { void relayoutGraph(); },
           onCreate: format => { void createNewNote(undefined, format); },
           onRefresh: () => { void refreshGraph(); },
           onNodesChange: changes => {
-            nodes.value = new NodeChangeset(changes.toArray().filter(change => change.type !== 'remove')).applyTo(nodes.value);
+            const applicable = changes.toArray().filter(change => change.type !== 'remove');
+            if (!applicable.length) return;
+            updateView({ nodes: new NodeChangeset(applicable).applyTo(state.nodes) });
+            if (!suppressNodePositionWatch && applicable.some(change => change.type === 'position')) cacheNodePositions();
           },
           onEdgesChange: onGraphEdgesChange, onNodeClick: selectNote,
-          onEdgeClick: id => { selectedEdgeId.value = id; },
-          onPaneClick: () => { selectedEdgeId.value = null; currentNoteId.value = ''; },
+          onEdgeClick: id => { updateView({ selectedEdgeId: id }); },
+          onPaneClick: () => { updateView({ selectedEdgeId: null }); selection.setNoteId(''); },
           onPaneDoubleClick: position => { void createNewNote(position); },
           onDrag: onGraphDrag, onConnect,
         });
-      }, { flush: 'post' });
+    };
+    let publishPending = false;
+    const schedulePublish = () => {
+        if (signal.aborted || publishPending) return;
+        publishPending = true;
+        queueMicrotask(() => {
+            publishPending = false;
+            if (!signal.aborted) publish();
+        });
+    };
+    const updateView = (patch: Partial<typeof state>) => {
+        if (signal.aborted) return;
+        Object.assign(state, patch);
+        schedulePublish();
+    };
+
+    signal.throwIfAborted();
+    const stopDetails = details.register(tabId, {
+        ...selection, update: handleNoteUpdate, remove: handleNoteDelete, create: handleNoteCreate,
     });
-    onBeforeUnmount(() => props.publish(props.tabId));
-
-    watch(
-      () => nodes.value.map(node => `${node.id}:${Math.round(node.position?.x ?? 0)}:${Math.round(node.position?.y ?? 0)}`).join('|'),
-      () => {
-        if (suppressNodePositionWatch) return;
-        cacheNodePositions();
-      },
-      { flush: 'post' }
-    );
-
-    return () => h('div', { ref: graphCanvas, class: 'star-graph-host' });
-  },
-});
+    const stopTabData = noteStore.subscribeTabData(onTabData);
+    const stopPalette = subscribeNoteTypePalette(() => {
+        filterFields = getFilterFields();
+        schedulePublish();
+    });
+    signal.addEventListener('abort', dispose, { once: true });
+    publish();
+    void initializeGraph();
+    return {
+        setViewport(next: StarGraphViewport) {
+            if (signal.aborted || (active === next.active && filterTarget === next.filterTarget)) return;
+            const reactivated = !active && next.active;
+            active = next.active;
+            filterTarget = next.filterTarget;
+            schedulePublish();
+            if (reactivated && !initialGraphMountPending) void reactivateGraph();
+        },
+        dispose,
+    };
+}

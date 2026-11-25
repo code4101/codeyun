@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright, expect
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PATH = '/notes/chat-data?ui=2'
 TOKEN = 'chat-data-fixture-only'
-CALENDAR_MODULE = re.compile(r'/mountChatCalendar(?:-[^.]+)?\.(?:js|ts)(?:\?|$)')
+CALENDAR_MODULE = re.compile(r'/ChatCalendarView(?:-[^.]+)?\.(?:js|tsx)(?:\?|$)')
 LOGIN_MODULE = re.compile(r'/authRoutes(?:-[^.]+)?\.(?:js|ts)(?:\?|$)')
 API = re.compile(r'^https?://[^/]+/api/')
 SOURCE = 'mf:v4_db_storage'

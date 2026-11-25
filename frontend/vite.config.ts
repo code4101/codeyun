@@ -43,6 +43,7 @@ const devOptimizedDeps = [
   '@vue-flow/controls',
   '@vue-flow/core',
   '@wangeditor/editor',
+  'alien-signals',
   'axios',
   'dagre',
   'dompurify',

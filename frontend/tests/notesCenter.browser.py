@@ -13,7 +13,7 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5173").rstrip("/
 PATH = "/notes/center?tab=calendar&ui=1&fixture=first&fixture=second#diary"
 KEY = "notes.center"
 API = re.compile(r"^(?:https?|wss?)://[^/]+/api(?:/|$)")
-CONTENT = re.compile(r"/mountDiaryContent(?:-[^.]+)?\.(?:js|ts)(?:\?|$)")
+CONTENT = re.compile(r"/calendarController(?:-[^.]+)?\.(?:js|ts)(?:\?|$)")
 
 
 async def attach(page, allowed=True, release=None):
@@ -77,6 +77,39 @@ async def attach(page, allowed=True, release=None):
             await route.continue_()
         await page.route(CONTENT, pause)
     return requests, chunks
+
+
+async def verify_diary_import_confirmation(page, date, day_menu):
+    import_path = "/api/notes/diary/import-runs"
+    posts = []
+    completed = {"id": "fixture-import", "status": "completed", "created_note_ids": [],
+                 "created_at": 1700000000, "updated_at": 1700000000}
+
+    async def import_fixture(route):
+        if route.request.method == "GET":
+            return await route.fulfill(json=completed)
+        payload = route.request.post_data_json
+        posts.append(payload)
+        if not payload["confirm_duplicate"]:
+            return await route.fulfill(status=409, json={"detail": {"message": "当天已有导入记录"}})
+        return await route.fulfill(json=completed)
+
+    await page.route(re.compile(r"/api/notes/diary/import-runs(?:/fixture-import)?$"), import_fixture)
+    dialog = page.get_by_role("dialog", name="重复导入确认")
+    for decision in ("取消", "继续导入"):
+        await date.click(button="right")
+        await day_menu.get_by_role("button", name="整理灵网日记").click()
+        await expect(dialog.get_by_text("当天已有导入记录")).to_be_visible()
+        if decision == "取消":
+            await dialog.get_by_role("button", name=decision).click()
+            assert [post["confirm_duplicate"] for post in posts] == [False]
+        else:
+            async with page.expect_response(lambda response: response.url.endswith(import_path)
+                                            and response.status == 200):
+                await dialog.get_by_role("button", name=decision).click()
+            assert [post["confirm_duplicate"] for post in posts] == [False, False, True]
+            assert len({post["date"] for post in posts}) == 1
+        await expect(dialog).to_have_count(0)
 
 
 async def verify_timeline(page, menu, tabs):
@@ -240,7 +273,7 @@ async def main():
             await page.goto(BASE + PATH, wait_until="commit")
             menu = page.get_by_role("navigation", name="工作区菜单")
             await expect(menu.get_by_role("button", name="日记")).to_be_visible(timeout=30000)
-            await expect(page.get_by_role("status").filter(has_text="正在加载日记视图")).to_be_visible()
+            await expect(page.get_by_role("status").filter(has_text="正在加载日历视图")).to_be_visible()
             assert not reads, reads
             release.set()
             tabs = page.get_by_role("tablist", name="日记视图")
@@ -371,6 +404,16 @@ async def main():
             await page.goto(BASE + '/notes/center?ui=1&graphNote=991&graphMode=planetary', wait_until='commit')
             await expect(tabs.get_by_role('tab', name='行星图')).to_have_attribute('aria-selected', 'true', timeout=25000)
             assert 'tab=planet-991-planetary' in page.url and 'graphNote=' not in page.url
+
+            for view, label, visible_text in [("list", "列表", "星图日记测试节点"), ("timeline", "时间轴", "已载入 2 / 2 条")]:
+                direct = await browser.new_page()
+                _, calendar_chunks = await attach(direct)
+                await direct.goto(BASE + PATH.replace("tab=calendar", f"tab={view}"), wait_until="commit")
+                tab = direct.get_by_role("tab", name=label, exact=True)
+                await expect(tab).to_have_attribute("aria-selected", "true", timeout=30000)
+                await expect(direct.get_by_role("tabpanel", name=label, exact=True).get_by_text(visible_text).first).to_be_visible(timeout=30000)
+                assert not calendar_chunks, calendar_chunks
+                await direct.close()
 
             denied = await browser.new_page()
             denied_calls, denied_chunks = await attach(denied, allowed=False)

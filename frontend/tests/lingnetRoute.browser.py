@@ -2,7 +2,7 @@
 import asyncio
 import re
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright, expect
 
@@ -15,7 +15,7 @@ BRIDGE = re.compile(r'/mountLingnetPanels(?:-[^.]+)?\.(?:ts|js)(?:\?|$)')
 ADMIN = '/api/lingnet/admin/'
 
 
-async def attach(page, *, allowed=True, pause=None, skill_gate=None):
+async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=None):
     calls, chunks = [], []
     await page.add_init_script("localStorage.setItem('token', 'lingnet-navigation-fixture')")
     page.on('request', lambda request: chunks.append(request.url) if BRIDGE.search(request.url) else None)
@@ -45,6 +45,8 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None):
             calls.append((path.removeprefix(ADMIN), route.request.method))
             if path == ADMIN + 'skills' and skill_gate is not None:
                 await skill_gate.wait()
+            if collection is not None and await collection(route):
+                return
             mocked = {
                 'code-sync': {'available': False},
                 'sessions': {'web': [], 'terminal': [], 'auto': [], 'folders': [], 'terminal_label': '终端'},
@@ -71,7 +73,7 @@ async def check_navigation(browser):
     sessions = nav.get_by_role('link', name='会话')
     await expect(sessions).to_have_attribute('aria-current', 'page')
     await expect(nav.get_by_role('link', name='技能')).to_have_attribute('href', PATH + '?keep=1#skills')
-    assert not calls
+    assert all(name == 'code-sync' for name, _ in calls), calls
     pause.set()
     await page.get_by_role('button', name='这一页的说明').click()
     help_dialog = page.get_by_role('dialog', name='这一页的说明')
@@ -92,6 +94,82 @@ async def check_navigation(browser):
     await expect(page).to_have_url(BASE + PATH + '?keep=1#collection')
     assert chunks and ('sessions', 'GET') in calls and ('skills', 'GET') in calls
     assert all(method == 'GET' for _, method in calls), calls
+    await page.close()
+
+
+async def check_collection(browser):
+    page = await browser.new_page(viewport={'width': 1080, 'height': 760})
+    search_delayed = asyncio.Event()
+    comment = {'kind': 'comment', 'id': 'comment-1', 'ai': 'codex', 'session_id': 'fixture#1',
+               'message_id': 'message-1', 'role': 'assistant', 'updated_at': 1,
+               'snapshot': {'text': '回答正文', 'prompt': '原始问题'}, 'rating': '',
+               'categories': [], 'comment': '', 'expected': '', 'remark': '原始评论',
+               'tag': '记录', 'comment_type': 'issue', 'feedback_scope': 'general'}
+    saved = []
+
+    async def collection(route):
+        url = urlsplit(route.request.url)
+        method = route.request.method
+        if url.path == ADMIN + 'collection':
+            query = parse_qs(url.query)
+            if query.get('q') == ['失效请求']:
+                await search_delayed.wait()
+                await route.fulfill(json={'total': 0, 'items': []})
+            elif query.get('q') == ['请求失败']:
+                await route.fulfill(status=503, json={'detail': '模拟网络失败'})
+            else:
+                await route.fulfill(json={'total': 1, 'items': [comment]})
+        elif url.path == ADMIN + 'collection/counts':
+            await route.fulfill(json={'favorite': 0, 'comment': 1, 'tags': [{'tag': '记录', 'count': 1}]})
+        elif url.path == ADMIN + 'feedback/tags':
+            await route.fulfill(json=['记录', '待查'])
+        elif url.path == ADMIN + 'feedback' and method == 'POST':
+            saved.append(route.request.post_data_json)
+            comment.update(remark=saved[-1]['remark'], feedback_scope=saved[-1]['feedback_scope'])
+            await route.fulfill(json={'item': comment})
+        elif url.path == ADMIN + 'feedback/export':
+            assert parse_qs(url.query) == {'q': ['新检索']}
+            await route.fulfill(status=200, body='{"id":"comment-1"}\n',
+                                headers={'content-disposition': 'attachment; filename="fixture.jsonl"',
+                                         'content-type': 'application/x-ndjson'})
+        else:
+            return False
+        return True
+
+    calls, chunks = await attach(page, collection=collection)
+    await page.goto(BASE + PATH + '?keep=1#collection', wait_until='commit')
+    card = page.get_by_role('article')
+    await expect(card.get_by_text('原始评论')).to_be_visible()
+    assert not chunks and not any(name == 'sessions' for name, _ in calls)
+    await expect(card.get_by_role('link', name='打开会话')).to_have_attribute('href', PATH + '?keep=1#sessions/codex/fixture%231')
+    await card.get_by_role('button', name='问：原始问题').click()
+    await expect(card.get_by_text('回答正文')).to_be_visible()
+    search = page.get_by_role('searchbox', name='搜索评论和消息原文')
+    await search.fill('请求失败')
+    await expect(page.get_by_role('alert')).to_contain_text('模拟网络失败')
+    async with page.expect_request(lambda request: parse_qs(urlsplit(request.url).query).get('q') == ['失效请求']):
+        await search.fill('失效请求')
+    async with page.expect_response(lambda response: parse_qs(urlsplit(response.url).query).get('q') == ['新检索']):
+        await search.fill('新检索')
+    await expect(page.get_by_role('alert')).not_to_be_visible()
+    await expect(page.get_by_role('article')).to_be_visible()
+    async with page.expect_event('requestfinished', predicate=lambda request:
+                                 parse_qs(urlsplit(request.url).query).get('q') == ['失效请求']):
+        search_delayed.set()
+    await expect(page.get_by_role('article')).to_be_visible()
+    await card.get_by_role('button', name='修改').click()
+    await card.get_by_role('textbox', name='评论', exact=True).fill('修改后的评论')
+    await card.get_by_role('button', name='个人偏好未对齐').click()
+    await card.get_by_role('button', name='保存').click()
+    await expect(card.get_by_text('修改后的评论')).to_be_visible()
+    assert saved[-1]['id'] == 'comment-1' and saved[-1]['feedback_scope'] == 'personal'
+    async with page.expect_download() as download:
+        await page.get_by_role('button', name='导出评论 JSONL').click()
+    assert (await download.value).suggested_filename == 'fixture.jsonl'
+    await page.set_viewport_size({'width': 430, 'height': 760})
+    await expect(page.get_by_role('combobox', name='评论收藏分类')).to_be_visible()
+    await expect(page.get_by_role('complementary', name='评论收藏分类')).not_to_be_visible()
+    assert not chunks
     await page.close()
 
 
@@ -125,6 +203,7 @@ async def main():
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
             await check_navigation(browser)
+            await check_collection(browser)
             await check_denial_and_logout(browser)
         finally:
             await browser.close()

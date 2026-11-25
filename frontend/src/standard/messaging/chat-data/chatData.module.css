@@ -26,5 +26,10 @@
   min-height: 0;
 }
 
-.calendarHost[hidden] { display: none; }
+.calendarHost :global(.detail-module-state) { padding: 12px 22px; }
 .calendarHost :global(.calendar-notes-layout) { flex: 1; min-height: 0; padding-top: 12px; }
+
+.detailTitle { display: flex; flex: 1 1 0%; width: 0; min-width: 0; overflow: hidden; }
+.detailTitle:empty, .detailTitle:not(:empty) + .detailTitleFallback { display: none; }
+.detailTitleFallback { overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.detailActions { display: flex; align-items: center; flex: none; }

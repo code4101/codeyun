@@ -5,12 +5,22 @@
 .lingnet-route-header a:hover { background: #f0f2f5; color: #303133; }
 .lingnet-route-header a[aria-current="page"] { background: #ecf5ff; color: #246dc5; font-weight: 600; }
 .lingnet-route-separator { flex: 0 0 1px; height: 16px; margin: 0 6px; background: #e4e7ed; }
-.lingnet-route-sync { flex: none; }
+.lingnet-route-sync { position: relative; flex: none; }
+.lingnet-sync-button { display: flex; align-items: center; gap: 4px; padding: 5px 12px; border: 0; border-radius: 6px; background: none; color: #697282; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.lingnet-sync-button:hover:not(:disabled) { background: #f0f2f5; }
+.lingnet-sync-button:disabled, .lingnet-sync-button.todo { color: #246dc5; }
+.lingnet-sync-button.warn { color: #8b611d; }
+.lingnet-sync-button.bad { color: #b02e32; }
+.lingnet-sync-button svg { width: 14px; height: 14px; flex: none; }
+.lingnet-sync-button .spinning { animation: lingnet-route-spin 1s linear infinite; }
+@keyframes lingnet-route-spin { to { transform: rotate(360deg); } }
+.lingnet-sync-notice { position: absolute; inset: calc(100% + 4px) 0 auto auto; z-index: 10; width: max-content; max-width: min(400px, 75vw); padding: 6px 10px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; color: #303133; font-size: 13px; }
+.lingnet-sync-notice[role='alert'] { color: #b02e32; }
 .lingnet-route-help-button { flex: none; width: 22px; height: 22px; margin-left: 4px; padding: 0; border: 1px solid #dcdfe6; border-radius: 50%; background: #fff; color: #606266; font-size: 12px; cursor: pointer; }
 .lingnet-route-help-button:hover { border-color: #409eff; color: #246dc5; }
 .lingnet-route > p { margin: 8px 12px; }
 .lingnet-panels, .lingnet-panel { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.lingnet-panel[hidden] { display: none; }
+.lingnet-panels[hidden], .lingnet-panel[hidden] { display: none; }
 .lingnet-panel > * { flex: 1; min-height: 0; }
 .lingnet-panel-scroll { overflow-y: auto; }
 .lingnet-route-help:modal { position: fixed; inset: 0 0 0 auto; box-sizing: border-box; width: min(480px, 100vw); max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; color: inherit; }

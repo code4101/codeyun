@@ -28,7 +28,6 @@ export interface DiaryListProps {
   details: NoteDetailsState
   owner: string
   token: string | null
-  notes: NoteNode[]
   active: boolean
   filterTarget: HTMLElement | null
   workspaceSignal: AbortSignal
@@ -36,6 +35,7 @@ export interface DiaryListProps {
 }
 
 const tabId = 'list'
+const emptyNotes: NoteNode[] = []
 const defaultData = () => createDefaultRecentMonthProgram('start_at')
 const now = () => typeof performance !== 'undefined' ? performance.now() : Date.now()
 
@@ -57,7 +57,11 @@ function toRow(note: NoteNode): NoteListRow {
   }
 }
 
-export default function DiaryListView({ repository, details, owner, token, notes, active, filterTarget, workspaceSignal, notice }: DiaryListProps) {
+export default function DiaryListView({ repository, details, owner, token, active, filterTarget, workspaceSignal, notice }: DiaryListProps) {
+  const notes = useSyncExternalStore(repository.subscribeTabData, () => {
+    const items = repository.getTabNotes(tabId)
+    return items.length ? items : emptyNotes
+  })
   const [selection] = useState(createNoteSelection)
   const currentNoteId = useSyncExternalStore(selection.subscribe, selection.getNoteId)
   const palette = useSyncExternalStore(subscribeNoteTypePalette, getNoteTypePaletteState)

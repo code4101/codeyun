@@ -25,4 +25,3 @@ export function createStarGraphViewState() {
 }
 
 export type StarGraphViewState = ReturnType<typeof createStarGraphViewState>
-export type StarGraphOutlet = { target: HTMLElement; view: StarGraphViewState }

@@ -1,14 +1,19 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { lingnetGroups, lingnetTabFromHash, rememberLingnetTab, savedLingnetTab, type LingnetTab } from './lingnetNavigation'
 import { lingnetHelp } from './lingnetHelp'
+import { LingnetCodeSync } from './LingnetCodeSync'
+import { createLingnetHostApi } from './lingnetHostApi'
 import type { LingnetPanelsState, mountLingnetPanels } from './mountLingnetPanels'
 import './lingnetRoute.css'
 
 declare const __LINGNET_UI_VERSION__: string
 const uiVersion = typeof __LINGNET_UI_VERSION__ === 'string' ? __LINGNET_UI_VERSION__ : 'development'
+const CollectionPanel = lazy(() => import('./LingnetCollection'))
+const HelpContent = lazy(() => import('./LingnetHelpContent'))
+type Runtime = { api: ReturnType<typeof createLingnetHostApi>; signal: AbortSignal }
 
 export default function LingnetRoute(services: ReactRouteServices) {
   const { account } = services
@@ -27,9 +32,8 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
   const docs = lingnetHelp(active)
   const dialog = useRef<HTMLDialogElement>(null)
   const panels = useRef<HTMLDivElement>(null)
-  const sync = useRef<HTMLDivElement>(null)
-  const helpContent = useRef<HTMLDivElement>(null)
   const mounted = useRef<ReturnType<typeof mountLingnetPanels> | null>(null)
+  const [runtime, setRuntime] = useState<Runtime>()
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState('')
   const [attempt, retry] = useState(0)
@@ -68,33 +72,43 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
     else if (!helpOpen && view.open) view.close()
   }, [helpOpen])
 
-  const current: LingnetPanelsState = { active, visited: activated, hash: route.hash,
-    help: helpOpen && help?.tab === active ? help.text ?? null : null }
+  const legacyVisited = activated.filter(tab => tab !== 'collection')
+  const legacyRequested = legacyVisited.length > 0
+  const current: LingnetPanelsState = {
+    active, visited: legacyVisited,
+    hash: active === 'sessions' ? route.hash : locations.current.get('sessions') ?? '',
+  }
   const latest = useRef({ current, navigateHash })
   latest.current = { current, navigateHash }
 
   useLayoutEffect(() => {
-    if (!panels.current || !sync.current || !helpContent.current) return
-    const host = panels.current
-    const targets = { sync: sync.current, help: helpContent.current }
     const lifetime = new AbortController()
     const generation = account.getGeneration()
-    function dispose() {
-      lifetime.abort()
+    const unsubscribe = account.subscribe(() => { if (generation !== account.getGeneration()) lifetime.abort() })
+    setRuntime({ api: createLingnetHostApi(account, lifetime.signal), signal: lifetime.signal })
+    return () => { unsubscribe(); lifetime.abort() }
+  }, [account])
+
+  useLayoutEffect(() => {
+    const host = panels.current
+    if (!host || !legacyRequested || !runtime || runtime.signal.aborted) return
+    const { api, signal } = runtime
+    const dispose = () => {
       mounted.current?.unmount()
       mounted.current = null
     }
-    const unsubscribe = account.subscribe(() => { if (generation !== account.getGeneration()) dispose() })
+    let live = true
+    signal.addEventListener('abort', dispose, { once: true })
     setReady(false)
     setFailure('')
     void import('./mountLingnetPanels').then(({ mountLingnetPanels }) => {
-      if (lifetime.signal.aborted) return
-      mounted.current = mountLingnetPanels(host, targets, account, lifetime.signal, latest.current.current,
-        (hash, replace) => { if (!lifetime.signal.aborted) latest.current.navigateHash(hash, replace) })
+      if (!live || signal.aborted) return
+      mounted.current = mountLingnetPanels(host, api, signal, latest.current.current,
+        (hash, replace) => { if (live && !signal.aborted) latest.current.navigateHash(hash, replace) })
       setReady(true)
-    }).catch(error => { if (!lifetime.signal.aborted) setFailure(errorMessage(error)) })
-    return () => { unsubscribe(); dispose() }
-  }, [account, attempt])
+    }).catch(error => { if (live && !signal.aborted) setFailure(errorMessage(error)) })
+    return () => { live = false; signal.removeEventListener('abort', dispose); dispose() }
+  }, [legacyRequested, runtime, attempt])
 
   useLayoutEffect(() => { mounted.current?.update(current) })
 
@@ -107,21 +121,27 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
             aria-current={tab.key === active ? 'page' : undefined} onClick={event => select(event, tab.key)}>{tab.label}</a>)}
         </React.Fragment>)}
       </nav>
-      <div ref={sync} className="lingnet-route-sync" />
+      {runtime && <LingnetCodeSync {...runtime} />}
       {docs && <button className="lingnet-route-help-button" type="button" onClick={() => setHelpOpen(true)}
         aria-label="这一页的说明" title="这一页的说明">?</button>}
     </header>
-    {failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
-      : !ready && <p role="status">正在加载灵网工作区…</p>}
-    <div className="lingnet-panels" ref={panels} />
+    {active !== 'collection' && (failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
+      : !ready && <p role="status">正在加载灵网工作区…</p>)}
+    {runtime && activated.includes('collection') && <section className="lingnet-panel" hidden={active !== 'collection'}>
+      <Suspense fallback={<p role="status">正在加载评论收藏…</p>}>
+        <CollectionPanel {...runtime} href={href} onOpenSession={navigateHash} />
+      </Suspense>
+    </section>}
+    <div className="lingnet-panels" ref={panels} hidden={active === 'collection'} />
     <dialog className="lingnet-route-help" ref={dialog} aria-label="这一页的说明"
       onClose={() => setHelpOpen(false)} onCancel={event => { event.preventDefault(); setHelpOpen(false) }}
       onClick={event => { if (event.target === event.currentTarget) setHelpOpen(false) }}>
       <div className="lingnet-route-help-inner">
         <button type="button" onClick={() => setHelpOpen(false)}>关闭</button>
         {helpOpen && (docs ? (help?.tab === active && help.error ? <p role="alert">{help.error}</p>
-          : !ready || current.help === null ? <p role="status">正在加载说明…</p> : null) : <p>此页暂无说明。</p>)}
-        <div ref={helpContent} />
+          : <Suspense fallback={<p role="status">正在加载说明…</p>}>
+            {help?.tab === active && help.text !== undefined ? <HelpContent text={help.text} /> : <p role="status">正在加载说明…</p>}
+          </Suspense>) : <p>此页暂无说明。</p>)}
       </div>
     </dialog>
   </section>

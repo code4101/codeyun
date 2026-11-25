@@ -22,7 +22,8 @@ const compiled = await build({
           function send(path, body, { signal } = {}) {
             return new Promise(resolve => calls.push({ path, body, signal, resolve }));
           }
-          export default { post: send, put: send, get: (path, options) => send(path, undefined, options) };
+          const read = (path, options) => send(path, undefined, options);
+          export default { post: send, put: send, get: read, delete: read };
         `,
       }))
     },
@@ -72,4 +73,46 @@ test('a write completed after disposal returns its acknowledgement without publi
   request.resolve({ data: { id: 9, title: 'saved' } })
   assert.equal((await writing).title, 'saved')
   assert.equal(repo.getNoteById(9), undefined)
+})
+
+test('tab data subscribers see merged data and edge deletions across open views', async () => {
+  const repo = createNoteRepository()
+  const workspace = createNoteWorkspaceState()
+  repo.bindWorkspace(workspace)
+  workspace.activate('galaxy')
+  const snapshots = []
+  const stop = repo.subscribeTabData(() => snapshots.push(['galaxy', 'calendar'].map(id => ({
+    notes: repo.getTabNotes(id).map(note => note.id), edges: repo.getTabEdges(id).map(edge => edge.id),
+  }))))
+  try {
+    const data = { nodes: [{ id: 7 }, { id: 8 }], edges: [{ id: '7-8', source_id: 7, target_id: 8 }] }
+    repo.applyQueryResponseToTab('galaxy', {}, data)
+    repo.applyQueryResponseToTab('calendar', {}, data)
+    await Promise.resolve()
+    assert.deepEqual(snapshots, [[{ notes: [7, 8], edges: ['7-8'] }, { notes: [7, 8], edges: ['7-8'] }]])
+
+    const deleting = repo.deleteEdge(7, 8)
+    calls.at(-1).resolve({ data: {} })
+    assert.equal(await deleting, true)
+    assert.deepEqual(snapshots[1], [{ notes: [7, 8], edges: [] }, { notes: [7, 8], edges: [] }])
+    assert.equal(snapshots.length, 2)
+  } finally { stop(); repo.dispose() }
+})
+
+test('detail subscribers get a stable snapshot and see content-only changes', async () => {
+  const repo = createNoteRepository()
+  const note = { id: 7, title: 'same summary', content: 'first' }
+  const snapshots = []
+  const stop = repo.subscribeTabData(() => snapshots.push(repo.getNoteSnapshot(note.id)))
+  try {
+    repo.applyLocalNoteDraft(note)
+    await Promise.resolve()
+    assert.equal(snapshots.length, 1)
+    assert.equal(repo.getNoteSnapshot(note.id), snapshots[0])
+    repo.applyLocalNoteDraft({ ...note, content: 'second' })
+    await Promise.resolve()
+    assert.equal(snapshots.length, 2)
+    assert.equal(repo.getNoteSnapshot(note.id), snapshots[1])
+    assert.deepEqual(snapshots.map(snapshot => snapshot.content), ['first', 'second'])
+  } finally { stop(); repo.dispose() }
 })
