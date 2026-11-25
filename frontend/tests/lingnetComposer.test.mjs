@@ -11,12 +11,14 @@ import { JSDOM } from 'jsdom'
 // and toolbar layout are outside this input-transaction regression fixture.
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const filename = path.resolve(frontend, '../../lingnet/lingnet/web/chat/ChatView.vue')
-const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'https://composer.test/' })
+const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'https://composer.test/', pretendToBeVisual: true })
 for (const name of ['window', 'document', 'Element', 'HTMLElement', 'HTMLTextAreaElement', 'SVGElement', 'Node', 'localStorage']) {
   Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] })
 }
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window)
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window)
 globalThis.CSS = { supports: () => false }
 // Keep DOM timers compatible with the component's global clearTimeout/Interval.
 dom.window.setTimeout = setTimeout

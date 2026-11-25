@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import type { CollectionCounts, CollectionFilters, CollectionItem, FeedbackCategory, FeedbackInput, FeedbackRecord, LingnetApi } from '@lingnet/api'
+import type { CollectionCounts, CollectionFilters, CollectionItem, FeedbackCategory, FeedbackInput, FeedbackRecord } from '@lingnet/workspaceApi'
 import { formatStamp } from '@lingnet/chat/time'
 import { errorMessage } from '@/api/httpErrors'
 import { CollectionEditor } from './LingnetCollectionEditor'
+import type { LingnetHostApi } from './lingnetHostApi'
 import styles from './lingnetCollection.module.css'
 
 type Page = { items: CollectionItem[]; total: number }
@@ -12,7 +13,7 @@ const emptyCounts: CollectionCounts = { favorite: 0, comment: 0, tags: [] }
 const aiLabels: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex' }
 
 export default function LingnetCollection({ api, signal, href, onOpenSession }: {
-  api: LingnetApi
+  api: LingnetHostApi
   signal: AbortSignal
   href: (hash: string) => string
   onOpenSession: (hash: string) => void
@@ -25,17 +26,19 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
   const [error, setError] = useState('')
   const [revision, refresh] = useState(0)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
-  const [editing, setEditing] = useState('')
+  const [editing, setEditing] = useState<{ id: string; draft: FeedbackInput }>()
   const [busy, setBusy] = useState(false)
   const [renaming, setRenaming] = useState<CollectionEntry>()
   const [renamed, setRenamed] = useState('')
   const renameTarget = useRef<CollectionEntry | undefined>(undefined)
   const requested = useRef(0)
+  const countsRequested = useRef(0)
   const first = useRef(true)
   const writing = useRef(false)
   const latestFilters = useRef(filters)
   latestFilters.current = filters
-  const { page } = result
+  const matches = result.filters === filters
+  const page = matches ? result.page : emptyPage
 
   const side = filters.tag ? `tag:${filters.tag}` : filters.category ? `cat:${filters.category}` : filters.kind || 'comment'
   const entries: CollectionEntry[] = [
@@ -63,13 +66,11 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
   }
 
   function loadCounts() {
-    void api.collectionCounts().then(next => { if (!signal.aborted) setCounts(next) }).catch(() => {})
+    const request = ++countsRequested.current
+    void api.collectionCounts().then(next => {
+      if (request === countsRequested.current && !signal.aborted) setCounts(next)
+    }).catch(() => {})
   }
-  async function loadCategories() {
-    const next = await api.feedbackCategories()
-    if (!signal.aborted) setCategories(next)
-  }
-
   useEffect(() => {
     const timer = setTimeout(() => { first.current = false; void load(filters) }, first.current ? 0 : 250)
     return () => { clearTimeout(timer); requested.current++ }
@@ -77,7 +78,16 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
 
   useEffect(() => {
     loadCounts()
-    void loadCategories().catch(() => {})
+    let revision = 0
+    function loadCategories() {
+      const request = ++revision
+      void api.feedbackCategories().then(next => {
+        if (request === revision && !signal.aborted) setCategories(next)
+      }).catch(() => {})
+    }
+    loadCategories()
+    const unsubscribe = api.subscribeFeedbackCategories(loadCategories)
+    return () => { revision++; unsubscribe() }
   }, [api, signal])
 
   function pick(key: string) {
@@ -119,7 +129,6 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
         setFilters(old => old.tag === value ? { ...old, tag } : old)
       } else {
         await api.updateFeedbackCategory(value, { label })
-        await loadCategories()
       }
       refresh(value => value + 1)
       loadCounts()
@@ -139,7 +148,7 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
     void mutate(async () => {
       const saved = await api.saveFeedback(item.ai, item.session_id, item.message_id, draft, item.id)
       updateItem(item, saved ? { ...saved, kind: 'comment' } : null)
-      setEditing('')
+      setEditing(undefined)
     })
   }
 
@@ -149,13 +158,21 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
       if (item.kind === 'favorite') await api.unstar(item.ai, item.session_id, item.message_id)
       else await api.deleteFeedback(item.id)
       updateItem(item, null)
-      if (editing === item.id) setEditing('')
+      if (editing?.id === item.id) setEditing(undefined)
     })
   }
 
   function exportAll() {
     const { ai, role, tag, category, q } = filters
     void mutate(() => api.exportFeedback({ ai, role, tag, category, q }))
+  }
+
+  function edit(item: CollectionItem) {
+    if (item.kind !== 'comment' || editing?.id === item.id) return
+    setEditing({ id: item.id, draft: {
+      rating: item.rating, categories: [...item.categories], comment: item.comment, expected: item.expected,
+      remark: item.remark ?? '', tag: item.tag, comment_type: item.comment_type, feedback_scope: item.feedback_scope,
+    } })
   }
 
   return <div className={styles.panel}>
@@ -169,31 +186,31 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
             if (event.key === 'Escape') { event.preventDefault(); rename(undefined) }
           }} />
         : <button type="button" key={entry.key} className={`${styles.category} ${index > 1 ? styles.sub : ''}`}
-          aria-pressed={entry.key === side} title={entry.title} onClick={() => pick(entry.key)}
+          aria-pressed={entry.key === side} title={entry.title} disabled={busy} onClick={() => pick(entry.key)}
           onDoubleClick={index > 1 && !busy ? () => rename(entry) : undefined}>
           <span>{entry.label}</span><small>{entry.count || ''}</small>
         </button>)}
     </aside>
     <section className={styles.main}>
       <div className={styles.filters}>
-        <select className={styles.sidePick} aria-label="评论收藏分类" value={side} onChange={event => pick(event.target.value)}>
+        <select className={styles.sidePick} aria-label="评论收藏分类" value={side} disabled={busy} onChange={event => pick(event.target.value)}>
           {entries.map(entry => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
         </select>
-        <input type="search" placeholder="搜索评论和消息原文" aria-label="搜索评论和消息原文" value={filters.q ?? ''}
+        <input type="search" placeholder="搜索评论和消息原文" aria-label="搜索评论和消息原文" value={filters.q ?? ''} disabled={busy}
           onChange={event => setFilters(old => ({ ...old, q: event.target.value }))} />
-        <select aria-label="AI" value={filters.ai ?? ''} onChange={event => setFilters(old => ({ ...old, ai: event.target.value }))}>
+        <select aria-label="AI" value={filters.ai ?? ''} disabled={busy} onChange={event => setFilters(old => ({ ...old, ai: event.target.value }))}>
           <option value="">全部 AI</option><option value="claude-code">Claude Code</option><option value="codex">Codex</option>
         </select>
-        <select aria-label="消息方" value={filters.role ?? ''} onChange={event => setFilters(old => ({ ...old, role: event.target.value }))}>
+        <select aria-label="消息方" value={filters.role ?? ''} disabled={busy} onChange={event => setFilters(old => ({ ...old, role: event.target.value }))}>
           <option value="">全部消息</option><option value="assistant">AI 回答</option><option value="user">我的消息</option>
         </select>
         <small>{page.total} 条</small>
         {filters.kind !== 'favorite' && <button type="button" disabled={busy} onClick={exportAll}>导出评论 JSONL</button>}
       </div>
       {error && <div className={styles.error} role="alert">{error}
-        {result.filters !== filters || !page.items.length ? <button type="button" onClick={() => void load(filters)}>重试</button> : null}
+        {(!matches || !page.items.length) && <button type="button" disabled={busy} onClick={() => void load(filters)}>重试</button>}
       </div>}
-      <div className={styles.list} aria-busy={loading || result.filters !== filters}>
+      <div className={styles.list} aria-busy={loading || (!matches && !error)}>
         {page.items.map(item => {
           const hash = `#sessions/${item.ai}/${encodeURIComponent(item.session_id)}`
           return <CollectionCard key={item.id} item={item} labels={labels} href={href(hash)}
@@ -207,15 +224,17 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
               if (!next.delete(item.id)) next.add(item.id)
               return next
             })}
-            busy={busy} edit={() => setEditing(item.id)} remove={() => remove(item)}
-            editor={item.kind === 'comment' && editing === item.id ? <CollectionEditor key={item.id}
-              item={item} api={api} signal={signal} categories={categories} reloadCategories={loadCategories}
-              busy={busy} save={draft => save(item, draft)} close={() => setEditing('')} /> : null} />
+            busy={busy || loading} edit={() => edit(item)} remove={() => remove(item)}
+            editor={item.kind === 'comment' && editing?.id === item.id ? <CollectionEditor key={item.id}
+              item={item} draft={editing.draft} update={change => {
+                setEditing(old => old?.id === item.id ? { ...old, draft: change(old.draft) } : old)
+              }} api={api} signal={signal} categories={categories}
+              busy={busy || loading} save={draft => save(item, draft)} close={() => setEditing(undefined)} /> : null} />
         })}
-        {loading ? <p role="status">正在加载…</p> : result.filters === filters && !page.items.length && !error &&
+        {loading || (!matches && !error) ? <p role="status">正在加载…</p> : matches && !page.items.length && !error &&
           <p>{filters.q ? '没有搜到。' : '还没有。悬停会话里的消息，点 ☆ 收藏、点气泡写评论。'}</p>}
         {page.items.length < page.total && <button type="button" className={styles.more}
-          disabled={loading || busy || result.filters !== filters} onClick={() => void load(filters, page)}>加载更多</button>}
+          disabled={loading || busy} onClick={() => void load(filters, page)}>加载更多</button>}
       </div>
     </section>
   </div>

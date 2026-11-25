@@ -1,0 +1,24 @@
+.lingnet-session-note-host:has(> .lingnet-side-questions), .lingnet-side-questions { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.lingnet-side-questions { flex-direction: column; width: 100%; background: #fafbfc; font-size: 13px; }
+.lingnet-side-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px 4px; }
+.lingnet-side-head[data-inline='true'] { padding: 0; white-space: nowrap; }
+.lingnet-side-head button, .lingnet-side-question button, .lingnet-side-thumbnails button { border: 0; background: none; color: #697282; font: inherit; cursor: pointer; }
+.lingnet-side-head button:disabled { opacity: .55; cursor: default; }
+.lingnet-side-mode { color: #697282; font-size: 12px; white-space: nowrap; }
+.lingnet-side-history { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 12px 8px; overflow-wrap: anywhere; }
+.lingnet-side-history article { margin-bottom: 12px; }
+.lingnet-side-question { position: relative; padding: 6px 24px 6px 8px; border-radius: 5px; background: #eef1f5; white-space: pre-wrap; }
+.lingnet-side-question button { position: absolute; top: 4px; right: 4px; opacity: 0; }
+.lingnet-side-question:is(:hover, :focus-within) button { opacity: 1; }
+.lingnet-side-question time { display: block; color: #697282; font-size: 11px; opacity: 0; }
+.lingnet-side-question:is(:hover, :focus-within) time { opacity: 1; }
+.lingnet-side-history p[role='status'] { color: #697282; }
+.lingnet-side-history p[role='alert'] { color: #b02e32; }
+.lingnet-side-composer { flex: none; display: flex; flex-direction: column; margin: 0 10px 10px; border: 1px solid #dcdfe6; border-radius: 6px; background: #fff; }
+.lingnet-side-composer:focus-within { border-color: #409eff; }
+.lingnet-side-composer textarea { box-sizing: border-box; min-width: 0; padding: 6px 8px; border: 0; border-radius: 6px; resize: none; font: inherit; }
+.lingnet-side-thumbnails { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; }
+.lingnet-side-thumbnails img { display: block; max-width: 96px; max-height: 64px; border: 1px solid #e4e7ed; border-radius: 4px; object-fit: cover; }
+.lingnet-side-thumbnails span { position: relative; }
+.lingnet-side-thumbnails button { position: absolute; top: 0; right: 0; border-radius: 50%; background: #fff; }
+@media (hover: none) { .lingnet-side-question :is(time, button) { opacity: 1; } }

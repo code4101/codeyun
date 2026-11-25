@@ -10,6 +10,7 @@ export interface PermissionFunctionRow {
   description: string
   members: AccessMember[]
   shared: AccessCandidate[]
+  candidatesOnly?: boolean
   placeholder?: string
 }
 
@@ -59,7 +60,7 @@ function MemberPicker({ row, disabled, onAdd }: {
   const optionId = (index: number) => `${listId}-${index}`
 
   useEffect(() => {
-    if (!expanded) return
+    if (!expanded || row.candidatesOnly) return
     let live = true
     const timer = setTimeout(() => {
       void fetchAccountUserOptions(query).then(({ users }) => {
@@ -67,11 +68,13 @@ function MemberPicker({ row, disabled, onAdd }: {
       }).catch(() => { if (live) setResult({ query, users: [] }) })
     }, query ? 180 : 0)
     return () => { live = false; clearTimeout(timer) }
-  }, [expanded, query])
+  }, [expanded, query, row.candidatesOnly])
 
   const taken = new Set(row.members.map(member => member.key))
-  const shared = row.shared.filter(item => !query || item.label.includes(query))
-  const users = result?.query === query ? result.users.map(user => ({
+  const shared = row.shared.filter(item => !query || (row.candidatesOnly
+    ? [item.label, item.username].some(value => value?.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+    : item.label.includes(query)))
+  const users = !row.candidatesOnly && result?.query === query ? result.users.map(user => ({
     key: `user:${user.id}`, userId: user.id, username: user.username,
     label: user.nickname ? `${user.nickname}（${user.username}）` : user.username,
   })) : []
@@ -134,6 +137,10 @@ function MemberPicker({ row, disabled, onAdd }: {
     } else if (event.key === 'Enter' && expanded && options[active]) {
       event.preventDefault()
       choose(options[active])
+    } else if (event.key === 'Enter' && expanded && row.candidatesOnly && query && options.length) {
+      event.preventDefault()
+      const needle = query.toLocaleLowerCase()
+      choose(options.find(item => item.label.toLocaleLowerCase() === needle || item.username?.toLocaleLowerCase() === needle) ?? options[0]!)
     }
   }
 
@@ -149,7 +156,7 @@ function MemberPicker({ row, disabled, onAdd }: {
           aria-selected={active === index} onPointerMove={() => setActive(index)}
           onPointerDown={event => event.preventDefault()} onClick={() => choose(option)}>{option.label}</div>)}
       </div>
-      {!options.length && <small role="status">{result?.query === query ? '没有可添加的成员' : '正在查找成员…'}</small>}
+      {!options.length && <small role="status">{row.candidatesOnly || result?.query === query ? '没有可添加的成员' : '正在查找成员…'}</small>}
     </div>}
   </div>
 }

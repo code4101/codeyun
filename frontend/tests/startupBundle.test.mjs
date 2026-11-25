@@ -503,9 +503,33 @@ test('diary and chat calendar load their shared controller on demand, without Vu
   }
 })
 
+test('Lingnet native tabs and help do not need Vue or the legacy panel adapter', () => {
+  const collection = 'src/plugins/modules/lingnet/LingnetCollection.tsx'
+  const memory = 'src/plugins/modules/lingnet/LingnetMemory.tsx'
+  const skills = 'src/plugins/modules/lingnet/LingnetSkills.tsx'
+  const device = 'src/plugins/modules/lingnet/LingnetDeviceSettings.tsx'
+  const help = 'src/plugins/modules/lingnet/LingnetHelpContent.tsx'
+  const combos = 'src/plugins/modules/lingnet/LingnetCombos.tsx'
+  for (const entry of [collection, memory, skills, device, help, combos]) {
+    assert.ok(manifest[lingnet].dynamicImports?.includes(entry), entry)
+  }
+  for (const file of staticFiles([lingnet, collection, memory, skills, device, help, combos])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
+  }
+})
+
 test('production has one application router', () => {
   assert.ok(!Object.keys(manifest).some(key => /startMainApp|mountLegacyApp|LegacyRouteOutlet|src\/router\/index\.ts/.test(key)))
   assert.ok(!Object.keys(manifest).some(key => /^_?vue-route-registry[-.]/.test(key)))
+})
+
+test('Lingnet device messages load on demand without Vue dependencies', () => {
+  const messages = 'src/plugins/modules/lingnet/LingnetDeviceMessages.tsx'
+  assert.ok(manifest[messages]?.isDynamicEntry)
+  assert.ok(manifest[lingnetPanels].dynamicImports?.includes(messages))
+  for (const file of staticFiles([messages])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
+  }
 })
 
 test('Element Plus utilities and icons do not introduce a static chunk cycle', () => {

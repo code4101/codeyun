@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import type { CodeSyncView, LingnetApi } from '@lingnet/api'
+import type { CodeSyncView } from '@lingnet/workspaceApi'
 import { formatStamp } from '@lingnet/chat/time'
 import { errorMessage } from '@/api/httpErrors'
+import type { LingnetHostApi } from './lingnetHostApi'
 
-type SyncApi = Pick<LingnetApi, 'codeSync' | 'startCodeSync'>
+type SyncApi = Pick<LingnetHostApi, 'codeSync' | 'startCodeSync'>
 
 export function LingnetCodeSync({ api, signal }: { api: SyncApi; signal: AbortSignal }) {
   const [view, setView] = useState<CodeSyncView>()

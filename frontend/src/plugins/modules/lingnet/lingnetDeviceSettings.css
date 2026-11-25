@@ -1,0 +1,47 @@
+.lingnet-device-scroll { overflow-y: auto; }
+.lingnet-device-settings { display: flex; flex-direction: column; gap: 14px; max-width: 960px; padding: 16px; }
+.lingnet-device-settings p { margin: 0; font-size: 13px; }
+.lingnet-device-settings p[role='alert'] { color: #b02e32; }
+.device-card { padding: 14px 16px; min-width: 0; border: 1px solid #ebeef5; border-radius: 9px; background: #fff; font-size: 13px; }
+.device-card header, .device-line, .device-toggles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.device-card header { margin-bottom: 12px; }
+.device-card h3 { margin: 0; font-size: 15px; }
+.device-card fieldset { margin: 0; padding: 0; min-width: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.device-card label { display: flex; align-items: center; gap: 8px; }
+.device-card label:not(.device-enable) > :is(input:not([type='checkbox']), textarea, select) { flex: 1; min-width: 0; }
+.device-card header .device-enable { margin-left: auto; }
+.device-card input:not([type='checkbox']), .device-card select, .device-card textarea, .device-card button {
+  box-sizing: border-box; min-height: 27px; padding: 3px 7px; border: 1px solid #dcdfe6; border-radius: 5px; background: #fff; color: #303133; font: inherit;
+}
+.device-card button { cursor: pointer; }
+.device-card button:disabled { opacity: .58; cursor: default; }
+.device-card input[type='checkbox'] { margin: 0; accent-color: #2f7ec9; }
+.device-card code { overflow-wrap: anywhere; }
+.device-card .device-primary { align-self: flex-start; color: #fff; background: #286fbb; border-color: #286fbb; }
+.device-card .device-more { align-self: flex-start; }
+.device-muted, .device-peer-url { color: #697282; }
+.device-status { font-size: 12px; white-space: nowrap; color: #697282; }
+.device-status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; }
+.device-status[data-tone='success'] { color: #428132; }
+.device-status[data-tone='warning'] { color: #91611e; }
+.device-status[data-tone='danger'] { color: #b02e32; }
+.device-advanced { display: grid; gap: 8px; }
+.device-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.device-toggles { gap: 6px 16px; }
+.device-peers { margin: 0; padding: 0; list-style: none; }
+.device-peers > li { display: grid; grid-template-columns: 68px minmax(80px, max-content) max-content minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 0; }
+.device-peers > li + li { border-top: 1px solid #f0f2f5; }
+.device-peers .device-check { padding: 2px 4px; border: 0; text-align: left; }
+.device-peer-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-dialog { box-sizing: border-box; width: min(520px, calc(100% - 24px)); max-width: 100%; color: #303133; border: 1px solid #dcdfe6; border-radius: 9px; padding: 16px; }
+.device-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+.device-dialog h3 { margin-bottom: 10px; }
+.device-dialog footer { display: flex; justify-content: flex-end; gap: 6px; }
+.device-dialog textarea { resize: vertical; }
+@media (max-width: 720px) {
+  .lingnet-device-settings { padding: 8px; }
+  .device-card { padding: 10px; }
+  .device-grid { grid-template-columns: minmax(0, 1fr); }
+  .device-peers > li { grid-template-columns: 65px minmax(80px, 1fr) auto; }
+  .device-peer-url { grid-column: 1 / -1; }
+}

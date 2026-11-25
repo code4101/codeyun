@@ -12,6 +12,10 @@ import './lingnetRoute.css'
 declare const __LINGNET_UI_VERSION__: string
 const uiVersion = typeof __LINGNET_UI_VERSION__ === 'string' ? __LINGNET_UI_VERSION__ : 'development'
 const CollectionPanel = lazy(() => import('./LingnetCollection'))
+const MemoryPanel = lazy(() => import('./LingnetMemory'))
+const SkillsPanel = lazy(() => import('./LingnetSkills'))
+const DeviceSettings = lazy(() => import('./LingnetDeviceSettings'))
+const Combos = lazy(() => import('./LingnetCombos'))
 const HelpContent = lazy(() => import('./LingnetHelpContent'))
 type Runtime = { api: ReturnType<typeof createLingnetHostApi>; signal: AbortSignal }
 
@@ -72,10 +76,10 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
     else if (!helpOpen && view.open) view.close()
   }, [helpOpen])
 
-  const legacyVisited = activated.filter(tab => tab !== 'collection')
-  const legacyRequested = legacyVisited.length > 0
+  const legacyActive = active === 'sessions'
+  const legacyRequested = activated.includes('sessions')
   const current: LingnetPanelsState = {
-    active, visited: legacyVisited,
+    active: legacyActive,
     hash: active === 'sessions' ? route.hash : locations.current.get('sessions') ?? '',
   }
   const latest = useRef({ current, navigateHash })
@@ -125,14 +129,34 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
       {docs && <button className="lingnet-route-help-button" type="button" onClick={() => setHelpOpen(true)}
         aria-label="这一页的说明" title="这一页的说明">?</button>}
     </header>
-    {active !== 'collection' && (failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
+    {legacyActive && (failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
       : !ready && <p role="status">正在加载灵网工作区…</p>)}
     {runtime && activated.includes('collection') && <section className="lingnet-panel" hidden={active !== 'collection'}>
       <Suspense fallback={<p role="status">正在加载评论收藏…</p>}>
         <CollectionPanel {...runtime} href={href} onOpenSession={navigateHash} />
       </Suspense>
     </section>}
-    <div className="lingnet-panels" ref={panels} hidden={active === 'collection'} />
+    {runtime && activated.includes('memory') && <section className="lingnet-panel" hidden={active !== 'memory'}>
+      <Suspense fallback={<p role="status">正在加载记忆…</p>}>
+        <MemoryPanel {...runtime} />
+      </Suspense>
+    </section>}
+    {runtime && activated.includes('skills') && <section className="lingnet-panel" hidden={active !== 'skills'}>
+      <Suspense fallback={<p role="status">正在加载技能…</p>}>
+        <SkillsPanel {...runtime} />
+      </Suspense>
+    </section>}
+    {runtime && activated.includes('node') && <section className="lingnet-panel" hidden={active !== 'node'}>
+      <Suspense fallback={<p role="status">正在加载设备设置…</p>}>
+        <DeviceSettings {...runtime} active={active === 'node'} />
+      </Suspense>
+    </section>}
+    {runtime && activated.includes('combos') && <section className="lingnet-panel" hidden={active !== 'combos'}>
+      <Suspense fallback={<p role="status">正在加载 AI 搭配…</p>}>
+        <Combos {...runtime} active={active === 'combos'} />
+      </Suspense>
+    </section>}
+    <div className="lingnet-panels" ref={panels} hidden={!legacyActive} />
     <dialog className="lingnet-route-help" ref={dialog} aria-label="这一页的说明"
       onClose={() => setHelpOpen(false)} onCancel={event => { event.preventDefault(); setHelpOpen(false) }}
       onClick={event => { if (event.target === event.currentTarget) setHelpOpen(false) }}>

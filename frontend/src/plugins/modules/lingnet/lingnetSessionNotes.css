@@ -1,0 +1,34 @@
+.lingnet-session-note-host { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.lingnet-session-notes { flex: 1; min-height: 0; min-width: 0; padding: 8px 10px; overflow: auto; color: #303133; font-size: 13px; }
+.lingnet-session-notes p { margin: 4px 0 6px; }
+.lingnet-session-notes [role='alert'], .lingnet-note-editor [role='alert'] { color: #b02e32; }
+.lingnet-session-notes ul { display: grid; gap: 5px; list-style: none; margin: 6px 0 0; padding: 0; }
+.lingnet-session-notes li { min-width: 0; }
+.lingnet-session-notes button, .lingnet-note-editor button { border: 1px solid #dcdfe6; border-radius: 5px; background: #fff; color: inherit; font: inherit; padding: 4px 6px; cursor: pointer; }
+.lingnet-session-notes button:disabled, .lingnet-note-editor button:disabled { opacity: .56; cursor: default; }
+.lingnet-session-notes .lingnet-note-text-button { border: 0; color: #2368b2; }
+.lingnet-memo-card, .lingnet-session-notes .lingnet-excerpt-preview { display: block; width: 100%; text-align: left; }
+.lingnet-excerpt-preview:hover, .lingnet-session-notes .lingnet-excerpt-preview[aria-expanded='true'] { background: #edf4fc; }
+.lingnet-memo-card span, .lingnet-excerpt-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+.lingnet-excerpt-snippet { -webkit-line-clamp: 3; }
+.lingnet-excerpt-meta { display: flex; gap: 8px; color: #697282; font-size: 11px; }
+.lingnet-excerpt-detail { padding: 5px 4px 8px; overflow-wrap: anywhere; }
+.lingnet-excerpt-detail :is(pre, table) { max-width: 100%; overflow-x: auto; }
+.lingnet-excerpt-detail img { max-width: 100%; }
+.lingnet-note-diagram-scroll { overflow: auto; }
+.lingnet-note-editor { padding: 7px; border: 1px solid #a5bde1; border-radius: 6px; }
+.lingnet-note-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.lingnet-excerpt-detail .lingnet-note-actions { justify-content: flex-start; }
+.lingnet-note-editor .lingnet-note-primary { background: #286fbb; border-color: #286fbb; color: #fff; }
+.lingnet-note-editor .lingnet-note-danger { color: #b02e32; }
+.lingnet-memo-editor-body { --plate-editor-min-height: 108px; height: 108px; }
+.lingnet-memo-editor-body > .plate-body-editor { height: 100%; }
+.lingnet-excerpt-editor-body { height: min(52dvh, 450px); }
+.lingnet-excerpt-editor-body > .plate-body-editor { height: 100%; }
+.lingnet-excerpt-dialog { box-sizing: border-box; width: min(660px, calc(100% - 24px)); padding: 12px; border: 1px solid #dcdfe6; border-radius: 8px; }
+.lingnet-excerpt-dialog h3 { margin: 0 0 8px; font-size: 15px; }
+.lingnet-excerpt-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+@media (pointer: coarse) {
+  .lingnet-memos .lingnet-note-text-button, .lingnet-memo-card { min-height: 44px; }
+  .lingnet-note-editor button { min-height: 40px; }
+}

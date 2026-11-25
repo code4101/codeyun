@@ -1,23 +1,21 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { shortcutModifier } from '@lingnet/keyboardPlatform'
-import type { FeedbackCategory, FeedbackInput, FeedbackRecord, LingnetApi } from '@lingnet/api'
+import type { FeedbackCategory, FeedbackInput, FeedbackRecord } from '@lingnet/workspaceApi'
 import { errorMessage } from '@/api/httpErrors'
 import styles from './lingnetCollection.module.css'
+import type { LingnetHostApi } from './lingnetHostApi'
 
-export function CollectionEditor({ api, signal, item, categories, reloadCategories, busy, save, close }: {
-  api: LingnetApi
+export function CollectionEditor({ api, signal, item, draft, update: setDraft, categories, busy, save, close }: {
+  api: Pick<LingnetHostApi, 'feedbackTags' | 'addFeedbackCategory'>
   signal: AbortSignal
   item: FeedbackRecord
+  draft: FeedbackInput
+  update: (change: (draft: FeedbackInput) => FeedbackInput) => void
   categories: FeedbackCategory[]
-  reloadCategories: () => Promise<void>
   busy: boolean
   save: (draft: FeedbackInput) => void
   close: () => void
 }) {
-  const [draft, setDraft] = useState<FeedbackInput>(() => ({
-    rating: item.rating, categories: [...item.categories], comment: item.comment, expected: item.expected,
-    remark: item.remark ?? '', tag: item.tag, comment_type: item.comment_type, feedback_scope: item.feedback_scope,
-  }))
   const remark = !!(item.remark || item.comment_type)
   const [tags, setTags] = useState(['评论'])
   const [label, setLabel] = useState<string>()
@@ -44,7 +42,6 @@ export function CollectionEditor({ api, signal, item, categories, reloadCategori
     try {
       const created = await api.addFeedbackCategory(value)
       setDraft(old => old.categories.includes(created.key) ? old : { ...old, categories: [...old.categories, created.key] })
-      await reloadCategories()
     } catch (failure) {
       if (!signal.aborted) setError(errorMessage(failure))
     } finally {
