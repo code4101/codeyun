@@ -1,5 +1,4 @@
 import { build, type Plugin } from 'vite'
-import vue from '@vitejs/plugin-vue'
 import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
@@ -20,7 +19,8 @@ export function offlineLibraryPlugin(frontendRoot: string): Plugin {
     const previousNodeEnv = process.env.NODE_ENV
     try { await build({
       configFile: false, root: path.join(frontendRoot, 'offline-library'), base, publicDir: false, logLevel: 'warn',
-      plugins: [vue(), runtimeAssets(frontendRoot)],
+      plugins: [runtimeAssets(frontendRoot)],
+      esbuild: { jsx: 'automatic' },
       build: { outDir, emptyOutDir: true, assetsInlineLimit: 0, chunkSizeWarningLimit: 1500 },
       resolve: { alias: { '@': path.join(frontendRoot, 'src') } },
     }) } finally {
@@ -66,6 +66,13 @@ function runtimeAssets(frontendRoot: string): Plugin {
       const hash = createHash('sha256')
       for (const name of [...paths].sort()) {
         const output = bundle[name]!
+        if (output.type === 'chunk') {
+          for (const id of Object.keys(output.modules)) {
+            if (/(?:\.vue(?:\?|$)|\/node_modules\/(?:@vue\/|vue(?:-router)?\/|pinia\/|element-plus\/))/.test(id.replaceAll('\\', '/'))) {
+              this.error(`Offline reader cannot bundle a Vue dependency: ${id}`)
+            }
+          }
+        }
         hash.update(name).update(output.type === 'chunk' ? output.code : output.source)
       }
       async function copy(directory: string, prefix: string) {

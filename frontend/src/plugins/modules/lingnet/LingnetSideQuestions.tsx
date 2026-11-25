@@ -4,7 +4,7 @@ import { sideQuestionImagePayload } from '@lingnet/chat/sideQuestionImages'
 import { formatStamp } from '@lingnet/chat/time'
 import { errorMessage } from '@/api/httpErrors'
 import type { LingnetHostApi } from './lingnetHostApi'
-import { LingnetExcerptMarkdown } from './LingnetExcerptMarkdown'
+import MarkdownContent from './LingnetMarkdownContent'
 import { LingnetSideQuestionComposer } from './LingnetSideQuestionComposer'
 import './lingnetSideQuestions.css'
 
@@ -148,7 +148,7 @@ export default function LingnetSideQuestions({ api, signal, viewerId, ai, sessio
           <time dateTime={new Date(entry.askedAt).toISOString()}>{formatStamp(entry.askedAt)}</time>
         </div>
         {entry.pending ? <p role="status">在读会话上下文…</p>
-          : entry.error ? <p role="alert">{entry.error}</p> : <LingnetExcerptMarkdown text={entry.answer ?? ''} />}
+          : entry.error ? <p role="alert">{entry.error}</p> : <MarkdownContent text={entry.answer ?? ''} />}
       </article>)}
     </div>
     <LingnetSideQuestionComposer key={scope} codex={codex} pending={pending} resetting={resetting} submit={submit} />

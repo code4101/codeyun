@@ -1069,6 +1069,814 @@ async def check_combos(browser):
     await page.close()
 
 
+async def check_folder_dialogs(browser):
+    page = await browser.new_page(viewport={'width': 1280, 'height': 900}, has_touch=True)
+    folder = {'id': 'fixture-folder', 'name': '迁移分组', 'owner': 'owner', 'permission': 'manage', 'default_cwd': ''}
+    users = [{'id': uid, 'name': name, 'superuser': admin}
+             for uid, name, admin in [('owner', '分组拥有者', False), ('guest', '阅读成员', False), ('root', '后台超管', True)]]
+    members = {'manage': ['owner'], 'edit': [], 'read': ['guest']}
+    web = [{'id': sid, 'name': name, 'ai': 'codex', 'group': 'web', 'folder': folder['id'], 'cwd': '',
+            'updated_at': 1, 'status': 'idle', 'run_id': None, 'pid': None, 'control': False}
+           for sid, name in [('source', '来源会话'), ('child', '原有子会话'), ('target', '目标会话')]]
+    web[1]['parent'] = {'ai': 'codex', 'id': 'source'}
+    reads, writes = [], []
+    allow_permissions = False
+    await page.add_init_script("""(() => {
+      const key = 'lingnet:sessions:folder-writes:/api';
+      const mutation = (folder,cwd) => [{kind:'directory',folder,cwd}];
+      localStorage.setItem(key, JSON.stringify(mutation('fixture-folder','C:/unscoped')));
+      localStorage.setItem(`${key}:v2:another-user`, JSON.stringify(mutation('fixture-folder','C:/other-account')));
+      localStorage.setItem(`${key}:v2:owner`, JSON.stringify(mutation('fixture-folder','C:/restored')));
+      localStorage.setItem('lingnet:directories:recent', JSON.stringify(['C:/unscoped-recent']));
+      localStorage.setItem('lingnet:directories:v2:recent:another-user', JSON.stringify(['C:/foreign-recent']));
+    })()""")
+
+    async def fixture(route):
+        request = route.request
+        parsed = urlsplit(request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        method = request.method
+        if path == 'sessions':
+            await route.fulfill(json={'web': web, 'terminal': [], 'auto': [], 'folders': [folder],
+                                      'terminal_label': '终端', 'viewer': users[0], 'users': users})
+        elif path == 'sessions/folders/fixture-folder/permissions':
+            if method == 'GET':
+                reads.append(path)
+                if not allow_permissions:
+                    await route.fulfill(status=403, json={'detail': '当前访问被拒绝'})
+                    return True
+            else:
+                writes.append((path, request.post_data_json))
+                members.update(request.post_data_json)
+            await route.fulfill(json={'id': folder['id'], 'permissions': members, 'owner': 'owner'})
+        elif path == 'sessions/folders/fixture-folder/directory':
+            body = request.post_data_json
+            writes.append((path, body))
+            folder['default_cwd'] = body['cwd']
+            await route.fulfill(json={'id': folder['id'], 'default_cwd': folder['default_cwd']})
+        elif path == 'directories/projects':
+            await route.fulfill(json={'paths': ['C:/project']})
+        elif path == 'directories':
+            address = parse_qs(parsed.query).get('path', [''])[0]
+            reads.append((path, address))
+            if address == 'bad-path':
+                await route.fulfill(status=422, json={'detail': '目录无效'})
+            else:
+                address = address or 'C:/'
+                await route.fulfill(json={'path': address, 'root': 'C:/', 'parent': 'C:/', 'truncated': False,
+                                          'breadcrumbs': [], 'roots': [{'name': 'C:', 'path': 'C:/'}],
+                                          'directories': [{'name': '项目子目录', 'path': 'C:/project/child'}]})
+        elif path == 'sessions/codex/source/placement':
+            body = request.post_data_json
+            writes.append((path, body))
+            web[0]['parent'] = body['parent']
+            await route.fulfill(json={'ok': True})
+        else:
+            return False
+        return True
+
+    await attach(page, collection=fixture)
+    async with page.expect_response(lambda r: r.url.endswith('/fixture-folder/directory') and r.request.method == 'PUT'):
+        await page.goto(BASE + PATH + '#sessions', wait_until='commit')
+    directory_write = 'sessions/folders/fixture-folder/directory'
+    assert writes == [(directory_write, {'cwd': 'C:/restored'})]
+
+    group = page.locator('.group-head').filter(has_text='迁移分组')
+    await group.click(button='right')
+    await page.get_by_text('分享权限...', exact=True).click()
+    access = page.get_by_role('dialog', name='分享「迁移分组」')
+    await expect(access.get_by_role('alert')).to_contain_text('当前访问被拒绝')
+    await expect(access.get_by_role('button', name='保存')).to_be_disabled()
+    allow_permissions = True
+    await access.get_by_role('button', name='重试').click()
+    await expect(access.get_by_text('分组拥有者')).to_be_visible()
+    editor = access.get_by_role('combobox', name='编辑：添加成员')
+    await editor.click()
+    await expect(access.get_by_role('option', name='后台超管')).to_have_count(0)
+    await editor.fill('GUEST')
+    await editor.press('Enter')
+    await expect(access.get_by_role('button', name='移除编辑权限：阅读成员')).to_be_visible()
+    await expect(access.get_by_role('button', name='移除只读权限：阅读成员')).to_have_count(0)
+    async with page.expect_response(lambda r: r.url.endswith('/fixture-folder/permissions') and r.request.method == 'PUT'):
+        await access.get_by_role('button', name='保存').click()
+    assert members == {'manage': ['owner'], 'edit': ['guest'], 'read': []}
+
+    await group.click(button='right')
+    await page.get_by_text('工作目录...', exact=True).click()
+    directory = page.get_by_role('dialog', name='工作目录')
+    editor = directory.get_by_role('textbox', name='目录路径')
+    await expect(editor).to_have_value('C:/restored')
+    await directory.get_by_role('button', name='常用和最近目录').click()
+    await expect(directory.get_by_role('button', name='C:/project', exact=True)).to_be_visible()
+    await expect(directory.get_by_text('C:/unscoped-recent', exact=True)).to_have_count(0)
+    await expect(directory.get_by_text('C:/foreign-recent', exact=True)).to_have_count(0)
+    await editor.fill('bad-path')
+    await editor.press('Enter')
+    await expect(directory.get_by_role('alert')).to_contain_text('目录无效')
+    assert ('directories', 'bad-path') in reads and folder['default_cwd'] == 'C:/restored'
+    await editor.fill('C:/project')
+    await directory.get_by_role('button', name='浏览本机目录').click()
+    browser_dialog = page.get_by_role('dialog', name='选择目录')
+    await browser_dialog.get_by_role('button', name='项目子目录').click()
+    async with page.expect_response(lambda r: r.url.endswith('/fixture-folder/directory') and r.request.method == 'PUT'):
+        await browser_dialog.get_by_role('button', name='选择此目录').click()
+    await expect(editor).to_have_value('C:/project/child')
+    assert folder['default_cwd'] == 'C:/project/child'
+    async with page.expect_response(lambda r: r.url.endswith('/fixture-folder/directory') and r.request.method == 'PUT'):
+        await directory.get_by_role('button', name='清除默认目录').click()
+    await expect(editor).to_have_value('')
+    await directory.get_by_role('button', name='完成').click()
+
+    source = page.locator('a.row').filter(has_text='来源会话')
+    await source.click(button='right')
+    await page.get_by_role('menuitem', name='调整父会话', exact=True).click()
+    placement = page.get_by_role('dialog', name='调整父会话')
+    await expect(placement.get_by_role('button', name='分组顶层')).to_have_attribute('aria-pressed', 'true')
+    await expect(placement.get_by_role('button', name='原有子会话')).to_have_count(0)
+    await placement.get_by_role('searchbox', name='筛选父会话').fill('目标')
+    await placement.get_by_role('button', name='目标会话').click()
+    async with page.expect_response(lambda r: r.url.endswith('/source/placement')):
+        await placement.get_by_role('button', name='移动').click()
+    assert web[0]['parent'] == {'ai': 'codex', 'id': 'target'}
+    assert all(body.get('cwd') not in ('C:/unscoped', 'C:/other-account') for _, body in writes)
+    await page.close()
+
+
+async def check_session_file_browser(browser):
+    page = await browser.new_page(viewport={'width': 1280, 'height': 900})
+    session = {'id': 'file-fixture', 'name': '文件会话', 'ai': 'codex', 'group': 'web', 'folder': '',
+               'cwd': 'C:/fixture', 'updated_at': 1, 'status': 'idle', 'run_id': None, 'pid': None, 'control': False}
+    docs, writes, browses, removed, downloads, legacy = [], [], [], [], [], []
+    page.on('request', lambda request: legacy.append(request.url) if re.search(
+        r'/SessionDocumentsPanel(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+    superuser = False
+    reject_first_read = True
+    hold_download = False
+    release_download = asyncio.Event()
+
+    async def fixture(route):
+        nonlocal reject_first_read
+        request = route.request
+        parsed = urlsplit(request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        if path == 'sessions':
+            viewer = {'id': 'file-admin' if superuser else 'file-user', 'name': '测试', 'superuser': superuser}
+            await route.fulfill(json={'viewer': viewer, 'web': [session], 'auto': [], 'terminal': [], 'folders': [], 'terminal_label': '终端'})
+        elif path == 'chat':
+            await route.fulfill(json=[{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                                      'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}])
+        elif path.endswith('/documents'):
+            if request.method == 'POST':
+                writes.append(request.post_data_json)
+                docs.append({**writes[-1], 'name': writes[-1]['path'].split('/')[-1]})
+                await route.fulfill(json=docs[-1])
+            elif request.method == 'DELETE':
+                where = parse_qs(parsed.query)['path'][0]
+                removed.append(where)
+                docs[:] = [row for row in docs if row['path'] != where]
+                await route.fulfill(json={'ok': True})
+            elif reject_first_read:
+                reject_first_read = False
+                await route.fulfill(status=503, json={'detail': '测试暂不可读'})
+            else:
+                await route.fulfill(json=docs)
+        elif path == 'chat/files':
+            assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+            downloads.append(parse_qs(parsed.query)['path'][0])
+            if hold_download:
+                await release_download.wait()
+            await route.fulfill(body='safe test document', content_type='text/markdown')
+        elif path == 'directories':
+            query = parse_qs(parsed.query)
+            browses.append(query)
+            await route.fulfill(json={'path': query.get('path', ['C:/fixture'])[0], 'parent': 'C:/', 'truncated': False,
+                                      'breadcrumbs': [], 'roots': [], 'directories': [{'name': '资料目录', 'path': 'C:/fixture/reference'}],
+                                      'files': [{'name': 'fixture.md', 'path': 'C:/fixture/fixture.md'}] if 'include_files' in query else []})
+        elif path.endswith('/messages'):
+            await route.fulfill(json={'items': [], 'start': 0, 'total': 0, 'active_run': None})
+        elif path.endswith('/outbox'):
+            await route.fulfill(json={'items': [], 'paused': False})
+        elif path.endswith('/settings'):
+            await route.fulfill(json={'settings': {}})
+        elif path.endswith('/channels'):
+            await route.fulfill(json={'channels': []})
+        else:
+            return False
+        return True
+
+    calls, _ = await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions/codex/file-fixture', wait_until='commit')
+    await page.get_by_role('button', name='文档目录', exact=True).click()
+    surface = page.locator('.document-surface')
+    await expect(surface).to_be_visible()
+    await page.wait_for_function("""JSON.parse(localStorage.getItem('lingnet:sessions:cache:/api') || '{}')
+        .view?.viewer?.id === 'file-user'""")
+    await expect(surface.get_by_role('region', name='会话文件')).to_have_count(0)
+    assert not any(path.endswith('/documents') for path, _ in calls)
+
+    superuser = True
+    await page.reload(wait_until='commit')
+    documents = surface.get_by_role('region', name='会话文件')
+    await expect(documents.get_by_role('alert')).to_contain_text('测试暂不可读')
+    await documents.get_by_role('button', name='重试').click()
+    await expect(documents.get_by_text('右键或长按，添加会话文件或目录')).to_be_visible()
+    await surface.click(button='right', position={'x': 25, 'y': 60})
+    menu = page.get_by_role('menu', name='会话文件菜单')
+    await expect(menu.get_by_role('menuitem', name='从会话移除')).to_have_count(0)
+    await menu.get_by_role('menuitem', name='添加文件', exact=True).click()
+    dialog = page.get_by_role('dialog', name='选择文件')
+    await dialog.get_by_role('button', name='fixture.md', exact=True).dblclick()
+    await expect(surface.get_by_role('button', name='fixture.md', exact=True)).to_be_visible()
+    assert writes == [{'path': 'C:/fixture/fixture.md', 'kind': 'file'}]
+    assert browses[0]['include_files'] == ['true']
+    file = surface.get_by_role('button', name='fixture.md', exact=True)
+    async with page.expect_download() as downloaded:
+        await file.click()
+    assert (await downloaded.value).suggested_filename == 'fixture.md'
+    assert downloads == ['C:/fixture/fixture.md']
+
+    await file.press('Shift+F10')
+    remove = menu.get_by_role('menuitem', name='从会话移除', exact=True)
+    await expect(remove).to_be_visible()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(file).to_have_count(0)
+    assert removed == ['C:/fixture/fixture.md']
+    await surface.evaluate("""node => {
+      const rect = node.getBoundingClientRect();
+      node.dispatchEvent(new PointerEvent('pointerdown', {pointerType:'touch', pointerId:19,
+        isPrimary:true, bubbles:true, clientX:rect.left+25, clientY:rect.top+50}));
+    }""")
+    await expect(menu).to_be_visible()
+    await surface.dispatch_event('pointerup', {'pointerType': 'touch', 'pointerId': 19, 'isPrimary': True, 'bubbles': True})
+    await menu.get_by_role('menuitem', name='添加目录').click()
+    dialog = page.get_by_role('dialog', name='选择目录')
+    await dialog.get_by_role('button', name='资料目录').click()
+    await dialog.get_by_role('button', name='选择此目录').click()
+    reference = surface.get_by_role('button', name='reference', exact=True)
+    await expect(reference).to_be_visible()
+    assert writes[-1] == {'path': 'C:/fixture/reference', 'kind': 'directory'}
+    assert not legacy, legacy
+
+    await reference.click()
+    dialog = page.get_by_role('dialog', name='选择文件')
+    await dialog.get_by_role('button', name='fixture.md', exact=True).dblclick()
+    await expect(file).to_be_visible()
+    assert browses[-1]['path'] == ['C:/fixture/reference']
+    hold_download = True
+    async with page.expect_request(lambda r: urlsplit(r.url).path == ADMIN + 'chat/files'):
+        await file.click()
+    await page.get_by_role('button', name='账号：lingnet-fixture').click()
+    async with page.expect_event('requestfailed', lambda r: urlsplit(r.url).path == ADMIN + 'chat/files'):
+        await page.get_by_role('menuitem', name='退出登录').click()
+    release_download.set()
+    await expect(surface).to_have_count(0)
+    await page.close()
+
+
+async def check_sidebar_settings(browser):
+    page = await browser.new_page(viewport={'width': 1280, 'height': 900})
+    config = {'chat_retry_max': 2, 'chat_retry_delay_seconds': 90}
+    attempts, sessions = [], []
+    deny_read = True
+
+    async def fixture(route):
+        parsed = urlsplit(route.request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        if path == 'sessions':
+            sessions.append(parse_qs(parsed.query))
+            await route.fulfill(json={'web': [], 'terminal': [], 'auto': [], 'terminal_label': '终端',
+                                      'folders': [{'id': 'settings-fixture', 'name': '设置测试分组', 'permission': 'manage'}]})
+            return True
+        if path != 'node':
+            return False
+        if route.request.method == 'GET' and deny_read:
+            await route.fulfill(status=403, json={'detail': '节点设置暂不可读取'})
+        elif route.request.method == 'PUT':
+            attempts.append(route.request.post_data_json)
+            if len(attempts) == 1:
+                await route.fulfill(status=403, json={'detail': '节点拒绝写入'})
+            else:
+                config.update(attempts[-1])
+                await route.fulfill(json={'config': config})
+        else:
+            await route.fulfill(json={'config': config})
+        return True
+
+    await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions', wait_until='commit')
+    await page.get_by_title('会话栏配置').click()
+    settings = page.get_by_role('dialog', name='会话栏设置')
+    await expect(settings.get_by_role('alert')).to_contain_text('节点设置暂不可读取')
+    await settings.get_by_role('radio', name='6 小时', exact=True).check()
+    await settings.get_by_role('radio', name='模型输出', exact=True).check()
+    await settings.get_by_role('radio', name='引导', exact=True).check()
+    spin = settings.get_by_role('spinbutton', name='转速（token/圈）')
+    await spin.fill('65')
+    await spin.press('Enter')
+    await page.wait_for_function("""localStorage.getItem('lingnet:sessions:axis-hours') === '6'
+      && localStorage.getItem('lingnet:sessions:span-kind') === 'model'
+      && localStorage.getItem('lingnet:sessions:spin-tokens') === '65'
+      && localStorage.getItem('lingnet:send-behavior') === 'steer'""")
+    assert attempts == []
+
+    deny_read = False
+    await settings.get_by_role('button', name='重试').click()
+    count = settings.get_by_role('spinbutton', name='自动继续次数')
+    await expect(count).to_have_value('2')
+    await count.fill('6')
+    await count.press('Enter')
+    await expect(settings.get_by_role('alert')).to_contain_text('节点拒绝写入')
+    await expect(count).to_have_value('2')
+    delay = settings.get_by_role('spinbutton', name='重试间隔（秒）')
+    await delay.fill('115')
+    await delay.press('Enter')
+    await expect(delay).to_have_value('115')
+    assert attempts == [{'chat_retry_max': 6}, {'chat_retry_delay_seconds': 115}]
+    assert any(query.get('spans') == ['model'] for query in sessions)
+    await settings.get_by_role('button', name='完成').click()
+    await expect(settings).to_have_count(0)
+    await page.reload(wait_until='commit')
+    await page.get_by_title('会话栏配置').click()
+    await expect(settings.get_by_role('radio', name='6 小时', exact=True)).to_be_checked()
+    await expect(spin).to_have_value('65')
+    await expect(delay).to_have_value('115')
+    await page.close()
+
+
+async def check_queued_rows(browser):
+    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+    legacy = []
+    page.on('request', lambda request: legacy.append(request.url) if re.search(
+        r'/Queued(?:Message|Text|Image)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+    session = {'id': 'queue-react', 'name': '队列会话', 'ai': 'codex', 'group': 'web', 'folder': 'queue-fixture',
+               'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
+    outbox = 'outbox/codex/queue-react'
+    terminal = {**session, 'id': 'queue-terminal', 'ai': 'claude-code', 'group': 'terminal', 'control': True}
+    terminal_outbox = 'outbox/claude-code/queue-terminal'
+    rows = [{'id': id, 'ai': 'codex', 'session_id': 'queue-react', 'channel': 'chat', 'kind': 'message',
+             'control': {}, 'text': text, 'attachments': [], 'state': 'pending', 'error': '', 'steer': False,
+             'created_at': 1, 'updated_at': 1, 'sent_at': 0}
+            for id, text in [('qa', '测试排队文本'), ('qb', '第二项测试')]]
+    rows[0]['comments'] = [{'id': 'comment', 'remark': '保留的排队评论', 'tag': '评论', 'created_at': 1}]
+    terminal_row = {**rows[0], 'id': 'terminal-message', 'ai': 'claude-code', 'session_id': 'queue-terminal', 'channel': 'terminal',
+                    'text': '终端排队 [Image #1]', 'comments': [],
+                    'attachments': [{'path': 'C:/fixture/old.png', 'name': 'old.png', 'kind': 'image', 'tag': '[Image #1]'}]}
+    trigger = {'name': 'rule', 'label': '排队规则', 'ai': 'codex', 'session_id': 'queue-react', 'message': '打开测试规则',
+               'interval_seconds': 1800, 'enabled': True, 'mode': 'idle', 'observer': '', 'next_check': None}
+    edits, orders, deleted, uploads, previews = [], [], [], [], []
+    release_edit = asyncio.Event()
+
+    async def fixture(route):
+        request = route.request
+        parsed = urlsplit(request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        method = request.method
+        response = {}
+        if path == 'sessions':
+            response = {'web': [session], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                        'folders': [{'id': 'queue-fixture', 'name': '队列分组', 'permission': 'manage'}]}
+        elif path == 'chat':
+            response = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                         'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+        elif path == outbox:
+            response = {'items': rows, 'paused': True}
+        elif path == terminal_outbox:
+            response = {'items': [terminal_row], 'paused': True}
+        elif path.endswith('/queue-react/triggers'):
+            response = [trigger]
+        elif path.endswith('/queue-react/triggers/rule') and method == 'PUT':
+            trigger.update(request.post_data_json)
+            response = trigger
+        elif path == f'{terminal_outbox}/terminal-message' and method == 'PUT':
+            edit = request.post_data_json
+            edits.append(edit)
+            terminal_row.update(edit, updated_at=terminal_row['updated_at'] + 1)
+            response = {'item': terminal_row, 'run': None}
+        elif path == f'{outbox}/order':
+            ids = request.post_data_json['ids']
+            orders.append(ids)
+            rows.sort(key=lambda row: ids.index(row['id']))
+            response = {'items': rows}
+        elif path.startswith(outbox + '/') and method == 'PUT':
+            row = next(row for row in rows if row['id'] == path.rsplit('/', 1)[-1])
+            edit = request.post_data_json
+            edits.append(edit)
+            if edit.get('editing') is True:
+                await release_edit.wait()
+            row.update(edit, updated_at=row['updated_at'] + 1)
+            response = {'item': row, 'run': None}
+        elif path.startswith(outbox + '/') and method == 'DELETE':
+            id = path.rsplit('/', 1)[-1]
+            deleted.append(id)
+            rows[:] = [row for row in rows if row['id'] != id]
+            response = {'ok': True}
+        elif path == 'chat/uploads':
+            uploads.append(request.post_data)
+            if len(uploads) == 1:
+                await route.fulfill(status=422, json={'detail': '测试上传失败'})
+                return True
+            name = 'terminal.png' if 'terminal.png' in request.post_data else 'queue.png'
+            response = [{'path': f'C:/fixture/{name}', 'name': name, 'kind': 'image'}]
+        elif path == 'chat/files':
+            previews.append(parse_qs(parsed.query)['path'][0])
+            assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+            await route.fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')
+            return True
+        elif path == 'terminals/queue-terminal/items':
+            response = {'items': [], 'start': 0, 'offset': 0}
+        elif path == 'terminals/queue-terminal/screen':
+            response = {'text': ''}
+        elif path.endswith('/messages'):
+            response = {'items': [], 'start': 0, 'total': 0, 'active_run': None}
+        elif path.endswith('/settings'):
+            response = {'settings': {}}
+        elif path.endswith('/channels'):
+            response = {'channels': []}
+        else:
+            return False
+        await route.fulfill(json=response)
+        return True
+
+    await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions/codex/queue-react', wait_until='commit')
+    queued = page.locator('.session-queue .lingnet-queued-row')
+    row = queued.first
+    await expect(row.get_by_text('测试排队文本', exact=True)).to_be_visible()
+    rule = page.locator('.session-triggers .lingnet-queued-row')
+    await rule.get_by_role('button', name='暂停排队规则').click()
+    await expect(rule.get_by_role('button', name='恢复排队规则')).to_be_visible()
+    await row.get_by_role('button', name=re.compile('评.*1')).click()
+    comment = page.get_by_role('tooltip', name=re.compile('保留的排队评论'))
+    await expect(comment).to_be_visible()
+    await comment.get_by_role('button', name='收起', exact=True).click()
+    editor = row.get_by_role('textbox', name='编辑排队提问')
+    async with page.expect_request(lambda r: r.method == 'PUT' and r.url.endswith('/queue-react/qa')):
+        await row.locator('.queued-text').dblclick()
+    await expect(editor).to_have_count(0)
+    release_edit.set()
+    await expect(editor).to_be_focused()
+    await editor.fill('已修改的排队文本')
+    await row.locator('input[type=file]').set_input_files({'name': 'queue.png', 'mimeType': 'image/png', 'buffer': b'image-test'})
+    retry_upload = row.get_by_role('button', name='queue.png · 上传失败，点击重传', exact=True)
+    await expect(retry_upload).to_be_enabled()
+    await editor.press('Enter')
+    await expect(page.get_by_text('请等待附件上传完成，或移除上传失败的附件')).to_be_visible()
+    assert edits == [{'editing': True}]
+    await retry_upload.click()
+    await expect(row.get_by_role('button', name='预览 queue.png')).to_be_visible()
+    async with page.expect_response(lambda r: r.url.endswith('/queue-react/qa') and r.request.method == 'PUT'):
+        await editor.press('Enter')
+    await expect(row.get_by_text('已修改的排队文本', exact=True)).to_be_visible()
+    assert edits[-1]['editing'] is False and edits[-1]['text'] == '已修改的排队文本'
+    assert edits[-1]['attachments'][0]['path'] == 'C:/fixture/queue.png'
+    assert len(uploads) == 2 and all('queue.png' in payload for payload in uploads)
+    await row.get_by_role('button', name='预览 queue.png').hover()
+    await expect(page.get_by_role('tooltip').get_by_role('img', name='queue.png')).to_be_visible()
+    assert previews == ['C:/fixture/queue.png']
+
+    async with page.expect_response(lambda r: r.url.endswith('/queue-react/order') and r.request.method == 'PUT'):
+        await row.locator('.queued-state').drag_to(queued.nth(1).locator('.queued-state'))
+    await expect(queued.first.get_by_text('第二项测试', exact=True)).to_be_visible()
+    assert orders == [['qb', 'qa']]
+    async with page.expect_response(lambda r: r.url.endswith('/queue-react/qb') and r.request.method == 'DELETE'):
+        await queued.first.get_by_role('button', name='删除排队提问').click()
+    await expect(queued).to_have_count(1)
+    assert deleted == ['qb']
+    await page.evaluate("location.hash = 'sessions/claude-code/queue-terminal'")
+    terminal_view = page.locator('.lingnet-queued-row:visible').last
+    await expect(terminal_view.get_by_role('button', name='预览 [Image #1]', exact=True)).to_be_visible()
+    await terminal_view.locator('.queued-text').dblclick(position={'x': 8, 'y': 8})
+    editor = terminal_view.get_by_role('textbox', name='编辑排队提问')
+    await expect(editor).to_be_focused()
+    await terminal_view.locator('input[type=file]').set_input_files({
+        'name': 'terminal.png', 'mimeType': 'image/png', 'buffer': b'terminal-image'})
+    await expect(editor).to_have_value('终端排队 [Image #1] [Image #2]')
+    async with page.expect_response(lambda r: r.url.endswith('/queue-terminal/terminal-message') and r.request.method == 'PUT'):
+        await editor.press('Enter')
+    await expect(terminal_view.get_by_role('button', name='预览 [Image #2]', exact=True)).to_be_visible()
+    assert terminal_row['attachments'][-1]['tag'] == '[Image #2]'
+    assert not legacy, legacy
+    await page.close()
+
+
+async def check_transcript_navigation(browser):
+    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+    legacy = []
+    page.on('request', lambda request: legacy.append(request.url) if re.search(
+        r'/(?:StickyPrompt|PromptRail|DraftImagePreview)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+    web = {'id': 'transcript-web', 'name': '导航网页会话', 'ai': 'codex', 'group': 'web', 'folder': 'transcript-fixture',
+           'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
+    terminal = {**web, 'id': 'transcript-terminal', 'name': '导航终端会话', 'ai': 'claude-code', 'group': 'terminal'}
+    messages = []
+    for index in range(1, 4):
+        ts = 1700000000000 + index * 86400000 * 2
+        messages.extend([{'kind': 'user', 'text': f'导航提问 {index}', 'mid': f'u{index}', 'ts': ts},
+                         {'kind': 'text', 'text': '\n\n'.join(f'回复 {index} 第 {paragraph} 段' for paragraph in range(68)),
+                          'mid': f'a{index}', 'ts': ts + 1000}])
+
+    async def fixture(route):
+        parsed = urlsplit(route.request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        if path == 'sessions':
+            response = {'web': [web], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                        'folders': [{'id': 'transcript-fixture', 'name': '导航分组', 'permission': 'manage'}]}
+        elif path == 'chat':
+            response = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                         'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+        elif path == 'chat/codex/sessions/transcript-web/messages':
+            response = {'items': messages, 'start': 0, 'total': len(messages), 'active_run': None}
+        elif path == 'terminals/transcript-terminal/items':
+            query = parse_qs(parsed.query)
+            response = {'items': [] if 'after' in query or 'before' in query else messages, 'start': 0, 'offset': len(messages)}
+        elif path == 'terminals/transcript-terminal/screen':
+            response = {'text': ''}
+        elif path == 'chat/uploads':
+            files = [name.decode('ascii') for name in re.findall(rb'filename="(draft-[12]\.png)"', route.request.post_data_buffer or b'')]
+            response = [{'path': f'C:/fixture/{name}', 'name': name, 'kind': 'image'} for name in files]
+        elif path.endswith('/settings'):
+            response = {'settings': {}}
+        elif path.endswith('/channels'):
+            response = {'channels': []}
+        elif path.startswith('outbox/'):
+            response = {'items': [], 'paused': False}
+        else:
+            return False
+        await route.fulfill(json=response)
+        return True
+
+    await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions/codex/transcript-web', wait_until='commit')
+    rail = page.get_by_role('navigation', name='提问概览')
+    marks = rail.locator('.lingnet-rail-mark')
+    await expect(marks).to_have_count(3)
+    await expect(rail.locator('.lingnet-rail-tick')).to_have_count(2)
+    scroller = page.locator('.messages:visible')
+    sticky = scroller.locator('.lingnet-sticky-prompt button')
+    await scroller.evaluate("""el => {
+      const first = el.querySelector('.user-bubble').getBoundingClientRect();
+      el.scrollTop += first.bottom - el.getBoundingClientRect().top + 140;
+    }""")
+    await expect(sticky).to_contain_text('导航提问 1')
+    await sticky.click()
+    await expect(sticky).to_have_count(0)
+
+    second = rail.get_by_role('button', name='导航提问 2', exact=True)
+    await second.hover()
+    await expect(rail.get_by_role('tooltip')).to_contain_text('回复 2 第 0 段')
+    await second.click()
+    await page.wait_for_function("""() => {
+      const box = [...document.querySelectorAll('.messages')].find(el => el.offsetHeight > 0);
+      const question = box?.querySelectorAll('.user-bubble')[1];
+      return question && Math.abs(question.getBoundingClientRect().top - box.getBoundingClientRect().top) < 30;
+    }""")
+    before = await scroller.evaluate('el => el.scrollTop')
+    bounds = await second.bounding_box()
+    x, y = bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + 48, steps=6)
+    await page.mouse.up()
+    assert await scroller.evaluate('el => el.scrollTop') > before + 80
+
+    from base64 import b64decode
+    png = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=')
+    await page.locator('.composer input[type=file]:not([accept])').set_input_files([
+        {'name': f'draft-{number}.png', 'mimeType': 'image/png', 'buffer': png} for number in (1, 2)])
+    previews = page.get_by_role('button', name='查看原图', exact=True)
+    await expect(previews).to_have_count(2)
+    await previews.nth(1).click()
+    gallery = page.get_by_role('dialog', name='草稿原图')
+    await expect(gallery.get_by_role('img', name='draft-2.png')).to_be_visible()
+    await gallery.get_by_role('button', name='放大', exact=True).click()
+    await expect(gallery.get_by_role('button', name='复位缩放与旋转')).to_have_text('120%')
+    await gallery.get_by_role('button', name='顺时针旋转', exact=True).click()
+    await expect(gallery.get_by_role('img')).to_have_attribute('style', re.compile(r'rotate\(90deg\)'))
+    await page.keyboard.press('ArrowLeft')
+    await expect(gallery.get_by_text('1 / 2', exact=True)).to_be_visible()
+    await expect(gallery.get_by_role('button', name='复位缩放与旋转')).to_have_text('100%')
+    await page.keyboard.press('Escape')
+    await expect(gallery).to_have_count(0)
+
+    await page.evaluate("location.hash = 'sessions/claude-code/transcript-terminal'")
+    scroller = page.locator('.terminal .messages:visible')
+    sticky = scroller.locator('.lingnet-sticky-prompt button')
+    await expect(scroller.locator('.user-bubble')).to_have_count(3)
+    await expect(rail).to_have_count(1)
+    await expect(marks).to_have_count(3)
+    await expect(scroller.locator('.el-loading-mask')).to_have_count(0)
+    await scroller.evaluate("""el => {
+      const first = el.querySelector('.user-bubble').getBoundingClientRect();
+      el.scrollTop += first.bottom - el.getBoundingClientRect().top + 140;
+    }""")
+    await expect(sticky).to_contain_text('导航提问 1')
+    await sticky.click()
+    await expect(sticky).to_have_count(0)
+    assert not legacy, legacy
+    await page.close()
+
+
+async def check_execution_steps(browser):
+    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+    legacy, reads = [], []
+    allow_full_output = asyncio.Event()
+    page.on('request', lambda request: legacy.append(request.url) if re.search(
+        r'/(?:ToolGroup|ToolCard|ThinkingBlock|ToolIcon)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+    web = {'id': 'execution-web', 'name': '执行记录网页', 'ai': 'codex', 'group': 'web', 'folder': 'execution-fixture',
+           'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
+    terminal = {**web, 'id': 'execution-terminal', 'name': '执行记录终端', 'ai': 'claude-code', 'group': 'terminal'}
+    history = [
+        {'kind': 'user', 'text': '验证执行记录', 'mid': 'question'},
+        {'kind': 'tool', 'id': 'read', 'name': 'Read', 'input': {'file_path': 'fixture.txt'}},
+        {'kind': 'tool_result', 'tool_use_id': 'read', 'content': '输出开头', 'is_error': False, 'truncated': 9000, 'index': 2},
+        {'kind': 'thinking', 'text': '先核对样例结果'},
+        {'kind': 'tool', 'id': 'edit', 'name': 'Edit', 'input': {'file_path': 'fixture.txt', 'old_string': 'before', 'new_string': 'after'}},
+        {'kind': 'tool_result', 'tool_use_id': 'edit', 'content': '写入被拒绝', 'is_error': True},
+        {'kind': 'text', 'text': '本轮执行结束', 'mid': 'reply'},
+    ]
+    terminal_items = history + [{'kind': 'tool', 'id': 'pending', 'name': 'Bash', 'input': {'command': 'echo fixture'}}]
+
+    async def fixture(route):
+        parsed = urlsplit(route.request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        if path == 'sessions':
+            response = {'web': [web], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                        'folders': [{'id': 'execution-fixture', 'name': '执行分组', 'permission': 'manage'}]}
+        elif path == 'chat':
+            response = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                         'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+        elif path == 'chat/codex/sessions/execution-web/messages':
+            response = {'items': history, 'start': 0, 'total': len(history), 'active_run': None}
+        elif path == 'chat/codex/sessions/execution-web/items/2':
+            reads.append(route.request.method)
+            if len(reads) == 1:
+                await route.fulfill(status=403, json={'detail': '没权限'})
+                return True
+            await allow_full_output.wait()
+            response = {'content': '已授权的完整输出 <b>纯文本</b>'}
+        elif path == 'terminals/execution-terminal/items':
+            items = [] if parse_qs(parsed.query).keys() & {'after', 'before'} else terminal_items
+            response = {'items': items, 'offset': len(terminal_items), 'start': 0}
+        elif path == 'terminals/execution-terminal/screen':
+            response = {'text': ''}
+        elif path.endswith('/settings'):
+            response = {'settings': {}}
+        elif path.endswith('/channels'):
+            response = {'channels': []}
+        elif path.startswith('outbox/'):
+            response = {'items': [], 'paused': False}
+        else:
+            return False
+        await route.fulfill(json=response)
+        return True
+
+    await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions/codex/execution-web', wait_until='commit')
+    messages = page.locator('.lingnet-chat .messages:visible')
+    await messages.get_by_role('button', name='处理过程', exact=True).click()
+    group = messages.locator('.lingnet-execution-group')
+    await group.get_by_role('button', name='已读取 1 个文件、编辑 1 个文件（1 次失败）', exact=True).click()
+    assert not reads
+    read = group.get_by_role('button', name='读取完成 fixture.txt', exact=True)
+    async with page.expect_response(lambda response: response.url.endswith('/execution-web/items/2') and response.status == 403):
+        await read.click()
+    await expect(group.get_by_text('全文没取回，只显示开头', exact=False)).to_be_visible()
+    await read.click()
+    async with page.expect_request(lambda request: request.url.endswith('/execution-web/items/2')):
+        await read.click()
+    await expect(group.get_by_text('正在取回全文', exact=False)).to_be_visible()
+    await read.click()
+    await read.click()
+    allow_full_output.set()
+    output = group.get_by_text('已授权的完整输出 <b>纯文本</b>', exact=True)
+    await expect(output).to_be_visible()
+    await read.click()
+    await read.click()
+    await expect(output).to_be_visible()
+    await group.get_by_role('button', name='已思考', exact=True).click()
+    await expect(group.get_by_text('先核对样例结果', exact=True)).to_be_visible()
+    await group.get_by_role('button', name='编辑失败 fixture.txt', exact=True).click()
+    await expect(group.locator('[data-state=error] .execution-output')).to_have_text('写入被拒绝')
+
+    await page.evaluate("location.hash = 'sessions/claude-code/execution-terminal'")
+    terminal_view = page.locator('.terminal .messages:visible')
+    await expect(terminal_view.get_by_role('button', name='运行状态待确认 echo fixture', exact=True)).to_be_visible()
+    await expect(terminal_view.locator('.el-loading-mask')).to_have_count(0)
+    await terminal_view.get_by_role('button', name='运行状态待确认 echo fixture', exact=True).click()
+    await expect(terminal_view.get_by_text('$ echo fixture', exact=True)).to_be_visible()
+    await terminal_view.get_by_role('button', name='处理过程', exact=True).click()
+    await expect(terminal_view.locator('.lingnet-execution-group')).to_be_visible()
+    assert reads == ['GET', 'GET'] and not legacy, (reads, legacy)
+    await page.close()
+
+
+async def check_message_markdown(browser):
+    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+    await page.context.grant_permissions(['clipboard-write'])
+    fallback, local_reads = [], []
+    page.on('request', lambda request: fallback.append(request.url) if re.search(
+        r'/(?:MarkdownContent|MermaidBlock)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+    await page.add_init_script("""(() => {
+      const fetch = window.fetch.bind(window);
+      const frames = [], connections = new Set();
+      window.fetch = (input, options) => {
+        if (!String(input).includes('/runs/markdown-run/events')) return fetch(input, options);
+        const stream = new ReadableStream({start(controller) {
+          const after = Number(new URL(input, location.href).searchParams.get('after'));
+          for (const [seq, frame] of frames) if (seq >= after) controller.enqueue(frame);
+          connections.add(controller);
+          options.signal.addEventListener('abort', () => {
+            if (connections.delete(controller)) controller.close();
+          }, {once: true});
+          window.sendFixtureDelta = (seq, text) => {
+            const frame = new TextEncoder().encode('data: ' + JSON.stringify(
+              {type: 'delta', kind: 'text', seq, text, ts: Date.now()}) + String.fromCharCode(10, 10));
+            frames.push([seq, frame]);
+            for (const active of connections) active.enqueue(frame);
+          };
+        }});
+        return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'text/event-stream'}}));
+      };
+    })()""")
+    web = {'id': 'markdown-web', 'name': '正文流式会话', 'ai': 'codex', 'group': 'web', 'folder': 'markdown-fixture',
+           'cwd': 'C:/fixture', 'status': 'running', 'updated_at': 1, 'run_id': 'markdown-run', 'pid': None, 'control': False}
+    terminal = {**web, 'id': 'markdown-terminal', 'name': '正文终端', 'ai': 'claude-code', 'group': 'terminal',
+                'status': 'idle', 'run_id': None}
+    run = {'ai': 'codex', 'run_id': 'markdown-run', 'session_id': web['id'], 'done': False, 'prompt': '',
+           'permission_mode': 'read-only', 'pending_permissions': [], 'event_count': 0}
+    terminal_items = [{'kind': 'user', 'text': '终端 Markdown', 'mid': 'question'},
+                      {'kind': 'text', 'text': '终端 **加粗**\n\n| 表头 |\n| --- |\n| 表项 |', 'mid': 'reply'}]
+    from base64 import b64decode
+    image = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=')
+
+    async def fixture(route):
+        parsed = urlsplit(route.request.url)
+        path = parsed.path.removeprefix(ADMIN)
+        query = parse_qs(parsed.query)
+        if path == 'sessions':
+            result = {'web': [web], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                      'folders': [{'id': 'markdown-fixture', 'name': '正文分组', 'permission': 'manage'}]}
+        elif path == 'chat':
+            result = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                       'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+        elif path == 'chat/codex/sessions/markdown-web/messages':
+            result = {'items': [{'kind': 'user', 'text': '网页 Markdown', 'mid': 'question'}],
+                      'start': 0, 'total': 1, 'active_run': run}
+        elif path == 'chat/files':
+            local_reads.append((query.get('path', [''])[0], bool(route.request.headers.get('authorization'))))
+            await route.fulfill(content_type='image/png', body=image)
+            return True
+        elif path == 'terminals/markdown-terminal/items':
+            items = [] if set(query) & {'after', 'before'} else terminal_items
+            result = {'items': items, 'offset': len(terminal_items), 'start': 0}
+        elif path == 'terminals/markdown-terminal/screen':
+            result = {'text': ''}
+        elif path.endswith('/settings'):
+            result = {'settings': {}}
+        elif path.endswith('/channels'):
+            result = {'channels': []}
+        elif path.startswith('outbox/'):
+            result = {'items': [], 'paused': False}
+        else:
+            return False
+        await route.fulfill(json=result)
+        return True
+
+    await attach(page, collection=fixture)
+    await page.goto(BASE + PATH + '#sessions/codex/markdown-web', wait_until='commit')
+    await page.wait_for_function("typeof window.sendFixtureDelta === 'function'", timeout=12000)
+    text = '**已有段落**\n\n![本机图片](file:///C:/fixture/safe.png)\n\n公式 $x^2$'
+    await page.evaluate('(text) => window.sendFixtureDelta(20, text)', text)
+    body = page.locator('.assistant .lingnet-react-markdown:visible')
+    await expect(body.locator('strong')).to_have_text('已有段落')
+    await expect(body.locator('.katex')).to_have_count(1)
+    local_image = body.get_by_role('img', name='本机图片')
+    await expect(local_image).to_have_attribute('src', re.compile(r'^blob:'))
+    await local_image.evaluate('element => { window.fixtureImage = element }')
+    await body.locator('strong').evaluate('element => { window.fixtureParagraph = element }')
+    next_text = ('\n\n```text\nCOPY ME\n```\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n'
+                 '<a data-lingnet-local-file="C:/fixture/forged.png" href="javascript:void(0)" onclick="void(0)">无害文字</a>')
+    await page.evaluate('(text) => window.sendFixtureDelta(21, text)', next_text)
+    await expect(body.get_by_role('img', name='Mermaid 图表')).to_be_visible()
+    assert await local_image.evaluate('element => element === window.fixtureImage')
+    assert await body.locator('strong').evaluate('element => element === window.fixtureParagraph')
+    assert await body.locator('a').filter(has_text='无害文字').get_attribute('href') is None
+    assert await body.locator('[onclick], [data-lingnet-local-file="C:/fixture/forged.png"]').count() == 0
+    await body.get_by_role('button', name='折叠代码').click()
+    await expect(body.get_by_text('COPY ME', exact=True)).to_have_count(0)
+    await body.get_by_role('button', name='展开代码').click()
+    await body.get_by_role('button', name='复制代码').click()
+    await expect(body.get_by_role('status').filter(has_text='已复制')).to_have_count(1)
+    assert local_reads == [('C:/fixture/safe.png', True)], local_reads
+
+    await page.evaluate("location.hash = 'sessions/claude-code/markdown-terminal'")
+    terminal_body = page.locator('.terminal .lingnet-react-markdown:visible')
+    await expect(terminal_body.locator('strong')).to_have_text('加粗')
+    await expect(terminal_body.get_by_role('cell', name='表项')).to_be_visible()
+    assert not fallback, fallback
+    await page.close()
+
+
 async def check_denial_and_logout(browser):
     denied = await browser.new_page()
     calls, chunks = await attach(denied, allowed=False)
@@ -1108,10 +1916,17 @@ async def main():
             await check_side_questions(browser)
             await check_device_messages(browser)
             await check_combos(browser)
+            await check_folder_dialogs(browser)
+            await check_session_file_browser(browser)
+            await check_sidebar_settings(browser)
+            await check_queued_rows(browser)
+            await check_transcript_navigation(browser)
+            await check_execution_steps(browser)
+            await check_message_markdown(browser)
             await check_denial_and_logout(browser)
         finally:
             await browser.close()
-    print('Lingnet navigation, native tabs, session documents, side questions, device messages and permissions passed')
+    print('Lingnet browser scenarios passed')
 
 
 if __name__ == '__main__':

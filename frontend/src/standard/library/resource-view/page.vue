@@ -284,9 +284,7 @@ import { spreadStart, turnSpread, useReaderPresentation } from '../library/reade
 import PdfPageCrop from './PdfPageCrop.vue'
 import { pdfOutlineTarget } from './pdfOutlineTarget'
 import ReaderLayout from '../library/ReaderDockLayout.vue'
-import ReaderNotesPanel from '../library/ReaderNotesPanel.vue'
-import ReaderQaPanel from '../library/ReaderQaPanel.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 const mobileToolsOpen = ref(false)
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -1571,6 +1569,8 @@ onBeforeUnmount(() => {
   resizeObserver = null;
   void destroyPdfRuntime();
 });
+const ReaderQaPanel = defineAsyncComponent(() => import('../library/ReaderQaPanelHost'))
+const ReaderNotesPanel = defineAsyncComponent(() => import('../library/ReaderNotesPanelHost'))
 </script>
 
 <style scoped>

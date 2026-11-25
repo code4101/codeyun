@@ -6,6 +6,7 @@ import { resolveUiPresentation } from '@/router/uiPresentation'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { readerChapterTarget, readerLocation, readerTarget } from './bookReaderRoute'
 import { recoverReaderModuleLoad } from './readerModuleRecovery'
+import { createReaderImmersion, type ReaderImmersion } from './readerImmersion'
 import { readerTabKey, type ReaderTab } from './readerWorkspaceState'
 import { ReaderWorkspaceMenu } from './ReaderWorkspaceMenu'
 import { ReaderContextMenu } from './ReaderContextMenu'
@@ -107,16 +108,17 @@ function useReaderAddress(content: ReaderContent, snapshot: ReaderSnapshot, { ac
   return { tab, error, retry: () => setRetry(value => value + 1) }
 }
 
-function ImmersionControls({ content, snapshot, pageControls }: {
-  content: ReaderContent; snapshot: ReaderSnapshot; pageControls: boolean
+type ImmersionSnapshot = ReturnType<ReaderImmersion['getSnapshot']>
+
+function ImmersionControls({ immersion, view, pageControls }: {
+  immersion: ReaderImmersion; view: ImmersionSnapshot; pageControls: boolean
 }) {
   const menuId = useId()
-  const { controlsExpanded, turn, status, pageLayout } = snapshot
-  const { immersion } = content
+  const { controlsExpanded, turn, status, layout } = view
   const label = controlsExpanded ? '收起阅读菜单' : '展开阅读菜单'
   return <>
     <button type="button" className="immersion-handle" aria-expanded={controlsExpanded} aria-controls={menuId}
-      aria-label={label} title={label} onClick={() => { immersion.controlsExpanded.value = !controlsExpanded }}>
+      aria-label={label} title={label} onClick={() => immersion.setControls(!controlsExpanded)}>
       <span aria-hidden="true">{controlsExpanded ? '›' : '‹'}</span><span>阅读</span>
     </button>
     <div hidden={!controlsExpanded} id={menuId} className="immersion-controls" role="toolbar" aria-label="沉浸式阅读">
@@ -127,9 +129,9 @@ function ImmersionControls({ content, snapshot, pageControls }: {
           <button type="button" aria-label="下一页" onClick={() => turn(1)}>›</button>
         </div>
         <div className="immersion-control-row">
-          <button type="button" aria-pressed={pageLayout === 'single'} onClick={() => { immersion.layout.value = 'single' }}>单页</button>
-          <button type="button" aria-pressed={pageLayout === 'double'} title="宽屏并排显示两页；窄屏自动显示单页"
-            onClick={() => { immersion.layout.value = 'double' }}>双页</button>
+          <button type="button" aria-pressed={layout === 'single'} onClick={() => immersion.setLayout('single')}>单页</button>
+          <button type="button" aria-pressed={layout === 'double'} title="宽屏并排显示两页；窄屏自动显示单页"
+            onClick={() => immersion.setLayout('double')}>双页</button>
         </div>
       </>}
       <button type="button" onClick={() => { void immersion.exit() }}>退出全屏 <kbd>Esc</kbd></button>
@@ -137,7 +139,9 @@ function ImmersionControls({ content, snapshot, pageControls }: {
   </>
 }
 
-function WorkspaceChrome({ content, snapshot, services }: { content: ReaderContent; snapshot: ReaderSnapshot; services: Props }) {
+function WorkspaceChrome({ content, snapshot, services, immersion, view }: {
+  content: ReaderContent; snapshot: ReaderSnapshot; services: Props; immersion: ReaderImmersion; view: ImmersionSnapshot
+}) {
   const { route, library } = services
   const views = useMemo(() => readerViews(snapshot), [snapshot.tabs, snapshot.shelfOpen, snapshot.shelfActive, snapshot.settingsOpen, snapshot.settingsActive, snapshot.active])
   const { showWorkbench } = resolveUiPresentation(route.query, { supportsContentOnly: true, defaultUi: library ? 2 : 1 })
@@ -149,13 +153,13 @@ function WorkspaceChrome({ content, snapshot, services }: { content: ReaderConte
   useLayoutEffect(() => { document.title = `${title} · CodeYun` }, [title, route.fullPath])
   return <>
     {error && <div role="alert">{error} <button type="button" onClick={retry}>重试</button></div>}
-    <ReaderWorkspaceMenu content={content} snapshot={snapshot} hidden={!showWorkbench || snapshot.immersive} />
-    {snapshot.header && createPortal(<ReaderTabs {...views} content={content} visible={showWorkbench && !snapshot.immersive} />, snapshot.header)}
+    <ReaderWorkspaceMenu content={content} snapshot={snapshot} hidden={!showWorkbench || view.active} enterImmersion={immersion.enter} />
+    {snapshot.header && createPortal(<ReaderTabs {...views} content={content} visible={showWorkbench && !view.active} />, snapshot.header)}
     {snapshot.settings && createPortal(<ReaderSettingsPanel theme={snapshot.theme} onTheme={content.setTheme}
       fontSize={snapshot.settings.fontSize} onFontSize={snapshot.settings.onFontSize} />, snapshot.settings.element)}
     {snapshot.contextMenu && <ReaderContextMenu {...snapshot.contextMenu} theme={snapshot.theme}
       onTheme={content.setTheme} onClose={content.closeContextMenu} />}
-    {snapshot.immersive && <ImmersionControls content={content} snapshot={snapshot} pageControls={tab?.kind !== 'skill'} />}
+    {view.active && <ImmersionControls immersion={immersion} view={view} pageControls={tab?.kind !== 'skill'} />}
   </>
 }
 
@@ -169,13 +173,32 @@ export function ReaderWorkspace(services: Props) {
   latestServices.current = services
   const [content, setContent] = useState<ReaderContent | null>(null)
   const [error, setError] = useState(false)
+  const [immersion] = useState(() => createReaderImmersion(() => root.current))
   const snapshot = useSyncExternalStore(content?.subscribe ?? noSubscription, content?.getSnapshot ?? noSnapshot)
+  const view = useSyncExternalStore(immersion.subscribe, immersion.getSnapshot)
+  useLayoutEffect(() => {
+    immersion.mount()
+    const element = root.current
+    element?.addEventListener('pointerdown', immersion.dismiss, true)
+    return () => { element?.removeEventListener('pointerdown', immersion.dismiss, true); immersion.dispose() }
+  }, [immersion])
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!content || !element) return
+    function wheel(event: WheelEvent) {
+      const state = content?.getSnapshot()
+      const kind = state?.tabs.find(tab => readerTabKey(tab) === state.active)?.kind
+      if (kind === 'pdf' || kind === 'ebook') immersion.wheel(event)
+    }
+    element.addEventListener('wheel', wheel, { capture: true, passive: false })
+    return () => element.removeEventListener('wheel', wheel, true)
+  }, [content, immersion])
   useEffect(() => {
     const controller = new AbortController()
     let mounted: ReaderContent | undefined
     void import('./mountReaderContent').then(async ({ mountReaderContent }) => {
-      if (controller.signal.aborted || !root.current || !host.current) return
-      mounted = await mountReaderContent(root.current, host.current, latestServices.current, controller.signal)
+      if (controller.signal.aborted || !host.current) return
+      mounted = await mountReaderContent(host.current, latestServices.current, immersion, controller.signal)
       if (controller.signal.aborted) { mounted.dispose(); return }
       if (latestServices.current.library) mounted.workspace.enterLibrary()
       setContent(mounted)
@@ -183,14 +206,14 @@ export function ReaderWorkspace(services: Props) {
       if (!controller.signal.aborted && !recoverReaderModuleLoad(cause)) setError(true)
     })
     return () => { controller.abort(); mounted?.dispose() }
-  }, [])
+  }, [immersion])
 
-  return <div ref={root} className={`reader-immersion-root library-reader-theme-dialog react-reader-workspace is-reader-theme-${snapshot?.theme ?? 'standard'}${snapshot?.immersive ? ' is-immersive' : ''}${snapshot?.controlsExpanded ? ' controls-expanded' : ''}`}>
+  return <div ref={root} className={`reader-immersion-root library-reader-theme-dialog react-reader-workspace is-reader-theme-${snapshot?.theme ?? 'standard'}${view.active ? ' is-immersive' : ''}${view.controlsExpanded ? ' controls-expanded' : ''}`}>
     {!content && (error
       ? <div role="alert">阅读器资源加载失败。 <button type="button" onClick={() => window.location.reload()}>重试</button></div>
       : <div className="workspace-empty" role="status">正在加载阅读器…</div>)}
     <div className="book-reader-page reader-workspace">
-      {content && snapshot && <WorkspaceChrome content={content} snapshot={snapshot} services={services} />}
+      {content && snapshot && <WorkspaceChrome content={content} snapshot={snapshot} services={services} immersion={immersion} view={view} />}
       <div ref={host} className="reader-content-host" />
     </div>
   </div>

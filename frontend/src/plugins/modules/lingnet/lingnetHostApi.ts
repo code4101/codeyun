@@ -9,6 +9,8 @@ import { createSideQuestionsApi } from '@lingnet/sideQuestionsApi'
 import { createDeviceMessagesApi } from '@lingnet/deviceMessagesApi'
 import { createCombosApi } from '@lingnet/combosApi'
 import { createFolderDirectoryApi } from '@lingnet/folderDirectoryApi'
+import { createSessionDocumentsApi } from '@lingnet/sessionDocumentsApi'
+import { createChatAttachmentsApi } from '@lingnet/chatAttachmentsApi'
 
 /** Both the React panels and the remaining Vue panels use the host's authentication and lifetime. */
 export function createLingnetHostApi(account: AccountSession, signal: AbortSignal) {
@@ -46,6 +48,8 @@ export function createLingnetHostApi(account: AccountSession, signal: AbortSigna
     ...createCombosApi(http),
     ...createFolderDirectoryApi(http),
     ...createSessionNotesApi(http),
+    ...createSessionDocumentsApi(binding, signal),
+    ...createChatAttachmentsApi(binding, signal),
     ...createSideQuestionsApi(http),
     binding,
     subscribeFeedbackCategories(listener: () => void) {

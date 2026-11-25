@@ -87,19 +87,10 @@ def upgrade_xianfu_building_list(context):
     yield from context.wait_scene([BUILDING_SCENE], wait=15)
     initial = read_xianfu_building_upgrade_panel()
     buildings = initial['buildings']
-    # The game automatically jumps to its first affordable building. Restore
-    # the actual first row before imposing the owner's priority.
-    for _ in range(20):
-        visible = _visible_buildings(context, buildings)
-        if any(b['id'] == buildings[0]['id'] for b in visible):
-            break
-        yield from context.scroll_shape_content(context.view(BUILDING_SCENE), '建筑窗口', direction='up')
-    else:
-        raise RuntimeError('仙府升级列表顶部未能实机定位')
     results = []
     receipts = []
     verified_cost_items = set()
-    for building in buildings:
+    for index, building in enumerate(buildings):
         for _ in range(20):
             visible = _visible_buildings(context, buildings)
             candidates = [b for b in visible if b['id'] == building['id']]
@@ -116,7 +107,11 @@ def upgrade_xianfu_building_list(context):
                 continue
             if len(candidates) > 1:
                 raise RuntimeError('仙府升级建筑当前 OCR 身份重复')
-            yield from context.scroll_shape_content(context.view(BUILDING_SCENE), '建筑窗口', direction='down')
+            # The panel opens at the first affordable building, not the top.
+            # Locate and select the first row from one observation: rescanning
+            # it before selection can lose its label while a scroll settles.
+            yield from context.scroll_shape_content(context.view(BUILDING_SCENE), '建筑窗口',
+                direction='up' if index == 0 else 'down')
         else:
             raise RuntimeError(f"仙府建筑未能完整定位：{building['name']}")
         # The icon/name relationship is read from the accepted real asset,

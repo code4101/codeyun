@@ -1,0 +1,17 @@
+.lingnet-react-markdown { min-width: 0; overflow-wrap: anywhere; }
+.lingnet-react-markdown > .lingnet-markdown-part { display: contents; }
+.lingnet-markdown-part:first-child > :first-child { margin-top: 0; }
+.lingnet-markdown-part:last-child > :last-child { margin-bottom: 0; }
+.lingnet-react-markdown :is(pre, .katex-display) { max-width: 100%; overflow: auto; }
+.lingnet-react-markdown :not(pre) > code { padding: 0 .3em; border-radius: 4px; background: #f0f2f5; }
+.lingnet-react-markdown a { color: #2168ad; text-decoration: underline; }
+.lingnet-react-markdown img { max-width: 100%; }
+.lingnet-react-markdown blockquote { margin-inline: 0; padding-inline-start: 12px; border-inline-start: 3px solid #e1e5ec; }
+.lingnet-code-block { margin: 10px 0; overflow: hidden; border-radius: 6px; background: #f6f7f9; }
+.lingnet-code-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 2px 8px; border-bottom: 1px solid #e6e9ef; color: #656c78; font-size: 12px; }
+.lingnet-code-tools > span:first-child { margin-inline-end: auto; }
+.lingnet-code-tools > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.lingnet-code-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lingnet-code-block pre { margin: 0; padding: 8px 12px; white-space: pre; }
+.lingnet-react-markdown .lingnet-note-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lingnet-react-markdown .lingnet-note-diagram-scroll { overflow: auto; }

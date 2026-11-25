@@ -1,0 +1,61 @@
+html,body,#app{height:100%;margin:0}
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;color:#292d35;background:#f6f4ee}
+button,input,select{font:inherit}
+button,a{touch-action:manipulation}
+button{cursor:pointer;background:#fff;border:1px solid #dadcd9;border-radius:6px;padding:7px 11px;color:inherit}
+button:hover{background:#eff3ef}
+button:disabled{opacity:.4;cursor:default}
+a{color:#356283}
+.offline-app{height:100%;display:flex;flex-direction:column}
+header{display:flex;gap:16px;align-items:center;padding:12px 20px;border-bottom:1px solid #ddd;flex:none}
+header strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.connection{font-size:12px;color:#527058;flex:none}
+.error{color:#a22;background:#ffefed;padding:10px 20px;margin:0}
+.busy{padding:10px 20px}
+.shelf{width:min(100%,1000px);margin:0 auto;padding:24px;overflow:auto}
+.shelf p{line-height:1.8;color:#646a6e}
+.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:16px;padding:0;list-style:none;margin:24px 0}
+.books li{background:#fff;border:1px solid #deded8;border-radius:10px;padding:20px;display:flex;gap:12px;flex-direction:column}
+.books span,.books time,small{font-size:12px;color:#747a7f}
+.book-title{font-size:18px;font-weight:600;text-align:left;border:0;padding:0}
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 16px;flex-wrap:wrap;border-bottom:1px solid #ddd;font-size:13px;flex:none}
+.toolbar label{display:flex;align-items:center;gap:5px}
+.toolbar input[type=number]{width:68px}
+.toolbar input[type=range]{width:85px}
+.toolbar input,.toolbar select,.search input{border:1px solid #ccc;border-radius:5px;background:#fff;padding:5px}
+.reader{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);position:relative}
+.reader.with-sidebar{grid-template-columns:270px minmax(0,1fr)}
+aside{overflow:auto;background:#f9faf7;border-right:1px solid #ddd}
+.panel-tabs{display:flex;gap:5px;padding:10px;position:sticky;top:0;background:#f9faf7}
+.panel-tabs button{padding:6px 8px;font-size:12px}
+.toc,.search ul,.annotations{list-style:none;margin:0;padding:10px}
+.toc button{width:100%;text-align:left;background:transparent;border:0;font-size:13px;line-height:1.6}
+.toc button.active{background:#e7ede6}
+.search{padding:12px}
+.search input{width:100%}
+.search ul{padding:0}
+.search li{margin-bottom:8px}
+.search li button{width:100%;text-align:left}
+.search strong,.search span{display:block}
+.search span{font-size:12px;line-height:1.65;margin-top:6px}
+.annotations blockquote{margin:8px 0;padding-left:10px;border-left:3px solid #dabd66;font-size:13px}
+.annotations p{font-size:13px;white-space:pre-wrap}
+.content{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:#fff}
+.content>iframe{border:0;flex:1;width:100%;min-height:0}
+.pdf-viewport{flex:1;min-height:0;overflow:auto;padding:16px;background:#dddeda;text-align:center}
+.pdf-viewport canvas{display:block;margin:0 auto;background:white;box-shadow:0 2px 8px #0002}
+.text-page{overflow:auto;padding:24px;flex:1;line-height:1.8}
+.text-page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.content>iframe.page-note{flex:none;height:220px;border-top:1px solid #ddd}
+footer{padding:7px 16px;font-size:12px;border-top:1px solid #ddd;color:#686f70;flex:none}
+mark{background:#ffe78b}
+@media(max-width:700px){header{padding:10px;gap:8px;font-size:14px}
+.connection{max-width:115px}
+aside{position:absolute;z-index:2;top:0;bottom:0;left:0;width:min(290px,85vw);box-shadow:4px 0 15px #0002}
+.reader.with-sidebar{grid-template-columns:minmax(0,1fr)}
+.toolbar{padding:8px;gap:6px}
+.toolbar button{padding:6px 8px}
+.shelf{padding:16px}
+.books{grid-template-columns:1fr}
+}

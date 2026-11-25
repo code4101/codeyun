@@ -7,7 +7,9 @@ import { readerLocation } from './bookReaderRoute'
 import { readerTabKey } from './readerWorkspaceState'
 import type { ReaderContent, ReaderSnapshot } from './mountReaderContent'
 
-export function ReaderWorkspaceMenu({ content, snapshot, hidden }: { content: ReaderContent; snapshot: ReaderSnapshot; hidden: boolean }) {
+export function ReaderWorkspaceMenu({ content, snapshot, hidden, enterImmersion }: {
+  content: ReaderContent; snapshot: ReaderSnapshot; hidden: boolean; enterImmersion: () => Promise<void>
+}) {
   const current = snapshot.tabs.find(tab => readerTabKey(tab) === snapshot.active)
   const pageHref = content.resolve(snapshot.shelfActive
     ? { name: 'ReaderWorkspace', query: { view: 'bookshelf' } }
@@ -28,7 +30,7 @@ export function ReaderWorkspaceMenu({ content, snapshot, hidden }: { content: Re
   ]
 
   function select(id: string) {
-    if (id === 'immersive') { void content.immersion.enter(); return }
+    if (id === 'immersive') { void enterImmersion(); return }
     if (content.windowCommand(id)) return
     if (id === 'shelf') content.workspace.openShelf()
     else if (id === 'open-settings') content.workspace.openSettings()

@@ -1,4 +1,5 @@
 .workspace {
+  --reader-content-top-inset: 12px;
   display: grid;
   grid-template-areas: 'left content right' 'left bottom right';
   flex: 1;

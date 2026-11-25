@@ -1,0 +1,12 @@
+.reading-notes { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 8px; gap: 6px; }
+.reading-notes .scope { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.reading-notes .scope select { min-width: 0; width: 100%; padding: 6px; background: var(--reader-content); color: var(--reader-text); border: 1px solid var(--reader-border); }
+.reading-notes .note-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.reading-notes .note-body .editor-container { flex: 1; min-height: 0; }
+.reading-notes .note-status-bar { display: flex; align-items: center; gap: 6px; flex: 0 0 22px; min-width: 0; overflow: hidden; color: var(--reader-muted); font-size: 11px; }
+.reading-notes .status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading-notes .note-status-bar .error { color: #c66; }
+.reading-notes .note-status-bar button { flex: none; font-size: 11px; line-height: 16px; padding: 0 5px; }
+.dock-region.bottom .reading-notes { padding: 4px 8px; gap: 4px; position: relative; }
+.dock-region.bottom .reading-notes .scope { flex-direction: row; align-items: center; white-space: nowrap; }
+.dock-region.bottom .reading-notes .scope select { flex: 1; width: 0; padding: 3px 6px; }

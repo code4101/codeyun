@@ -186,8 +186,15 @@ test('whole-book downloads survive airplane mode, new tabs, searches, images, no
     await page.getByRole('button', { name: '离线书架', exact: true }).click()
     await page.getByRole('button', { name: '离线电子书验证', exact: true }).waitFor()
     assert.equal(await page.locator('.books li').count(), 3)
-    await page.evaluate(token => localStorage.setItem('token', token), fakeToken(9092))
-    await page.reload()
+    await page.getByRole('button', { name: '离线技能书验证', exact: true }).click()
+    await page.frameLocator('iframe[title="离线书籍正文"]').getByText('技能翻译也完整缓存').waitFor()
+    const accountTab = await context.newPage()
+    try {
+      await accountTab.goto(`${base}/offline-library/`)
+      await accountTab.evaluate(token => localStorage.setItem('token', token), fakeToken(9092))
+      await page.getByText('当前账号还没有下载完成的书籍。').waitFor()
+      assert.equal(await page.locator('iframe[title="离线书籍正文"]').count(), 0)
+    } finally { await accountTab.close() }
     await page.getByText('当前账号还没有下载完成的书籍。').waitFor()
     assert.equal(await page.locator('.books li').count(), 0)
     await page.goto(`${base}/offline-library/?book=${encodeURIComponent(ebookResult.key)}`)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader'
@@ -26,8 +26,6 @@ import { useReaderTreeSplit } from './useReaderTreeSplit'
 import { appendReaderHeadings, splitReaderTree } from './readerTree'
 import { libraryReaderThemeClass } from '@/features/reader/readerTheme'
 import { useReaderDock as useDockLayout, readerTabContext } from './readerWorkspaceContext'
-import ReaderNotesPanel from './ReaderNotesPanel.vue'
-import ReaderQaPanel from './ReaderQaPanel.vue'
 import { inject } from 'vue'
 const workspaceTab = inject(readerTabContext, null)
 import { skillDockTools } from './readerDockTools'
@@ -707,6 +705,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleReaderKeydown, true)
   stopLiveRefresh()
 })
+const ReaderQaPanel = defineAsyncComponent(() => import('./ReaderQaPanelHost'))
+const ReaderNotesPanel = defineAsyncComponent(() => import('./ReaderNotesPanelHost'))
 </script>
 
 <template>

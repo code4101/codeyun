@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BOTTOM_DOCK_RAIL_SIZE, dockGeometry, dockPanelLimit } from './dockGeometry'
 import { dockSideLabels, dockSides, maximumDockSize, minimumDockSizes, type DockLayout, type DockSide, type DockTool } from './dockLayout'
 import { ToolMoveMenu } from './ToolMoveMenu'
+import { registerContextMenuSurface } from '@lingnet/workbench/contextMenu'
 import styles from './workbenchDock.module.css'
 
 export type WorkbenchDockActions = {
@@ -17,16 +18,21 @@ type ToolMenu = { id: string; x: number; y: number; trigger: HTMLButtonElement }
 type ToolPair = [first: string, second: string]
 const dragType = 'text/x-codeyun-dock'
 
-export function WorkbenchDock({ layout, tools, actions, request, header, children, renderTool, renderTitle, renderActions }: {
+export function WorkbenchDock({ layout, tools, actions, request, header, children, renderTool, renderTitle, renderActions,
+  contentOnly = false, contentScroll = 'hidden', onContextMenu, onResized }: {
   layout: DockLayout
   tools: readonly DockTool[]
   actions: WorkbenchDockActions
   request: DockToolRequest | null
   header?: ReactNode
   children?: ReactNode
-  renderTool(id: string): ReactNode
+  renderTool(id: string, active: boolean): ReactNode
   renderTitle(id: string): ReactNode
   renderActions(id: string): ReactNode
+  contentOnly?: boolean
+  contentScroll?: 'auto' | 'hidden'
+  onContextMenu?: (event: MouseEvent) => void
+  onResized?: () => void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const destinations = useRef<Partial<Record<DockSide | 'mobile', HTMLDivElement | null>>>({})
@@ -40,9 +46,9 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set())
   const closeMenu = useCallback(() => setMenu(null), [])
   const mobileId = useId()
-  const compact = size.width <= 600
-  const geometry = dockGeometry(layout, size.width, size.height, compact, Boolean(dragging))
-  const visible = compact ? mobile ? [mobile] : [] : dockSides.flatMap(side => {
+  const compact = !contentOnly && size.width <= 600
+  const geometry = dockGeometry(layout, size.width, size.height, contentOnly || compact, Boolean(dragging))
+  const visible = contentOnly ? [] : compact ? mobile ? [mobile] : [] : dockSides.flatMap(side => {
     const region = layout.regions[side]
     return region.visible ? region.active : []
   })
@@ -61,6 +67,16 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
       stopResize.current?.()
     }
   }, [])
+
+  useEffect(() => {
+    if (onContextMenu && root.current) return registerContextMenuSurface(root.current)
+  }, [onContextMenu])
+
+  useLayoutEffect(() => {
+    if (!onResized || stopResize.current) return
+    const frame = requestAnimationFrame(onResized)
+    return () => cancelAnimationFrame(frame)
+  }, [layout, size, contentOnly, onResized])
 
   useLayoutEffect(() => {
     if (visible.some(id => !visited.has(id))) setVisited(new Set([...visited, ...visible]))
@@ -128,6 +144,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
       document.removeEventListener('visibilitychange', visibilityChanged)
       if (target.hasPointerCapture(id)) target.releasePointerCapture(id)
       stopResize.current = undefined
+      if (target.isConnected) onResized?.()
     }
     function visibilityChanged() { if (document.hidden) finish() }
     stopResize.current = finish
@@ -138,14 +155,15 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
     document.addEventListener('visibilitychange', visibilityChanged)
   }
 
-  return <div ref={root} className={styles.workspace} data-react-workbench-dock style={geometry} onKeyDown={event => {
+  return <div ref={root} className={`${styles.workspace} dock-workspace`} data-react-workbench-dock style={geometry}
+    onContextMenu={event => onContextMenu?.(event.nativeEvent)} onKeyDown={event => {
     if (event.key !== 'Escape') return
     setDragging(null)
     if (mobile) closeMobile()
   }}>
     {dockSides.map(side => {
       const region = layout.regions[side]
-      const shown = !compact && region.visible && Boolean(region.tools.length || dragging)
+      const shown = !contentOnly && !compact && region.visible && Boolean(region.tools.length || dragging)
       const opened = region.tools.filter(id => region.active.includes(id))
       const total = opened.reduce((sum, id) => sum + (region.weights[id] ?? 1), 0)
       const grid = opened.map(id => `minmax(0, ${(region.weights[id] ?? 1) / total * opened.length}fr)`).join(' ')
@@ -154,7 +172,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
       const direction = side === 'right' ? -1 : 1
       const maximum = dockPanelLimit(layout, side, size.width, size.height)
       let offset = 0
-      return <section key={side} hidden={!shown} className={styles.region} data-side={side} aria-label={`${dockSideLabels[side]}工具区`}>
+      return <section key={side} hidden={!shown} className={`${styles.region} dock-region ${side}`} data-side={side} aria-label={`${dockSideLabels[side]}工具区`}>
         <nav className={styles.rail} aria-label={`${dockSideLabels[side]}工具栏`} onDragOver={allowDrop} onDrop={event => drop(event, side)}>
           {region.tools.map(id => {
             const tool = toolFor(id)
@@ -203,7 +221,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
         {dragging && <div className={styles.dropZone} onDragOver={allowDrop} onDrop={event => drop(event, side)}>{dockSideLabels[side]}</div>}
       </section>
     })}
-    <main className={styles.content}>
+    <main className={`${styles.content} reader-content`}>
       {compact && tools.length > 0 && <nav ref={mobileButtons} className={`${styles.mobileBar} mobile-tools-bar`} aria-label="工作台工具">
         {tools.map(tool => <button type="button" key={tool.id} data-mobile-tool={tool.id} title={tool.title} aria-label={tool.title}
           aria-expanded={mobile === tool.id} aria-controls={mobileId} onClick={() => mobile === tool.id ? closeMobile() : setMobile(tool.id)}>
@@ -211,7 +229,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
         </button>)}
       </nav>}
       <section className={styles.pane} inert={compact && Boolean(mobile)}>
-        {header}<div className={styles.contentBody}>{children}</div>
+        {header}<div className={styles.contentBody} style={{ overflow: contentScroll }}>{children}</div>
       </section>
     </main>
     <div className={`${styles.overlay} mobile-tool-overlay`} hidden={!compact || !mobile}>
@@ -230,7 +248,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
       const order = region.tools.filter(id => region.active.includes(id)).indexOf(tool.id) + 1
       return <ToolPane key={tool.id} tool={tool} side={side} compact={compact} open={visible.includes(tool.id)} order={order}
         destination={() => destinations.current[compact ? 'mobile' : side] ?? null} title={renderTitle(tool.id)} actions={renderActions(tool.id)}>
-        {renderTool(tool.id)}
+        {renderTool(tool.id, visible.includes(tool.id))}
       </ToolPane>
     })}
     {menu && <ToolMoveMenu {...menu} side={dockSides.find(side => layout.regions[side].tools.includes(menu.id)) ?? 'left'}
@@ -275,6 +293,9 @@ function WorkbenchDockIcon({ icon }: { icon: DockTool['icon'] }) {
   if (typeof icon === 'object') return <img src={icon.src} alt="" draggable={false} />
   const paths: Partial<Record<typeof icon, string>> = {
     document: 'M5 3h11l3 3v15H5zM8 8h8M8 12h8M8 16h6',
+    search: 'M15.8 15.8 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
+    outline: 'M4 5h3m3 0h10M4 12h3m3 0h10M4 19h3m3 0h10',
+    ocr: 'M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M8 9h8m-4 0v7',
     'view-grid': 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
     filter: 'M3.5 5h17L14 12.5V18l-4 2v-7.5z',
     wrench: 'M14 4a6 6 0 0 0-7 8L3 16a3 3 0 0 0 5 5l5-5a6 6 0 0 0 7-8l-4 4-4-4 4-4ZM6 18h.01',

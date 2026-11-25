@@ -163,7 +163,7 @@ test('workspace preserves reader instances across tab switches and hiding, resto
   const savedLayout=JSON.stringify(workspace.dock.state.value)
   await app.setUi('0')
   assert.equal(document.querySelector('.workspace-menu').hidden, true)
-  assert.equal(document.querySelector('.dock-region').style.display,'none')
+  assert.equal(document.querySelector('.dock-region').hidden, true)
   assert.equal(document.querySelector('[data-book="a"]'),input)
   await app.setUi('1')
   assert.equal(JSON.stringify(workspace.dock.state.value),savedLayout)

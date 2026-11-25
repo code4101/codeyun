@@ -17,6 +17,7 @@ from sqlmodel import Session
 from backend.core.ai import resource_service
 from backend.core.ai.resource_service import provider_api_key  # legacy public export
 from backend.core.access.auth import get_current_active_user
+from backend.core.access.feature_access import is_feature_access_allowed
 from backend.core.access.feature_access_guard import ensure_feature_access
 from backend.db import get_session
 from backend.models import User
@@ -170,6 +171,9 @@ def register(app: FastAPI) -> None:
     from backend.core.runtime.lingnet_service import register_runtime_proxy
     app.add_api_route(PREVIEW_IDENTITY_PATH, preview_identity, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
+    app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
+                      dependencies=[Depends(require_preview_identity_enabled)],
+                      include_in_schema=False)
     register_runtime_proxy(app)
 
 
@@ -177,3 +181,16 @@ def preview_identity(response: Response, user: User = Depends(require_lingnet_ad
     response.headers["Cache-Control"] = "no-store"
     identity = CodeYunHost().describe_admin(user)
     return {**(identity or {}), "issuer": "codeyun"}
+
+
+def preview_account_access(account_id: int, response: Response, session: Session = Depends(get_session),
+                           reviewer: User = Depends(get_current_active_user)):
+    if not reviewer.is_superuser:
+        raise HTTPException(403, "仅超管可核验迁移账号")
+    response.headers["Cache-Control"] = "no-store"
+    user = session.get(User, account_id) if 0 < account_id < 2**63 else None
+    if user is None:
+        return {"issuer": "codeyun", "id": str(account_id), "exists": False}
+    allowed = user.is_active and is_feature_access_allowed(session, feature_key="cluster.lingnet", current_user=user)
+    return {"issuer": "codeyun", "id": str(user.id), "exists": True, "active": bool(user.is_active),
+            "preview": bool(allowed), "canonical": bool(allowed), "superuser": bool(user.is_superuser)}

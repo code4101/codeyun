@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { SessionExcerpt } from '@lingnet/sessionNotesApi'
 import { formatStamp } from '@lingnet/chat/time'
-import { LingnetExcerptMarkdown } from './LingnetExcerptMarkdown'
+import MarkdownContent from './LingnetMarkdownContent'
 import { LingnetSessionNoteEditor } from './LingnetSessionNoteEditor'
 
 export interface SessionExcerptsView {
@@ -77,7 +77,7 @@ export default function LingnetSessionExcerpts({ view, signal, active, jump }: {
               </button>
               {expanded === row.message_id && <div className="lingnet-excerpt-detail">
                 {error ? <p role="alert">{error}</p> : body === null ? <p role="status">读取正文…</p>
-                  : <LingnetExcerptMarkdown text={body || '（无文字，见原消息）'} />}
+                  : <MarkdownContent text={body || '（无文字，见原消息）'} />}
                 <div className="lingnet-note-actions">
                   <button type="button" onClick={() => jump(row.message_id)}>跳到原消息</button>
                   {body !== null && <button type="button" onClick={() => setEditing(true)}>编辑</button>}

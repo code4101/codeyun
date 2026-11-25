@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { spreadStart, useReaderPresentation } from './readerPresentation'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import RichTextDocumentReader from '@/features/reader/RichTextDocumentReader'
@@ -39,8 +39,6 @@ import { MAX_READER_FONT_SIZE, MIN_READER_FONT_SIZE } from '@/features/reader/re
 import { useReaderContextMenu } from './useReaderContextMenu'
 import BookReaderSurface from './BookReaderSurface.vue'
 import ReaderLayout from './ReaderDockLayout.vue'
-import ReaderNotesPanel from './ReaderNotesPanel.vue'
-import ReaderQaPanel from './ReaderQaPanel.vue'
 import ReaderStatus from './ReaderStatus.vue'
 import { ReaderTocTreeHost as ReaderTocTree } from './vueReaderNavigationHosts'
 import { useReaderTreeSplit } from './useReaderTreeSplit'
@@ -1367,6 +1365,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', handleReaderViewportResize)
   ebookResourceUrls.clear()
 })
+const ReaderQaPanel = defineAsyncComponent(() => import('./ReaderQaPanelHost'))
+const ReaderNotesPanel = defineAsyncComponent(() => import('./ReaderNotesPanelHost'))
 </script>
 
 <template>

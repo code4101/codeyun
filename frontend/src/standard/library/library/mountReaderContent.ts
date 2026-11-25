@@ -7,11 +7,10 @@ import { dockWindowMenuItems, executeDockWindowCommand } from '@/components/edit
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { accountSessionKey, useUserStore } from '@/store/userStore'
 import ReaderDocumentHost from './ReaderDocumentHost.vue'
-import { readerPresentationKey } from './readerPresentation'
+import { bindReaderPresentation, readerPresentationKey } from './readerPresentation'
 import { readerCentralViewContext, type ReaderSettingsMount } from './readerWorkspaceContext'
 import type { ReaderContextMenuRequest } from './useReaderContextMenu'
-import { readerTabKey } from './readerWorkspaceState'
-import { createReaderImmersion } from './readerImmersion'
+import type { ReaderImmersion } from './readerImmersion'
 import { useReaderWorkspace } from './useReaderWorkspace'
 import '@/directives/contextMenu.css'
 import 'element-plus/es/components/message/style/css'
@@ -20,7 +19,8 @@ import 'element-plus/es/components/message-box/style/css'
 const routePlaceholder = { render: () => null }
 
 /** Mount only the document, shelf and dock surfaces that still use Vue. */
-export async function mountReaderContent(root: HTMLElement, host: HTMLElement, { account, navigation, route }: ReactRouteServices, signal: AbortSignal) {
+export async function mountReaderContent(host: HTMLElement, { account, navigation, route }: ReactRouteServices,
+  immersion: ReaderImmersion, signal: AbortSignal) {
   const resolver = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -47,7 +47,7 @@ export async function mountReaderContent(root: HTMLElement, host: HTMLElement, {
   const headerTarget = shallowRef<HTMLElement | null>(null)
   const settingsTarget = shallowRef<ReaderSettingsMount | null>(null)
   const contextMenu = shallowRef<ReaderContextMenuRequest | null>(null)
-  const immersion = createReaderImmersion(shallowRef(root))
+  const { presentation, stop } = bindReaderPresentation(immersion)
   const app = createApp({ render: () => h(ReaderDocumentHost, {
     mounted: mounted.value, target: shelfTarget.value,
     readerScope: owner.value,
@@ -55,7 +55,7 @@ export async function mountReaderContent(root: HTMLElement, host: HTMLElement, {
   app.provide(accountSessionKey, account)
   app.provide(routerKey, { ...resolver, push: navigate('push'), replace: navigate('replace') })
   app.provide(routeLocationKey, routeView as unknown as typeof resolver.currentRoute.value)
-  app.provide(readerPresentationKey, immersion)
+  app.provide(readerPresentationKey, presentation)
   app.directive('context-menu', contextMenuDirective)
   app.use(pinia)
   const [workspace, user] = app.runWithContext(() => [useReaderWorkspace(pinia), useUserStore(pinia)] as const)
@@ -79,20 +79,8 @@ export async function mountReaderContent(root: HTMLElement, host: HTMLElement, {
     contextMenu: contextMenu.value && { request: contextMenu.value, actions: contextMenu.value.readActions() },
     windowItems: dockWindowMenuItems(workspace.dock),
     theme: libraryReaderTheme.value,
-    immersive: immersion.active.value,
-    controlsExpanded: immersion.controlsExpanded.value,
-    pageLayout: immersion.layout.value,
-    status: immersion.status.value,
-    turn: immersion.turn.value,
   }))
-  function wheel(event: WheelEvent) {
-    const kind = workspace.state.tabs.find(tab => readerTabKey(tab) === workspace.state.active)?.kind
-    if (kind === 'pdf' || kind === 'ebook') immersion.wheel(event)
-  }
   app.mount(host)
-  immersion.mount()
-  root.addEventListener('wheel', wheel, { capture: true, passive: false })
-  root.addEventListener('pointerdown', immersion.dismiss, true)
 
   return {
     getSnapshot: () => snapshot.value,
@@ -101,15 +89,12 @@ export async function mountReaderContent(root: HTMLElement, host: HTMLElement, {
     syncRoute,
     setMounted: (keys: ReadonlySet<string>) => { mounted.value = keys },
     workspace,
-    immersion,
     setTheme: (theme: typeof libraryReaderTheme.value) => { libraryReaderTheme.value = theme },
     closeContextMenu: () => { contextMenu.value = null },
     windowCommand: (id: string) => executeDockWindowCommand(workspace.dock, id),
     dispose() {
-      root.removeEventListener('wheel', wheel, true)
-      root.removeEventListener('pointerdown', immersion.dismiss, true)
       app.unmount()
-      immersion.dispose()
+      stop()
       disposePinia(pinia)
     },
   }

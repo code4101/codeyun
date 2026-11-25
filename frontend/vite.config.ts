@@ -13,6 +13,8 @@ import { stableSharedChunks } from './tooling/stableSharedChunks'
 
 const devBackendTarget = process.env.CODEYUN_DEV_BACKEND_TARGET || 'http://127.0.0.1:8000'
 const lingnet2Target = process.env.LINGNET2_PREVIEW_TARGET
+const lingnet2Canonical = process.env.LINGNET2_PREVIEW_CANONICAL === '1'
+if (lingnet2Canonical && !lingnet2Target) throw new Error('正式入口演练需要显式配置灵网二代回环预演目标')
 const explicitLoopback = (value = '') => /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value)
   && Number(value.split(':').at(-1)) <= 65535
 if (lingnet2Target && (!explicitLoopback(lingnet2Target) || !explicitLoopback(process.env.CODEYUN_DEV_BACKEND_TARGET)
@@ -70,7 +72,10 @@ const devOptimizedDeps = [
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => ({
-  define: { __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target) },
+  define: {
+    __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target),
+    __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' && lingnet2Canonical,
+  },
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
@@ -93,9 +98,8 @@ export default defineConfig(({ command }) => ({
       missingRenderer: 'warn',
     }),
     Components({
-      // Declarations are a development/typecheck aid. Writing the same file while
-      // Rollup transforms multiple production inputs is racy on Windows sync roots.
-      dts: command === 'serve' ? 'src/components.d.ts' : false,
+      // Only the regular dev server owns the generated declaration file.
+      dts: command === 'serve' && !lingnet2Target ? 'src/components.d.ts' : false,
       dirs: ['src/components', 'src/features', 'src/layout/components'],
       exclude: [/sync-conflict/],
       globsExclude: ['**/*sync-conflict*'],

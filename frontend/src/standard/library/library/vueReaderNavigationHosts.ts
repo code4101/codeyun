@@ -7,7 +7,7 @@ import { ReaderTocTree } from './ReaderTocTree'
 import type { ReaderTreeItem } from './readerTree'
 
 /** Only Vue slot owners need this adapter. React layouts use the controls directly. */
-function reactHost<Props extends object>(View: ComponentType<Props>, getProps: () => Props) {
+export function reactHost<Props extends object>(View: ComponentType<Props>, getProps: () => Props) {
   const host = shallowRef<HTMLElement | null>(null)
   let root: Root | undefined
   watchEffect(() => {

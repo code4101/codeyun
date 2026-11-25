@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useUiPresentation } from '@/router/useUiPresentation'
 const { showWorkbench } = useUiPresentation()
-import DockWorkspace from '@/components/docking/DockWorkspace.vue'
+import { VueWorkbenchDockHost as DockWorkspace } from '@/components/docking/VueWorkbenchDockHost'
 import type { DockController } from '@/components/docking/useDockLayout'
 import { computed, inject, onBeforeUnmount, shallowRef, watchPostEffect } from 'vue'
 import { readerCentralViewContext, readerTabContext } from './readerWorkspaceContext'
@@ -35,7 +35,7 @@ onBeforeUnmount(() => {
 const showSettings = computed(() => centralView && (workspaceTab?.active.value ?? true) && workspace.settingsActive)
 </script>
 <template>
-  <DockWorkspace :dock="dock" mobile-tools :content-only="!showWorkbench || presentation?.active.value" @resized="emit('resized')" @context-menu="emit('contextMenu', $event)">
+  <DockWorkspace :dock="dock" content-scroll="auto" :content-only="!showWorkbench || presentation?.active.value" @resized="emit('resized')" @context-menu="emit('contextMenu', $event)">
     <template v-for="name in Object.keys($slots).filter(name => !['default', 'content-header'].includes(name))" #[name]="scope"><slot :name="name" v-bind="scope ?? {}" /></template>
     <template #content-header>
       <div v-if="centralView" v-show="showWorkbench && !presentation?.active.value" ref="headerTarget" />

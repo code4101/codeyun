@@ -462,6 +462,16 @@ test('reader chrome leaves the legacy document host in an asynchronous chunk', (
   }
 })
 
+test('reader question-and-answer and note panels stay out of the initial reader bundles', () => {
+  for (const tool of ['ReaderQaPanelHost', 'ReaderNotesPanelHost']) {
+    const panel = manifest[`src/standard/library/library/${tool}.ts`]
+    assert.ok(panel?.isDynamicEntry, tool)
+    for (const entry of [readerWorkspace, privateLibrary, readerContent]) {
+      assert.ok(!staticFiles([entry]).has(panel.file), entry)
+    }
+  }
+})
+
 test('schedule ranking pages load legacy activity details only on demand', () => {
   assert.ok(manifest[rankingActivityHost]?.isDynamicEntry)
   assert.ok(!staticFiles([schedule]).has(manifest[rankingActivityHost].file))
@@ -528,6 +538,17 @@ test('Lingnet device messages load on demand without Vue dependencies', () => {
   assert.ok(manifest[messages]?.isDynamicEntry)
   assert.ok(manifest[lingnetPanels].dynamicImports?.includes(messages))
   for (const file of staticFiles([messages])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
+  }
+})
+
+test('Lingnet native session features load on demand without Vue dependencies', () => {
+  const dialogs = ['LingnetFolderPermissions', 'LingnetFolderDirectory', 'LingnetSessionPlacement', 'LingnetSessionDocuments',
+    'LingnetSidebarSettings', 'LingnetQueuedMessage', 'LingnetTranscriptNavigation', 'LingnetDraftImagePreview', 'LingnetExecutionStep',
+    'LingnetMarkdownContent']
+    .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
+  for (const dialog of dialogs) assert.ok(manifest[dialog]?.isDynamicEntry, dialog)
+  for (const file of staticFiles(dialogs)) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
   }
 })
