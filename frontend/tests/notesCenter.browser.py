@@ -64,6 +64,9 @@ async def attach(page, allowed=True, release=None):
             })
         if path == "/api/notes/category-palette":
             return await route.fulfill(json={"items": []})
+        if path == "/api/notes/batch-update":
+            assert route.request.headers.get("authorization") == "Bearer diary-fixture"
+            return await route.fulfill(json={"updated_count": 1, "notes": []})
         return await route.fulfill(status=404, json={})
 
     await page.route(API, serve)
@@ -104,6 +107,16 @@ async def verify_timeline(page, menu, tabs):
     await note.click()
     await expect(note).to_have_attribute("aria-pressed", "true")
     await verify_readonly_detail_actions(page)
+    detail_title = page.get_by_role("region", name="节点正文", exact=True).get_by_role("heading", level=1)
+    await detail_title.evaluate("element => { element.dataset.originalDetail = 'yes' }")
+    right = page.get_by_role("navigation", name="右侧工具栏", exact=True)
+    await right.get_by_role("button", name="节点正文", exact=True).click(button="right")
+    await page.get_by_role("menuitem", name="移到底部", exact=True).click()
+    await expect(detail_title).to_have_attribute("data-original-detail", "yes")
+    bottom = page.get_by_role("navigation", name="底部工具栏", exact=True)
+    await bottom.get_by_role("button", name="节点正文", exact=True).click(button="right")
+    await page.get_by_role("menuitem", name="移到右侧", exact=True).click()
+    await expect(detail_title).to_have_attribute("data-original-detail", "yes")
     await menu.get_by_role("button", name="窗口", exact=True).click()
     await menu.get_by_role("button", name="节点工具", exact=True).click()
     history = page.get_by_role("region", name="操作日志", exact=True)
@@ -132,6 +145,9 @@ async def verify_timeline(page, menu, tabs):
 
     await open_timeline()
     await expect(timeline.get_by_text("已载入 2 / 2 条", exact=False)).to_be_visible(timeout=30000)
+    await expect(timeline.get_by_role("combobox", name="时间轴数量")).to_have_value("3")
+    await expect(timeline.get_by_role("combobox", name="时间轴分组方式")).to_have_value("form")
+    await expect(surface.get_by_role("button", name="星图日记测试节点")).to_have_attribute("aria-pressed", "true")
 
 
 async def verify_readonly_detail_actions(page):
@@ -296,6 +312,20 @@ async def main():
             await batch_dialog.get_by_role("button", name="取消", exact=True).click()
             await listing.get_by_role("button", name="清空选择").click()
             await expect(listing.get_by_text("已选 2 项")).to_have_count(0)
+            await table.get_by_role("checkbox", name="选择 列表节点 03").check()
+            await listing.get_by_role("button", name="批量编辑").click()
+            await batch_dialog.get_by_role("checkbox", name="进度").check()
+            progress = batch_dialog.get_by_role("textbox", name="进度", exact=True)
+            await progress.fill("1?2")
+            await batch_dialog.get_by_role("button", name="应用修改").click()
+            await expect(batch_dialog.get_by_role("alert")).to_contain_text("进度表达式无效")
+            assert not any(path == "/api/notes/batch-update" for path, _ in reads)
+            await progress.fill("1/2")
+            await batch_dialog.get_by_role("button", name="应用修改").click()
+            await expect(batch_dialog).to_have_count(0)
+            assert [data for path, data in reads if path == "/api/notes/batch-update"] == [
+                {"ids": ["1003"], "patch": {"completion_progress_expr": "1/2"}},
+            ]
             await menu.get_by_role("button", name="窗口", exact=True).click()
             await menu.get_by_role("button", name="筛选", exact=True).click()
             filters = page.get_by_role("region", name="筛选")
@@ -337,6 +367,10 @@ async def main():
             await expect(tabs.get_by_role("tab", name="列表")).to_have_count(0)
 
             await verify_timeline(page, menu, tabs)
+
+            await page.goto(BASE + '/notes/center?ui=1&graphNote=991&graphMode=planetary', wait_until='commit')
+            await expect(tabs.get_by_role('tab', name='行星图')).to_have_attribute('aria-selected', 'true', timeout=25000)
+            assert 'tab=planet-991-planetary' in page.url and 'graphNote=' not in page.url
 
             denied = await browser.new_page()
             denied_calls, denied_chunks = await attach(denied, allowed=False)

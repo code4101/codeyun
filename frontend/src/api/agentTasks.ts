@@ -8,8 +8,8 @@ import {
 /** Owner-global agent task pool. Contract: /api/agent-tasks (backend task_pool). */
 const base = '/agent-tasks'
 
-export async function listAgentTasks(documentId?: string | number | null): Promise<AgentTaskList> {
-  const { data } = await api.get(`${base}/`, { params: documentId != null && documentId !== '' ? { documentId: String(documentId) } : {} })
+export async function listAgentTasks(documentId?: string | number | null, signal?: AbortSignal): Promise<AgentTaskList> {
+  const { data } = await api.get(`${base}/`, { signal, params: documentId != null && documentId !== '' ? { documentId: String(documentId) } : {} })
   return {
     tasks: Array.isArray(data?.tasks) ? data.tasks : [],
     settings: { ...DEFAULT_PLANNER_SETTINGS, ...(data?.settings ?? {}) },
@@ -38,8 +38,8 @@ export async function savePlannerSettings(settings: PlannerSettings): Promise<Pl
   })
   return { ...DEFAULT_PLANNER_SETTINGS, ...data }
 }
-export async function listPlannerModels(): Promise<PlannerModels> {
-  const { data } = await api.get(`${base}/planner-models`, { timeout: 20000 })
+export async function listPlannerModels(signal?: AbortSignal): Promise<PlannerModels> {
+  const { data } = await api.get(`${base}/planner-models`, { signal, timeout: 20000 })
   return { models: Array.isArray(data?.models) ? data.models : [], defaultModel: String(data?.defaultModel ?? '') }
 }
 export async function agentTaskAction(taskId: string, action: 'retry' | 'cancel' | 'replan', expectedVersion?: number): Promise<AgentTask> {

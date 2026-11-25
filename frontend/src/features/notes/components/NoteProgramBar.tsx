@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useControlledSortable } from '@/utils/useControlledSortable'
-import { createEmptyNoteProgramChannel, normalizeNoteProgramChannel, type NoteProgramChannel, type NoteProgramRule } from '@/api/notes'
+import { createEmptyNoteProgramChannel, normalizeNoteProgramChannel, type NoteProgramChannel, type NoteProgramRule } from '@/api/noteRepository'
 import {
   createNoteProgramEditor, formatIdInput, getAllowedOps, getDefaultOp, getFieldEnumOptions,
   getFieldMode, getMatcherField, getRangeValue, getRuleTemplates, getRuleTemplateValue,

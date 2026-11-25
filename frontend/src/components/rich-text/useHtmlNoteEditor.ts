@@ -120,7 +120,8 @@ export function useHtmlNoteEditor(binding: Binding) {
       window.clearTimeout(focusTimer)
       host.removeEventListener('keydown', handleIndent)
       instance.current = null
-      editor.destroy()
+      // WangEditor registers its DOM listeners in microtasks after creation.
+      queueMicrotask(() => editor.destroy())
     }
   }, [binding.mode])
 

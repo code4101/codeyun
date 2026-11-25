@@ -1,5 +1,5 @@
 import api from '@/api'
-import type { NoteNode, NoteRef } from './notes'
+import type { NoteNode, NoteRef } from './noteModel'
 
 type DeletedNote = Pick<NoteNode, 'id' | 'title' | 'deleted_at' | 'note_form'>
 
@@ -13,6 +13,10 @@ export async function fetchDeletedNotes(signal?: AbortSignal) {
 export async function restoreNoteResource(id: NoteRef, signal?: AbortSignal) {
   const { data } = await api.post<NoteNode>(`/notes/${encodeURIComponent(String(id).trim())}/restore`, undefined, { signal })
   return data
+}
+
+export async function deleteNoteResource(id: NoteRef, signal?: AbortSignal) {
+  await api.delete(`/notes/${encodeURIComponent(String(id).trim())}`, { signal })
 }
 
 /** A legacy workspace mounted earlier in this document can update its cached note. */

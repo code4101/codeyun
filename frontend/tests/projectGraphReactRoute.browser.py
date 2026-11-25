@@ -46,6 +46,8 @@ async def attach(page, *, allowed=True, ready=None, sharing=False):
             return await route.fulfill(json={'id': 918, 'username': 'graph-fixture', 'is_superuser': False})
         if path == '/api/auth/me/navigation-preferences':
             return await route.fulfill(json={})
+        if path.rstrip('/') == '/api/agent-tasks':
+            return await route.fulfill(json={'canExecute': False, 'tasks': []})
         if path == '/api/auth/user-options' and sharing:
             return await route.fulfill(json={'users': [{'id': 42, 'username': 'member', 'nickname': '成员甲'}]})
         if path.startswith('/api/project-graph/files'):
@@ -138,6 +140,12 @@ async def main():
             await page.get_by_role('treeitem', name='图乙.prg', exact=False).click()
             await expect(page).to_have_url(re.compile(r'doc=2.*ui=1.*keep=1.*#canvas$'))
             await expect(page.get_by_role('tab', name='图乙.prg', exact=True)).to_have_attribute('aria-selected', 'true')
+            await menu.get_by_role('menuitem', name='AI', exact=True).click()
+            await menu.get_by_role('menuitem', name='AI 任务队列', exact=True).click()
+            queue = page.locator('.agent-queue')
+            await expect(queue.get_by_text('当前账号只能查看', exact=False)).to_be_visible(timeout=20000)
+            async with page.expect_response(lambda response: urlsplit(response.url).path.rstrip('/') == '/api/agent-tasks'):
+                await page.get_by_role('button', name='刷新任务队列').click()
             assert all(method == 'GET' for _, method in reads), reads
             await page.close()
             await verify_sharing(browser)

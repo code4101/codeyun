@@ -10,7 +10,7 @@ import {
   type NoteTimePointBoundary,
   type NoteTimePointExpr,
   type NoteTimePointUnit
-} from '@/api/notes';
+} from '@/api/noteRepository';
 import { NOTE_PROGRESS_STATES } from '@/features/notes/noteProgress';
 
 export type RuleTemplateValue =

@@ -27,7 +27,7 @@
  * 修改框架交互时先定位共享组件，再检查受影响的业务入口；格式解析、保存与权限归业务层。
  * 现有 Editor/Reader/Workspace 命名兼容保留，不代表另有一套 UI；工作台也不是仓库/目录工作区。
  */
-import { dockSides, dockSideLabels } from '@/components/docking/dockLayout'
+import { dockSides, dockSideLabels, type DockLayout } from '@/components/docking/dockLayout'
 import type { DockController } from '@/components/docking/useDockLayout'
 
 /** 工作台菜单描述；命令由业务装配层或当前内容视图执行。 */
@@ -41,17 +41,21 @@ export interface WorkspaceMenuItem {
 }
 
 /** 工作区布局命令统一由“窗口”菜单提供。 */
-export function dockWindowMenuItems(dock: DockController): WorkspaceMenuItem[] {
+export function dockWindowLayoutItems(layout: DockLayout): WorkspaceMenuItem[] {
   return [
     { id: 'layout-regions', label: '区域', children: dockSides.map(side => ({
       id: `layout:region:${side}`,
-      label: `${dock.state.value.regions[side].visible ? '✓ ' : ''}${dockSideLabels[side]}`,
+      label: `${layout.regions[side].visible ? '✓ ' : ''}${dockSideLabels[side]}`,
     })) },
     { id: 'layout:reset', label: '恢复默认布局' },
   ]
 }
 
-export function executeDockWindowCommand(dock: DockController, id: string): boolean {
+export function dockWindowMenuItems(dock: DockController): WorkspaceMenuItem[] {
+  return dockWindowLayoutItems(dock.state.value)
+}
+
+export function executeDockWindowCommand(dock: Pick<DockController, 'reset' | 'toggleRegion'>, id: string): boolean {
   if (id === 'layout:reset') { dock.reset(); return true }
   const side = dockSides.find(side => id === `layout:region:${side}`)
   if (side) { dock.toggleRegion(side); return true }

@@ -12,9 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AccountUserSelect: typeof import('./features/access/components/AccountUserSelect.vue')['default']
-    AgentTaskQueue: typeof import('./features/agent-tasks/AgentTaskQueue.vue')['default']
     AttendanceFeedbackHistoryList: typeof import('./features/attendance/components/AttendanceFeedbackHistoryList.vue')['default']
-    BatchNoteEditDialog: typeof import('./features/notes/components/BatchNoteEditDialog.vue')['default']
     DirSummary: typeof import('./components/filetree/DirSummary.vue')['default']
     DirTree: typeof import('./components/filetree/DirTree.vue')['default']
     DockIcon: typeof import('./components/docking/DockIcon.vue')['default']
@@ -97,8 +95,6 @@ declare module 'vue' {
     LabelmeWorkspace: typeof import('./features/annotation/LabelmeWorkspace.vue')['default']
     MarkdownRenderer: typeof import('./components/rich-text/MarkdownRenderer.vue')['default']
     ModelViewer3D: typeof import('./components/ModelViewer3D.vue')['default']
-    NoteCopyDialog: typeof import('./features/notes/components/NoteCopyDialog.vue')['default']
-    NoteDetailPanel: typeof import('./features/notes/components/NoteDetailPanel.vue')['default']
     NoteFormBadge: typeof import('./features/notes/components/NoteFormBadge.vue')['default']
     NoteProgressOutline: typeof import('./features/notes/components/NoteProgressOutline.vue')['default']
     NoteScopeBar: typeof import('./features/notes/components/NoteScopeBar.vue')['default']

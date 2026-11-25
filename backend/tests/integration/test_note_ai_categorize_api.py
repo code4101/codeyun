@@ -10,7 +10,8 @@ from backend.api.routes.notes.notes import (
     CODEX_DIARY_SOURCE_THREADS_FIELD,
     CODEX_DIARY_WORKLOG_FIELD,
 )
-from backend.core.notes.semantics import build_note_category_palette_setting_key
+from backend.core.ai.app_config import AI_APP_CODEX_DIARY, AI_APP_DS_FLASH_MODEL, AI_APP_DS_PROVIDER, save_user_ai_app_config
+from backend.core.notes.semantics import NOTE_CATEGORY_DEFAULT, build_note_category_palette_setting_key
 from backend.models import AppSetting, NoteNode
 
 
@@ -46,6 +47,33 @@ def _make_note(
         start_at=updated_at,
         history=[],
     )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_ai_categorize_uses_account_taxonomy_settings(client, session, auth_user, enabled):
+    note = _make_note("configured-taxonomy-note", auth_user.id, "项目文档")
+    session.add(note)
+    session.commit()
+    save_user_ai_app_config(
+        session, auth_user.id, AI_APP_CODEX_DIARY, enabled=enabled,
+        provider="codex-cli", model="summary-model", task_models={"taxonomy": "taxonomy-model"},
+    )
+    with patch(
+        "backend.core.ai.chat.chat_with_provider",
+        return_value={
+            "model": "taxonomy-model",
+            "content": f'{{"primary_category":"{NOTE_CATEGORY_DEFAULT}","note_form":"note"}}',
+        },
+    ) as chat:
+        response = client.post(f"/api/notes/{note.numeric_id}/ai-categorize", json={})
+    if enabled:
+        assert response.status_code == 200, response.text
+        assert chat.call_args.kwargs["provider_id"] == "codex-cli"
+        assert chat.call_args.kwargs["model"] == "taxonomy-model"
+    else:
+        assert response.status_code == 400
+        assert "当前已停用" in response.json()["detail"]
+        chat.assert_not_called()
 
 
 def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
@@ -141,9 +169,9 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
     assert response.status_code == 200
     payload = response.json()
     assert payload["app"] == "note-taxonomy"
-    assert payload["provider"] == "deepseek"
+    assert payload["provider"] == AI_APP_DS_PROVIDER
     assert payload["model"] == "deepseek-chat"
-    assert payload["summary"] == "已标记为 CodeYun/综合 / 笔记 / 待办"
+    assert payload["summary"] == "已标记为 CodeYun/综合 / 笔记"
     assert payload["note"]["primary_category"] == "custom_codeyun_general"
     assert payload["note"]["note_categories"] == [{"key": "custom_codeyun_general", "weight": 100}]
     assert payload["note"]["note_form"] == "note"
@@ -156,14 +184,14 @@ def test_ai_categorize_note_updates_note_taxonomy(client, session, auth_user):
     assert note.node_type == "custom_codeyun_general"
 
     kwargs = mock_chat.call_args.kwargs
-    assert kwargs["provider_id"] == "deepseek"
-    assert kwargs["model"] == "deepseek-chat"
+    assert kwargs["provider_id"] == AI_APP_DS_PROVIDER
+    assert kwargs["model"] == AI_APP_DS_FLASH_MODEL
     assert "仅根据当前节点标题" in kwargs["system_prompt"]
     assert "修复登录代理地址" in kwargs["messages"][0]["content"]
     assert "custom_codeyun_general | CodeYun/综合 | CodeYun 本体的通用功能与工程事项。" in kwargs["messages"][0]["content"]
     assert "本地回环地址" not in kwargs["messages"][0]["content"]
-    assert "- 修复系统代理地址 | custom_codeyun_general(CodeYun/综合) | note(笔记) | doing(待办)" in kwargs["messages"][0]["content"]
-    assert "- 登录模块技术方案 | project(项目) | document(文档) | idea(笔记)" not in kwargs["messages"][0]["content"]
+    assert "- 修复系统代理地址 | custom_codeyun_general(CodeYun/综合) | note(笔记)" in kwargs["messages"][0]["content"]
+    assert "- 登录模块技术方案 | project(项目) | document(文档)" not in kwargs["messages"][0]["content"]
     assert "bug | 缺陷" not in kwargs["messages"][0]["content"]
     assert "project | 项目" not in kwargs["messages"][0]["content"]
     assert "module | 模块" not in kwargs["messages"][0]["content"]

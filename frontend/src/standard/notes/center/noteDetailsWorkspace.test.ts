@@ -2,6 +2,27 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRenderer, h, nextTick, ref } from 'vue';
 import { provideNoteDetailsWorkspace, useNoteDetailsSource } from './noteDetailsWorkspace.ts';
+import { createNoteDetailsState, createNoteSelection } from './noteDetailsState.ts';
+
+test('a native view opens the active tool once and keeps the outgoing callbacks scoped', () => {
+  const state = createNoteDetailsState();
+  const calendar = createNoteSelection(), timeline = createNoteSelection();
+  const requests: Array<boolean | undefined> = [];
+  const removed: string[] = [];
+  state.onOpen(exclusive => requests.push(exclusive));
+  state.activate('calendar', false);
+  state.register('calendar', { ...calendar, remove: id => removed.push(`calendar:${id}`) });
+  state.register('timeline', timeline);
+  state.select('timeline', 'ignored');
+  state.select('calendar', 'first');
+  const outgoing = state.getSnapshot();
+  state.activate('timeline');
+  state.select('timeline', 'second', true);
+  assert.equal(state.getSnapshot().noteId, 'second');
+  outgoing.source?.remove?.(outgoing.noteId);
+  assert.deepEqual(removed, ['calendar:first']);
+  assert.deepEqual(requests, [true, false]);
+});
 
 function mountPreferences(values: Map<string, string>, key: string, initiallyOpen: boolean, lazy = false) {
   const renderer = createRenderer<object, object>({
@@ -101,25 +122,25 @@ test('one body tool follows the active view; hidden views cannot reopen or repla
     selected.calendar.value = 'calendar-note';
     await nextTick();
     assert.equal(opened, true);
-    assert.equal(body.value?.noteId.value, 'calendar-note');
-    const outgoingRemove = body.value?.remove;
+    assert.equal(body.value.noteId, 'calendar-note');
+    const outgoingRemove = body.value.source?.remove;
     opened = false; // User closes the tool using its standard panel controls.
     selected.star.value = 'star-note'; tools.star!.open();
     await nextTick();
     assert.equal(opened, false);
-    assert.equal(body.value?.noteId.value, 'calendar-note');
+    assert.equal(body.value.noteId, 'calendar-note');
     tools.calendar!.open();
     assert.equal(opened, true); // Repeat-clicking the same note reopens it.
     active.value = 'star'; await nextTick();
-    assert.equal(body.value?.noteId.value, 'star-note');
+    assert.equal(body.value.noteId, 'star-note');
     outgoingRemove?.('calendar-note'); // An outgoing editor may finish saving later.
-    body.value?.remove?.('star-note');
+    body.value.source?.remove?.('star-note');
     assert.deepEqual(calls, ['calendar', 'star']);
     selected.star.value = ''; await nextTick();
     assert.equal(opened, true); // Empty content does not override the user's Tool preference.
     active.value = 'calendar'; await nextTick();
     assert.equal(opened, true);
-    assert.equal(body.value?.noteId.value, 'calendar-note');
+    assert.equal(body.value.noteId, 'calendar-note');
   } finally { app.unmount(); }
-  assert.equal(body.value, undefined);
+  assert.equal(body.value.source, undefined);
 });

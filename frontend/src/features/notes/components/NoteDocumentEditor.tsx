@@ -23,6 +23,9 @@ interface NoteDocumentEditorProps {
   reading?: boolean
   readonly?: boolean
   compact?: boolean
+  showPrivateToggle?: boolean
+  unavailableText?: string
+  notice?: SharedNoteEditorProps['notice']
   outlet?: SharedNoteEditorProps['outlet']
   onState?: (note: NoteNode | null, canEdit: boolean) => void
   onLoaded?: (note: NoteNode | null, documentRef: string | null) => void
@@ -33,6 +36,7 @@ export interface NoteDocumentEditorHandle {
   focus: SharedNoteEditorHandle['focus']
   organize: SharedNoteEditorHandle['organize']
   dispose: () => void
+  updateNote: (id: NoteNode['id'], change: (note: NoteNode) => NoteNode) => void
 }
 
 /** The graph supplies its own editing permission and the body requires its document ACL too. */
@@ -139,18 +143,25 @@ export const NoteDocumentEditor = forwardRef<NoteDocumentEditorHandle, NoteDocum
       return editor.current.organize()
     },
     dispose: () => lifetime.current?.dispose(),
+    updateNote: (id, change) => {
+      const previous = active.current
+      if (previous.note && noteKey(previous.note.id) === noteKey(id)) publish({ ...previous, note: change(previous.note) })
+    },
   }), [])
 
   const session = lifetime.current?.session
   return <div className="note-document-editor">
     {view.phase === 'loading' && <p className="note-document-state" role="status">正在读取文档…</p>}
-    {view.phase === 'unavailable' && <p className="note-document-state" role="status">无法读取文档 #{view.ref}：文档不存在或你没有读取权限。</p>}
+    {view.phase === 'unavailable' && <p className="note-document-state" role="status">
+      {props.unavailableText ?? `无法读取文档 #${view.ref}：文档不存在或你没有读取权限。`}
+    </p>}
     {view.phase === 'error' && <p className="note-document-state" role="alert">文档读取失败。
       <button type="button" onClick={() => void lifetime.current?.load(props.documentRef)}>重试</button>
     </p>}
     {notice && <p className="note-document-state" role="status">{notice}</p>}
     {session && view.note && <SharedNoteEditor ref={editor} modelValue={view.note}
       readonly={Boolean(props.readonly || props.reading || !editable)} readonlyPresentation compact={props.compact}
+      showPrivateToggle={props.showPrivateToggle} notice={props.notice}
       agentDocumentId={view.ref} agent={agent} editorLayout="fill" outlet={props.outlet}
       onSave={session.save} onSaveKeepalive={session.saveKeepalive} onDirty={session.setDirty}
       onSaved={updated => {

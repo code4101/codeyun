@@ -34,6 +34,7 @@ async def main():
             conflicting_title = None
             palette_writes = []
             merges = []
+            classifications = []
 
             async def note(route):
                 nonlocal conflicting_title
@@ -58,6 +59,15 @@ async def main():
                 await route.fulfill(json={'errno': 0, 'data': {'id': 73, 'url': '/fixtures/example.txt', 'name': '附件.txt'}})
 
             await page.route('**/api/notes/991', note)
+            async def classify(route):
+                classifications.append(route.request.post_data_json)
+                assert route.request.headers['authorization'] == 'Bearer diary-fixture'
+                await route.fulfill(json={
+                    'summary': '星图日记分类完成',
+                    'note': {**data, 'title': '旧标题', 'content': '<p>旧正文</p>'},
+                })
+
+            await page.route('**/api/notes/991/ai-categorize', classify)
             await page.route('**/api/notes/query-program', lambda route: route.fulfill(json={'nodes': [data], 'edges': [], 'total_nodes': 1}))
             await page.route('**/api/upload/file', upload)
             palette_response = {'items': [
@@ -313,6 +323,23 @@ async def main():
             await conflict.get_by_role('button', name='使用服务器版本').click()
             await expect(conflict).to_be_hidden()
             await expect(panel.get_by_role('heading', name='服务器更新的标题')).to_be_visible()
+
+            menu = page.get_by_role('navigation', name='工作区菜单')
+            await menu.get_by_role('button', name='窗口', exact=True).click()
+            await menu.get_by_role('button', name='节点工具', exact=True).click()
+            await page.get_by_role('button', name='AI分类', exact=True).click()
+            await expect(page.get_by_text('星图日记分类完成', exact=True)).to_be_visible()
+            await expect(panel.get_by_role('heading', name=data['title'], exact=True)).to_be_visible()
+            await expect(panel.get_by_text('旧正文', exact=True)).to_have_count(0)
+            assert classifications == [{}]
+
+            await page.get_by_role('button', name='更多操作').click()
+            await page.get_by_role('menuitem', name='删除节点').click()
+            confirm_delete = page.get_by_role('dialog', name='删除节点')
+            await expect(confirm_delete.get_by_role('button', name='移入回收站')).to_be_visible()
+            await confirm_delete.get_by_role('button', name='取消').click()
+            await expect(confirm_delete).to_have_count(0)
+            await expect(panel.get_by_role('heading', name=data['title'], exact=True)).to_be_visible()
 
             # A read-only note uses the document reader and cannot open editing tools.
             data['can_edit'] = False

@@ -18,6 +18,10 @@
 .note-dialog-button { padding: 6px 13px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .note-dialog-button.is-primary { border-color: var(--el-color-primary, #246ac4); background: var(--el-color-primary, #246ac4); color: white; }
 .note-dialog-button:disabled, .note-dialog-close:disabled { opacity: .55; cursor: default; }
+.note-batch-fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.note-batch-fields > div, .note-batch-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.note-batch-toggle { min-width: 64px; }
+.note-batch-fields input[type="number"] { width: 84px; }
 
 .draft-restore-dialog {width:min(920px, calc(100vw - 32px));max-width:calc(100vw - 32px)}
 .note-help-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--el-border-color, #dcdfe6); }

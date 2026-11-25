@@ -32,6 +32,7 @@ export interface AgentTask {
   documentId?: string | number | null
   conversationId?: string | null
   roundId?: string | null
+  recoveryScheduled?: boolean
   dependsOn?: string[]
   resources?: { key: string; mode: string }[]
   plan?: unknown
@@ -133,7 +134,7 @@ export function sortTasks(tasks: AgentTask[]) {
 }
 
 /** Structured dependency view; titles are resolved from the same queue snapshot. */
-export function dependencyText(task: AgentTask, all: AgentTask[]) {
+export function dependencyText(task: AgentTask, all: readonly AgentTask[]) {
   if (!task.dependsOn?.length) return ''
   const byId = new Map(all.map(item => [item.id, item]))
   return task.dependsOn.map(id => {

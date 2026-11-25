@@ -14,7 +14,7 @@ export const resourcePages: AppPageDefinition[] = [
   })),
   {
     canonicalPath: '/doc/:noteId', routeName: 'NoteDocResource', defaultUi: 1, pageLayout: 'workspace',
-    skipFeatureAccess: true, menuPath: null, react: () => import('@/standard/notes/doc-view/route'),
+    skipFeatureAccess: true, menuPath: null, react: () => import('@/standard/notes/doc-view/DocumentRoute'),
   },
   {
     canonicalPath: '/fanxiu-resource/:resourceType/:resourceId', routeName: 'FanxiuResource', defaultUi: 1,

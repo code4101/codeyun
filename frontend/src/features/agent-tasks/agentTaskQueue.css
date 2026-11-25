@@ -1,0 +1,37 @@
+.agent-queue {display:flex;flex-direction:column;min-height:0;height:100%;font-size:12px;color:var(--reader-text, #303133)}
+.agent-queue .queue-tabs {display:flex;border-bottom:1px solid var(--reader-border, #dcdfe6);padding:0 6px}
+.agent-queue .queue-tabs button {flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--reader-muted, #606266);padding:5px 10px;cursor:pointer;font:inherit}
+.agent-queue .queue-tabs button[aria-selected=true] {color:var(--reader-text, #303133);border-bottom-color:currentColor}
+.agent-queue .queue-meta {margin-left:auto;align-self:center;min-width:0;padding:0 4px;color:var(--reader-muted, #606266);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent-queue .queue-body {flex:1;min-height:0;overflow:auto;padding:4px 10px 10px}
+.agent-queue .queue-filter {display:flex;align-items:center;gap:10px;padding:4px 0}
+.agent-queue .queue-filter button {margin-left:auto}
+.agent-queue p {line-height:1.45;overflow-wrap:anywhere;margin:2px 0}
+.agent-queue .muted {color:var(--reader-muted, #606266)}
+.agent-queue [role=alert] {color:#df917e;margin:4px 0}
+.agent-queue>[role=alert] {padding:0 10px}
+.agent-queue article {border-bottom:1px solid var(--reader-border, #dcdfe6);padding:6px 0}
+.agent-queue .task-head {display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.agent-queue .task-head strong {min-width:0;overflow-wrap:anywhere}
+.agent-queue .task-state {flex:none;color:var(--reader-muted, #606266)}
+.agent-queue .state-running .task-state, .agent-queue .state-verifying .task-state {color:#7fa8d8}
+.agent-queue .state-failed .task-state, .agent-queue .state-needs_attention .task-state {color:#df917e}
+.agent-queue .state-completed .task-state {color:#7fbf8a}
+.agent-queue .task-wait {color:var(--reader-text, #303133)}
+.agent-queue .task-actions, .agent-queue .settings-actions, .agent-queue .model-row {display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.agent-queue button, .agent-queue input, .agent-queue select {font:inherit;background:var(--reader-panel, #fff);color:inherit;border:1px solid var(--reader-border, #dcdfe6);padding:3px 8px;border-radius:4px}
+.agent-queue button {cursor:pointer}
+.agent-queue button:disabled {opacity:.5;cursor:default}
+.agent-queue .queue-tabs button {border:0;border-bottom:2px solid transparent;border-radius:0;padding:5px 10px}
+.agent-queue input[type=radio] {padding:0}
+.agent-queue form {display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:8px 0}
+.agent-queue fieldset {border:1px solid var(--reader-border, #dcdfe6);border-radius:4px;padding:6px 10px;margin:0;display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%}
+.agent-queue legend {color:var(--reader-muted, #606266);padding:0 4px}
+.agent-queue label {display:flex;align-items:center;gap:6px}
+.agent-queue .parallel input {width:60px}
+.agent-queue select {max-width:240px}
+.agent-queue code {user-select:all;overflow-wrap:anywhere}
+.agent-queue pre {white-space:pre-wrap;max-height:180px;overflow:auto;margin:2px 0}
+.agent-queue details {margin-top:2px}
+.agent-queue summary {cursor:pointer;line-height:1.45}
+.agent-queue ul {margin:4px 0;padding-left:16px}

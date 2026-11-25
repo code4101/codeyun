@@ -21,7 +21,7 @@
   <div class="detail-editor-staging">
     <Teleport :to="bodyTarget || 'body'" :disabled="!bodyTarget">
       <NoteDetailPanel v-if="noteId && (bodyTarget || utilitiesTarget)" :key="`${activeTabId}:${noteId}`"
-        :note-id="noteId" editor-layout="fill"
+        :note-id="noteId"
         :header-targets="{ title: titleTarget, actions: actionsTarget }"
         :tool-targets="{ utilities: utilitiesTarget }"
         v-on="eventHandlers" />
@@ -51,7 +51,7 @@ const FailedPanel = defineComponent(() => () => h('div', { class: 'detail-module
 ]));
 const NoteDetailPanel = defineAsyncComponent({
   suspensible: false,
-  loader: () => import('@/features/notes/components/NoteDetailPanel.vue'),
+  loader: () => import('./VueDiaryNoteDetailHost'),
   loadingComponent: LoadingPanel, errorComponent: FailedPanel, delay: 0, timeout: 30_000,
 });
 const userStore = useUserStore();
@@ -59,14 +59,14 @@ const owner = noteWorkspaceOwner(userStore.user?.id, userStore.token);
 const source = provideNoteDetailsWorkspace(toRef(props, 'activeTabId'), (open, exclusive) => {
   if (open) props.dock.open('details', { exclusive }); else props.dock.close('details');
 }, { storageKey: `codeyun.notes.details-selection.v1:${owner}` });
-const noteId = computed(() => source.value?.noteId.value ?? '');
+const noteId = computed(() => source.value.noteId);
 const noteStore = useNoteStore();
 const selectedTitle = computed(() => noteStore.getNoteById(noteId.value)?.title || '节点正文');
 watch(noteId, id => { if (id) void noteStore.fetchNoteDetail(id, { silent: true }); }, { flush: 'sync' });
 // Bind the originating view's functions to this editor vnode. A late save from
 // an outgoing tab must never be routed through the new active view's callbacks.
 const eventHandlers = computed(() => ({
-  update: source.value?.update, delete: source.value?.remove, create: source.value?.create,
+  update: source.value.source?.update, delete: source.value.source?.remove, create: source.value.source?.create,
 }));
 const forwardedSlots = Object.keys(useSlots()).filter(name => !['default', 'details', 'details-title', 'details-actions', 'node-tools'].includes(name));
 </script>

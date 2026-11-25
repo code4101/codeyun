@@ -1,6 +1,6 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
-import type { NoteProgramChannel } from '@/api/notes'
+import type { NoteProgramChannel } from '@/api/noteRepository'
 import { NoteProgramBar } from '@/features/notes/components/NoteProgramBar'
 import type { NoteProgramFields } from '@/features/notes/components/noteProgramEditor'
 

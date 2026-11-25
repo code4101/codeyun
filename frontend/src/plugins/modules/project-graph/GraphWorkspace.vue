@@ -28,7 +28,7 @@ import { graphResourceTree } from './resourceTree'
 import { canManageResource, canMoveResource, resourceDestination } from './resourceOperations'
 
 // Generic owner-global queue, shared with the standalone document page; loaded only when the pane opens.
-const AgentTaskQueue = defineAsyncComponent(() => import('@/features/agent-tasks/AgentTaskQueue.vue'))
+const AgentTaskQueue = defineAsyncComponent(() => import('@/features/agent-tasks/VueAgentTaskQueueHost'))
 const props = defineProps<{ signal?: AbortSignal; report?: (state: GraphWorkspaceChrome) => void }>()
 const library = createGraphLibrary({ signal: props.signal })
 const menuHost = ref<HTMLElement | null>(null)

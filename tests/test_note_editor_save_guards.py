@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def test_note_editors_send_expected_fields_and_do_not_prejudge_websocket_conflicts():
     conflict_dialog = (REPO_ROOT / "frontend/src/features/notes/components/NoteConflictDialog.tsx").read_text(encoding="utf-8")
     persistence = (REPO_ROOT / "frontend/src/features/notes/noteEditorPersistence.ts").read_text(encoding="utf-8")
-    doc_page = (REPO_ROOT / "frontend/src/standard/notes/doc-view/page.vue").read_text(encoding="utf-8")
+    doc_page = (REPO_ROOT / "frontend/src/standard/notes/doc-view/DocumentPage.tsx").read_text(encoding="utf-8")
     doc_session = (REPO_ROOT / "frontend/src/features/notes/noteDocSession.ts").read_text(encoding="utf-8")
     detail_panel = (REPO_ROOT / "frontend/src/features/notes/components/NoteDetailPanel.vue").read_text(encoding="utf-8")
 

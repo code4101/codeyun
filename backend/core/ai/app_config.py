@@ -462,7 +462,8 @@ def resolve_ai_app_runtime_config(
     task: str | None = None,
 ) -> dict[str, Any]:
     try:
-        if app_id == AI_APP_NOTE_TAXONOMY:
+        is_note_taxonomy = app_id == AI_APP_NOTE_TAXONOMY
+        if is_note_taxonomy:
             app_id, task = AI_APP_CODEX_DIARY, "taxonomy"
         normalized_app_id = _normalize_app_id(app_id)
         app_config = (
@@ -470,6 +471,8 @@ def resolve_ai_app_runtime_config(
             if current_user is not None
             else _default_app_config(normalized_app_id)
         )
+        if is_note_taxonomy and not app_config["enabled"]:
+            raise AiAppConfigError("“笔记分类”应用当前已停用")
         if normalized_app_id in _ATTENDANCE_APP_IDS:
             return {'app': app_id, 'resource': 'codex', 'provider': AI_APP_CODEX_CLI_PROVIDER,
                     'model': None, 'api_key': None, 'base_url': None, 'extra_providers': (),

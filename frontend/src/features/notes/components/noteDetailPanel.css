@@ -1,0 +1,27 @@
+.note-detail-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; background: var(--el-bg-color, #fff); }
+.note-detail-panel .detail-load-error { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 32px 12px; }
+.note-detail-panel .shared-note-editor { padding: 10px 12px; }
+.note-detail-panel .shared-note-editor.has-workspace-header { padding-top: 4px; }
+.note-detail-panel .primary-row { gap: 4px; flex-wrap: nowrap; align-items: flex-start; }
+.note-detail-panel .readonly-title { font-size: 16px; line-height: 1.5; font-weight: 600; }
+.note-detail-panel .is-body-reading .editor-header:not(.is-header-external) { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 0 8px; align-items: start; }
+.note-detail-panel .is-body-reading .editor-header > :is(.secondary-row, .property-grid, .meta-actions-slot, .custom-fields-row, .history-panel) { grid-column: 1 / -1; }
+.note-detail-panel .is-body-reading .primary-row { min-width: 0; }
+.note-detail-panel .is-body-reading .editor-actions-row { justify-self: end; min-height: 24px; }
+.note-detail-panel .document-sheet { padding: 4px 0 10px; }
+.note-detail-panel .document-sheet .rich-text-document-reader { font-size: 13px; line-height: 1.6; }
+
+.note-detail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.note-detail-action {
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--el-bg-color, #fff);
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.note-detail-action:hover:not(:disabled) { color: var(--el-color-primary, #246ac4); }
+.note-detail-action:disabled { opacity: .55; cursor: default; }
+.note-detail-action.body-mode-switch { border-color: transparent; padding: 4px 6px; }

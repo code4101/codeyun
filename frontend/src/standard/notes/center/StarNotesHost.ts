@@ -27,7 +27,8 @@ import { getNoteWeightScaleFactor } from '@/features/notes/noteWeight';
 import { parseNoteProgress } from '@/features/notes/noteProgress';
 import { isBootPerfEnabled, markBootPerf } from '@/utils/bootPerf';
 import { useNoteDetailsSource } from './noteDetailsWorkspace';
-import { mountStarGraphCanvas, type StarFlowNode, type StarFlowEdge } from './StarGraphCanvas';
+import type { StarFlowNode, StarFlowEdge } from './StarGraphCanvas';
+import { createStarGraphViewState, type StarGraphOutlet } from './starGraphOutlet';
 
 const NOTES_STAR_GRAPH_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache:v1';
 const NOTES_STAR_GRAPH_SHARED_QUERY_CACHE_KEY = 'codeyun:notes:star-graph-query-cache-shared:v1';
@@ -39,7 +40,7 @@ type GraphEdgeRecord = Pick<NoteEdge, 'id' | 'label' | 'source_handle' | 'target
   target_id: NoteRef;
 };
 
-/** Adapts the workspace's Pinia session and note detail tool to the React graph view. */
+/** Supplies the remaining graph controller state to the diary's React canvas. */
 export default defineComponent({
   props: {
     tabId: { type: String, required: true },
@@ -48,6 +49,7 @@ export default defineComponent({
     filterTarget: Object as PropType<HTMLElement | null>,
     targetNoteId: String,
     graphMode: String as PropType<GraphMode>,
+    publish: { type: Function as PropType<(id: string, outlet?: StarGraphOutlet) => void>, required: true },
   },
   setup(props) {
     const palette = useVueNoteTypePalette();
@@ -75,7 +77,7 @@ export default defineComponent({
     const edges = shallowRef<StarFlowEdge[]>([]);
     const graphCanvas = ref<HTMLElement | null>(null);
     const nodesInitialized = ref(false);
-    let canvas: ReturnType<typeof mountStarGraphCanvas> | undefined;
+    const canvas = createStarGraphViewState();
 
     const selectedEdgeId = ref<string | null>(null);
     const nodePositionCache = ref<Record<string, { x: number; y: number }>>({});
@@ -454,7 +456,7 @@ export default defineComponent({
     const refreshNodeInternals = async (nodeIds?: string[]) => {
       await nextTick();
       await waitForAnimationFrame();
-      canvas?.updateHandles(nodeIds ?? nodes.value.map(node => node.id));
+      canvas.updateHandles(nodeIds ?? nodes.value.map(node => node.id));
       await nextTick();
       await waitForNodesReady();
     };
@@ -1441,10 +1443,10 @@ export default defineComponent({
 
     onMounted(() => {
       if (!graphCanvas.value) return;
-      canvas = mountStarGraphCanvas(graphCanvas.value);
+      props.publish(props.tabId, { target: graphCanvas.value, view: canvas });
       const onInitialized = (value: boolean) => { nodesInitialized.value = value; };
       watchEffect(() => {
-        canvas?.render({
+        canvas.publish({
           nodes: nodes.value, edges: edges.value, onlyVisible: shouldOnlyRenderVisibleElements.value,
           active: isActive.value, onInitialized,
           busy: isGraphUpdating.value || isRefreshing.value,
@@ -1469,12 +1471,7 @@ export default defineComponent({
         });
       }, { flush: 'post' });
     });
-    onBeforeUnmount(() => {
-      const mountedCanvas = canvas;
-      canvas = undefined;
-      // The route may be removed while its enclosing React root commits.
-      queueMicrotask(() => mountedCanvas?.unmount());
-    });
+    onBeforeUnmount(() => props.publish(props.tabId));
 
     watch(
       () => nodes.value.map(node => `${node.id}:${Math.round(node.position?.x ?? 0)}:${Math.round(node.position?.y ?? 0)}`).join('|'),

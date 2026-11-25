@@ -1,5 +1,4 @@
-import React, { useLayoutEffect } from 'react'
-import { createRoot } from 'react-dom/client'
+import React, { useLayoutEffect, useSyncExternalStore } from 'react'
 import {
   Background, Controls, ReactFlow, ReactFlowProvider, useNodesInitialized, useReactFlow, useUpdateNodeInternals,
   type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange, type XYPosition,
@@ -9,17 +8,14 @@ import { StarGraphEdge, type StarGraphEdgeData } from '@/features/notes/graph/St
 import { NoteCreateMenu } from '@/features/notes/components/NoteCreateMenu'
 import type { LayoutGraphNode } from '@/features/notes/graph/layoutGraphTypes'
 import { StarGraphFilters, type StarGraphFiltersProps } from './StarGraphFilters'
+import type { StarGraphViewState } from './starGraphOutlet'
 import '@xyflow/react/dist/style.css'
 import './starGraphCanvas.css'
 
 export type StarFlowNode = Node<StarGraphNodeData & NonNullable<LayoutGraphNode['data']>, 'custom'>
 export type StarFlowEdge = Edge<StarGraphEdgeData, 'elk'>
 
-interface StarCanvasActions {
-  updateHandles: (ids: string[]) => void
-}
-
-interface CanvasProps {
+export interface StarGraphCanvasProps {
   nodes: StarFlowNode[]
   edges: StarFlowEdge[]
   onlyVisible: boolean
@@ -46,14 +42,11 @@ interface CanvasProps {
 const nodeTypes = { custom: StarGraphNode }
 const edgeTypes = { elk: StarGraphEdge }
 
-function StarCanvas({ props, actions }: { props: CanvasProps; actions: React.RefObject<StarCanvasActions | null> }) {
+function StarCanvas({ props, view }: { props: StarGraphCanvasProps; view: StarGraphViewState }) {
   const graph = useReactFlow<StarFlowNode, StarFlowEdge>()
   const initialized = useNodesInitialized()
   const updateHandles = useUpdateNodeInternals()
-  useLayoutEffect(() => {
-    actions.current = { updateHandles }
-    return () => { actions.current = null }
-  }, [actions, updateHandles])
+  useLayoutEffect(() => view.bindHandleUpdater(updateHandles), [view, updateHandles])
   useLayoutEffect(() => props.onInitialized(initialized), [props.onInitialized, initialized])
 
   return <div data-star-graph-canvas className="star-graph-canvas" onDoubleClick={event => {
@@ -88,15 +81,11 @@ function StarCanvas({ props, actions }: { props: CanvasProps; actions: React.Ref
   </div>
 }
 
-export function mountStarGraphCanvas(container: HTMLElement) {
-  const root = createRoot(container)
-  const actions: React.RefObject<StarCanvasActions | null> = { current: null }
-  return {
-    render: (props: CanvasProps) => root.render(<>
-      <ReactFlowProvider><StarCanvas props={props} actions={actions} /></ReactFlowProvider>
-      {props.filters && <StarGraphFilters {...props.filters} />}
-    </>),
-    updateHandles: (ids: string[]) => actions.current?.updateHandles(ids),
-    unmount: () => root.unmount(),
-  }
+export default function StarGraphCanvas({ view }: { view: StarGraphViewState }) {
+  const props = useSyncExternalStore(view.subscribe, view.getSnapshot)
+  if (!props) return null
+  return <>
+    <ReactFlowProvider><StarCanvas props={props} view={view} /></ReactFlowProvider>
+    {props.filters && <StarGraphFilters {...props.filters} />}
+  </>
 }

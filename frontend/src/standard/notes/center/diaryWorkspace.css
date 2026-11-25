@@ -15,8 +15,17 @@
   overflow: hidden; background: var(--reader-content);
 }
 .notes-center-content { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.notes-center-views { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.notes-center-views[hidden] { display: none; }
+.notes-center :is(.detail-body-target, .node-utilities-target) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.notes-center .detail-module-state { padding: 32px 12px; text-align: center; }
+.notes-center .detail-title-target { display: flex; flex: 1 1 0%; width: 0; max-width: 100%; min-width: 0; overflow: hidden; }
+.notes-center .detail-title-target:empty, .notes-center .detail-title-target:not(:empty) + .detail-title-fallback { display: none; }
+.notes-center .detail-title-fallback { overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.notes-center .detail-actions-target { display: flex; align-items: center; flex: none; }
 .notes-center .notes-view[hidden] { display: none; }
 .notes-center .notes-view { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
+.diary-timeline-outlet { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 /* 覆盖分栏组件的 fill / flow 边距，避免其异步加载后恢复为 20px。 */
 .notes-center .notes-view .note-editor-pane .note-editor-content { padding: 8px; }
 /* 正文属性区的间距与字段布局由 SharedNoteEditor 统一维护。 */
