@@ -1,0 +1,63 @@
+.book-document mark.book-search-hit { border-radius: 2px; background: var(--reader-mark); color: inherit; }
+.book-document mark.book-search-hit:focus { outline: 2px solid #e6a23c; outline-offset: 2px; }
+
+.book-document.is-loading { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.book-document { position: relative; flex: 1; min-height: 0; margin: 0; padding: var(--reader-content-top-inset, 12px) 24px 64px; background: var(--reader-content); overflow: auto; overflow-anchor: none; }
+.book-document.is-paginated { padding: var(--reader-content-top-inset, 12px) 0; overflow: hidden; clip-path: inset(0 var(--reader-page-inset)); }
+.book-page-controls { display: flex; flex: 0 0 48px; align-items: center; justify-content: center; gap: 18px; border-top: 1px solid var(--reader-border); background: var(--reader-surface); }
+.book-page-controls button { min-width: 56px; border: 0; background: transparent; padding: 7px 8px; color: var(--reader-text); font: inherit; cursor: pointer; }
+.book-page-controls button:hover:not(:disabled) { color: var(--reader-active-text); }
+.book-page-controls button:disabled { color: #bdc5cf; cursor: default; }
+.book-page-status { display: inline-flex; min-width: 72px; align-items: baseline; justify-content: center; gap: 5px; color: var(--reader-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.book-page-status strong { color: var(--reader-text); font-size: 13px; }
+.book-document .rich-text-document-reader {
+  width: min(100%, var(--reader-reading-max-width, 820px));
+  min-height: 100%;
+  margin: 0 auto;
+  padding-bottom: 36px;
+  font-size: var(--reader-font-size, 15px);
+}
+.book-document.is-paginated .rich-text-document-reader {
+  width: var(--reader-page-width);
+  height: var(--reader-page-height);
+  min-height: 0;
+  margin: 0 0 0 var(--reader-page-inset);
+  padding-bottom: 0;
+  column-fill: auto;
+  column-gap: var(--reader-page-column-gap);
+  column-width: var(--reader-page-width);
+}
+.book-document.is-editing .rich-text-document-reader {
+  min-height: calc(100% - 28px);
+}
+.book-document .rich-text-document-reader img:not(.duokan-footnote):not([alt="注"]) {
+  display: block;
+  max-width: 100%;
+  max-height: min(70vh, 720px);
+  max-height: min(70dvh, 720px);
+  width: auto;
+  height: auto;
+  margin-right: auto;
+  margin-left: auto;
+  object-fit: contain;
+}
+.book-document .imported-book-title { margin-bottom: 32px; text-align: center; }
+.book-document .imported-book-byline, .book-document .imported-book-source { color: var(--reader-muted); font-size: 12px; }
+.book-document .selected-reply { margin-top: 28px; padding-top: 4px; }
+.book-document .x-entry { border-bottom: 2px solid color-mix(in srgb, var(--reader-text) 28%, transparent) !important; }
+.book-document .x-translation { border-top-color: color-mix(in srgb, var(--reader-text) 12%, transparent) !important; }
+/* 归档书（X / 微博）正文块自带 640/680px 定宽列，存量书籍无法再生，
+   这里把版面宽度收回到阅读器：正文宽度只由栏布局与 --reader-reading-max-width 决定。 */
+.book-document .x-entry,
+.book-document .weibo-entry,
+.book-document article[data-article-id],
+.book-document article[data-article-id] > h1,
+.book-document article[data-article-id] > h2 { max-width: none !important; }
+.book-document .discussion-turn { margin: 12px 0 18px; }
+.book-document .discussion-speaker { margin-bottom: 6px; color: var(--reader-text); font-size: 13px; }
+.book-document .discussion-turn.is-question .discussion-speaker { color: var(--reader-muted); }
+.book-document .discussion-turn.is-answer { padding-left: 14px; border-left: 3px solid #8fb4e3; }
+.book-document .discussion-turn.is-answer > :last-child { margin-bottom: 0; }
+.book-document a.duokan-footnote img,
+.book-document sup img[alt="注"] { display: inline-block; width: auto; height: 1em; margin: 0 0.08em; vertical-align: 0.25em; }
+.book-document video { max-width: 100%; }

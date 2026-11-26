@@ -255,16 +255,18 @@ export interface PdfPageNoteUpdateRequest {
   content_html: string;
 }
 
-export async function fetchPdfDocuments(bookshelfId?: string) {
+export async function fetchPdfDocuments(bookshelfId?: string, signal?: AbortSignal) {
   const response = await api.get<PdfDocumentSummary[]>('/pdf-documents', {
     params: bookshelfId ? { bookshelf_id: bookshelfId } : undefined,
+    signal,
   });
   return response.data;
 }
 
-export async function fetchPdfBookshelves(scope: 'mine' | 'shared' = 'mine') {
+export async function fetchPdfBookshelves(scope: 'mine' | 'shared' = 'mine', signal?: AbortSignal) {
   const response = await api.get<PdfLibraryBookshelf[]>('/pdf-documents/bookshelves', {
     params: { scope },
+    signal,
   });
   return response.data;
 }
@@ -353,8 +355,8 @@ export async function removePdfDocumentFromMyLibrary(pdfId: number) {
   await api.delete(`/pdf-documents/${pdfId}/my-placement`);
 }
 
-export async function fetchLibraryFolders(bookshelfId: string) {
-  const response = await api.get<LibraryFolder[]>(`/pdf-documents/bookshelves/${bookshelfId}/folders`);
+export async function fetchLibraryFolders(bookshelfId: string, signal?: AbortSignal) {
+  const response = await api.get<LibraryFolder[]>(`/pdf-documents/bookshelves/${bookshelfId}/folders`, { signal });
   return response.data;
 }
 
@@ -499,16 +501,16 @@ export interface PdfOutlineResponse {
   can_embed: boolean;
 }
 
-export async function fetchPdfOutline(pdfId: number) {
-  return (await api.get<PdfOutlineResponse>(`/pdf-documents/${pdfId}/outline`)).data;
+export async function fetchPdfOutline(pdfId: number, signal?: AbortSignal) {
+  return (await api.get<PdfOutlineResponse>(`/pdf-documents/${pdfId}/outline`, { signal })).data;
 }
 
 export async function renewPdfReaderLease(pdfId: number) {
   await api.post(`/pdf-documents/${pdfId}/outline/reader-lease`, {});
 }
 
-export async function savePdfOutline(pdfId: number, revision: string, entries: PdfOutlineEntry[]) {
-  return (await api.put<PdfOutlineResponse>(`/pdf-documents/${pdfId}/outline`, { revision, entries })).data;
+export async function savePdfOutline(pdfId: number, revision: string, entries: PdfOutlineEntry[], signal?: AbortSignal) {
+  return (await api.put<PdfOutlineResponse>(`/pdf-documents/${pdfId}/outline`, { revision, entries }, { signal })).data;
 }
 
 export async function embedPdfOutline(pdfId: number, revision: string) {
@@ -565,6 +567,6 @@ export async function searchPdfDocument(id: number, params: { q: string; start: 
   return (await api.get<PdfSearchResponse>(`/pdf-documents/${id}/search`, { params, signal })).data;
 }
 
-export async function getPdfOcrTextStats(id:number) {
-  return (await api.get<{characters:number; recognized_pages:number}>(`/pdf-documents/${id}/ocr-text-stats`)).data;
+export async function getPdfOcrTextStats(id: number, signal?: AbortSignal) {
+  return (await api.get<{ characters: number; recognized_pages: number }>(`/pdf-documents/${id}/ocr-text-stats`, { signal })).data;
 }

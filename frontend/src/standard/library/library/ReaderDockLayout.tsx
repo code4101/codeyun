@@ -13,7 +13,8 @@ interface CentralViews {
   shelfActive: boolean
   settingsActive: boolean
   fontSize?: number
-  register: (targets: ReaderDockTargets, fontSize?: number) => () => void
+  onFontSize?: (value: number) => void
+  register: (targets: ReaderDockTargets, fontSize?: number, onFontSize?: (value: number) => void) => () => void
 }
 
 /** The central destinations stay mounted when the user opens the shelf or settings. */
@@ -24,11 +25,12 @@ export function ReaderDockLayout({ central, ...dock }: ComponentProps<typeof Wor
   const active = central?.active
   const register = central?.register
   const fontSize = central?.fontSize
+  const onFontSize = central?.onFontSize
   useLayoutEffect(() => {
     if (active && register && header.current && shelf.current && settings.current) {
-      return register({ header: header.current, shelf: shelf.current, settings: settings.current }, fontSize)
+      return register({ header: header.current, shelf: shelf.current, settings: settings.current }, fontSize, onFontSize)
     }
-  }, [active, register, fontSize])
+  }, [active, register, fontSize, onFontSize])
 
   if (!central) return <WorkbenchDock {...dock} />
   return <WorkbenchDock {...dock} header={<div ref={header} style={{ display: dock.contentOnly ? 'none' : undefined }} />}>

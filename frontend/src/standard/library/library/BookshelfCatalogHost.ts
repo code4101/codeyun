@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { defineComponent, h, onBeforeUnmount, shallowRef, watchEffect, type PropType } from 'vue'
 import { BookshelfCatalog, type BookshelfCatalogModel } from './BookshelfCatalog'
 
-/** The library still owns the document catalog and edit commands while React renders the shelf. */
+/** Connect the remaining legacy shelf interactions to the React catalog. */
 export const BookshelfCatalogHost = defineComponent({
   props: {
     model: { type: Object as PropType<BookshelfCatalogModel>, required: true },

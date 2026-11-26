@@ -15,7 +15,6 @@ async def main():
 import {createApp,h,ref} from 'VUE_URL';
 import Shell from '/src/layout/components/WorkbenchShell.vue';
 import Pane from '/src/layout/components/WorkbenchPane.vue';
-import Surface from '/src/standard/library/library/BookReaderSurface.vue';
 import {VueEditorTabsHost as Tabs} from '/src/components/editor-workspace/VueEditorTabsHost.ts';
 import Dock from '/src/components/docking/DockWorkspace.vue';
 import {useDockLayout} from '/src/components/docking/useDockLayout.ts';
@@ -32,13 +31,13 @@ createApp({setup(){
  top:()=>h('div',{'data-chrome':'top',style:'height:32px'},'菜单'),
  left:()=>h('nav',{'data-chrome':'navigation',style:'width:48px;flex:none;background:#f5f7fa'},'导航'),
  bottom:()=>h('div',{'data-chrome':'status',style:'height:24px'},'状态'),
- default:()=>h(Pane,{scroll:'hidden'},()=>h(Surface,{headerless:true},()=>h(Dock,{dock},{
+ default:()=>h(Pane,{scroll:'hidden'},()=>h(Shell,{class:'book-reader-page'},{ default:()=>h(Dock,{dock},{
  // 不自行包 Pane：直接验证框架默认正文滚动契约。
  'content-header':()=>h('div',{'data-chrome':'tabs'},[h(Tabs,{tabs:Array.from({length:10},(_,i)=>({id:String(i),title:'Doc '+i})),active:'0',
    onMove:(id,before)=>window.tabMoves.push([id,before])})]),
  default:()=>long('body'),
  toc:()=>long('toc'),search:()=>[h('input',{onInput:e=>search.value=e.target.value,value:search.value}),long('search')],info:()=>long('info'),logs:()=>long('logs')
- })))
+ })}))
  });
 }}).directive('context-menu',{}).mount('#app');window.ready=true;
 </script>'''.replace('VUE_URL', vue)

@@ -55,22 +55,24 @@ export async function fetchLibraryAnnotations(
   return response.data
 }
 
-export async function createLibraryAnnotation(payload: LibraryAnnotationCreate) {
-  const response = await api.post<LibraryAnnotation>('/library-annotations', payload)
+export async function createLibraryAnnotation(payload: LibraryAnnotationCreate, signal?: AbortSignal) {
+  const response = await api.post<LibraryAnnotation>('/library-annotations', payload, { signal })
   return response.data
 }
 
 export async function updateLibraryAnnotation(
   annotationId: string,
   payload: Partial<Pick<LibraryAnnotation, 'color' | 'comment_text'>>,
+  signal?: AbortSignal,
 ) {
   const response = await api.patch<LibraryAnnotation>(
     `/library-annotations/${encodeURIComponent(annotationId)}`,
     payload,
+    { signal },
   )
   return response.data
 }
 
-export async function deleteLibraryAnnotation(annotationId: string) {
-  await api.delete(`/library-annotations/${encodeURIComponent(annotationId)}`)
+export async function deleteLibraryAnnotation(annotationId: string, signal?: AbortSignal) {
+  await api.delete(`/library-annotations/${encodeURIComponent(annotationId)}`, { signal })
 }

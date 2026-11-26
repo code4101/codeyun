@@ -13,8 +13,8 @@ export interface EbookSourceSyncReport {
   errors: Record<string, string>
 }
 
-export async function syncEbookSource(bookId: string, mode: 'preview' | 'apply', revision: string) {
-  const response = await api.post<EbookSourceSyncReport>(`/linux-do-books/${encodeURIComponent(bookId)}/source-sync`, { mode, revision }, { timeout: 180000 })
+export async function syncEbookSource(bookId: string, mode: 'preview' | 'apply', revision: string, signal?: AbortSignal) {
+  const response = await api.post<EbookSourceSyncReport>(`/linux-do-books/${encodeURIComponent(bookId)}/source-sync`, { mode, revision }, { timeout: 180000, signal })
   return response.data
 }
 
@@ -108,22 +108,23 @@ export async function uploadElectronicBook(file: File, bookshelfId: string, shel
   return response.data
 }
 
-export async function fetchElectronicBookResource(resourceUrl: string) {
+export async function fetchElectronicBookResource(resourceUrl: string, signal?: AbortSignal) {
   const apiPath = resourceUrl.startsWith('/api/') ? resourceUrl.slice(4) : resourceUrl
-  const response = await api.get<Blob>(apiPath, { responseType: 'blob', timeout: EBOOK_READ_TIMEOUT_MS })
+  const response = await api.get<Blob>(apiPath, { responseType: 'blob', timeout: EBOOK_READ_TIMEOUT_MS, signal })
   return response.data
 }
 
-export async function fetchLinuxDoBooks(bookshelfId?: string) {
+export async function fetchLinuxDoBooks(bookshelfId?: string, signal?: AbortSignal) {
   const response = await api.get<LinuxDoBookSummary[]>('/linux-do-books', {
     params: bookshelfId ? { bookshelf_id: bookshelfId } : undefined,
+    signal,
   })
   return response.data
 }
 
-export async function fetchLinuxDoBook(bookId: string) {
+export async function fetchLinuxDoBook(bookId: string, signal?: AbortSignal) {
   const response = await api.get<LinuxDoBookContent>(`/linux-do-books/${encodeURIComponent(bookId)}`, {
-    timeout: EBOOK_READ_TIMEOUT_MS,
+    timeout: EBOOK_READ_TIMEOUT_MS, signal,
   })
   return response.data
 }
@@ -132,17 +133,20 @@ export async function updateHtmlBookArticle(
   bookId: string,
   articleId: string,
   payload: { content_html: string; revision: string },
+  signal?: AbortSignal,
 ) {
   const response = await api.put<LinuxDoBookContent>(
     `/linux-do-books/${encodeURIComponent(bookId)}/articles/${encodeURIComponent(articleId)}`,
     payload,
+    { signal },
   )
   return response.data
 }
 
-export async function fetchEditableEbookSource(bookId: string) {
+export async function fetchEditableEbookSource(bookId: string, signal?: AbortSignal) {
   const response = await api.get<EditableEbookSource>(
     `/linux-do-books/${encodeURIComponent(bookId)}/source`,
+    { signal },
   )
   return response.data
 }
@@ -150,10 +154,12 @@ export async function fetchEditableEbookSource(bookId: string) {
 export async function updateEditableEbookSource(
   bookId: string,
   payload: Pick<EditableEbookSource, 'content' | 'revision'>,
+  signal?: AbortSignal,
 ) {
   const response = await api.put<LinuxDoBookContent>(
     `/linux-do-books/${encodeURIComponent(bookId)}/source`,
     payload,
+    { signal },
   )
   return response.data
 }
@@ -181,10 +187,10 @@ export async function deleteLinuxDoBook(bookId: string) {
   await api.delete(`/linux-do-books/${encodeURIComponent(bookId)}`)
 }
 
-export async function fetchLinuxDoBookReadingState(bookId: string) {
+export async function fetchLinuxDoBookReadingState(bookId: string, signal?: AbortSignal) {
   const response = await api.get<LinuxDoBookReadingState>(
     `/linux-do-books/${encodeURIComponent(bookId)}/reading-state`,
-    { timeout: EBOOK_READ_TIMEOUT_MS },
+    { timeout: EBOOK_READ_TIMEOUT_MS, signal },
   )
   return response.data
 }

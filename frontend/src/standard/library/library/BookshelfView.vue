@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookshelfCatalogHost } from './BookshelfCatalogHost'
+import { BOOKSHELF_STORAGE_KEY, createBookshelfCatalogSession, failedBookshelfCollections, type BookshelfResources } from './bookshelfCatalogSession'
 import type { BookshelfCatalogModel, BookshelfViewMode as PdfViewMode, ShelfMenu } from './BookshelfCatalog'
 import type { BookshelfGalleryModel, GalleryItemModel } from './BookshelfGallery'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -13,10 +14,6 @@ import {
   deletePdfDocument,
   deletePdfBookshelf,
   deleteLibraryFolder,
-  fetchLibraryFolders,
-  fetchPdfBookshelves,
-  fetchPdfDocuments,
-  fetchPdfPagePreview,
   leaveSharedPdfBookshelf,
   movePdfToBookshelf,
   movePdfToLibraryFolder,
@@ -48,12 +45,9 @@ function openOfflineDownload(target: OfflineDownloadTarget) {
 }
 import {
   deleteLocalSkillBook,
-  fetchLocalSkillBookCatalog,
-  fetchLocalSkillBookReadingState,
   updateLocalSkillBookMetadata,
   updateLocalSkillBookPlacement,
   type SkillBookCatalog,
-  type SkillBookReadingState,
 } from '@/api/skillBooks'
 import { readerLocation } from './bookReaderRoute'
 import { readerFileTitle } from './readerFileTitle'
@@ -62,11 +56,9 @@ import { useReaderWorkspace } from './useReaderWorkspace'
 const readerWorkspace = useReaderWorkspace()
 import {
   deleteLinuxDoBook,
-  fetchLinuxDoBooks,
   uploadElectronicBook,
   updateLinuxDoBookMetadata,
   updateLinuxDoBookPlacement,
-  type LinuxDoBookReadingState,
   type LinuxDoBookSummary,
 } from '@/api/linuxDoBooks'
 import {
@@ -155,7 +147,6 @@ interface WallSiteMarquee {
 }
 
 const PDF_LIBRARY_VIEW_MODE_KEY = 'codeyun.pdf-library.view-mode'
-const PDF_LIBRARY_BOOKSHELF_KEY_PREFIX = 'codeyun.pdf-library.bookshelf'
 const BOOK_PAGE_SCALE = 0.32
 const MIN_BOOK_HEIGHT = 190
 const MAX_BOOK_HEIGHT = 286
@@ -188,15 +179,28 @@ const BOOK_ORIENTATION_CYCLE: PdfBookshelfOrientation[] = [
 const router = useRouter()
 const userStore = useUserStore()
 
-const loading = ref(true)
-const bookshelves = ref<PdfLibraryBookshelf[]>([])
+const currentUserId = computed(() => userStore.user?.id ?? null)
+const catalogSession = createBookshelfCatalogSession(() => currentUserId.value, userStore.getGeneration)
+const catalogState = ref(catalogSession.getSnapshot())
+const stopCatalog = catalogSession.subscribe(() => { catalogState.value = catalogSession.getSnapshot() })
+const loading = computed(() => catalogState.value.loadingShelves || catalogState.value.loadingContents)
+const bookshelves = computed({
+  get: () => catalogState.value.shelves,
+  set: catalogSession.replaceShelves,
+})
+function collection<K extends keyof BookshelfResources>(key: K) {
+  return computed({
+    get: () => catalogState.value.resources[key] as BookshelfResources[K],
+    set: (value: BookshelfResources[K]) => catalogSession.replaceResources({ [key]: value }),
+  })
+}
 const ownedBookshelves = computed(() => bookshelves.value.filter((bookshelf) => bookshelf.is_owned))
 const sharedBookshelves = computed(() => bookshelves.value.filter((bookshelf) => !bookshelf.is_owned))
-const selectedBookshelfId = ref('')
+const selectedBookshelfId = computed(() => catalogState.value.selected)
 const bookshelfScrollRef = ref<HTMLElement | null>(null)
 const bookshelfCanvasMinWidth = ref(0)
 const bookshelfCanvasMinRowCount = ref(DEFAULT_BOOKSHELF_ROW_COUNT)
-const documents = ref<PdfDocumentSummary[]>([])
+const documents = collection('documents')
 const searchText = ref('')
 const viewMode = ref<PdfViewMode>('bookshelf')
 const draggingPdfId = ref<number | null>(null)
@@ -241,7 +245,7 @@ const deleteBookDialogVisible = ref(false)
 const deleteBookDialogDocument = ref<PdfDocumentSummary | null>(null)
 const deleteBookDialogBookshelfName = ref('')
 const deleteBookDialogSaving = ref(false)
-const libraryFolders = ref<LibraryFolder[]>([])
+const libraryFolders = collection('folders')
 const folderEditorVisible = ref(false)
 const folderEditorSaving = ref(false)
 const editingFolder = ref<LibraryFolder | null>(null)
@@ -269,11 +273,11 @@ const openedFolder = ref<LibraryFolder | null>(null)
 const copyBookVisible = ref(false)
 const copyBookSaving = ref(false)
 const copyBookPdfId = ref<number | null>(null)
-const skillBookCatalog = ref<SkillBookCatalog | null>(null)
-const skillBookReadingState = ref<SkillBookReadingState | null>(null)
+const skillBookCatalog = collection('skill')
+const skillBookReadingState = collection('skillProgress')
 const skillBookMetadataVisible = ref(false)
 const skillBookMetadataSaving = ref(false)
-const linuxDoBooks = ref<LinuxDoBookSummary[]>([])
+const linuxDoBooks = collection('ebooks')
 const selectedLinuxDoBookId = ref('')
 const linuxDoBookMetadataVisible = ref(false)
 const linuxDoBookMetadataSaving = ref(false)
@@ -286,8 +290,7 @@ const bookshelfSettingsId = ref('')
 const bookReadingSettingsVisible = ref(false)
 const bookReadingSettingsSaving = ref(false)
 const bookReadingSettingsBookId = ref('')
-const bookCoverImageUrls = ref(new Map<number, string>())
-let titleRefreshTimer: ReturnType<typeof setTimeout> | null = null
+const bookCoverImageUrls = computed(() => catalogState.value.coverUrls)
 let layoutSaveQueue = Promise.resolve()
 let pointerDragPdfId: number | null = null
 let pointerDragSkillBook = false
@@ -297,14 +300,11 @@ let pointerStartY = 0
 let pointerMoved = false
 let suppressNextBookClick = false
 let externalFileDragDepth = 0
-let documentReloadSequence = 0
-const loadingBookCoverIds = new Set<number>()
 
-const currentUserId = computed(() => userStore.user?.id ?? null)
 const selectedBookshelf = computed(() => bookshelves.value.find(
   (bookshelf) => bookshelf.id === selectedBookshelfId.value,
 ) ?? null)
-const selectedBookshelfIsOwned = computed(() => selectedBookshelf.value?.is_owned !== false)
+const selectedBookshelfIsOwned = computed(() => Boolean(selectedBookshelf.value?.is_owned))
 const contextBookshelf = computed(() => bookshelves.value.find(
   (bookshelf) => bookshelf.id === bookshelfContextMenu.value?.bookshelfId,
 ) ?? null)
@@ -658,7 +658,7 @@ function weeklyCommonSiteAutoPlacementStorageKey() {
 }
 
 function bookshelfCanvasExtentStorageKey() {
-  return `${PDF_LIBRARY_BOOKSHELF_KEY_PREFIX}.canvas.v2.${currentUserId.value ?? 'anonymous'}.${selectedBookshelfId.value || 'none'}`
+  return `${BOOKSHELF_STORAGE_KEY}.canvas.v2.${currentUserId.value ?? 'anonymous'}.${selectedBookshelfId.value || 'none'}`
 }
 
 function loadBookshelfCanvasExtent() {
@@ -1330,25 +1330,9 @@ function linuxDoBookSpineStyle(book: LinuxDoBookSummary) {
   })
 }
 
-function handleLinuxDoBookReadingStateUpdated(state: LinuxDoBookReadingState) {
-  const book = linuxDoBooks.value.find(item => item.id === state.book_id)
-  if (book) book.reading_state = state
-}
+const reloadLinuxDoBooks = () => catalogSession.refresh('ebooks', false)
 
-async function reloadLinuxDoBooks() {
-  if (!selectedBookshelfId.value) {
-    linuxDoBooks.value = []
-    return
-  }
-  try {
-    const books = await fetchLinuxDoBooks(selectedBookshelfId.value)
-    linuxDoBooks.value = books
-    syncRuanyfWeeklyCommonSiteUrl(books)
-  } catch (error) {
-    console.warn('Failed to load imported LINUX DO books:', error)
-    linuxDoBooks.value = []
-  }
-}
+watch(linuxDoBooks, books => syncRuanyfWeeklyCommonSiteUrl(books))
 
 function openSkillBookContextMenu(event: MouseEvent) {
   event.preventDefault()
@@ -1604,8 +1588,7 @@ async function saveSkillBookMetadata(format: string, date: string) {
       start_date: date.trim(),
     })
     skillBookMetadataVisible.value = false
-    void fetchLocalSkillBookReadingState().then(state => { skillBookReadingState.value = state })
-      .catch(error => { console.warn('Failed to refresh Skill book reading state:', error) })
+    void reloadSkillBookCatalog()
     ElMessage.success('动态书本元数据已保存')
   } catch (error) {
     console.warn('Failed to update Skill book metadata:', error)
@@ -1615,57 +1598,7 @@ async function saveSkillBookMetadata(format: string, date: string) {
   }
 }
 
-function handleSkillBookCatalogUpdated(catalog: SkillBookCatalog) {
-  skillBookCatalog.value = catalog
-}
-
-function handleSkillBookReadingStateUpdated(state: SkillBookReadingState) {
-  skillBookReadingState.value = state
-}
-
-async function reloadSkillBookCatalog() {
-  if (!selectedBookshelfId.value) {
-    skillBookCatalog.value = null
-    skillBookReadingState.value = null
-    return
-  }
-  try {
-    skillBookCatalog.value = await fetchLocalSkillBookCatalog(selectedBookshelfId.value)
-  } catch (error) {
-    if ((error as { response?: { status?: number } }).response?.status !== 404) {
-      console.warn('Failed to load local Skill book:', error)
-    }
-    skillBookCatalog.value = null
-    skillBookReadingState.value = null
-    return
-  }
-  try {
-    skillBookReadingState.value = await fetchLocalSkillBookReadingState()
-  } catch (error) {
-    console.warn('Failed to load local Skill reading state:', error)
-    skillBookReadingState.value = null
-  }
-}
-
-async function fetchSkillBookBundle(bookshelfId: string) {
-  const [catalogResult, stateResult] = await Promise.allSettled([
-    fetchLocalSkillBookCatalog(bookshelfId),
-    fetchLocalSkillBookReadingState(),
-  ])
-  if (catalogResult.status === 'rejected') {
-    if ((catalogResult.reason as { response?: { status?: number } }).response?.status !== 404) {
-      throw catalogResult.reason
-    }
-    return { catalog: null, readingState: null }
-  }
-  if (stateResult.status === 'rejected') {
-    console.warn('Failed to load local Skill reading state:', stateResult.reason)
-  }
-  return {
-    catalog: catalogResult.value,
-    readingState: stateResult.status === 'fulfilled' ? stateResult.value : null,
-  }
-}
+const reloadSkillBookCatalog = () => catalogSession.refresh('skill', false)
 
 function formatDateTime(timestamp?: number | null) {
   if (!timestamp) {
@@ -2209,38 +2142,6 @@ function bookSpineStyle(document: PdfDocumentSummary) {
   }
 }
 
-async function ensureBookCoverImage(document: PdfDocumentSummary) {
-  if (bookCoverImageUrls.value.has(document.id) || loadingBookCoverIds.has(document.id)) {
-    return
-  }
-  loadingBookCoverIds.add(document.id)
-  try {
-    const blob = await fetchPdfPagePreview(document.id, 1)
-    const nextUrls = new Map(bookCoverImageUrls.value)
-    nextUrls.set(document.id, URL.createObjectURL(blob))
-    bookCoverImageUrls.value = nextUrls
-  } catch (error) {
-    console.warn('Failed to load PDF cover image:', error)
-  } finally {
-    loadingBookCoverIds.delete(document.id)
-  }
-}
-
-function ensureFacingCoverImages(sourceDocuments: PdfDocumentSummary[]) {
-  for (const document of sourceDocuments) {
-    if (bookOrientation(document) === 'cover_front') {
-      void ensureBookCoverImage(document)
-    }
-  }
-}
-
-function releaseBookCoverImages() {
-  for (const imageUrl of bookCoverImageUrls.value.values()) {
-    URL.revokeObjectURL(imageUrl)
-  }
-  bookCoverImageUrls.value = new Map()
-}
-
 function wrapTooltipValue(value: string, maxDisplayWidth = 22) {
   const lines: string[] = []
   let line = ''
@@ -2462,7 +2363,7 @@ function rotateBook(pdfId: number) {
   const orientation = nextBookOrientation(bookOrientation(document))
   applyBookshelfRows(buildBookshelfRows(), new Map([[pdfId, orientation]]))
   if (orientation === 'cover_front') {
-    void ensureBookCoverImage(document)
+    void catalogSession.ensureCover(document.id)
   }
 }
 
@@ -2585,15 +2486,6 @@ const canDeleteBookOriginalFile = computed(() => {
   ))
 })
 
-function releaseBookCoverImage(pdfId: number) {
-  const imageUrl = bookCoverImageUrls.value.get(pdfId)
-  if (!imageUrl) return
-  URL.revokeObjectURL(imageUrl)
-  const nextUrls = new Map(bookCoverImageUrls.value)
-  nextUrls.delete(pdfId)
-  bookCoverImageUrls.value = nextUrls
-}
-
 function deleteContextBook() {
   const pdfId = bookContextMenu.value?.pdfId
   const document = documents.value.find((item) => item.id === pdfId)
@@ -2612,7 +2504,7 @@ async function deleteBookReference() {
   deleteBookDialogSaving.value = true
   try {
     await removePdfDocumentFromMyLibrary(document.id)
-    releaseBookCoverImage(document.id)
+    catalogSession.releaseCover(document.id)
     deleteBookDialogVisible.value = false
     await Promise.all([reloadBookshelves(), reloadDocuments({ silent: true }), reloadFolders()])
     ElMessage.success('图书引用已删除')
@@ -2631,7 +2523,7 @@ async function deleteBookOriginalFile() {
   deleteBookDialogSaving.value = true
   try {
     await deletePdfDocument(document.id)
-    releaseBookCoverImage(document.id)
+    catalogSession.releaseCover(document.id)
     deleteBookDialogVisible.value = false
     await Promise.all([reloadBookshelves(), reloadDocuments({ silent: true }), reloadFolders()])
     ElMessage.success('图书原文件已删除')
@@ -2819,18 +2711,7 @@ async function takeSkillBookOutOfFolder() {
   await reloadFolders()
 }
 
-async function reloadFolders() {
-  if (!selectedBookshelfId.value) {
-    libraryFolders.value = []
-    return
-  }
-  try {
-    libraryFolders.value = await fetchLibraryFolders(selectedBookshelfId.value)
-  } catch (error) {
-    console.warn('Failed to load library folders:', error)
-    libraryFolders.value = []
-  }
-}
+const reloadFolders = () => catalogSession.refresh('folders', false)
 
 function handleBookDragOver(pdfId: number, shelfIndex: number) {
   if (draggingPdfId.value == null || draggingPdfId.value === pdfId) {
@@ -3051,140 +2932,18 @@ function queueUnifiedLibraryLayoutSave(items: LibraryBookshelfLayoutItem[]) {
   })
 }
 
-function scheduleTitleRefresh() {
-  if (titleRefreshTimer) {
-    clearTimeout(titleRefreshTimer)
-    titleRefreshTimer = null
-  }
-  if (!documents.value.some((document) => document.display_title_status === 'pending')) {
-    return
-  }
-  titleRefreshTimer = setTimeout(() => {
-    titleRefreshTimer = null
-    void reloadDocuments({ silent: true })
-  }, 4000)
-}
+const reloadDocuments = (options: { silent?: boolean } = {}) => catalogSession.refresh('documents', !options.silent)
+const reloadBookshelves = catalogSession.reloadShelves
+const selectBookshelf = catalogSession.select
 
-async function reloadDocuments(options: { silent?: boolean } = {}) {
-  const bookshelfId = selectedBookshelfId.value
-  if (!bookshelfId) {
-    documents.value = []
-    return
-  }
-  const reloadSequence = ++documentReloadSequence
-  if (!options.silent) {
-    loading.value = true
-  }
-  try {
-    const loadedDocuments = await fetchPdfDocuments(bookshelfId)
-    if (reloadSequence !== documentReloadSequence || bookshelfId !== selectedBookshelfId.value) {
-      return
-    }
-    documents.value = loadedDocuments
-    ensureFacingCoverImages(documents.value)
-    scheduleTitleRefresh()
-  } catch (error) {
-    console.warn('Failed to load PDF documents:', error)
-    if (!options.silent) {
-      ElMessage.error('加载馆藏失败')
-    }
-  } finally {
-    if (!options.silent && reloadSequence === documentReloadSequence) {
-      loading.value = false
-    }
-  }
-}
-
-function bookshelfSelectionStorageKey() {
-  return `${PDF_LIBRARY_BOOKSHELF_KEY_PREFIX}.${currentUserId.value ?? 'anonymous'}`
-}
-
-async function reloadBookshelves() {
-  const [mineResult, sharedResult] = await Promise.allSettled([
-    fetchPdfBookshelves('mine'),
-    fetchPdfBookshelves('shared'),
-  ])
-  if (mineResult.status === 'rejected') {
-    throw mineResult.reason
-  }
-  const mine = mineResult.value
-  const shared = sharedResult.status === 'fulfilled'
-    ? sharedResult.value
-    : sharedBookshelves.value
-  if (sharedResult.status === 'rejected') {
-    console.warn('Failed to refresh shared PDF bookshelves:', sharedResult.reason)
-  }
-  const loadedBookshelves = [...mine, ...shared]
-  bookshelves.value = loadedBookshelves
-  const savedBookshelfId = localStorage.getItem(bookshelfSelectionStorageKey()) ?? ''
-  const preferredBookshelfId = selectedBookshelfId.value || savedBookshelfId
-  selectedBookshelfId.value = loadedBookshelves.some(
-    (bookshelf) => bookshelf.id === preferredBookshelfId,
-  )
-    ? preferredBookshelfId
-    : mine[0]?.id ?? shared[0]?.id ?? ''
-  if (selectedBookshelfId.value) {
-    localStorage.setItem(bookshelfSelectionStorageKey(), selectedBookshelfId.value)
-  }
-  loadBookshelfCanvasExtent()
-  loadWallSitePositions()
-}
-
-async function selectBookshelf(bookshelfId: string) {
-  if (bookshelfId === selectedBookshelfId.value) {
-    return
-  }
-  closeBookContextMenu()
-  releaseBookCoverImages()
-  selectedBookshelfId.value = bookshelfId
-  localStorage.setItem(bookshelfSelectionStorageKey(), bookshelfId)
+watch(selectedBookshelfId, () => {
+  closeContextMenus()
+  folderContentsVisible.value = false
+  folderEditorVisible.value = false
   loadBookshelfCanvasExtent()
   loadWallSitePositions()
   void nextTick(() => bookshelfScrollRef.value?.scrollTo({ left: 0, top: 0 }))
-  await reloadSelectedBookshelfContents()
-}
-
-async function reloadSelectedBookshelfContents() {
-  const bookshelfId = selectedBookshelfId.value
-  if (!bookshelfId) {
-    documents.value = []
-    skillBookCatalog.value = null
-    skillBookReadingState.value = null
-    linuxDoBooks.value = []
-    libraryFolders.value = []
-    return
-  }
-  const reloadSequence = ++documentReloadSequence
-  loading.value = true
-  try {
-    const [loadedDocuments, skillBookBundle, loadedLinuxDoBooks, loadedFolders] = await Promise.all([
-      fetchPdfDocuments(bookshelfId),
-      fetchSkillBookBundle(bookshelfId),
-      fetchLinuxDoBooks(bookshelfId),
-      fetchLibraryFolders(bookshelfId),
-    ])
-    if (reloadSequence !== documentReloadSequence || bookshelfId !== selectedBookshelfId.value) {
-      return
-    }
-    documents.value = loadedDocuments
-    skillBookCatalog.value = skillBookBundle.catalog
-    skillBookReadingState.value = skillBookBundle.readingState
-    linuxDoBooks.value = loadedLinuxDoBooks
-    libraryFolders.value = loadedFolders
-    ensureFacingCoverImages(loadedDocuments)
-    scheduleTitleRefresh()
-    syncRuanyfWeeklyCommonSiteUrl(loadedLinuxDoBooks)
-  } catch (error) {
-    if (reloadSequence === documentReloadSequence) {
-      console.warn('Failed to load bookshelf metadata:', error)
-      ElMessage.error('加载馆藏失败')
-    }
-  } finally {
-    if (reloadSequence === documentReloadSequence) {
-      loading.value = false
-    }
-  }
-}
+}, { flush: 'sync' })
 
 async function handleCreateBookshelf() {
   try {
@@ -3299,12 +3058,7 @@ async function leaveContextBookshelf() {
       cancelButtonText: '取消',
     })
     await leaveSharedPdfBookshelf(bookshelf.id)
-    const wasSelected = selectedBookshelfId.value === bookshelf.id
     await reloadBookshelves()
-    if (wasSelected) {
-      documents.value = []
-      await reloadDocuments()
-    }
     ElMessage.success('已退出共享书柜')
   } catch (error) {
     if (error === 'cancel' || error === 'close') {
@@ -3328,15 +3082,7 @@ async function deleteContextBookshelf() {
       type: 'warning',
     })
     await deletePdfBookshelf(bookshelf.id)
-    const deletedSelectedBookshelf = bookshelf.id === selectedBookshelfId.value
-    if (deletedSelectedBookshelf) {
-      releaseBookCoverImages()
-      documents.value = []
-    }
     await reloadBookshelves()
-    if (deletedSelectedBookshelf) {
-      await reloadDocuments()
-    }
     ElMessage.success('书柜已删除')
   } catch (error) {
     if (error === 'cancel' || error === 'close') {
@@ -3549,32 +3295,18 @@ async function handleExternalFileDrop(event: DragEvent) {
   await importBookFiles(bookFiles, droppedFiles.length - bookFiles.length, dropTarget)
 }
 
-async function initializeLibraryPage() {
-  // Resource requests carry the session; profile loading runs independently in main.ts.
-  try {
-    await reloadBookshelves()
-    await reloadSelectedBookshelfContents()
-  } catch (error) {
-    console.warn('Failed to initialize PDF library:', error)
-    ElMessage.error('加载图书馆失败')
-  } finally {
-    loading.value = false
-  }
-}
-
 onMounted(() => {
   restoreViewMode()
   loadBookshelfWallSites()
   window.addEventListener('storage', handleCommonSitesStorage)
   window.addEventListener('pointerdown', closeContextMenus)
   window.addEventListener('keydown', handleContextMenuKeydown)
-  void initializeLibraryPage()
+  void reloadBookshelves().catch(error => { console.warn('Failed to initialize PDF library:', error) })
 })
 
 onBeforeUnmount(() => {
-  if (titleRefreshTimer) {
-    clearTimeout(titleRefreshTimer)
-  }
+  stopCatalog()
+  catalogSession.dispose()
   window.removeEventListener('pointermove', handleBookPointerMove)
   window.removeEventListener('pointerup', handleBookPointerUp)
   window.removeEventListener('pointercancel', handleBookPointerCancel)
@@ -3584,7 +3316,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('storage', handleCommonSitesStorage)
   finishWallSitePointerInteraction()
   finishWallSelection()
-  releaseBookCoverImages()
   releaseCommonSiteIconUrls()
 })
 
@@ -3701,7 +3432,8 @@ const catalogBody = computed<BookshelfCatalogModel['body']>(() => {
     return { kind: 'gallery', gallery: galleryModel.value, setScroller: setBookshelfScroller }
   }
   if (!hasVisibleLibraryItems.value) return {
-    kind: 'empty', description: documents.value.length || skillBookCatalog.value ? '没有匹配的图书' : '暂无藏书',
+    kind: 'empty', description: loading.value || Object.keys(catalogState.value.failures).length ? ''
+      : documents.value.length || skillBookCatalog.value ? '没有匹配的图书' : '暂无藏书',
   }
   const rows: Extract<BookshelfCatalogModel['body'], { kind: 'list' }>['rows'] = filteredLinuxDoBooks.value.map(book => ({
     key: `ebook-${book.id}`, title: book.title,
@@ -3872,6 +3604,11 @@ const catalogModel = computed<BookshelfCatalogModel>(() => ({
   owned: ownedBookshelves.value.map(bookshelf => catalogTab(bookshelf)),
   shared: sharedBookshelves.value.map(bookshelf => catalogTab(bookshelf, true)),
   menus: catalogMenus.value, dialogs: catalogDialogs.value, body: catalogBody.value,
+  importing: importingDroppedPdfs.value,
+  pending: catalogState.value.loadingShelves ? '正在读取书柜…'
+    : catalogState.value.loadingContents ? '正在读取藏书…' : undefined,
+  failedCollections: failedBookshelfCollections(catalogState.value.failures),
+  onRetry: catalogSession.refreshFailed,
   dropLabel: externalFileDragActive.value ? externalDropShelfLabel.value : undefined,
   onSearch: search => { searchText.value = search },
   onSetMode: setViewMode, onCreateShelf: handleCreateBookshelf,
@@ -3881,7 +3618,7 @@ const catalogModel = computed<BookshelfCatalogModel>(() => ({
 </script>
 
 <template>
-  <div class="pdf-library-page library-reader-theme-dialog" :class="libraryReaderThemeClass" v-loading="loading || importingDroppedPdfs">
+  <div class="pdf-library-page library-reader-theme-dialog" :class="libraryReaderThemeClass">
     <BookshelfCatalogHost :model="catalogModel" />
 
   </div>

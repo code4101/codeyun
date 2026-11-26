@@ -1,0 +1,9 @@
+.book-image-preview {
+  display: grid;
+  place-items: center;
+  max-height: calc(100vh - 190px);
+  max-height: calc(100dvh - 190px);
+  overflow: auto;
+  background: var(--reader-panel, #f4f6f8);
+}
+.book-image-preview img { display: block; max-width: 100%; height: auto; }

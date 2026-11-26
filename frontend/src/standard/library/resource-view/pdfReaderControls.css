@@ -71,3 +71,41 @@
   .pdf-content-toolbar.details-open .pdf-extra-tools { display: flex; }
   .pdf-content-toolbar .pdf-tools-toggle { display: inline-flex; border: 1px solid var(--reader-border); background: var(--reader-panel); font-size: 12px; }
 }
+.pdf-info-panel { margin: 0; padding: 12px; }
+.pdf-info-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--reader-border);
+  font-size: 13px;
+}
+.pdf-info-row dt { color: var(--reader-muted); }
+.pdf-info-row dd { margin: 0; min-width: 0; color: var(--reader-heading); overflow-wrap: anywhere; }
+
+.pdf-stage-status { font-size: 13px; }
+.pdf-stage-status.is-loading,
+.pdf-stage-status.is-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 80px;
+  padding: 12px;
+  color: var(--reader-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.pdf-stage-status.is-preview { flex: none; padding: 5px 10px; font-size: 12px; color: var(--reader-muted); }
+.pdf-stage-status button { font: inherit; cursor: pointer; }
+.pdf-stage-status button:disabled { cursor: default; }
+.pdf-stage-status.is-error button {
+  padding: 5px 10px;
+  border: 1px solid var(--reader-border, #ddd);
+  border-radius: 4px;
+  background: var(--reader-content, #fff);
+  color: var(--reader-link, #2368d1);
+}
+.pdf-stage-status.is-preview button { margin-inline-start: 6px; }

@@ -3,7 +3,7 @@ import { TabRecency } from '@lingnet/workbench/tabRecency'
 import { EditorTabsView } from '@/components/editor-workspace/EditorTabsView'
 import { readerFileTitle } from './readerFileTitle'
 import { readerTabKey } from './readerWorkspaceState'
-import type { ReaderContent, ReaderSnapshot } from './mountReaderContent'
+import type { ReaderContent, ReaderSnapshot } from './readerWorkspaceView'
 
 export function readerViews(snapshot: ReaderSnapshot) {
   const tabs = snapshot.tabs.map(tab => ({

@@ -89,8 +89,8 @@ export function createPdfDocumentSession({ owner, active, visible, onContentFail
     const key = accountId && detail.content_hash ? `${accountId}:${detail.id}:${detail.content_hash}` : ''
     const cached = key ? await readPdfBinary(key) : null
     signal.throwIfAborted()
-    task = getDocument({ ...(cached ? { data: cached } : { url }), ...pdfOptions })
     try {
+      task = getDocument({ ...(cached ? { data: cached } : { url }), ...pdfOptions })
       const document = await task.promise
       signal.throwIfAborted()
       update({ document, contentLoading: false })

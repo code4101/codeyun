@@ -1,0 +1,32 @@
+.ebook-editing-toolbar {
+  display: flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--reader-border);
+}
+.ebook-editing-toolbar button {
+  padding: 5px 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  background: var(--reader-content);
+  color: var(--reader-text);
+  cursor: pointer;
+}
+.ebook-editing-toolbar button.primary { background: var(--reader-link, #2563eb); color: #fff; }
+.ebook-editing-toolbar button:disabled { opacity: .6; cursor: default; }
+.ebook-source-editor {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: var(--reader-content);
+  padding: 24px 28px;
+  color: var(--reader-text);
+  font: 14px/1.7 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  tab-size: 2;
+}

@@ -64,12 +64,19 @@ async def verify_reader_options(page):
     await editor.press('X')
     await editor.press('Y')
     await expect(editor).to_contain_text('xy', ignore_case=True)
+    await page.get_by_role('button', name='完成', exact=True).click()
+    await expect(page.get_by_role('alert').get_by_text('文章版本已变化')).to_be_visible()
+    await expect(editor).to_contain_text('xy', ignore_case=True)
     await page.get_by_role('button', name='取消', exact=True).click()
     await book.click(button='right')
     async with page.expect_request(lambda request: request.url.endswith('/source-sync')) as preview:
         await menu.get_by_role('menuitem', name='同步原站').click()
     assert (await preview.value).post_data_json == {'mode': 'preview', 'revision': '1'}
-    await page.get_by_role('button', name='取消', exact=True).click()
+    sync_dialog = page.get_by_role('dialog', name='同步原站')
+    async with page.expect_request(lambda request: request.url.endswith('/source-sync')) as applied:
+        await sync_dialog.get_by_role('button', name='保存同步基线').click()
+    assert (await applied.value).post_data_json == {'mode': 'apply', 'revision': '1'}
+    await expect(sync_dialog).to_have_count(0)
 
     settings = await open_settings()
     await expect(settings.get_by_role('combobox', name='主题')).to_have_value('eye-care')
@@ -99,8 +106,20 @@ async def verify_annotation(page):
         await toolbar.get_by_role('button', name='高亮').click()
     annotation = (await saved.value).post_data_json
     assert annotation['quote_text'] == 'scroll' and annotation['end_offset'] - annotation['start_offset'] == 6
-    await expect(paragraph.locator('mark[data-annotation-id="scroll-highlight"]')).to_have_text('scroll')
+    mark = paragraph.locator('mark[data-annotation-id="scroll-highlight"]')
+    await expect(mark).to_have_text('scroll')
     await expect(toolbar).to_have_count(0)
+    await mark.click()
+    edit = page.get_by_role('dialog', name='编辑批注')
+    await edit.get_by_role('textbox').fill('样例批注')
+    async with page.expect_request(lambda request: request.method == 'PATCH' and request.url.endswith('/scroll-highlight')) as edited:
+        await edit.get_by_role('button', name='保存').click()
+    assert (await edited.value).post_data_json == {'comment_text': '样例批注'}
+    await expect(mark).to_have_attribute('title', '样例批注')
+    await mark.click(button='right')
+    await page.get_by_role('dialog', name='删除批注').get_by_role('button', name='删除').click()
+    await expect(mark).to_have_count(0)
+    print('PASS React ebook annotations: highlight, edit and delete')
 
 
 async def verify_reader_tree(page):
@@ -149,6 +168,7 @@ async def main():
                 parent_anchor='c0' if i == 3 else None, source_post_number=None, inferred=False) for i in range(180)]
     content = '<a href="https://fde-wiki.github.io/">Source fixture</a>' + ''.join(
         f'<article data-article-id="c{i}"><h1>Chapter {i}</h1>'
+        + ('<a class="imported-book-image-link" href="/dsp-calc/favicon.ico"><img src="/dsp-calc/favicon.ico" alt="正文图片" width="32" height="32"></a>' if i == 0 else '')
         + ''.join(f'<h2>Section {j}</h2><p>{"scroll fixture " * 6}</p>'
                   for j in range(60 if i < 3 else 1)) + '</article>' for i in range(180))
     book = dict(id='scroll-fixture', title='Scroll fixture', author='', revision='1',
@@ -167,9 +187,12 @@ async def main():
     section_requests = []
     recognized_pages = set()
     section_titles = {1: '开篇', 13: '中段', 21: '后段'}
+    release_section_outline = asyncio.Event()
     release_section_batch = asyncio.Event()
+    saved_annotation = None
 
     async def fixture(route):
+        nonlocal saved_annotation
         url = urlparse(route.request.url)
         path = url.path.removeprefix('/api/')
         data = []
@@ -217,8 +240,9 @@ async def main():
             data = dict(entries=[], revision='fixture', custom=False, can_embed=False)
         elif path == 'pdf-documents/999994':
             data = dict(id=999994, title='Structured PDF fixture', metadata=dict(page_count=33), tags=[],
-                        access=dict(role='viewer', capabilities={}), my_state=dict(current_page=13))
+                        access=dict(role='viewer', capabilities={}), my_state=dict(current_page=4))
         elif path == 'pdf-documents/999994/outline':
+            await release_section_outline.wait()
             data = dict(entries=[dict(id=f'section-{number}', title=title, page=number, level=0)
                                  for number, title in section_titles.items()],
                         revision='fixture', custom=False, can_embed=False)
@@ -287,8 +311,23 @@ async def main():
                     'title': 'Second fixture' if second else book['title']}
         elif path == 'linux-do-books/scroll-fixture/source-sync':
             data = dict(checked=1, updated=[], added=[], conflicts=[], errors={}, revision='1')
-        elif path == 'library-annotations' and route.request.method == 'POST':
-            data = dict(**route.request.post_data_json, id='scroll-highlight', position_json={}, created_at=1, updated_at=1)
+        elif path.startswith('linux-do-books/scroll-fixture/articles/') and route.request.method == 'PUT':
+            await route.fulfill(status=409, json={'detail': '文章版本已变化'})
+            return
+        elif path == 'library-annotations':
+            if route.request.method == 'POST':
+                saved_annotation = dict(**route.request.post_data_json, id='scroll-highlight', position_json={}, created_at=1, updated_at=1)
+                data = saved_annotation
+            elif saved_annotation:
+                params = parse_qs(url.query)
+                if params.get('resource_id') == [saved_annotation['resource_id']] and params.get('chapter_id') == [saved_annotation['chapter_id']]:
+                    data = [saved_annotation]
+        elif path == 'library-annotations/scroll-highlight':
+            if route.request.method == 'PATCH' and saved_annotation:
+                saved_annotation.update(route.request.post_data_json)
+                data = saved_annotation
+            elif route.request.method == 'DELETE':
+                saved_annotation = None
         elif path.endswith('reading-state'):
             data = dict(chapter_id='c0', character_offset=0)
         await route.fulfill(json=data)
@@ -331,6 +370,10 @@ async def main():
 
                 await page.get_by_placeholder('搜索全文', exact=True).fill('fixture')
                 await page.locator('.book-search-result').first.wait_for()
+                results = page.locator('.book-search-results')
+                await expect(results).to_have_attribute('data-overflow', '')
+                assert await results.evaluate(
+                    'e => Math.abs((e.scrollHeight - e.firstElementChild.offsetHeight) / e.clientHeight - .2) < .02')
                 for width, height in ((1440, 900), (1024, 768), (700, 600), (900, 420)):
                     await page.set_viewport_size(dict(width=width, height=height))
                     await page.wait_for_timeout(300)
@@ -391,6 +434,20 @@ async def main():
                 print(f'PASS ui={ui}: 6 long-chapter switches show first heading without extra input')
 
                 if ui == 1:
+                    book_search = page.get_by_role('searchbox', name='搜索全文')
+                    await book_search.fill('Section 12')
+                    await book_search.press('Enter')
+                    match = page.locator('.book-document:visible mark.book-search-hit[data-search-ordinal="0"]')
+                    await expect(match).to_have_text('Section 12')
+                    await expect(match).to_be_focused()
+                    await page.get_by_role('button', name='清除搜索').click()
+                    await expect(match).to_have_count(0)
+                    await page.locator('.book-document:visible').get_by_role('link', name='正文图片').click()
+                    image = page.get_by_role('dialog', name='图片预览')
+                    await expect(image.get_by_alt_text('正文图片预览')).to_have_attribute('src', '/dsp-calc/favicon.ico')
+                    await page.keyboard.press('Escape')
+                    await expect(image).to_have_count(0)
+                    print('PASS React ebook tools: search focus, clear highlights, image preview and Escape')
                     await verify_reader_tree(page)
                     await verify_reader_options(page)
                     await verify_annotation(page)
@@ -438,6 +495,28 @@ async def main():
                 await expect(page.get_by_role('menubar', name='工作区菜单')).to_be_visible()
                 await expect(page.locator('.reader-tree:visible')).to_be_visible()
                 print(f'PASS ui={ui}: fullscreen controls, facing pages, wheel turn and workbench restoration')
+
+            paginated = await browser.new_page(viewport=dict(width=1200, height=820))
+            try:
+                await paginated.route(lambda url: urlparse(url).path.startswith('/api/'), fixture)
+                await paginated.goto(f'{base}/reader?id=999999&mode=paginated')
+                viewport = paginated.locator('.book-document:visible')
+                footer = paginated.locator('footer[aria-label="翻页控制"]')
+                previous = footer.get_by_role('button', name='上一页')
+                next_page = footer.get_by_role('button', name='下一页')
+                page_number = footer.locator('strong')
+                await expect(next_page).to_be_enabled()
+                await expect(previous).to_be_disabled()
+                await next_page.click()
+                await expect(page_number).to_have_text('2')
+                await paginated.wait_for_function("document.querySelector('.book-document').scrollLeft > 0")
+                await previous.click()
+                await expect(page_number).to_have_text('1')
+                await expect(previous).to_be_disabled()
+                await expect(viewport).to_have_class(re.compile('is-paginated'))
+                print('PASS React ebook viewport: normal pagination buttons, status and horizontal scrolling')
+            finally:
+                await paginated.close()
 
             await page.goto(f'{base}/reader?id=999997')
             pdf = page.locator('.pdf-stage:visible')
@@ -576,12 +655,20 @@ async def main():
             reader = page.locator('.section-reader:visible')
             scroll = reader.locator('.reading-scroll')
             anchor = reader.get_by_role('heading', name='中段', exact=True)
+            try:
+                await expect(page.get_by_text('正在定位章节…', exact=True)).to_be_visible()
+                assert section_requests == [], section_requests
+            finally:
+                release_section_outline.set()
             await expect(anchor).to_be_in_viewport()
             assert section_requests == [(13, 20)], section_requests
             await scroll.evaluate('element => { element.scrollTop = 0 }')
-            anchor_top = (await anchor.bounding_box())['y']
             await reader.get_by_role('button', name='加载前文', exact=True).click()
-            await reader.get_by_role('button', name='重试加载前文').click()
+            retry_earlier = reader.get_by_role('button', name='重试加载前文')
+            await expect(retry_earlier).to_be_visible()
+            # Initial deep-link alignment can finish during the failed request.
+            anchor_top = (await anchor.bounding_box())['y']
+            await retry_earlier.click()
             await expect(reader.locator('p[data-source-pages="5"]')).to_have_count(1)
             await expect(anchor).to_be_in_viewport()
             assert abs((await anchor.bounding_box())['y'] - anchor_top) <= 2

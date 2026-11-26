@@ -49,6 +49,10 @@ export interface BookshelfCatalogModel {
   menus: ShelfMenu[]
   dialogs: BookshelfDialogModel[]
   dropLabel?: string
+  importing: boolean
+  pending?: string
+  failedCollections: string[]
+  onRetry: () => void
   onSearch: (value: string) => void
   onSetMode: (value: BookshelfViewMode) => void
   onCreateShelf: () => void
@@ -91,7 +95,7 @@ export function BookshelfCatalog({ model }: { model: BookshelfCatalogModel }) {
   </button>
 
   return <div ref={surface} className="bookshelf-catalog">
-    <header className="library-header">
+    <header className="library-header" inert={model.importing}>
       <a href="/offline-library/" target="_blank" rel="noopener" className="offline-library-link">离线书架</a>
       <nav ref={tabs} className="library-bookshelves horizontal-toolbar" aria-label="书柜">
         {model.owned.map(item => tab(item))}
@@ -111,13 +115,19 @@ export function BookshelfCatalog({ model }: { model: BookshelfCatalogModel }) {
         </div>
       </div>
     </header>
-    <section className="pdf-library-content" aria-label="图书馆藏书"
+    <section className="pdf-library-content" aria-label="图书馆藏书" inert={model.importing}
       onDragEnter={event => model.onFileDragEnter(event.nativeEvent)}
       onDragOver={event => model.onFileDragOver(event.nativeEvent)}
       onDragLeave={model.onFileDragLeave} onDrop={event => model.onFileDrop(event.nativeEvent)}>
       {model.dropLabel && <div className="pdf-drop-indicator" role="status">松开导入到{model.dropLabel}</div>}
+      {model.pending && <div className="bookshelf-load-state" role="status">{model.pending}</div>}
+      {model.failedCollections.length > 0 && <div className="bookshelf-load-state" role="alert">
+        <span>读取失败 · {model.failedCollections.join('、')}</span>
+        <button type="button" onClick={model.onRetry}>重试</button>
+      </div>}
       <CatalogBody body={model.body} />
     </section>
+    {model.importing && <div className="bookshelf-import-mask" role="status">正在导入图书…</div>}
     <BookshelfDialogs dialogs={model.dialogs} />
     {model.menus.map(menu => <div key={menu.key} className={`book-context-menu ${menu.key}-context-menu`}
       role="menu" style={{ left: menu.x, top: menu.y }}
@@ -145,7 +155,7 @@ function CatalogBody({ body }: { body: BookshelfCatalogModel['body'] }) {
     </div>
     {!body.loading && !body.links.length && <p>当前书柜没有匹配的 PDF 图书。</p>}
   </div>
-  if (body.kind === 'empty') return <div className="pdf-empty">{body.description}</div>
+  if (body.kind === 'empty') return body.description && <div className="pdf-empty">{body.description}</div>
   return <div className="pdf-table-scroll">
     <table className="pdf-table-inner">
       <thead><tr>

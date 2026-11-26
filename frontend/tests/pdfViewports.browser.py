@@ -44,6 +44,9 @@ async def main():
     annotations = {}
     annotation_requests = []
     release_original = {pdf_id: asyncio.Event() for pdf_id in range(991506, 991509)}
+    release_metadata = asyncio.Event()
+    release_stats = asyncio.Event()
+    stats_started = asyncio.Event()
     outline = [dict(id='first', title='Introduction', page=1, level=0),
                dict(id='second', title='Second chapter', page=2, level=0)]
     outline_revision = 'initial'
@@ -103,7 +106,7 @@ async def main():
             if method == 'DELETE':
                 del annotations[annotation_id]
                 return await route.fulfill(status=204)
-        if path.startswith('/api/pdf-documents/'):
+        if re.match(r'^/api/pdf-documents/\d+(?:/|$)', path):
             _, _, _, raw_id, *resource = path.split('/')
             pdf_id = int(raw_id)
             reads.append((pdf_id, tuple(resource)))
@@ -111,11 +114,20 @@ async def main():
             if pdf_id == 991503:
                 return await route.fulfill(status=403, json={'detail': '没有该资源权限'})
             if not resource:
-                return await route.fulfill(json={'id': pdf_id, 'title': 'Viewport fixture', 'content_hash': f'viewport-{pdf_id}',
+                if pdf_id == 991501:
+                    await release_metadata.wait()
+                title = 'Viewport manager fixture' if pdf_id == 991505 else 'Viewport fixture'
+                return await route.fulfill(json={'id': pdf_id, 'title': title, 'content_hash': f'viewport-{pdf_id}',
                     'metadata': {'status': 'ready', 'page_count': 5, 'page_width_points': 420, 'page_height_points': 600},
                     'access': {'role': 'manager' if pdf_id == 991505 else 'viewer',
                                'capabilities': {'can_read': True, 'can_manage_access': pdf_id == 991505}},
                     'tags': [], 'my_state': {'current_page': 1, 'zoom': 'page-width', 'state_json': {}}})
+            if resource == ['ocr-text-stats']:
+                if reads.count((pdf_id, tuple(resource))) == 1:
+                    stats_started.set()
+                    await release_stats.wait()
+                    return await route.fulfill(json={'characters': 99, 'recognized_pages': 1})
+                return await route.fulfill(json={'characters': 12345, 'recognized_pages': 3})
             if resource == ['access']:
                 assert pdf_id == 991505 and authenticated
                 method = route.request.method
@@ -164,15 +176,40 @@ async def main():
         browser = await playwright.chromium.launch()
         try:
             page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+            script_paths = []
+            page.on('request', lambda request: script_paths.append(urlsplit(request.url).path) if request.resource_type == 'script' else None)
             await page.add_init_script("localStorage.setItem('token', 'pdf-viewport-fixture')")
             await page.route(lambda url: urlsplit(url).path.startswith('/api/'), fixture)
             await page.route_web_socket('**/api/access/context/events', lambda socket: None)
             await page.goto(f'{base}/reader?id=991501')
+            await expect(page.get_by_role('status').get_by_text('正在读取 PDF 信息…')).to_be_visible()
+            assert (991501, ('content-url',)) not in reads
+            release_metadata.set()
             first = page.locator('.continuous-page[data-page="1"]')
             canvas = first.locator('canvas.continuous-canvas')
             await expect(canvas).to_be_visible()
+            legacy_scripts = [path for path in script_paths if 'mountReaderContent' in path]
+            assert not legacy_scripts, legacy_scripts
             rgb = await canvas.evaluate('node => [...node.getContext("2d").getImageData(node.width / 2, node.height / 2, 1, 1).data]')
             assert rgb[2] > rgb[1] > rgb[0] and rgb[3] == 255, rgb
+            assert (991501, ('ocr-text-stats',)) not in reads
+            info_tool = page.get_by_role('button', name='信息', exact=True)
+            await info_tool.click()
+            info = page.locator('.pdf-info-panel:visible')
+            await expect(info.get_by_text('可查看', exact=True)).to_be_visible()
+            await expect(info.get_by_text('统计中…', exact=True)).to_be_visible()
+            await asyncio.wait_for(stats_started.wait(), 10)
+            async with page.expect_event('requestfailed', predicate=lambda req: req.url.endswith('/ocr-text-stats')):
+                await info_tool.click()
+            release_stats.set()
+            await expect(info).to_have_count(0)
+            await info_tool.click()
+            await expect(info.get_by_text(re.compile(r'1\.235万 字.*已识别部分'))).to_be_visible()
+            await expect(info.get_by_text('99 字（已识别部分）', exact=True)).to_have_count(0)
+            await info_tool.click()
+            await page.get_by_role('button', name='目录', exact=True).click()
+            assert reads.count((991501, ('ocr-text-stats',))) == 2
+            print('PASS React PDF info: delayed authorization, visibility-scoped statistics and cancellation')
             full_width = (await first.bounding_box())['width']
             stage = page.locator('.pdf-stage:visible')
             await stage.click(button='right', position={'x': 4, 'y': 100})
@@ -323,8 +360,8 @@ async def main():
                 del annotations['fixture-annotation']
             print('PASS React PDF annotations: preview drafts survive original canvas arrival in all layouts')
 
-            await page.goto(f'{base}/reader?id=991503')
-            await expect(page.get_by_text('没有权限访问该 PDF', exact=True).first).to_be_visible()
+            await page.goto(f'{base}/reader?id=991503&reading=structured')
+            await expect(page.locator('.pdf-stage').get_by_role('alert')).to_have_text('没有权限访问该 PDF')
             assert [resource for pdf_id, resource in reads if pdf_id == 991503] == [()]
             print('PASS React PDF viewport: denied documents do not request original or preview data')
 
@@ -441,6 +478,20 @@ async def main():
             await zoom.scroll_into_view_if_needed()
             await expect(zoom).to_be_in_viewport()
             print('PASS React PDF toolbar: narrow view can reveal and scroll to the extra tools')
+
+            await page.set_viewport_size({'width': 1440, 'height': 900})
+            pdf_tab = page.locator('.editor-tab-strip [role="tab"][aria-selected="true"]').first
+            label = (await pdf_tab.inner_text()).strip()
+            before = reads.count((991505, ()))
+            async with page.expect_request(lambda request: 'mountReaderContent' in request.url):
+                await page.get_by_role('menuitem', name='文件', exact=True).click()
+                await page.get_by_role('menuitem', name='打开书架', exact=True).click()
+            await expect(page.locator('.workspace-shelf:visible .pdf-library-page')).to_be_visible()
+            await expect(page.locator('.pdf-stage:visible')).to_have_count(0)
+            await page.get_by_role('tab', name=label, exact=True).click()
+            await expect(page.locator('.pdf-stage:visible')).to_be_visible()
+            assert reads.count((991505, ())) == before
+            print('PASS native PDF workspace loads the legacy shelf on demand and retains the document')
         finally:
             await browser.close()
 

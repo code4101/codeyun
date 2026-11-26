@@ -5,7 +5,7 @@ import { LIBRARY_READER_THEME_OPTIONS } from '@/features/reader/readerThemeOptio
 import { withUiLevel } from '@/router/uiPresentation'
 import { readerLocation } from './bookReaderRoute'
 import { readerTabKey } from './readerWorkspaceState'
-import type { ReaderContent, ReaderSnapshot } from './mountReaderContent'
+import type { ReaderContent, ReaderSnapshot } from './readerWorkspaceView'
 
 export function ReaderWorkspaceMenu({ content, snapshot, hidden, enterImmersion }: {
   content: ReaderContent; snapshot: ReaderSnapshot; hidden: boolean; enterImmersion: () => Promise<void>

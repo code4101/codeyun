@@ -115,6 +115,12 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'react-shell')
           continue
         }
+        // The native PDF view and the older readers share the React dock.
+        // Keep it outside the Vue workspace chunk so neither entry owns the other.
+        if (module === root + 'src/standard/library/library/ReaderDockLayout.tsx') {
+          assignments.set(module, 'reader-dock')
+          continue
+        }
         if (assignments.has(module) || !getModuleInfo(module)?.isIncluded) continue
         if (/\.(?:css|scss|sass|less)(?:\?|$)/.test(module)) continue
         // Route declarations contain lazy imports, so they stay outside app-shared.

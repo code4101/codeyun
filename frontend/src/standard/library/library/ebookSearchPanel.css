@@ -1,0 +1,19 @@
+.book-search-tool { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; background: var(--reader-panel); overflow: hidden; }
+.book-search-input { display: flex; gap: 4px; }
+.book-search-input input {
+  flex: 1; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--reader-border);
+  border-radius: 4px; background: var(--reader-content); color: var(--reader-text); font: inherit;
+}
+.book-search-input input::-webkit-search-cancel-button { appearance: none; }
+.book-search-input button { flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--reader-muted); cursor: pointer; }
+.book-search-input button:hover { background: var(--reader-hover); color: var(--reader-text); }
+.book-search-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; margin-top: 10px; }
+.book-search-summary { display: flex; flex: 0 0 auto; justify-content: space-between; gap: 8px; padding: 0 8px 8px; color: var(--reader-muted); font-size: 12px; }
+.book-search-results { flex: 1; min-height: 0; overflow: auto; }
+.book-search-results[data-overflow]::after { content: ''; display: block; height: 20%; }
+.book-search-result { display: block; width: 100%; border: 0; border-radius: 4px; background: transparent; padding: 7px 8px 8px; color: var(--reader-text); text-align: left; cursor: pointer; }
+.book-search-result:hover { background: var(--reader-hover); }
+.book-search-result strong { display: block; overflow: hidden; color: var(--reader-link); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.book-search-snippet { display: -webkit-box; margin-top: 2px; overflow: hidden; color: var(--reader-muted); font-size: 12px; line-height: 18px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.book-search-snippet mark { border-radius: 2px; background: var(--reader-mark); color: inherit; }
+.book-search-empty { padding: 24px 8px; color: var(--reader-muted); font-size: 13px; text-align: center; }

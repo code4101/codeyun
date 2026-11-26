@@ -118,7 +118,6 @@ declare module 'vue' {
     ReaderSettingsPanel: typeof import('./features/reader/ReaderSettingsPanel.vue')['default']
     RefPaper: typeof import('./features/research/paper/RefPaper.vue')['default']
     RelationshipScatterPlot: typeof import('./components/RelationshipScatterPlot.vue')['default']
-    RichTextOutlineNav: typeof import('./components/rich-text/RichTextOutlineNav.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     RuntimeSystemMetricsChart: typeof import('./features/runtime/RuntimeSystemMetricsChart.vue')['default']

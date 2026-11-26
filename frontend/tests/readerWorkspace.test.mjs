@@ -20,7 +20,6 @@ const { act: reactAct, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const resolvePackage = createRequire(import.meta.url).resolve
-const base = path.join(frontend, 'src/standard/library/library')
 const mocks = {
   api: `export const mock = { states: new Map(), user: 1, fail: false, calls: [], mounts: 0, unmounts: 0 };
     export default {async get(url,options){mock.calls.push({url}); if(mock.get) return mock.get(url,options); throw new Error('workspace GET must not be used')},
@@ -35,14 +34,31 @@ const mocks = {
     export function createReaderWorkspace(account){return mock.workspace=create(account)}`,
   element: `import {defineComponent,h,ref} from 'vue'; export const ElDialog=defineComponent({props:['modelValue'],emits:['update:modelValue'],setup(p,{slots,emit}){const once=ref(false);return()=>{if(p.modelValue)once.value=true;return h('div',{style:{display:p.modelValue?'':'none'}},once.value?[slots.header?.(),slots.default?.(),h('button',{'data-close-dialog':'',onClick:()=>emit('update:modelValue',false)},'close')]:[])}}}); export const ElMenu=ElDialog, ElMenuItem=ElDialog, ElSubMenu=ElDialog;`,
   shelf: `import {h} from 'vue'; export default {render:()=>h('input',{'data-shelf-search':'',placeholder:'搜索图书'})}`,
-  plugins: `import {defineAsyncComponent,defineComponent,h,ref,onMounted,onUnmounted} from 'vue';
+  pdf: `import {createElement,useLayoutEffect} from 'react';
     import {mock} from 'api';
-    import {useReaderDock} from '${path.join(base, 'readerWorkspaceContext.ts').replaceAll('\\', '/')}';
-    import Layout from '${path.join(base, 'ReaderDockLayoutHost.ts').replaceAll('\\', '/')}';
-    const reader=defineComponent({props:['bookId'],setup(p){const query=ref('');const dock=useReaderDock('test',[{id:'toc',title:'目录',icon:'document',position:'left',open:true}]);
-      onMounted(()=>mock.mounts++);onUnmounted(()=>mock.unmounts++);
-      return()=>h(Layout,{dock},{default:()=>h('input',{'data-book':p.bookId,value:query.value,onInput:e=>query.value=e.target.value}),toc:()=>h('span',p.bookId)})}});
-    const plugin={component:reader,props:tab=>({bookId:tab.id})}; export const readerPlugins={pdf:plugin,ebook:plugin,skill:{...plugin,component:defineAsyncComponent(()=>new Promise(resolve=>{mock.resolveReader=()=>resolve(reader)}))}};`,
+    import {ReaderDockLayout} from './src/standard/library/library/ReaderDockLayout.tsx';
+    export function PdfReader({environment,dock}) {
+      useLayoutEffect(()=>{mock.mounts++; return()=>mock.unmounts++},[]);
+      return createElement(ReaderDockLayout,{...dock,renderTool:()=>null,renderTitle:()=>null,renderActions:()=>null},
+        createElement('input',{'data-book':environment.documentId}));
+    }`,
+  skill: `import {createElement,use} from 'react';
+    import {mock} from 'api';
+    import {ReaderDockLayout} from './src/standard/library/library/ReaderDockLayout.tsx';
+    const ready=new Promise(resolve=>{mock.resolveReader=resolve});
+    export function SkillBookReader({dock}) {
+      use(ready);
+      return createElement(ReaderDockLayout,{...dock,renderTool:()=>null,renderTitle:()=>null,renderActions:()=>null},
+        createElement('input',{'data-book':'cold'}));
+    }`,
+  ebook: `import {createElement,useLayoutEffect} from 'react';
+    import {mock} from 'api';
+    import {ReaderDockLayout} from './src/standard/library/library/ReaderDockLayout.tsx';
+    export function EbookReader({bookId,dock}) {
+      useLayoutEffect(()=>{mock.mounts++;return()=>mock.unmounts++},[]);
+      return createElement(ReaderDockLayout,{...dock,renderTool:id=>id==='toc'?createElement('span',null,bookId):null,
+        renderTitle:()=>null,renderActions:()=>null},createElement('input',{'data-book':bookId}));
+    }`,
 }
 const compiled = await build({
   stdin: { contents: `export {ReaderWorkspace as Workspace} from './src/standard/library/library/ReaderWorkspace.tsx'; export {createReaderWorkspace} from './src/standard/library/library/createReaderWorkspace.ts'; export {mock} from 'api';`, resolveDir: frontend },
@@ -54,7 +70,10 @@ const compiled = await build({
     builder.onResolve({ filter: /^(api|@\/api|@\/store\/userStore|element-plus)$/ }, args => ({ namespace: 'mock', path: ({ api:'api', '@/api':'api', '@/store/userStore':'user', 'element-plus':'element' })[args.path] }))
     builder.onResolve({ filter: /^\.\/createReaderWorkspace$/ }, args => args.importer.endsWith('ReaderWorkspace.tsx')
       ? { namespace: 'mock', path: 'trackedWorkspace' } : undefined)
-    builder.onResolve({ filter: /(?:readerPlugins|BookshelfView\.vue)$/ }, args => ({ namespace: 'mock', path: args.path.includes('BookshelfView') ? 'shelf' : 'plugins' }))
+    builder.onResolve({ filter: /BookshelfView\.vue$/ }, () => ({ namespace: 'mock', path: 'shelf' }))
+    builder.onResolve({ filter: /\/resource-view\/PdfReader$/ }, () => ({ namespace: 'mock', path: 'pdf' }))
+    builder.onResolve({ filter: /^\.\/SkillBookReader$/ }, () => ({ namespace: 'mock', path: 'skill' }))
+    builder.onResolve({ filter: /^\.\/EbookReader$/ }, () => ({ namespace: 'mock', path: 'ebook' }))
     builder.onResolve({ filter: /\.css$/ }, args => ({ path: args.path, namespace: 'css' }))
     builder.onResolve({ filter: /^@\// }, args => {
       const base = path.join(frontend, 'src', args.path.slice(2))
@@ -212,10 +231,10 @@ test('workspace preserves reader instances across tab switches and hiding, resto
   assert.equal(tabs.closest('.dock-region'), null, 'tabs never occupy the tool regions')
   input.value = 'A 的搜索状态'
   input.dispatchEvent(new dom.window.Event('input', {bubbles:true}))
-  await workspace.open({kind:'pdf',id:'b',title:'B'})
+  await workspace.open({kind:'pdf',id:'910001',title:'B'})
   await settle()
   assert.equal(mock.mounts, 2)
-  assert.ok(document.querySelector('[data-book="b"]').closest('main.reader-content').querySelector('[role="tablist"]'))
+  assert.ok(document.querySelector('[data-book="910001"]').closest('main.reader-content').querySelector('[role="tablist"]'))
   assert.equal(mock.unmounts, 0)
   await workspace.open({kind:'ebook',id:'a'})
   await settle()
@@ -224,13 +243,13 @@ test('workspace preserves reader instances across tab switches and hiding, resto
   assert.equal(workspace.getSnapshot().state.tabs.length, 2)
   await workspace.open({kind:'ebook',id:'c',title:'C'})
   await settle()
-  assert.deepEqual(workspace.getSnapshot().state.tabs.map(tab=>tab.id), ['a','b','c'])
+  assert.deepEqual(workspace.getSnapshot().state.tabs.map(tab=>tab.id), ['a','910001','c'])
   assert.equal(workspace.getSnapshot().state.active,'ebook:c')
   assert.equal(mock.unmounts,0)
   workspace.dock.resize('left', 380)
   await new Promise(resolve=>setTimeout(resolve,250))
   assert.equal(savedWorkspace().layout.regions.left.size,380)
-  await workspace.command({action:'close',key:'pdf:b'})
+  await workspace.command({action:'close',key:'pdf:910001'})
   await settle()
   assert.equal(mock.unmounts,1)
   mock.fail=true

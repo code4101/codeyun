@@ -88,6 +88,28 @@ async def main():
             await heading('Chapter 0', True)
             print('PASS: explicit chapter, mounted navigation, saved-position fallback, invalid anchor, book scope')
 
+            denied = await browser.new_page()
+            denied_calls = []
+
+            async def deny_book(route):
+                path = urlparse(route.request.url).path
+                if path.startswith('/api/linux-do-books/'):
+                    denied_calls.append((route.request.method, path))
+                    await route.fulfill(status=404, json={'detail': 'Book is not available to this account'})
+                else:
+                    await fixture(route)
+
+            try:
+                await denied.route(lambda url: urlparse(url).path.startswith('/api/'), deny_book)
+                await denied.goto(f'{base}/reader?id=999999&chapter=c0')
+                await expect(denied.get_by_role('alert').get_by_text('电子书读取失败')).to_be_visible()
+                await expect(denied.locator('.rich-text-document-reader')).to_have_count(0)
+                await expect(denied.get_by_role('region', name='阅读助手')).to_have_count(0)
+                assert {method for method, _ in denied_calls} == {'GET'}, denied_calls
+                print('PASS: denied ebook displays no chapter and writes no progress')
+            finally:
+                await denied.close()
+
             async def open_qa():
                 panel = page.get_by_role('region', name='阅读助手')
                 if not await panel.is_visible():

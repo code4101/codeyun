@@ -248,6 +248,75 @@ async def verify_metadata_sharing_and_sites(page, shelf, book, row):
     await expect(shelf.get_by_role("link", name="测试新网站")).to_have_attribute("href", "https://docs.example.com/")
 
 
+async def verify_scoped_catalog_reads(browser):
+    page = await browser.new_page(viewport={"width": 1200, "height": 850})
+    release = asyncio.Event()
+    settled = asyncio.Event()
+    upload_release = asyncio.Event()
+    progress_reads = []
+
+    def scoped_ebooks(shelf):
+        return lambda url: (urlsplit(url).path == "/api/linux-do-books" and
+                            parse_qs(urlsplit(url).query).get("bookshelf_id") == [shelf])
+
+    async def hold_owned_ebooks(route):
+        await release.wait()
+        try:
+            await route.fallback()
+        finally:
+            settled.set()
+
+    async def hold_upload(route):
+        await upload_release.wait()
+        await route.fulfill(status=400, json={"detail": "fixture import stopped"})
+
+    try:
+        await attach(page)
+        page.on("request", lambda req: progress_reads.append(req.url)
+                if urlsplit(req.url).path == "/api/skill-books/local/my-state" else None)
+        await page.route(scoped_ebooks("own"), hold_owned_ebooks, times=1)
+        await page.route(scoped_ebooks("shared"), lambda route: route.fulfill(status=503, json={}), times=1)
+        async with page.expect_request(lambda req: urlsplit(req.url).path == "/api/skill-books/local/my-state"):
+            await page.goto(BASE + PATH, wait_until="commit")
+        library = page.get_by_role("region", name="图书馆藏书")
+        await expect(library.locator('[data-pdf-id="551"]')).to_be_visible(timeout=30000)
+        await expect(library.get_by_role("status")).to_have_text("正在读取藏书…")
+
+        await page.get_by_role("button", name=re.compile("共享测试书柜")).click()
+        await expect(library.locator('[data-pdf-id="553"]')).to_be_visible()
+        await expect(library.locator('[data-pdf-id="551"]')).to_have_count(0)
+        release.set()
+        await asyncio.wait_for(settled.wait(), timeout=10)
+
+        failure = library.get_by_role("alert")
+        await expect(failure).to_contain_text("读取失败 · 电子书")
+        await failure.get_by_role("button", name="重试").click()
+        await expect(failure).to_have_count(0)
+        await expect(library.get_by_role("status")).to_have_count(0)
+        await expect(library.locator('[data-pdf-id="553"]')).to_be_visible()
+        await expect(library.get_by_text("电子测试书", exact=True)).to_have_count(0)
+        assert len(progress_reads) == 1, progress_reads
+
+        await page.get_by_role("button", name="我的测试书柜").click()
+        await expect(library.locator('[data-pdf-id="551"]')).to_be_visible()
+        await page.route("**/api/pdf-documents/upload-sessions", hold_upload, times=1)
+        async with page.expect_request(lambda req: req.url.endswith("/api/pdf-documents/upload-sessions")):
+            await library.evaluate("""area => {
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(new File(['fixture'], 'fixture.pdf', {type: 'application/pdf'}));
+                area.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer}));
+            }""")
+        await expect(page.get_by_role("status").get_by_text("正在导入图书…")).to_be_visible()
+        await expect(page.locator(".bookshelf-catalog .library-header")).to_have_attribute("inert", "")
+        upload_release.set()
+        await expect(page.locator(".bookshelf-import-mask")).to_have_count(0)
+        await expect(page.get_by_role("button", name="我的测试书柜")).to_be_visible()
+    finally:
+        release.set()
+        upload_release.set()
+        await page.close()
+
+
 async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
@@ -361,9 +430,10 @@ async def main():
             await denied.goto(BASE + PATH, wait_until="commit")
             await expect(denied.locator("[data-page-access=denied]")).to_be_visible(timeout=30000)
             assert not denied_calls
+            await verify_scoped_catalog_reads(browser)
         finally:
             await browser.close()
-    print("Bookshelf layouts, drag save, catalog search, structured links, menus and permissions passed")
+    print("Bookshelf layouts, drag save, search, links, menus, partial loading, retry and permission checks passed")
 
 
 if __name__ == "__main__":

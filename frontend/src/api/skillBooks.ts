@@ -106,29 +106,30 @@ const noCacheConfig = () => ({
   headers: { 'Cache-Control': 'no-cache' },
 })
 
-export async function fetchLocalSkillBookCatalog(bookshelfId: string) {
+export async function fetchLocalSkillBookCatalog(bookshelfId: string, signal?: AbortSignal) {
   const response = await api.get<SkillBookCatalog>('/skill-books/local/catalog', {
     ...noCacheConfig(),
     params: { bookshelf_id: bookshelfId, _t: Date.now() },
+    signal,
   })
   return response.data
 }
 
-export async function fetchLocalSkillBookChapter(chapterId: string) {
+export async function fetchLocalSkillBookChapter(chapterId: string, signal?: AbortSignal) {
   const response = await api.get<SkillBookChapterContent>(
     `/skill-books/local/chapters/${encodeURIComponent(chapterId)}`,
-    noCacheConfig(),
+    { ...noCacheConfig(), signal },
   )
   return response.data
 }
 
-export async function syncLocalSkillBookTranslations() {
-  const response = await api.post<SkillBookTranslationSync>('/skill-books/local/translations/sync')
+export async function syncLocalSkillBookTranslations(signal?: AbortSignal) {
+  const response = await api.post<SkillBookTranslationSync>('/skill-books/local/translations/sync', undefined, { signal })
   return response.data
 }
 
-export async function fetchLocalSkillBookReadingState() {
-  const response = await api.get<SkillBookReadingState>('/skill-books/local/my-state', noCacheConfig())
+export async function fetchLocalSkillBookReadingState(signal?: AbortSignal) {
+  const response = await api.get<SkillBookReadingState>('/skill-books/local/my-state', { ...noCacheConfig(), signal })
   return response.data
 }
 

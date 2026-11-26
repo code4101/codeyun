@@ -96,13 +96,16 @@ def test_pdf_text_routes_enforce_view_access(tmp_path, monkeypatch):
         with TestClient(app) as client:
             url = "/api/pdf-documents/7/search"
             reading_url = "/api/pdf-documents/7/reading-pages"
+            stats_url = "/api/pdf-documents/7/ocr-text-stats"
             reading_params = {"start": 1, "end": 1}
             params = {"q": "正文", "start": 1, "end": 1}
             assert client.get(url, params=params).status_code == 403
             assert client.get(reading_url, params=reading_params).status_code == 403
+            assert client.get(stats_url).status_code == 403
             actor = outsider
             assert client.get(url, params=params).status_code == 403
             assert client.get(reading_url, params=reading_params).status_code == 403
+            assert client.get(stats_url).status_code == 403
             actor = owner
             response = client.get(url, params=params)
             reading = client.get(reading_url, params=reading_params)
@@ -110,6 +113,9 @@ def test_pdf_text_routes_enforce_view_access(tmp_path, monkeypatch):
             assert response.json()["hits"][0]["snippet"] == "可检索的正文"
             assert reading.status_code == 200, reading.text
             assert reading.json()[0]["blocks"][0]["text"] == "可检索的正文"
+            stats = client.get(stats_url)
+            assert stats.status_code == 200, stats.text
+            assert stats.json() == {"characters": 6, "recognized_pages": 1}
 
             with Session(engine) as session:
                 session.add(ResourceAccessGrant(resource_type="pdf", resource_id="7",
@@ -122,5 +128,8 @@ def test_pdf_text_routes_enforce_view_access(tmp_path, monkeypatch):
             reading_shared = client.get(reading_url, params=reading_params)
             assert reading_shared.status_code == 200, reading_shared.text
             assert reading_shared.json() == reading.json()
+            shared_stats = client.get(stats_url)
+            assert shared_stats.status_code == 200, shared_stats.text
+            assert shared_stats.json() == stats.json()
     finally:
         engine.dispose()

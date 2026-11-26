@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { registerContextMenuSurface } from '@/utils/contextMenu'
 import { readerTreeAncestors, readerTreeRows, type ReaderTreeItem } from './readerTree'
 import { ReaderTreeSplitMenu, type ReaderTreeMenuPosition, type ReaderTreeOutline } from './ReaderTreeSplitMenu'
+import { useReaderOverflowTail } from './useReaderOverflowTail'
 import './readerNavigation.css'
 
 interface Props {
@@ -63,21 +64,7 @@ function ReaderTocTreeContent({ items, activeId, storageKey, expandAll, defaultE
     revealActive.current = false
   }, [activeId, rows])
 
-  useLayoutEffect(() => {
-    const scroller = navigation.current
-    const inner = content.current
-    if (!scroller || !inner) return
-    function measure() {
-      if (!scroller || !inner) return
-      scroller.toggleAttribute('data-overflow', inner.offsetHeight > scroller.clientHeight)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(scroller)
-    observer.observe(inner)
-    return () => observer.disconnect()
-  }, [])
+  useReaderOverflowTail(navigation, content)
   useEffect(() => {
     const element = navigation.current
     if (menuEnabled && element) return registerContextMenuSurface(element)

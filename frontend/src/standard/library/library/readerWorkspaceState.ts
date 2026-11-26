@@ -43,7 +43,12 @@ export function applyLocalWorkspaceCommand(state: ReaderWorkspaceState, command:
   if (command.action === 'open' && command.tab) {
     const found = tabs.findIndex(tab => readerTabKey(tab) === readerTabKey(command.tab!))
     if (found < 0) tabs.push(command.tab)
-    else if (command.tab.title) tabs[found] = { ...tabs[found]!, title: command.tab.title }
+    else {
+      const { title, kind, bookshelfId, publicId } = command.tab
+      tabs[found] = { ...tabs[found], ...(title ? { title } : {}),
+        ...(kind === 'skill' && bookshelfId !== undefined ? { bookshelfId } : {}),
+        ...(publicId !== undefined ? { publicId } : {}) }
+    }
     active = readerTabKey(command.tab)
   } else if (command.action === 'close' && index >= 0) {
     tabs.splice(index, 1)

@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { LIBRARY_READER_THEME_OPTIONS, type LibraryReaderTheme } from '@/features/reader/readerThemeOptions'
-import type { ReaderContextMenuActions, ReaderContextMenuRequest } from './useReaderContextMenu'
+import type { ReaderContextMenuActions, ReaderContextMenuRequest } from './readerMenuRequest'
 import './readerContextMenu.css'
 
 interface MenuItem {

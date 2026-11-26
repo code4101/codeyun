@@ -452,7 +452,7 @@ test('React pages load independently of the Vue route renderer', () => {
   }
 })
 
-test('reader chrome leaves the legacy document host in an asynchronous chunk', () => {
+test('reader chrome leaves the Vue bookshelf in an asynchronous chunk', () => {
   assert.ok(manifest[readerContent])
   for (const entry of [readerWorkspace, privateLibrary]) {
     const files = staticFiles([entry])
@@ -462,15 +462,30 @@ test('reader chrome leaves the legacy document host in an asynchronous chunk', (
   }
 })
 
-test('reader question-and-answer and note panels stay out of the initial reader bundles', () => {
-  for (const tool of ['ReaderQaPanelHost', 'ReaderNotesPanelHost']) {
-    const panel = manifest[`src/standard/library/library/${tool}.ts`]
-    assert.ok(panel?.isDynamicEntry, tool)
-    for (const entry of [readerWorkspace, privateLibrary, readerContent]) {
-      assert.ok(!staticFiles([entry]).has(panel.file), entry)
+for (const reader of ['src/standard/library/resource-view/PdfReader.tsx',
+  'src/standard/library/library/SkillBookReader.tsx', 'src/standard/library/library/EbookReader.tsx']) {
+  test(`${reader} loads from the native workspace without Vue`, () => {
+    assert.ok(manifest[reader]?.isDynamicEntry)
+    const files = staticFiles([reader])
+    assert.ok(!staticFiles([readerContent]).has(manifest[reader].file))
+    for (const entry of [readerWorkspace, privateLibrary]) {
+      const shell = staticFiles([entry])
+      assert.ok(Object.values(manifest).some(chunk => shell.has(chunk.file) && chunk.dynamicImports?.includes(reader)), entry)
+      assert.ok(!shell.has(manifest[reader].file))
+      for (const file of [...shell, ...files]) {
+        assert.doesNotMatch(file, /mountReaderContent|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia/i)
+      }
     }
-  }
-})
+    for (const tool of ['ReaderQaPanel', 'ReaderNotesPanel']) {
+      const panel = manifest[`src/standard/library/library/${tool}.tsx`]
+      assert.ok(panel?.isDynamicEntry, tool)
+      assert.ok(!files.has(panel.file), tool)
+      for (const entry of [readerWorkspace, privateLibrary, readerContent]) {
+        assert.ok(!staticFiles([entry]).has(panel.file), entry)
+      }
+    }
+  })
+}
 
 test('schedule ranking pages load legacy activity details only on demand', () => {
   assert.ok(manifest[rankingActivityHost]?.isDynamicEntry)

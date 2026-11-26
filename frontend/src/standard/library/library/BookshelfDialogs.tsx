@@ -46,12 +46,13 @@ type FolderSettingsModel = Saving & {
 type ShelfSettingsModel = Saving & {
   kind: 'shelf-settings'; shelf: PdfLibraryBookshelf; save: (settings: ShelfSettings) => void
 }
+type CreateShelfModel = Saving & { kind: 'create-shelf'; save: (name: string) => void }
 type ReadingSettingsModel = Saving & {
   kind: 'reading-settings'; title: string; mode: ArticleReadingModeOverride; save: (mode: ArticleReadingModeOverride) => void
 }
 
 export type BookshelfDialogModel = (Closable & { kind: 'offline'; target: OfflineDownloadTarget })
-  | DeleteBookModel | CopyBookModel | FolderContentsModel | FolderSettingsModel | ShelfSettingsModel | ReadingSettingsModel
+  | DeleteBookModel | CopyBookModel | FolderContentsModel | FolderSettingsModel | ShelfSettingsModel | ReadingSettingsModel | CreateShelfModel
   | MetadataDialogModel | ShareDialogModel | SiteDialogModel
 
 export function BookshelfDialogs({ dialogs }: { dialogs: BookshelfDialogModel[] }) {
@@ -63,6 +64,7 @@ export function BookshelfDialogs({ dialogs }: { dialogs: BookshelfDialogModel[] 
       case 'folder': return <FolderContents key={model.kind} {...model} />
       case 'folder-settings': return <EditFolder key={`folder-settings-${model.folder.id}`} {...model} />
       case 'shelf-settings': return <EditShelf key={`shelf-settings-${model.shelf.id}`} {...model} />
+      case 'create-shelf': return <CreateShelf key={model.kind} {...model} />
       case 'reading-settings': return <EditReading key={model.kind} {...model} />
       case 'shelf-share': return <BookshelfShareDialog key={`share-${model.shelf.id}`} {...model} />
       case 'site': return <BookshelfSiteDialog key={model.kind} {...model} />
@@ -193,6 +195,20 @@ function EditShelf({ shelf, busy, error, onClose, save }: ShelfSettingsModel) {
         modes={['scroll', 'paginated']} onChange={setMode} />
       {mode === 'paginated' && <label>每页目标字数<input type="number" min="500" max="5000" step="1"
         value={pageTarget} onChange={event => setPageTarget(event.currentTarget.value)} required /></label>}
+    </form>
+  </BookshelfDialog>
+}
+
+function CreateShelf({ busy, error, onClose, save }: CreateShelfModel) {
+  const id = useId()
+  const [name, setName] = useState('')
+  return <BookshelfDialog title="新建书柜" width={420} busy={busy} error={error} onClose={onClose}
+    actions={<FormActions id={id} busy={busy} onClose={onClose} disabled={!name.trim()} caption="新建" />}>
+    <form id={id} className="bookshelf-dialog-form" onSubmit={event => {
+      event.preventDefault()
+      if (!busy && name.trim()) save(name)
+    }}>
+      <label>名称<input value={name} maxLength={80} onChange={event => setName(event.currentTarget.value)} required /></label>
     </form>
   </BookshelfDialog>
 }
