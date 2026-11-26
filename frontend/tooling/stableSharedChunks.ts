@@ -121,6 +121,18 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'reader-dock')
           continue
         }
+        // Playback and the lazy transcript share timing helpers. Keep the
+        // transcript's import from leading back to the route and its Vue dock.
+        if (module === root + 'src/standard/video/video-study/seekFragments.ts') {
+          assignments.set(module, 'video-seek-fragments')
+          continue
+        }
+        // The toolbar and filter panels share icons. Keep their lazy entries
+        // independent so the filters never import the route that mounts them.
+        if (module === root + 'src/standard/finance/freebill/FreebillIcon.tsx') {
+          assignments.set(module, 'freebill-icons')
+          continue
+        }
         if (assignments.has(module) || !getModuleInfo(module)?.isIncluded) continue
         if (/\.(?:css|scss|sass|less)(?:\?|$)/.test(module)) continue
         // Route declarations contain lazy imports, so they stay outside app-shared.

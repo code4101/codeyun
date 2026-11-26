@@ -1,5 +1,5 @@
 import type { LineChartData } from './chartTypes'
-import { buildPaceSegmentItems } from './chartPaces'
+import { buildPaceSegmentItems } from './chartPaces.ts'
 
 // Build the same history and cycle references as the Lingnet quota chart from its shared data contract.
 function formatClock(value: string | number) {
@@ -69,20 +69,23 @@ export function quotaChartOptions(data: LineChartData | null) {
   const showWeekday = span <= WEEKDAY_MAX_SPAN_MS
   const weekdayTicks = showWeekday ? buildWeekdayTicks(start, end) : []
 
-  // Line uses every point; dots are thinned to the earliest point of each day.
+  // Keep the first measured point after a gap, even when another cycle was measured that day.
   function dailyDots(source: { time: number; value: number | null }[]) {
     const seenDays = new Set<string>()
     const result: [number, number][] = []
+    let segmentStart = true
     for (const point of source) {
       if (point.value === null) {
+        segmentStart = true
         continue
       }
       const date = new Date(point.time)
       const key = `${date.getFullYear()}/${date.getMonth()}/${date.getDate()}`
-      if (!seenDays.has(key)) {
+      if (segmentStart || !seenDays.has(key)) {
         seenDays.add(key)
         result.push([point.time, point.value])
       }
+      segmentStart = false
     }
     return result
   }
@@ -241,7 +244,8 @@ export function quotaChartOptions(data: LineChartData | null) {
         data: dotData,
         silent: true,
         tooltip: { show: false },
-        z: 4,
+        // The measured dot stays visible when the period reference begins within a few pixels.
+        z: 6,
       },
       ...paceStartDots,
     ],

@@ -988,8 +988,27 @@ def open_nested_forward_record(context: WeChatContext, parent, title: str, first
 
 
 def _file_line(lines: list[dict], file_name: str) -> dict | None:
-    """Best OCR line for ``file_name``; WeChat may elide the middle of long names."""
+    """Match a record file's exact wrapped name, then the existing one-line elision."""
     name = re.sub(r'\s+', '', file_name)
+    wanted = name.casefold()
+    for i, first in enumerate(lines):
+        prefix = re.sub(r'\s+', '', first['text']).casefold()
+        if prefix == wanted:
+            return first
+        if not prefix or not wanted.startswith(prefix) or i + 1 >= len(lines):
+            continue
+        second = lines[i + 1]
+        if (first.get('page') != second.get('page') or
+                abs(first['x'] - second['x']) > 12 or
+                not -2 <= second['y'] - first['y'] - first['h'] <= 12):
+            continue
+        if prefix + re.sub(r'\s+', '', second['text']).casefold() != wanted:
+            continue
+        left, top = min(first['x'], second['x']), first['y']
+        right = max(first['x'] + first['w'], second['x'] + second['w'])
+        bottom = max(first['y'] + first['h'], second['y'] + second['h'])
+        return {**first, 'x': left, 'y': top, 'w': right - left, 'h': bottom - top,
+                'text': first['text'] + second['text'], 'source_line': first, 'line_count': 2}
     suffix = Path(name).suffix.lower()
     best, best_score = None, 0.6
     for line in lines:
@@ -1081,7 +1100,7 @@ def match_record_entries(entries: list[dict], lines: list[dict]) -> list[dict]:
     cursor, checks = 0, []
     for entry in entries:
         kind, speaker = entry.get('datatype'), compact(entry.get('speaker') or '')
-        hit = None
+        hit, line_count = None, 1
         if kind == 1 and compact(entry.get('text') or ''):
             text = compact(entry['text'])
             key = text[:8]
@@ -1092,7 +1111,9 @@ def match_record_entries(entries: list[dict], lines: list[dict]) -> list[dict]:
                     break
         elif kind == 8 and entry.get('file_name'):
             line = _file_line(lines[cursor:], entry['file_name'])
-            hit = lines.index(line, cursor) if line is not None else None
+            if line is not None:
+                hit = lines.index(line.get('source_line', line), cursor)
+                line_count = line.get('line_count', 1)
         elif speaker:
             hit = next((index for index in range(cursor, len(lines))
                         if starts_like(lines[index]['text'], speaker)), None)
@@ -1100,8 +1121,8 @@ def match_record_entries(entries: list[dict], lines: list[dict]) -> list[dict]:
                  'expected': entry.get('file_name') or entry.get('text') or RECORD_MEDIA.get(kind, ''),
                  'matched': hit is not None, 'by': 'speaker' if kind not in (1, 8) else 'content'}
         if hit is not None:
-            check['ocr'] = lines[hit]['text']
-            cursor = hit + 1 if kind in (1, 8) else hit
+            check['ocr'] = ''.join(row['text'] for row in lines[hit:hit + line_count])
+            cursor = hit + line_count if kind in (1, 8) else hit
         checks.append(check)
     missing = [check for check in checks if not check['matched']]
     if missing:

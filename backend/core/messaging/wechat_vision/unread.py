@@ -52,8 +52,8 @@ def badge_components(image: np.ndarray) -> dict:
 def visible_badges(context, identities: list[dict] | None, *, normal_only: bool = False) -> dict:
     actions._check_list_safe(context)
     frame = context.main_frame
-    if frame.size != tuple(STANDARD_LAYOUT['client_size']):
-        raise ValueError(f'微信未读检查需要标准布局，实际 {frame.size}')
+    if abs(frame.size[0] - STANDARD_LAYOUT['client_size'][0]) > 2:
+        raise ValueError(f'微信未读检查需要标准列宽，实际 {frame.size}')
     marks = badge_components(frame.image)
     session_marks = marks['sessions']
     if normal_only:

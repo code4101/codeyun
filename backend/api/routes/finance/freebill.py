@@ -4,7 +4,8 @@ import sqlite3
 import asyncio
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -18,6 +19,7 @@ from backend.core.freebill.core import (
     import_ccb_excel_bytes,
     import_wechat_excel_bytes,
     list_freebill_interpret_rules,
+    list_freebill_interpret_rule_state,
     list_freebill_category_branch_records,
     list_freebill_filter_options,
     list_freebill_records,
@@ -37,6 +39,7 @@ from backend.core.freebill.dataset import freebill_dataset_scope, ensure_demo_da
 
 
 _demo_locks: dict[int, asyncio.Lock] = {}
+INTERPRET_RULE_STATE_MEDIA_TYPE = "application/vnd.codeyun.freebill-interpret-state+json"
 
 
 async def select_freebill_dataset(
@@ -295,7 +298,15 @@ def get_filter_options():
 
 
 @router.get("/interpret-rules")
-def get_interpret_rules():
+def get_interpret_rules(request: Request):
+    # The Node.js gateway assembles the public catalog from static metadata and
+    # this authorized snapshot. Both representations share the dataset lock.
+    if request.headers.get("accept") == INTERPRET_RULE_STATE_MEDIA_TYPE:
+        return JSONResponse(
+            list_freebill_interpret_rule_state(),
+            media_type=INTERPRET_RULE_STATE_MEDIA_TYPE,
+            headers={"Cache-Control": "private, no-store", "Vary": "Accept, Authorization"},
+        )
     return list_freebill_interpret_rules()
 
 

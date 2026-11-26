@@ -5,7 +5,7 @@ PID), finds its main window, and for the duration of the block:
 
 * restores a minimized main window *without activating it* (PrintWindow cannot
   capture an iconic window); unless the persisted alignment record still
-  matches (:mod:`.alignment`, Win32-only, milliseconds), fixes its visible (DWM) size to ``STANDARD_SIZE``
+  matches (:mod:`.alignment`, Win32-only, milliseconds), fits its visible (DWM) size to the monitor work area
   and drags the session-list/chat divider to ``STANDARD_LAYOUT['divider_x']``,
   so annotated boxes map 1:1 onto live frames (like the fixed MuMu window);
 * on exit restores the minimized state and foreground window; the standard
@@ -46,16 +46,13 @@ def _finish_cleanup(failure, errors):
         failure.add_note(f'恢复微信窗口状态失败：{exc}')
         logger.warning('WeChat cleanup failed after %s: %s', type(failure).__name__, exc)
 
-# The single standard for this account's main window, shared with the hourly
-# desktop layout: the right half of the 1920x1152 work area, DWM visible
-# (960,0,1920,1152), client 958x1151. Executor and layout task both keep it, so
-# nothing is resized per run or restored afterwards.
-STANDARD_SIZE = (960, 1152)  # visible (DWM extended frame) size
-# Pane boundaries in client pixels at the standard size (live measurement
-# 2026-10-29): the last column/row before each boundary. Mirrored into the asset
-# tree root (assets.LAYOUT_KEY) so assets and layout are versioned together.
+# Reference asset calibration at 100% DPI. Keep the width and horizontal
+# splitters fixed; fit the height to the current monitor work area. Asset
+# metadata stays at the capture dimensions, not the current desktop size.
+STANDARD_SIZE = (960, 1152)
 STANDARD_LAYOUT = {'visible_size': STANDARD_SIZE, 'client_size': (958, 1151),
                    'nav_edge_x': 58, 'divider_x': 335, 'input_top_y': 796}
+STANDARD_DPI = 96
 NAV_SEARCH = (30, 120)
 DIVIDER_SEARCH = (150, 700)  # where the list/chat boundary may be dragged to
 INPUT_SEARCH = (400, 1050)  # where the message/input boundary may be dragged to
@@ -419,30 +416,34 @@ class WeChatWindows:
         raise_if_cancelled(self)
         from . import alignment
         started = time.perf_counter()
+        snapshot = alignment.snapshot(self.pid, self.main_hwnd)
+        if snapshot.get('dpi', STANDARD_DPI) != STANDARD_DPI:
+            raise RuntimeError(f"微信视觉资产需要 100% 缩放；当前 DPI {snapshot['dpi']}，未操作窗口")
         if not force and reason is None:
-            reason = alignment.drift_reason(alignment.load_record(self.account_id),
-                                            alignment.snapshot(self.pid, self.main_hwnd))
+            reason = alignment.drift_reason(alignment.load_record(self.account_id), snapshot)
             if reason is None:
                 self.alignment = {'path': 'fast', 'ms': round((time.perf_counter() - started) * 1000, 1)}
                 return self.alignment
-        self._fit(standard_size)
-        result = self.align_layout(chat_open=lambda: chat_panel_open(self))
+        layout = self._fit(standard_size)
+        result = self.align_layout(layout, chat_open=lambda: chat_panel_open(self))
         alignment.save_record(self.account_id, alignment.snapshot(self.pid, self.main_hwnd), result['after'])
         self.alignment = {'path': 'full', 'reason': reason or 'forced', 'drags': result['drags'],
                           'measured': result['after'], 'ms': round((time.perf_counter() - started) * 1000, 1)}
         return self.alignment
 
-    def _fit(self, size: tuple[int, int]) -> None:
-        """Fix the visible size inside the work area; proven by two stable DWM readbacks."""
+    def _fit(self, size: tuple[int, int]) -> dict:
+        """Fit the visible window and derive its splitter targets from verified client geometry."""
         import win32api
         import win32con
         import win32gui
         from pyxllib.autogui.window import get_extended_frame_bounds
-        width, height = size
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(self.main_hwnd, win32con.MONITOR_DEFAULTTONEAREST))['Work']
-        if work[2] - work[0] < width or work[3] - work[1] < height:
-            raise RuntimeError(f'显示器工作区小于微信标准尺寸 {width}x{height}')
+        if work[2] - work[0] < size[0]:
+            raise RuntimeError(f'显示器工作区宽度小于微信标准宽度 {size[0]}')
         target = standard_rect(work, size)
+        width, height = target[2] - target[0], target[3] - target[1]
+        if height < INPUT_SEARCH[0] + STANDARD_LAYOUT['client_size'][1] - STANDARD_LAYOUT['input_top_y'] + 2:
+            raise RuntimeError('显示器工作区高度不足以保留微信消息区和输入区')
         last = None
         for _ in range(4):
             raise_if_cancelled(self)
@@ -450,11 +451,13 @@ class WeChatWindows:
             visible = get_extended_frame_bounds(self.main_hwnd)
             if rect_within(visible, target):
                 if last == visible:
-                    return
+                    _, _, client_w, client_h = win32gui.GetClientRect(self.main_hwnd)
+                    return layout_for_client((client_w, client_h), (width, height))
                 last = visible
                 time.sleep(0.2)
                 continue
             last = None
+            require_gui_lease()
             win32gui.SetWindowPos(self.main_hwnd, 0, *outer_for_visible(outer, visible, target),
                                   win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
             time.sleep(SETTLE_SECONDS)
@@ -875,11 +878,18 @@ def outer_for_visible(outer, visible, target) -> tuple[int, int, int, int]:
 
 
 def standard_rect(work_area, size=STANDARD_SIZE) -> tuple[int, int, int, int]:
-    """Visible standard rectangle: top-left of the work area's right half, clamped inside it."""
+    """Reference-sized window where possible; never extend outside the work area."""
     left, top, right, bottom = work_area
-    width, height = size
+    width, height = min(size[0], right - left), min(size[1], bottom - top)
     x = min(left + (right - left) // 2, right - width)
     return (x, top, x + width, top + height)
+
+
+def layout_for_client(client_size: tuple[int, int], visible_size=STANDARD_SIZE) -> dict:
+    """The input pane keeps its calibrated height; the message pane absorbs height changes."""
+    height_delta = client_size[1] - STANDARD_LAYOUT['client_size'][1]
+    return {**STANDARD_LAYOUT, 'visible_size': visible_size, 'client_size': client_size,
+            'input_top_y': STANDARD_LAYOUT['input_top_y'] + height_delta}
 
 
 def measure_layout(image: np.ndarray) -> dict:
@@ -888,7 +898,9 @@ def measure_layout(image: np.ndarray) -> dict:
     divider = pane_divider(image, DIVIDER_SEARCH)
     input_top = None
     if divider is not None:
-        input_top = pane_boundary(image, INPUT_SEARCH, (divider + 20, image.shape[1] - 30))
+        height_delta = image.shape[0] - STANDARD_LAYOUT['client_size'][1]
+        search = (INPUT_SEARCH[0], INPUT_SEARCH[1] + height_delta)
+        input_top = pane_boundary(image, search, (divider + 20, image.shape[1] - 30))
     return {'nav_edge_x': pane_divider(image, NAV_SEARCH), 'divider_x': divider, 'input_top_y': input_top}
 
 

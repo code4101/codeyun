@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -126,30 +127,13 @@ STANDARD_DIRECTION_EXPENSE = "支出"
 STANDARD_DIRECTION_INCOME = "收入"
 STANDARD_DIRECTION_NEUTRAL = "收支"
 STANDARD_DIRECTIONS = {"支出", "收入"}
-FREEBILL_STANDARD_DIRECTIONS = (
-    STANDARD_DIRECTION_EXPENSE,
-    STANDARD_DIRECTION_NEUTRAL,
-    STANDARD_DIRECTION_INCOME,
-)
+_INTERPRET_RULE_CATALOG = json.loads(Path(__file__).with_name("interpret_rule_catalog.json").read_text(encoding="utf-8"))
+FREEBILL_STANDARD_DIRECTIONS = tuple(_INTERPRET_RULE_CATALOG["directions"])
 FREEBILL_STANDARDIZATION_VERSION = 30
-FREEBILL_STANDARD_NATURES = (
-    STANDARD_NATURE_REGULAR,
-    STANDARD_NATURE_LOAN,
-    STANDARD_NATURE_FINANCE,
-    STANDARD_NATURE_TRANSFER,
-    STANDARD_NATURE_FLOW,
-)
+FREEBILL_STANDARD_NATURES = tuple(_INTERPRET_RULE_CATALOG["natures"])
 FREEBILL_INTERPRET_RULE_FIELDS = {
-    "source": {"label": "来源", "mode": "text"},
-    "direction": {"label": "导入收支", "mode": "text"},
-    "standard_direction": {"label": "当前收支", "mode": "text"},
-    "standard_nature": {"label": "当前类型", "mode": "text"},
-    "type": {"label": "分类", "mode": "text"},
-    "counterparty": {"label": "交易对方", "mode": "text"},
-    "product_name": {"label": "商品", "mode": "text"},
-    "remark": {"label": "备注", "mode": "text"},
-    "status": {"label": "状态", "mode": "text"},
-    "amount": {"label": "金额", "mode": "number"},
+    item["value"]: {"label": item["label"], "mode": item["mode"]}
+    for item in _INTERPRET_RULE_CATALOG["fields"]
 }
 FREEBILL_MANUAL_OVERRIDE_FIELDS = {
     "create_time": {"label": "交易时间", "mode": "text"},
@@ -175,18 +159,7 @@ FREEBILL_MANUAL_OVERRIDE_FIELDS = {
     "raw_sequence": {"label": "原始序号", "mode": "text"},
 }
 FREEBILL_PINNED_MANUAL_OVERRIDE_FIELDS = {"standard_direction", "standard_nature"}
-FREEBILL_INTERPRET_RULE_OPERATORS = {
-    "eq",
-    "neq",
-    "contains",
-    "not_contains",
-    "in",
-    "not_in",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-}
+FREEBILL_INTERPRET_RULE_OPERATORS = {item["value"] for item in _INTERPRET_RULE_CATALOG["operators"]}
 FREEBILL_BUILT_IN_INTERPRET_RULES = (
     {
         "key": "yuebao-income",
@@ -3407,36 +3380,23 @@ def _insert_bill_records(conn: sqlite3.Connection, records: list[dict[str, Any]]
     )
 
 
-def list_freebill_interpret_rules(work_dir: Path | None = None) -> dict[str, Any]:
+def list_freebill_interpret_rule_state(work_dir: Path | None = None) -> dict[str, Any]:
+    """Read rule settings and counts in the caller's authorized dataset scope."""
     with get_freebill_connection(work_dir) as conn:
         settings = _load_freebill_interpret_settings(conn)
         rules = _load_freebill_interpret_rules(conn)
         return {
             "settings": settings,
-            "fields": [
-                {"value": key, **metadata}
-                for key, metadata in FREEBILL_INTERPRET_RULE_FIELDS.items()
-            ],
-            "operators": [
-                {"value": "eq", "label": "="},
-                {"value": "neq", "label": "≠"},
-                {"value": "contains", "label": "包含"},
-                {"value": "not_contains", "label": "不包含"},
-                {"value": "in", "label": "属于"},
-                {"value": "not_in", "label": "不属于"},
-                {"value": "gt", "label": ">"},
-                {"value": "gte", "label": "≥"},
-                {"value": "lt", "label": "<"},
-                {"value": "lte", "label": "≤"},
-            ],
-            "directions": list(FREEBILL_STANDARD_DIRECTIONS),
-            "natures": list(FREEBILL_STANDARD_NATURES),
             "built_in_rules": [
                 {**dict(item), "enabled": bool(settings["built_in_rules"].get(str(item["key"]), True))}
                 for item in FREEBILL_BUILT_IN_INTERPRET_RULES
             ],
             "rules": _attach_freebill_interpret_rule_match_counts(conn, rules, interpret_settings=settings),
         }
+
+
+def list_freebill_interpret_rules(work_dir: Path | None = None) -> dict[str, Any]:
+    return {**deepcopy(_INTERPRET_RULE_CATALOG), **list_freebill_interpret_rule_state(work_dir)}
 
 
 def save_freebill_interpret_rules(

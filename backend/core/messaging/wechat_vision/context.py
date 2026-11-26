@@ -137,6 +137,10 @@ class WeChatContext(AutomationContext):
             x = size[0] - (ref_w - x)
         if 'bottom' in anchor:
             y = size[1] - (ref_h - y)
+        if shape.parent_view.title == '聊天面板' and shape.title == '消息区':
+            # Top fixed; bottom follows the aligned input splitter. Do not let
+            # message OCR/scroll/locator actions include the draft pane.
+            h = max(0, h + size[1] - ref_h)
         return clamp_box((x, y, w, h), size)
 
     # -- matching -----------------------------------------------------------

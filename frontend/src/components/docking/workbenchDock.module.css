@@ -12,7 +12,7 @@
   background: var(--reader-content, #fff);
 }
 :is(.region, .groups, .toolContainer, .overlay)[hidden] { display: none !important; }
-.region { display: flex; position: relative; min-height: 0; min-width: 0; overflow: hidden; background: var(--reader-panel, #f7f9fb); }
+.region { --dock-rail-border: color-mix(in srgb, var(--reader-text, #273447) 22%, var(--reader-panel, #f7f9fb)); display: flex; position: relative; min-height: 0; min-width: 0; overflow: hidden; background: var(--reader-panel, #f7f9fb); }
 .region[data-side=left] { grid-area: left; border-right: 1px solid var(--reader-border, #e4e9ef); }
 .region[data-side=right] { grid-area: right; flex-direction: row-reverse; border-left: 1px solid var(--reader-border, #e4e9ef); }
 .region[data-side=bottom] { grid-area: bottom; flex-direction: column; border-top: 1px solid var(--reader-border, #e4e9ef); }
@@ -31,9 +31,9 @@
 .title { display: flex; align-items: center; }
 .region[data-side=bottom] .heading { min-height: 28px; justify-content: flex-end; }
 .rail { display: flex; flex: 0 0 38px; width: 38px; flex-direction: column; overflow: auto; overscroll-behavior: contain; background: color-mix(in srgb, var(--reader-panel, #f7f9fb) 94%, var(--reader-text, #273447)); }
-.region[data-side=left] .rail { border-right: 1px solid var(--reader-border, #e4e9ef); }
-.region[data-side=right] .rail { border-left: 1px solid var(--reader-border, #e4e9ef); }
-.region[data-side=bottom] .rail { flex: 0 0 28px; width: 100%; flex-direction: row; border-bottom: 1px solid var(--reader-border, #e4e9ef); }
+.region[data-side=left] .rail { border-right: 1px solid var(--dock-rail-border); }
+.region[data-side=right] .rail { border-left: 1px solid var(--dock-rail-border); }
+.region[data-side=bottom] .rail { flex: 0 0 28px; width: 100%; flex-direction: row; border-bottom: 1px solid var(--dock-rail-border); }
 .rail button, .mobileBar button, .mobilePanel .heading button { color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
 .rail button { display: grid; place-items: center; flex: 0 0 38px; min-height: 38px; border-left: 2px solid transparent; color: var(--reader-muted, #657286); }
 .rail svg, .rail img, .mobileBar svg, .mobileBar img { width: 21px; height: 21px; flex: none; object-fit: contain; }
@@ -56,7 +56,7 @@
 .dropZone { position: absolute; z-index: 20; inset: 6px 6px 6px 44px; display: grid; place-items: center; border: 2px dashed var(--reader-link, #2368d1); background: var(--reader-panel, #f7f9fb); font-size: 12px; }
 .region[data-side=right] .dropZone { inset: 6px 44px 6px 6px; }
 .region[data-side=bottom] .dropZone { inset: 34px 6px 6px; }
-.mobileBar { display: flex; flex: 0 0 48px; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--reader-border, #e4e9ef); background: var(--reader-panel, #f7f9fb); }
+.mobileBar { display: flex; flex: 0 0 48px; gap: 2px; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--reader-border, #e4e9ef); background: var(--reader-panel, #f7f9fb); }
 .mobileBar button { display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 48px; padding: 3px 8px; font-size: 11px; white-space: nowrap; }
 .overlay { position: absolute; inset: 48px 0 0; z-index: 25; }
 .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0004; }

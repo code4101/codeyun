@@ -1,0 +1,108 @@
+{
+  "fields": [
+    {
+      "value": "source",
+      "label": "来源",
+      "mode": "text"
+    },
+    {
+      "value": "direction",
+      "label": "导入收支",
+      "mode": "text"
+    },
+    {
+      "value": "standard_direction",
+      "label": "当前收支",
+      "mode": "text"
+    },
+    {
+      "value": "standard_nature",
+      "label": "当前类型",
+      "mode": "text"
+    },
+    {
+      "value": "type",
+      "label": "分类",
+      "mode": "text"
+    },
+    {
+      "value": "counterparty",
+      "label": "交易对方",
+      "mode": "text"
+    },
+    {
+      "value": "product_name",
+      "label": "商品",
+      "mode": "text"
+    },
+    {
+      "value": "remark",
+      "label": "备注",
+      "mode": "text"
+    },
+    {
+      "value": "status",
+      "label": "状态",
+      "mode": "text"
+    },
+    {
+      "value": "amount",
+      "label": "金额",
+      "mode": "number"
+    }
+  ],
+  "operators": [
+    {
+      "value": "eq",
+      "label": "="
+    },
+    {
+      "value": "neq",
+      "label": "≠"
+    },
+    {
+      "value": "contains",
+      "label": "包含"
+    },
+    {
+      "value": "not_contains",
+      "label": "不包含"
+    },
+    {
+      "value": "in",
+      "label": "属于"
+    },
+    {
+      "value": "not_in",
+      "label": "不属于"
+    },
+    {
+      "value": "gt",
+      "label": ">"
+    },
+    {
+      "value": "gte",
+      "label": "≥"
+    },
+    {
+      "value": "lt",
+      "label": "<"
+    },
+    {
+      "value": "lte",
+      "label": "≤"
+    }
+  ],
+  "directions": [
+    "支出",
+    "收支",
+    "收入"
+  ],
+  "natures": [
+    "常规",
+    "借贷",
+    "理财",
+    "转账",
+    "流水"
+  ]
+}

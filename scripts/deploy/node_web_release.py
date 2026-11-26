@@ -46,6 +46,8 @@ ACCESS_CONTEXT_URL = '/api/access/context'
 ACCESS_REVISION_URL = f'{ACCESS_CONTEXT_URL}/revision'
 ACCESS_EVENTS_URL = f'{ACCESS_CONTEXT_URL}/events'
 ACCESS_ROUTES = (ACCESS_CONTEXT_URL, ACCESS_REVISION_URL, ACCESS_EVENTS_URL)
+FREEBILL_RULES_URL = '/api/freebill/interpret-rules'
+FREEBILL_RULES_HEADER = 'X-CodeYun-Freebill-Interpret-Rules'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),

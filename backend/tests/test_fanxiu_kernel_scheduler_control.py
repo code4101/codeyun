@@ -1701,6 +1701,22 @@ def test_scheduler_repair_removes_standalone_wanxiang_job():
     assert all(task["id"] != "wanxiang-baoge-six-yuan" for task in repaired)
 
 
+def test_stalled_login_blocks_due_business_until_formal_login_succeeds(monkeypatch):
+    control = kernel_scheduler_control
+    monkeypatch.setattr(control, "read_scheduler_settings", lambda **_: {"time_sequence": {}})
+    login = {"id": "login-game", "task_type": "login_game", "last_result": "error",
+             "last_message": "FanxiuLoginStalled: resource initialization",
+             "next_time": "2099-01-01 00:00:00"}
+    assistant = {"id": "legacy-daily-assistant", "task_type": "daily_assistant",
+                 "next_time": "2000-01-01 00:00:00"}
+    assert control.select_due_kernel_scheduler_tasks([login, assistant]) == []
+    login["next_time"] = "2000-01-01 00:01:00"
+    assert [task["id"] for task in control.select_due_kernel_scheduler_tasks([login, assistant])] == ["login-game"]
+    login.update(last_result="success", next_time=None)
+    assert [task["id"] for task in control.select_due_kernel_scheduler_tasks([login, assistant])] == [assistant["id"]]
+    assert assistant["next_time"] == "2000-01-01 00:00:00"
+
+
 def test_scheduler_same_level_due_task_does_not_preempt_live_attempt(monkeypatch):
     monkeypatch.setattr(kernel_scheduler_control, "read_scheduler_settings", lambda **_kwargs: {"job_group_enabled": True, "time_sequence": {}})
     state = [

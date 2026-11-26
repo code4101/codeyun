@@ -1,9 +1,6 @@
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import type { FreebillDataset } from '@/api/freebill'
 import type { ReactRouteServices } from '@/router/reactRoute'
-import { FreebillTrendPanel } from './FreebillTrendPanel'
-import type { FreebillTrendSurface } from './mountFreebillWorkspace'
 import './freebill.css'
 
 const datasets = [
@@ -12,39 +9,35 @@ const datasets = [
 ] as const
 
 function DatasetWorkspace({ dataset, services }: { dataset: FreebillDataset; services: ReactRouteServices }) {
-  const host = useRef<HTMLDivElement>(null)
-  const latestServices = useRef(services)
-  latestServices.current = services
-  const [trend, setTrend] = useState<FreebillTrendSurface | null>(null)
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const latest = useRef(services)
+  latest.current = services
+  const navigation = useMemo(() => ({
+    currentPath: () => latest.current.route.fullPath,
+    push: (path: string) => latest.current.navigation.push(path),
+  }), [])
+  const [component, setComponent] = useState<typeof import('./FreebillWorkspace').default | null>(null)
+  const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const controller = new AbortController()
-    let dispose: (() => void) | undefined
-    void import('./mountFreebillWorkspace').then(async ({ mountFreebillWorkspace }) => {
-      if (controller.signal.aborted || !host.current) return
-      const unmount = await mountFreebillWorkspace(host.current, dataset, latestServices.current, controller.signal, next => {
-        if (!controller.signal.aborted) setTrend(next)
-      })
-      if (controller.signal.aborted) { unmount(); return }
-      dispose = unmount
-      setLoadState('ready')
+    let active = true
+    void import('./FreebillWorkspace').then(({ default: Workspace }) => {
+      if (active) setComponent(() => Workspace)
     }).catch(() => {
-      if (!controller.signal.aborted) setLoadState('failed')
+      if (active) setFailed(true)
     })
-    return () => { controller.abort(); dispose?.() }
-  }, [dataset, attempt])
+    return () => { active = false }
+  }, [attempt])
 
-  return <>
-    {loadState === 'loading' && <p className="freebill-workspace-status" role="status">正在加载账单…</p>}
-    {loadState === 'failed' && <p className="freebill-workspace-status" role="alert">账单页面加载失败。 <button type="button" onClick={() => {
-      setLoadState('loading')
-      setAttempt(value => value + 1)
-    }}>重试</button></p>}
-    <div ref={host} />
-    {trend && createPortal(<FreebillTrendPanel view={trend.view} actions={trend.actions} />, trend.view.target)}
-  </>
+  if (component) {
+    const Workspace = component
+    return <Workspace dataset={dataset} navigation={navigation} account={services.account} />
+  }
+  if (failed) return <p className="freebill-workspace-status" role="alert">账单页面加载失败。 <button type="button" onClick={() => {
+    setFailed(false)
+    setAttempt(value => value + 1)
+  }}>重试</button></p>
+  return <p className="freebill-workspace-status" role="status">正在加载账单…</p>
 }
 
 function FreebillPage(services: ReactRouteServices) {

@@ -129,26 +129,29 @@ class MozuTaskMixin:
             return None
         return self._persist_admission_decision(payload, plan_daily_mozu_admission(job_now()))
 
-    def daily_mozu_finish_flow(self, context: Any):
-        """仅收尾已进入的魔祖战场；允许窗口外执行，绝不重新参战。
-
-        用于已确认参战而退出失败的正式 Job 人工复验。
-        世界页只证明收尾已完成，允许退出成功后写回失败的幂等复验，
-        不以此推断参与或奖励成功。
-        """
+    def _finish_mozu_battlefield(self, context: Any):
+        """Leave one freshly verified battlefield and prove the world landing."""
         view = yield from observe_mozu_safe_exit_scene(context)
         scene_id = view.scene_id
-        if mozu_post_participation_exit(scene_id) is None:
+        exit_action = mozu_post_participation_exit(scene_id)
+        if exit_action is None:
             raise RuntimeError("日常_魔祖：仅收尾要求已确认的魔祖战场")
-        if scene_id in _MOZU_BATTLEFIELD_SCENES:
-            yield from context.wait_click_then_scene(
-                scene_id, "离开", [186, 339, 34], timeout=60.0, settle_seconds=1.5
+        if exit_action == "leave":
+            # Heavy battle effects can hide both source and landing for many
+            # frames. Observe the same request; never replay it after timeout.
+            transition = yield from context.wait_click_then_scene(
+                scene_id, "离开", [186, 339, 20, 34], timeout=_MOZU_EXIT_OBSERVE_SECONDS,
+                settle_seconds=1.5, retry_if_source_remains=False, allow_already_at_target=True,
+                label="日常_魔祖：最低参战时间完成后主动离开战场",
             )
+            scene_id = _landing_scene_id(transition)
         if scene_id != 34:
             yield from context.go_scene(34)
-        landed = yield from context.wait_scene([34], wait=15.0)
-        if landed.scene_id != 34:
-            raise RuntimeError("日常_魔祖：收尾未确认返回世界")
+        yield from context.wait_scene_exact([34], timeout=20.0, label="日常_魔祖：收尾确认返回世界")
+
+    def daily_mozu_finish_flow(self, context: Any):
+        """仅收尾已进入的魔祖战场；允许窗口外执行，绝不重新参战。"""
+        yield from self._finish_mozu_battlefield(context)
         next_run = (job_now() + timedelta(days=1)).replace(hour=12, minute=30, second=0, microsecond=0)
         context.set_next_time(next_run.strftime("%Y-%m-%d %H:%M:%S"))
         return {"result": "success", "message": "日常_魔祖：已确认战场安全退出并返回世界（仅收尾）", "exit_confirmed": True, "current_scene": 34}
@@ -211,7 +214,6 @@ class MozuTaskMixin:
                 f"当前 #{judgement['scene_id'] or 'unknown'}，"
                 f"before={judgement['before']}，after={judgement['after']}"
             )
-        completed_scene_id = judgement["scene_id"]
         entry_observed = judgement["entry_observed"]
         runtime_confirmed = judgement["runtime_confirmed"]
         before_left_times = judgement["before"]["left_times"]
@@ -222,36 +224,7 @@ class MozuTaskMixin:
         # 活动战场本身可能持续二十多分钟；完成最低参战时间后使用已有
         # 安全离开图标主动退出，不能把“等整场结束”当收尾。通用 #85 或
         # 未知落点不得凭此盲目离场，保留现场失败。
-        # Spell effects/overlays can transiently hide a battlefield identity
-        # after the participation timer. Observe fresh allowed scenes within
-        # one bounded deadline; one unknown tick is not an exit decision.
-        # Generic battle #85 still grants no permission to click Leave.
-        _wait_scene_match = yield from observe_mozu_safe_exit_scene(context)
-        scene_id = _wait_scene_match.scene_id
-        exit_action = mozu_post_participation_exit(scene_id)
-        if exit_action == "leave":
-            transition = yield from context.wait_click_then_scene(
-                scene_id,
-                "离开",
-                [186, 339, 34],
-                timeout=25.0,
-                settle_seconds=1.5,
-                label="日常_魔祖：最低参战时间完成后主动离开战场",
-            )
-            completed_scene_id = getattr(transition, "id", transition)
-        elif exit_action == "safe":
-            completed_scene_id = scene_id
-        else:
-            raise RuntimeError(
-                "日常_魔祖：已确认参战并等待最低参战时间，但未识别到专属战场或安全世界，"
-                f"保留现场；当前 #{scene_id or 'unknown'}"
-            )
-        yield from context.go_scene(34)
-        # Navigation returns an execution status, not a scene identity. Use
-        # the same real-scene verification as an idempotent finish-only replay.
-        finished = yield from self.daily_mozu_finish_flow(context)
-        completed_scene_id = finished["current_scene"]
-        exit_confirmed = finished["exit_confirmed"]
+        yield from self._finish_mozu_battlefield(context)
         final_facts = mozu_snapshot_facts(read_demon_boss_snapshot())
         context.set_next_time(next_run_text)
         evidence = (
@@ -263,12 +236,12 @@ class MozuTaskMixin:
             "result": "success",
             "message": (
                 f"日常_魔祖：{evidence}，"
-                + f"已参战并运行至少 30 秒，离开后返回世界 #{completed_scene_id}"
+                + "已参战并运行至少 30 秒，离开后返回世界 #34"
             ),
-            "current_scene": completed_scene_id,
+            "current_scene": 34,
             "runtime_confirmed": runtime_confirmed,
             "entry_observed": entry_observed,
-            "exit_confirmed": exit_confirmed,
+            "exit_confirmed": True,
             "left_times": final_facts["left_times"],
             "snapshots": {"before": judgement["before"], "after": judgement["after"], "final": final_facts},
         }

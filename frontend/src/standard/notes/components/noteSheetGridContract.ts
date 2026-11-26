@@ -1,5 +1,10 @@
 import type { NoteSheetAccessCapabilities, NoteSheetDetail, WorkbookRefItem } from '@/api/noteSheets'
 
+export interface NoteSheetNavigation {
+  currentPath(): string
+  push(path: string): void
+}
+
 export interface NoteSheetGridProps {
   sheetId: number
   workbookId?: number

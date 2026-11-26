@@ -1,0 +1,64 @@
+.freebill-dialog {
+  box-sizing: border-box;
+  inset: 15vh 0 auto;
+  width: min(var(--freebill-dialog-width, 820px), calc(100% - 32px));
+  max-width: none;
+  max-height: calc(85dvh - 16px);
+  margin: 0 auto;
+  padding: 16px;
+  overflow: visible;
+  border: 0;
+  border-radius: 4px;
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-primary, #303133);
+  box-shadow: var(--el-box-shadow, 0 12px 32px 4px #0000000a, 0 8px 20px #00000014);
+}
+
+.freebill-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.freebill-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+html:has(.freebill-dialog[open]) { overflow: hidden; }
+
+.freebill-dialog-header {
+  position: relative;
+  padding-right: 28px;
+  padding-bottom: 16px;
+}
+
+.freebill-dialog-header h2 {
+  margin: 0;
+  outline: none;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.freebill-dialog-close {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 32px;
+  height: 28px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--el-text-color-secondary, #909399);
+  font-family: inherit;
+  line-height: 1;
+  font-size: 20px;
+  font-weight: 300;
+  cursor: pointer;
+}
+
+.freebill-dialog-close:hover { color: var(--el-color-primary, #409eff); }
+.freebill-dialog-close:focus-visible { outline-offset: -4px; }
+.freebill-dialog-body { min-height: 0; overflow-y: auto; margin-top: -4px; }
+.freebill-dialog-body::after { display: block; height: var(--scroll-tail, 0px); content: ''; }
+
+
+@media (max-width: 600px) {
+  .freebill-dialog { top: 16px; max-height: calc(100dvh - 32px); }
+}

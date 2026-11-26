@@ -326,6 +326,29 @@ def test_standard_rect_is_right_half():
 
 
 
+def test_short_work_area_preserves_message_and_draft_boundaries(root):
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT, layout_for_client, measure_layout
+
+    height = 1032  # 1080p with a 48px taskbar; client height was verified on the account.
+    client_size = (958, height)
+    target = layout_for_client(client_size, (960, height))
+    assert target['input_top_y'] == 677
+    image = panes(target['divider_x'], size=client_size)
+    image[678:, 336:] = (245, 245, 245)
+    assert measure_layout(image)['input_top_y'] == 677
+
+    reference = canvas(size=STANDARD_LAYOUT['client_size'])
+    register(root, reference, '聊天面板', [
+        {'title': '消息区', 'box': (337, 122, 621, 669)},
+        {'title': '输入框', 'box': (345, 879, 599, 200), 'anchor': 'bottom'},
+    ])
+    ctx = WeChatContext(FakeWindows(frame(image)), root=root)
+    _, top, _, rows = ctx._shape_box(ctx.shape('聊天面板', '消息区'), client_size)
+    assert top == 122 and top + rows == 672
+    _, input_top, _, input_h = ctx._shape_box(ctx.shape('聊天面板', '输入框'), client_size)
+    assert input_top > 677 and input_top + input_h < height
+
+
 # -- alignment record: align once per WeChat run, Win32-only fast path ----------
 
 from backend.core.messaging.wechat_vision import alignment
@@ -351,6 +374,8 @@ def test_alignment_record_roundtrip(tmp_path):
     ({'create_time': 1761799999.0}, 'create_time_changed'),
     ({'hwnd': 7}, 'hwnd_changed'),
     ({'visible': [950, 0, 1910, 1152]}, 'rect_changed'),
+    ({'work_area': [0, 0, 1920, 1032]}, 'work_area_changed'),
+    ({'dpi': 120}, 'dpi_changed'),
     ({'iconic': True, 'visible': None}, None),  # minimized is not drift
 ])
 def test_drift_reason(tmp_path, change, reason):
@@ -375,9 +400,11 @@ class AlignWindows:
         self.ensure_aligned = WeChatWindows.ensure_aligned.__get__(self)
 
     def _fit(self, size):
+        from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT
         self.calls.append('fit')
+        return STANDARD_LAYOUT
 
-    def align_layout(self, chat_open=None):
+    def align_layout(self, layout, chat_open=None):
         self.calls.append('align')
         return {'after': MEASURED, 'drags': {'divider_x': 0}}
 

@@ -122,14 +122,27 @@ async def verify_admin(page, mock):
     await page.goto(BASE + PATH, wait_until='commit')
     await expect(page.get_by_role('heading', name='本机 AI 模型与额度')).to_be_visible(timeout=25000)
     await expect(page.get_by_text('剩余 68%')).to_be_visible()
-    await expect(page.get_by_text('API 余额 $22.00')).to_be_visible()
-    await page.get_by_text('API 余额 $22.00').click()
-    await expect(page.get_by_text('本期发放 $46.00（按天折算）')).to_be_visible()
+    balance = page.get_by_role('button', name='API 余额 $22.00')
+    await expect(balance).to_be_visible()
+    await balance.click()
+    await expect(page.get_by_role('tooltip')).to_contain_text('本期发放 $46.00（按天折算）')
+    await balance.press('Escape')
+    await expect(page.get_by_role('tooltip')).to_have_count(0)
     await expect(page.get_by_text('$15.00', exact=True)).to_be_visible()
     await expect(page.get_by_text('数据停在', exact=False)).to_be_visible()
     for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek 余额']:
         graph = page.get_by_role('img', name=f'{name}走势图')
         await expect(graph.locator('canvas')).to_be_visible()
+    desktop = await page.locator('.codex-quota-panel').evaluate_all("""panels => panels.map(panel => {
+        const { x, y, width } = panel.getBoundingClientRect();
+        const style = getComputedStyle(panel);
+        return { x, y, width, marginTop: style.marginTop, paddingTop: style.paddingTop };
+    })""")
+    assert len(desktop) == 5 and all(0 < panel['width'] <= 421 for panel in desktop), desktop
+    assert abs(desktop[0]['y'] - desktop[1]['y']) < 1 and desktop[0]['x'] < desktop[1]['x'], desktop
+    assert all(abs(panel['x'] - desktop[0]['x']) < 1 for panel in desktop[2:]), desktop
+    assert all(panel['marginTop'] == '22px' and panel['paddingTop'] == '14px' for panel in desktop), desktop
+    await expect(page.get_by_text('与当前剩余无关', exact=False)).to_be_visible()
     assert all(method == 'GET' for method, _ in mock.calls)
 
     async with page.expect_request(lambda request: request.method == 'GET' and request.url.endswith('/codex-setup/quota')):
@@ -141,8 +154,8 @@ async def verify_admin(page, mock):
     await expect(page.get_by_role('button', name='采集中…')).to_be_disabled()
     deepseek = page.locator('#quota-deepseek')
     await expect(deepseek.get_by_text('¥68.90')).to_be_visible()
-    await deepseek.get_by_text('采集异常', exact=True).click()
-    await expect(deepseek.get_by_text('模拟余额采集失败')).to_be_visible()
+    await deepseek.get_by_role('button', name='模拟余额采集失败').click()
+    await expect(deepseek.get_by_role('tooltip')).to_have_text('模拟余额采集失败')
     mock.release.set()
     await expect(refresh).to_be_enabled()
     assert len([1 for method, path in mock.calls if method == 'POST' and path.endswith('/refresh')]) == 5
@@ -166,6 +179,11 @@ async def verify_admin(page, mock):
         const el = document.querySelector('.codex-quota-page');
         return el && el.scrollWidth <= el.clientWidth + 1;
     }""", timeout=6000)
+    compact = await page.locator('.codex-quota-pair > .codex-quota-panel').evaluate_all(
+        'panels => panels.map(panel => panel.getBoundingClientRect().toJSON())')
+    assert abs(compact[0]['x'] - compact[1]['x']) < 1 and compact[0]['bottom'] <= compact[1]['top'], compact
+    refresh_row = page.locator('.codex-quota-observed')
+    assert await refresh_row.evaluate("row => getComputedStyle(row).flexWrap") == 'nowrap'
     await page.set_viewport_size({'width': 1280, 'height': 850})
     mock.hold_poll = True
     await page.clock.fast_forward(60000)

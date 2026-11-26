@@ -1,0 +1,156 @@
+.freebill-program-bar {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  padding: 10px 12px;
+}
+
+.freebill-program-bar .program-header,
+.freebill-program-bar .program-title-row,
+.freebill-program-bar .program-actions,
+.freebill-program-bar .rule-row,
+.freebill-program-bar .row-actions,
+.freebill-program-bar .number-range {
+  display: flex;
+  align-items: center;
+}
+
+.freebill-program-bar .program-header {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.freebill-program-bar .program-title-row {
+  gap: 6px;
+  min-width: 0;
+}
+
+.freebill-program-bar .program-title-row h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.freebill-program-bar .title-add-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.freebill-program-bar .program-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.freebill-program-bar .rule-list {
+  display: grid;
+  gap: 6px;
+}
+
+.freebill-program-bar .rule-row {
+  min-width: 0;
+  gap: 6px;
+}
+
+.freebill-program-bar .action-select,
+.freebill-program-bar .field-select,
+.freebill-program-bar .op-select,
+.freebill-program-bar .value-select,
+.freebill-program-bar .date-range,
+.freebill-program-bar .date-single,
+.freebill-program-bar .text-input,
+.freebill-program-bar .number-range,
+.freebill-program-bar .number-single {
+  flex: 0 0 auto;
+}
+
+.freebill-program-bar .action-select {
+  width: 76px;
+}
+
+.freebill-program-bar .field-select {
+  width: 126px;
+}
+
+.freebill-program-bar .op-select {
+  width: 82px;
+}
+
+.freebill-program-bar .value-select {
+  width: 150px;
+}
+
+.freebill-program-bar .date-range {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 360px;
+}
+
+.freebill-program-bar .date-single {
+  width: 136px;
+}
+
+.freebill-program-bar .year-input {
+  width: 116px;
+}
+
+.freebill-program-bar .text-input {
+  width: 260px;
+}
+
+.freebill-program-bar .number-range {
+  gap: 6px;
+}
+
+.freebill-program-bar .number-range .freebill-filter-number,
+.freebill-program-bar .number-single {
+  width: 120px;
+}
+
+.freebill-program-bar .number-range span,
+.freebill-program-bar .empty-rules {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.freebill-program-bar .row-actions {
+  margin-left: auto;
+}
+
+.freebill-program-bar .freebill-program-ghost {
+  opacity: 0.45;
+}
+
+@media (max-width: 980px) {
+  .freebill-program-bar .program-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .freebill-program-bar .program-actions {
+    justify-content: flex-start;
+  }
+
+  .freebill-program-bar .rule-row {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .freebill-program-bar .text-input,
+  .freebill-program-bar .date-range {
+    width: 100%;
+  }
+
+  .freebill-program-bar .date-range {
+    flex: 0 0 auto;
+  }
+}
+
+.freebill-program-bar.backend-program,
+.freebill-program-bar.frontend-program { margin-bottom: 12px; }
+.freebill-program-bar.sheet-view-program { margin: 10px 12px; }
+.freebill-program-bar .program-title-action { height: 24px; margin-inline-start: 12px; padding: 0 4px; }

@@ -1,0 +1,70 @@
+.freebill-page {
+  position: relative;
+  min-height: 100%;
+  padding: 18px 20px 14px;
+  background: #f6f8fb;
+  color: #1f2937;
+}
+
+.freebill-analytics-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.freebill-workspace-sheets {
+  position: relative;
+  min-width: 0;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+}
+
+.freebill-workspace-sheet-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.freebill-workspace-sheet-title h2 { margin: 0; font-weight: 650; font-size: 15px; line-height: 1.2; }
+.freebill-workspace-sheet-title span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.freebill-workspace-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / .75);
+  color: #409eff;
+}
+
+.freebill-workspace-loading .freebill-toolbar-spinner { width: 30px; height: 30px; border-width: 2px; }
+
+.freebill-workspace-notices {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  z-index: 2400;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.freebill-workspace-notice { padding: 10px 14px; border: 1px solid; border-radius: 4px; font-size: 14px; }
+.freebill-workspace-notice.is-success { color: #2f6e2c; background: #f0f9eb; border-color: #d1eac6; }
+.freebill-workspace-notice.is-warning { color: #8a5411; background: #fdf6ec; border-color: #f4dfbf; }
+.freebill-workspace-notice.is-error { color: #a83636; background: #fef0f0; border-color: #f7d5d5; }

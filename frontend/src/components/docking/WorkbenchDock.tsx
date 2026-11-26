@@ -4,6 +4,7 @@ import { BOTTOM_DOCK_RAIL_SIZE, dockGeometry, dockPanelLimit } from './dockGeome
 import { dockSideLabels, dockSides, maximumDockSize, minimumDockSizes, type DockLayout, type DockSide, type DockTool } from './dockLayout'
 import { ToolMoveMenu } from './ToolMoveMenu'
 import { registerContextMenuSurface } from '@lingnet/workbench/contextMenu'
+import bilibiliLogo from '@lingnet/workbench/bilibili-official.png'
 import styles from './workbenchDock.module.css'
 
 export type WorkbenchDockActions = {
@@ -291,7 +292,12 @@ function ToolPane({ tool, side, compact, open, order, destination, title, action
 
 function WorkbenchDockIcon({ icon }: { icon: DockTool['icon'] }) {
   if (typeof icon === 'object') return <img src={icon.src} alt="" draggable={false} />
+  if (icon === 'bilibili') return <img src={bilibiliLogo} data-icon={icon} alt="" draggable={false} />
   const paths: Partial<Record<typeof icon, string>> = {
+    lotus: 'M12 18C7 15 7 9 12 4c5 5 5 11 0 14ZM12 18C6 19 3 15 3 10c4 0 7 3 9 8ZM12 18c6 1 9-3 9-8-4 0-7 3-9 8ZM5 21h14',
+    subtitles: 'M6 10h4m4 0h4M6 14h7m3 0h2',
+    chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 3-2Z',
+    library: 'M3 4h5v16H3zM8 4h5v16H8zM15 5l4-1 4 15-4 1zM4 8h3M9 8h3',
     document: 'M5 3h11l3 3v15H5zM8 8h8M8 12h8M8 16h6',
     search: 'M15.8 15.8 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
     outline: 'M4 5h3m3 0h10M4 12h3m3 0h10M4 19h3m3 0h10',
@@ -303,6 +309,8 @@ function WorkbenchDockIcon({ icon }: { icon: DockTool['icon'] }) {
   }
   return <svg viewBox="0 0 24 24" aria-hidden="true" data-icon={icon} stroke="currentColor" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     {icon === 'settings' && <circle cx="12" cy="12" r="3" />}
+    {icon === 'subtitles' && <rect x="3" y="5" width="18" height="14" rx="2" />}
+    {icon === 'chat' && <path d="M7 11h.01M12 11h.01M17 11h.01" strokeWidth="2.5" />}
     <path d={paths[icon] ?? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 10v7M12 7v.1'}
       transform={icon === 'settings' ? 'translate(2 0) scale(.83)' : undefined} />
   </svg>

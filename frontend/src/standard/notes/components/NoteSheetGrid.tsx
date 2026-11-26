@@ -4,7 +4,7 @@ import type { ReactRouteServices } from '@/router/reactRoute'
 import type { mountNoteSheetGrid } from './mountNoteSheetGrid'
 import type { NoteSheetGridEvents, NoteSheetGridHandle, NoteSheetGridProps } from './noteSheetGridContract'
 
-type MountedGrid = Awaited<ReturnType<typeof mountNoteSheetGrid>>
+type MountedGrid = ReturnType<typeof mountNoteSheetGrid>
 
 type GridProps = NoteSheetGridProps & Partial<NoteSheetGridEvents> & {
   services: ReactRouteServices
@@ -21,7 +21,6 @@ export function NoteSheetGrid({ ref, services, onNavigate, onMissing, onLoadErro
   const [attempt, setAttempt] = useState(0)
   const { sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
     independentAttendance, showBackButton, showUserIdentity, backTo, backLabel } = props
-  const fullPath = services.route.fullPath
   useLayoutEffect(() => { latest.current = { props, services, onNavigate, onMissing, onLoadError, onSheetSync } })
   useEffect(() => {
     const element = host.current
@@ -29,21 +28,23 @@ export function NoteSheetGrid({ ref, services, onNavigate, onMissing, onLoadErro
     const controller = new AbortController()
     const signal = controller.signal
     let mounted: MountedGrid | undefined
-    void import('./mountNoteSheetGrid').then(async ({ mountNoteSheetGrid }) => {
+    void import('./mountNoteSheetGrid').then(({ mountNoteSheetGrid }) => {
       signal.throwIfAborted()
       const current = latest.current
-      mounted = await mountNoteSheetGrid(element, current.props, {
+      mounted = mountNoteSheetGrid(element, current.props, {
         onMissing: id => { if (!signal.aborted) latest.current.onMissing?.(id) },
         onLoadError: error => { if (!signal.aborted) latest.current.onLoadError?.(error) },
         onSheetSync: sheet => { if (!signal.aborted) latest.current.onSheetSync?.(sheet) },
-      }, current.services, path => {
-        const live = latest.current
-        if (!signal.aborted) (live.onNavigate ?? live.services.navigation.push)(path)
+      }, current.services.account, {
+        currentPath: () => latest.current.services.route.fullPath,
+        push: path => {
+          const live = latest.current
+          if (!signal.aborted) (live.onNavigate ?? live.services.navigation.push)(path)
+        },
       }, signal)
       if (signal.aborted) mounted.dispose()
       else {
         grid.current = mounted
-        mounted.update(latest.current.props, latest.current.services.route.fullPath)
         setStage('ready')
       }
     }).catch(error => {
@@ -61,9 +62,9 @@ export function NoteSheetGrid({ ref, services, onNavigate, onMissing, onLoadErro
   }, [attempt])
   useLayoutEffect(() => {
     grid.current?.update({ sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
-      independentAttendance, showBackButton, showUserIdentity, backTo, backLabel }, fullPath)
+      independentAttendance, showBackButton, showUserIdentity, backTo, backLabel })
   }, [sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
-    independentAttendance, showBackButton, showUserIdentity, backTo, backLabel, fullPath])
+    independentAttendance, showBackButton, showUserIdentity, backTo, backLabel])
   useImperativeHandle(ref, () => ({
     async flush() { await grid.current?.flush() },
     async rename(title) {

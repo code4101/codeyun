@@ -1,6 +1,7 @@
 """Synthetic permission, CAS, undo and navigation regressions for the React sheets routes."""
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -57,7 +58,10 @@ class Fixture:
             items[key] = {**items[key], "effective_value": enabled, "visible": enabled}
         subject = {**self.context["subject"], "kind": "user", "is_authenticated": True, "is_superuser": False, "user_id": 14}
         if signed_in:
-            await page.add_init_script("localStorage.setItem('token', 'sheet-fixture')")
+            origin = json.dumps(f"{urlsplit(BASE).scheme}://{urlsplit(BASE).netloc}")
+            await page.add_init_script(
+                f"if (window === window.top && location.origin === {origin}) localStorage.setItem('token', 'sheet-fixture')"
+            )
         await page.route_web_socket("**/api/access/context/events", lambda _: None)
         await page.route_web_socket("**/api/note-sheets/ws/resources/sheet/*", lambda _: None)
         await page.route(re.compile(re.escape(BASE + "/api/") + ".*"), lambda route: route.fulfill(status=404, json={"detail": "Unexpected fixture request"}))
@@ -287,7 +291,8 @@ async def verify_public_sheet(browser, context):
     await page.route(re.compile(r"/api/attendance/independent/workbooks/219(?:$|/sheets/309$)"), independent_book)
     await page.route("**/api/note-sheets/workbooks/211", lambda route: route.fulfill(status=403, json={"detail": "Denied workbook"}))
     try:
-        await page.goto(BASE + "/sheet/303?ui=1", wait_until="commit")
+        sheet_path = "/sheet/303?ui=1&from=workbook#return"
+        await page.goto(BASE + sheet_path, wait_until="commit")
         readonly = page.locator(".ht_master td").get_by_text("只读数据", exact=True).first
         await expect(readonly).to_be_visible(timeout=30000)
         await expect(page.get_by_text("仅本地草稿", exact=True)).to_have_count(0)
@@ -313,6 +318,15 @@ async def verify_public_sheet(browser, context):
         assert ("GET", "sheets/303/access") not in fixture.calls
         assert not fixture.writes
         assert not any(re.search(r"/(?:mountResourceContent|mountLegacyApp)[-./]", script) for script in scripts), scripts
+        await page.locator(".sheet-workspace-view-link-menu").get_by_role("button", name="导出.xlsx", exact=True).click()
+        sheet_export = page.get_by_role("dialog", name="登录后导出")
+        await sheet_export.get_by_role("button", name="去登录").click()
+        await expect(page).to_have_url(re.compile(r"/login\?"))
+        assert parse_qs(urlsplit(page.url).query).get("redirect") == [sheet_path]
+        await page.go_back(wait_until="commit")
+        await expect(page).to_have_url(BASE + sheet_path)
+        await expect(readonly).to_be_visible(timeout=30000)
+        assert not fixture.writes
         await page.get_by_role("button", name="回到工作簿", exact=True).click()
         await expect(page).to_have_url(re.compile(r"/workbook/202\?sheet=303&ui=1$"))
         await expect(page.get_by_role("tab", name="只读单")).to_be_visible()
@@ -650,6 +664,39 @@ async def verify_cell_links_and_formatting(browser, context):
         assert span["start"] == 1 and span["end"] == 3 and span["style"].get("text_color"), span
         await page.keyboard.press("Escape")
         await expect(palette).not_to_be_visible()
+        if await editor.is_visible():
+            await editor.press("Escape")
+        await expect(editor).not_to_be_visible()
+
+        await cell.dblclick()
+        await expect(editor).to_be_focused()
+        await editor.press("End")
+        cell_before_typing = fixture.cell
+        await page.keyboard.type("AB")
+        await expect(editor).to_have_text("格子内容AB")
+        await editor.press("Shift+Enter")
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            await cdp.send("Input.imeSetComposition", {"text": "中", "selectionStart": 1, "selectionEnd": 1})
+            await expect(editor).to_have_text("格子内容AB 中")
+            assert fixture.cell == cell_before_typing, (fixture.cell, cell_before_typing, fixture.writes[-2:])
+            await cdp.send("Input.insertText", {"text": "中文"})
+        finally:
+            await cdp.detach()
+        await editor.evaluate("""editor => {
+            const clipboardData = new DataTransfer()
+            clipboardData.setData('text/html', '<b>HTML 版本</b>')
+            clipboardData.setData('text/plain', '原文')
+            editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+        }""")
+        expected_text = "格子内容AB\n中文原文"
+        actual_text = await editor.inner_text()
+        assert actual_text == expected_text, repr(actual_text)
+        assert fixture.cell == cell_before_typing
+        async with page.expect_response(saved_patch):
+            await editor.press("Enter")
+        await expect(editor).not_to_be_visible()
+        assert fixture.cell == expected_text
     finally:
         await page.close()
 
@@ -1125,6 +1172,89 @@ async def verify_column_popovers(browser, context):
         await page.close()
 
 
+async def verify_sheet_feedback(browser, context):
+    class ConflictFixture(Fixture):
+        async def respond(self, route):
+            request = route.request
+            path = urlsplit(request.url).path
+            if request.method != "GET" and path == PREFIX + "sheets/301/patch" and self.cell == "格子内容":
+                self.writes.append(("sheets/301/patch", request.post_data_json))
+                self.cell = "服务器修改"
+                self.version += 1
+                return await route.fulfill(status=409, json={"detail": "Fixture concurrent edit"})
+            return await super().respond(route)
+
+    page = await browser.new_page()
+    fixture = Fixture(context)
+    await fixture.attach(page)
+    try:
+        await page.goto(BASE + "/sheet/301?ui=0", wait_until="commit")
+        await expect(page.locator(".ht_master td").get_by_text("格子内容", exact=True).first).to_be_visible(timeout=30000)
+        await page.get_by_role("button", name="打开工作表菜单").click()
+        await page.locator(".sheet-workspace-view-link-menu").get_by_role("button", name="重命名", exact=True).click()
+        dialog = page.get_by_role("dialog", name="重命名工作表")
+        title = dialog.get_by_role("textbox", name="请输入工作表名称")
+        await expect(title).to_have_value("录入单")
+        await title.fill("  ")
+        await dialog.get_by_role("button", name="保存").click()
+        await expect(dialog.get_by_role("alert")).to_have_text("工作表名称不能为空")
+        assert not fixture.writes
+        await title.fill("  已改名工作表  ")
+        await title.press("Enter")
+        await expect(dialog).not_to_be_visible()
+        await expect(page.get_by_text("已重命名", exact=True)).to_be_visible()
+        assert fixture.title == "已改名工作表"
+        await page.route("**/api/note-sheets/sheets/301/export*", lambda route:
+                         route.fulfill(status=403, json={"detail": "Fixture export denied"}))
+        await page.get_by_role("button", name="打开工作表菜单").click()
+        await page.locator(".sheet-workspace-view-link-menu").get_by_role("button", name="导出.xlsx", exact=True).click()
+        export = page.get_by_role("dialog", name="无法导出")
+        await expect(export).to_contain_text("无导出权限")
+        await export.get_by_role("button", name="知道了").click()
+        await expect(export).not_to_be_visible()
+    finally:
+        await page.close()
+
+    for choice in ("escape", "local", "remote"):
+        page = await browser.new_page()
+        fixture = ConflictFixture(context)
+        await fixture.attach(page)
+        try:
+            await page.goto(BASE + "/sheet/301?ui=0", wait_until="commit")
+            await expect(page.locator(".ht_master td").get_by_text("格子内容", exact=True).first).to_be_visible(timeout=30000)
+            await edit_cell(page, "本地修改")
+            dialog = page.get_by_role("dialog", name="合并同时发生的单元格编辑")
+            await expect(dialog).to_be_visible()
+            await expect(dialog.get_by_text("服务器和当前页面修改了相同单元格。", exact=False)).to_be_visible()
+            await expect(dialog.get_by_text("服务器修改", exact=False)).to_be_visible()
+
+            if choice == "escape":
+                await page.keyboard.press("Escape")
+                await expect(dialog).not_to_be_visible()
+                await expect(page.get_by_text("当前修改位置已被其他页面或系统任务更新，已保留本地草稿，请刷新后合并", exact=True)).to_be_visible()
+                assert fixture.cell == "服务器修改" and len(fixture.writes) == 1
+                await page.reload(wait_until="commit")
+                draft = page.get_by_role("dialog", name="发现未保存的草稿")
+                await expect(draft).to_be_visible(timeout=30000)
+                await page.keyboard.press("Escape")
+                await expect(page.locator(".ht_master td").get_by_text("本地修改", exact=True).first).to_be_visible()
+                assert fixture.cell == "服务器修改" and len(fixture.writes) == 1
+            elif choice == "local":
+                await dialog.get_by_role("button", name="保留我的修改").click()
+                await expect(page.get_by_text("已保留并保存我的修改", exact=True)).to_be_visible()
+                assert fixture.cell == "本地修改" and len(fixture.writes) == 2
+                assert fixture.writes[-1][1]["ops"][0]["expected_value"] == "服务器修改"
+            else:
+                await dialog.get_by_role("button", name="使用服务器值").click()
+                await expect(page.locator(".ht_master td").get_by_text("服务器修改", exact=True).first).to_be_visible()
+                assert fixture.cell == "服务器修改" and len(fixture.writes) == 1
+                await page.reload(wait_until="commit")
+                await expect(page.locator(".ht_master td").get_by_text("服务器修改", exact=True).first).to_be_visible(timeout=30000)
+                await expect(page.get_by_role("dialog", name="发现未保存的草稿")).not_to_be_visible()
+        finally:
+            await page.close()
+
+
 async def verify_draft_storage(browser, context):
     page = await browser.new_page(viewport={"width": 1340, "height": 870})
     fixture = Fixture(context)
@@ -1284,6 +1414,8 @@ async def main():
             print("React column and cell formatting, user match error and restart passed", flush=True)
             await verify_column_popovers(browser, context)
             print("React column notes and text, number, date and option filters passed", flush=True)
+            await verify_sheet_feedback(browser, context)
+            print("React rename validation and all cell conflict choices passed", flush=True)
             await verify_draft_storage(browser, context)
             print("Draft reload recovery and remote saving with unavailable draft storage passed", flush=True)
             await verify_lookup(browser, context)

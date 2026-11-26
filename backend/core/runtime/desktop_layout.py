@@ -3,11 +3,10 @@
 Run ``uv run python scripts/runtime/desktop_layout.py`` to inspect the plan, or add
 ``--apply`` to execute it. TIM stays at the top right behind the work windows;
 browsers are maximized underneath it.
-On a single-account device Weixin takes the vision executor's standard visible
-size (``wechat_vision.window.STANDARD_SIZE``) at the top left of the right half,
-so hourly alignment and annotated assets agree on one geometry; OpenCode and Tabby
-share that exact rectangle and keep their pre-existing stacking order, so the
-right-half work windows are never raised against each other. MuMu keeps its own
+On a single-account device Weixin uses the vision executor's work-area fit at
+the top left of the right half: reference width, capped visible height.
+OpenCode and Tabby use the right half and preserve their stacking order, so
+the right-half work windows are never raised against each other. MuMu keeps its own
 current size and overlaps the right half at the top right instead of sharing a
 tiled column.
 Only desktop geometry changes; no app content or Android settings are touched.
@@ -122,7 +121,7 @@ def right_half(work_area):
 
 
 def wechat_standard_rect(work_area, visible_size=None):
-    """code4102 at the executor's standard visible rectangle (top-left of the right half)."""
+    """Fit code4102 to the work area using the executor's reference width and height cap."""
     from backend.core.messaging.wechat_vision.window import STANDARD_SIZE, standard_rect
     return standard_rect(work_area, visible_size or STANDARD_SIZE)
 
@@ -200,7 +199,7 @@ def plan_layout():
     work_rects.update(calculate_wechat_rects(monitor['Work'], minimums))
     split = left + (right - left) // 2
     if set(wechat) == {'code4102'}:
-        # 单账号设备：code4102 固定为视觉执行器标准尺寸，贴右半屏左上角，资产坐标才能复用。
+        # 单账号设备：code4102 与视觉执行器共用尺寸规则；较矮的工作区按实际高度取值。
         work_rects['code4102'] = wechat_standard_rect(monitor['Work'])
     items = []
     if codex:

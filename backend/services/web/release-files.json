@@ -4,6 +4,7 @@
   "backend/services/web/forward-python.mts",
   "backend/services/web/file-stream.mts",
   "backend/services/web/pydantic-integer.mts",
+  "backend/services/freebill/interpret-rules.mts",
   "backend/services/mystia/catalog.mts",
   "backend/services/mystia/http.mts",
   "backend/services/mystia/assets.mts",
@@ -16,6 +17,7 @@
   "backend/services/music_tools/open_scores.mts",
   "backend/services/zaohua/furnaces.mts",
   "backend/core/freebill/open_score_catalog.json",
+  "backend/core/freebill/interpret_rule_catalog.json",
   "backend/core/music/multitrack_catalog.json",
   "backend/core/guigubahuang/guide.json",
   "backend/core/zaohua/grade_definitions.json"

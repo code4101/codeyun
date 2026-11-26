@@ -34,13 +34,13 @@ export default function QuotaLineChart({ data, label }: { data: LineChartData; l
     if (!paces.has(pace.label)) paces.set(pace.label, pace.color ?? '#94a3b8')
   }
   function legend(text: string, color: string, dashed = false) {
-    return <span key={text}><i style={{ borderColor: color, borderTopStyle: dashed ? 'dashed' : 'solid' }} />{text}</span>
+    return <span key={text}><i className={dashed ? 'codex-quota-pace' : undefined} style={{ borderColor: color }} />{text}</span>
   }
   return <div className="codex-quota-chart">
     <div ref={host} className="codex-quota-plot" role="img" aria-label={label} />
     {(data.actualLabel || paces.size > 0) && <div className="codex-quota-legend">
       {data.actualLabel && legend(data.actualLabel, '#22c55e')}
-      {paces.size > 0 && <span>剩余→重置</span>}
+      {paces.size > 0 && <span className="codex-quota-legend-prefix">剩余→重置：</span>}
       {[...paces].map(([text, color]) => legend(text, color, true))}
     </div>}
   </div>

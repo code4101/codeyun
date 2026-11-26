@@ -1,0 +1,99 @@
+.freebill-guide-dialog .freebill-dialog-body { margin-top: 1px; font-size: 14px; line-height: 1.5; }
+.freebill-guide-dialog.is-concept .freebill-dialog-body { max-height: 64vh; }
+
+.freebill-guide-dialog .concept-doc {
+  display: grid;
+  gap: 14px;
+  padding-right: 4px;
+}
+
+.freebill-guide-dialog .concept-doc-section {
+  min-width: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.freebill-guide-dialog .concept-doc-section:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.freebill-guide-dialog .concept-doc-section h3 {
+  margin: 0 0 6px;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
+.freebill-guide-dialog .concept-doc-section p,
+.freebill-guide-dialog .concept-doc-section li {
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.freebill-guide-dialog .concept-doc-section p {
+  margin: 5px 0 0;
+}
+
+.freebill-guide-dialog .concept-doc-section ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.freebill-guide-dialog .data-layer-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.freebill-guide-dialog .data-layer-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.freebill-guide-dialog .data-layer-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: #e8eef7;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.freebill-guide-dialog .data-layer-copy {
+  min-width: 0;
+}
+
+.freebill-guide-dialog .data-layer-copy strong {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.freebill-guide-dialog .data-layer-copy p,
+.freebill-guide-dialog .data-layer-principle {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.freebill-guide-dialog .data-layer-principle {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #edf1f6;
+}
+

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { jwtDecode } from 'jwt-decode'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import type { StudyDockSurfaces, mountVideoStudyDock } from './mountVideoStudyDock'
+import { VideoStudyDock, type StudyDockModel } from './VideoStudyDock'
 import { StudyVideo } from './StudyVideo'
 import { createVideoPlaybackPositions } from './videoTimeline'
 import '@/features/reader/readerTheme.css'
@@ -10,8 +10,6 @@ import './subtitleStage.css'
 import './videoStudy.css'
 
 const defaultVideo = 'BV17C4P6CE5f'
-const emptySurfaces: StudyDockSurfaces = { player: null, comments: null }
-type StudyDock = ReturnType<typeof mountVideoStudyDock>
 
 export default function VideoStudyRoute(services: ReactRouteServices) {
   const { account } = services
@@ -29,22 +27,9 @@ function VideoWorkspace({ route, navigation, account }: ReactRouteServices) {
   const id = String(route.query.id || defaultVideo)
   const [bookmarks] = useState(() => createVideoPlaybackPositions(owner))
   const [positions, setPositions] = useState(bookmarks.readAll)
-  const [dock, setDock] = useState<StudyDock>()
-  const [surfaces, setSurfaces] = useState(emptySurfaces)
-  const [loadError, setLoadError] = useState(false)
-  const [attempt, retry] = useState(0)
-  const host = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    let alive = true
-    let instance: StudyDock | undefined
-    void import('./mountVideoStudyDock').then(({ mountVideoStudyDock }) => {
-      if (!alive || !host.current) return
-      instance = mountVideoStudyDock(host.current, owner, next => { if (alive) setSurfaces(next) })
-      setDock(instance)
-    }).catch(() => { if (alive) setLoadError(true) })
-    return () => { alive = false; instance?.dispose() }
-  }, [owner, attempt])
+  const [dockModel, setDockModel] = useState<StudyDockModel>()
+  const [player, setPlayer] = useState<HTMLDivElement | null>(null)
+  const [comments, setComments] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => {
     function syncPosition(event: StorageEvent) {
@@ -71,12 +56,8 @@ function VideoWorkspace({ route, navigation, account }: ReactRouteServices) {
   }
 
   return <main className="study-workspace library-reader-theme-dialog is-reader-theme-standard">
-    {loadError ? <p role="alert" className="study-error">视频学习工作区加载失败。 <button type="button" onClick={() => {
-      setLoadError(false)
-      retry(value => value + 1)
-    }}>重试</button></p> : !dock && <p role="status" className="study-status">正在加载视频学习工作区…</p>}
-    <div className="study-dock-host" ref={host} />
-    <StudyVideo key={id} id={id} owner={owner} dock={dock} surfaces={surfaces} positions={positions}
+    <VideoStudyDock owner={owner} model={dockModel} onPlayer={setPlayer} onComments={setComments} />
+    <StudyVideo key={id} id={id} owner={owner} updateDock={setDockModel} surfaces={{ player, comments }} positions={positions}
       savePosition={savePosition} openResource={openResource} />
   </main>
 }

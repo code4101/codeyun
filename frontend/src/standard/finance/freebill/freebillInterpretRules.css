@@ -1,0 +1,267 @@
+.freebill-interpret-rule-dialog .interpret-rule-dialog-body {
+  display: grid;
+  gap: 14px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-section {
+  min-width: 0;
+}
+
+.freebill-interpret-rule-dialog .interpret-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.freebill-interpret-rule-dialog .interpret-section-title strong {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.freebill-interpret-rule-dialog .interpret-section-title span {
+  flex: 1;
+  min-width: 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-list,
+.freebill-interpret-rule-dialog .interpret-rule-list {
+  display: grid;
+  gap: 6px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-group {
+  display: grid;
+  gap: 2px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-group + .built-in-rule-group {
+  margin-top: 4px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-group-title {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-row,
+.freebill-interpret-rule-dialog .interpret-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-row {
+  box-sizing: border-box;
+  min-height: 31px;
+  padding: 5px 0 5px 14px;
+  color: #475569;
+  font-size: 12px;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-row strong {
+  flex: 0 0 96px;
+  color: #0f172a;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-matcher {
+  flex: 1 1 auto;
+}
+
+.freebill-interpret-rule-dialog .built-in-rule-result {
+  flex: 0 0 190px;
+  color: #334155;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-row {
+  box-sizing: border-box;
+  min-height: 45px;
+  padding: 6px 0;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-name {
+  width: 120px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-kind {
+  width: 76px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-field {
+  width: 112px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-op {
+  width: 92px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-value {
+  width: 160px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-value.is-wide {
+  width: 372px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-result {
+  width: 92px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-static {
+  width: 372px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-count {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.freebill-interpret-rule-dialog .interpret-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-top: 16px;
+}
+
+
+.freebill-interpret-rule-dialog .freebill-dialog-body { margin-top: 1px; font-size: 14px; line-height: 1.5; }
+.freebill-interpret-rule-dialog .interpret-rule-check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: #606266; }
+.freebill-interpret-rule-dialog .interpret-rule-check:has(:checked) { color: #409eff; }
+
+.freebill-interpret-rule-dialog input[type='checkbox'] {
+  appearance: none;
+  box-sizing: border-box;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  display: inline-grid;
+  place-items: center;
+  margin: 0;
+  border: 1px solid #dcdfe6;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.freebill-interpret-rule-dialog input[type='checkbox']:checked { border-color: #409eff; background: #409eff; }
+.freebill-interpret-rule-dialog input[type='checkbox']:checked::after {
+  content: '';
+  width: 3px;
+  height: 7px;
+  border: solid white;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-select { position: relative; min-width: 0; }
+.freebill-interpret-rule-dialog .interpret-rule-select::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid #a8abb2;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-row input:not([type='checkbox']),
+.freebill-interpret-rule-dialog .interpret-rule-row select {
+  box-sizing: border-box;
+  height: 24px;
+  min-width: 0;
+  padding: 0 7px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font: inherit;
+  font-size: 12px;
+}
+
+.freebill-interpret-rule-dialog .interpret-rule-row select { appearance: none; width: 100%; padding-right: 24px; }
+.freebill-interpret-rule-dialog .interpret-rule-row select:has(option[value='']:checked) { color: #a8abb2; }
+.freebill-interpret-rule-dialog .interpret-rule-row input::placeholder { color: #a8abb2; }
+.freebill-interpret-rule-dialog .interpret-rule-row :is(input:not([type='checkbox']), select):focus { outline: 0; border-color: #409eff; }
+.freebill-interpret-rule-dialog input[type='number'] { appearance: textfield; }
+.freebill-interpret-rule-dialog input[type='number']::-webkit-inner-spin-button { appearance: none; }
+
+.freebill-interpret-rule-dialog .sortable-order-handle {
+  flex: 0 0 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: grab;
+}
+.freebill-interpret-rule-dialog .interpret-rule-ghost { opacity: .45; }
+
+.freebill-interpret-rule-dialog .interpret-rule-button {
+  flex: 0 0 auto;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 11px;
+  border: 1px solid #dcdfe6;
+  border-radius: 3px;
+  background: #fff;
+  color: #606266;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.freebill-interpret-rule-dialog .interpret-rule-button:hover:not(:disabled) { color: #409eff; border-color: #a0cfff; }
+.freebill-interpret-rule-dialog .interpret-rule-button:is(.is-text, .is-delete) { border-color: transparent; background: none; }
+.freebill-interpret-rule-dialog .interpret-rule-button.is-delete { color: #f56c6c; }
+.freebill-interpret-rule-dialog .interpret-rule-button.is-primary { border-color: #409eff; background: #409eff; color: #fff; }
+.freebill-interpret-rule-dialog .interpret-rule-button.is-primary:hover:not(:disabled) { background: #79bbff; color: #fff; }
+.freebill-interpret-rule-dialog :disabled { cursor: not-allowed; }
+.freebill-interpret-rule-dialog .interpret-rule-button:disabled { opacity: .55; }
+
+.freebill-interpret-rule-dialog .interpret-rule-empty { padding: 18px 12px; color: #64748b; font-size: 12px; }
+.freebill-interpret-rule-dialog .interpret-rule-load-error { display: flex; align-items: center; gap: 8px; }
+.freebill-interpret-rule-dialog .interpret-rule-error { color: #b42318; font-size: 12px; }
+.freebill-interpret-rule-dialog .interpret-rule-status { color: #287142; font-size: 12px; }
+
+@media (max-width: 900px) {
+  .freebill-interpret-rule-dialog .interpret-rule-row { flex-wrap: wrap; }
+  .freebill-interpret-rule-dialog :is(.interpret-rule-value.is-wide, .interpret-rule-static) { width: min(372px, 100%); }
+}
+
+@media (max-width: 600px) {
+  .freebill-interpret-rule-dialog .built-in-rule-row { flex-wrap: wrap; padding-left: 0; }
+  .freebill-interpret-rule-dialog .built-in-rule-row :is(.built-in-rule-matcher, .built-in-rule-result) {
+    flex: 1 0 100%;
+    white-space: normal;
+  }
+  .freebill-interpret-rule-dialog .interpret-dialog-footer { gap: 8px; }
+}

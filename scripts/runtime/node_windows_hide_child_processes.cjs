@@ -1,4 +1,14 @@
 const childProcess = require("child_process");
+const { promisify } = require("util");
+
+function retainExecPromise(original, patched, invoke) {
+  const run = original[promisify.custom];
+  if (typeof run === "function") {
+    Object.defineProperty(patched, promisify.custom, {
+      value: (...args) => invoke(run, ...args),
+    });
+  }
+}
 
 function withWindowsHide(options) {
   if (options == null) {
@@ -27,17 +37,19 @@ function patchSpawn(name) {
 
 function patchExec(name) {
   const original = childProcess[name];
-  childProcess[name] = function patchedExec(command, options, callback) {
+  function patchedExec(command, options, callback) {
     if (typeof options === "function") {
       return original.call(this, command, withWindowsHide(undefined), options);
     }
     return original.call(this, command, withWindowsHide(options), callback);
-  };
+  }
+  retainExecPromise(original, patchedExec, (run, command, options) => run(command, withWindowsHide(options)));
+  childProcess[name] = patchedExec;
 }
 
 function patchExecFile(name) {
   const original = childProcess[name];
-  childProcess[name] = function patchedExecFile(file, args, options, callback) {
+  function patchedExecFile(file, args, options, callback) {
     if (Array.isArray(args)) {
       if (typeof options === "function") {
         return original.call(this, file, args, withWindowsHide(undefined), options);
@@ -48,7 +60,10 @@ function patchExecFile(name) {
       return original.call(this, file, withWindowsHide(undefined), args);
     }
     return original.call(this, file, withWindowsHide(args), options);
-  };
+  }
+  retainExecPromise(original, patchedExecFile, (run, file, args, options) =>
+    Array.isArray(args) ? run(file, args, withWindowsHide(options)) : run(file, withWindowsHide(args)));
+  childProcess[name] = patchedExecFile;
 }
 
 patchSpawn("spawn");

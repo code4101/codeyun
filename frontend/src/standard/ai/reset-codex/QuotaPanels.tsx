@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useMemo } from 'react'
+import React, { lazy, Suspense, useId, useMemo, useState } from 'react'
 import { balanceWindowToChart, percentWindowToChart, quotaView } from '@lingnet/quota/view'
 import type { CodexQuotaWindow, OpenCodeUsageResponse } from '@/api/codexSetup'
 import type { LineChartData } from './chartTypes'
@@ -27,6 +27,13 @@ function beijingTime(value: string | number) {
   return Number.isFinite(date.getTime()) ? beijingClock.format(date) : String(value)
 }
 
+function formatStamp(value: string) {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return value
+  const pad = (input: number) => String(input).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 function openCodeChart(value?: OpenCodeUsageResponse): LineChartData | null {
   const histories = value?.window_histories
   const chart = percentWindowToChart(histories?.monthly ?? value?.monthly_window)
@@ -47,8 +54,23 @@ function Chart({ data, label }: { data: LineChartData | null; label: string }) {
   </Suspense>
 }
 
-function External({ href, children }: { href: string; children: React.ReactNode }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+function External({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
+  return <a href={href} className={className} target="_blank" rel="noopener noreferrer">{children}</a>
+}
+
+function QuotaHint({ text, label, className, children }: {
+  text: string; label: string; className: string; children: React.ReactNode
+}) {
+  const id = useId()
+  const [visible, setVisible] = useState(false)
+  return <span className="codex-quota-tooltip" onMouseLeave={() => setVisible(false)}>
+    <button type="button" className={className} aria-label={label} aria-describedby={visible ? id : undefined}
+      onMouseEnter={() => setVisible(true)} onFocus={() => setVisible(true)} onClick={() => setVisible(true)}
+      onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
+      {children}
+    </button>
+    {visible && <span id={id} role="tooltip" className="codex-quota-tooltip-text">{text}</span>}
+  </span>
 }
 
 function QuotaHeader({ title, href, error, hasData, children }: {
@@ -56,21 +78,22 @@ function QuotaHeader({ title, href, error, hasData, children }: {
 }) {
   return <header className="codex-quota-heading">
     <h2><External href={href}>{title}</External></h2>
-    {error && hasData && <details className="codex-quota-warning">
-      <summary>采集异常</summary><p>{error}</p>
-    </details>}
+    {error && <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
+      <span aria-hidden="true" />
+    </QuotaHint>}
     {children}
   </header>
 }
 
-function Windows({ windows, stale = false }: { windows: CodexQuotaWindow[]; stale?: boolean }) {
+function Windows({ windows, stale = false, lastSuccess }: { windows: CodexQuotaWindow[]; stale?: boolean; lastSuccess?: string }) {
   return <div className="codex-quota-values">
     {windows.map(window => <span className="codex-quota-value" key={window.label}
       data-level={stale ? 'stale' : window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined}
       title={window.reset_at ? `重置 ${formatClock(window.reset_at)}` : undefined}>
-      {window.label && <span>{window.label}{' '}</span>}
-      <strong>剩余 {window.remaining_percent}%</strong>
+      {window.label && <span className="codex-quota-window">{window.label}</span>}
+      剩余 {window.remaining_percent}%
     </span>)}
+    {stale && lastSuccess && <span className="codex-quota-value" data-level="stale">数据停在 {formatStamp(lastSuccess)}</span>}
   </div>
 }
 
@@ -97,53 +120,58 @@ export function QuotaPanels({ snapshots, now }: {
   }).chart : null, [openai])
   const opencodeGraph = useMemo(() => openCodeChart(opencode), [opencode])
   const deepseekGraph = useMemo(() => balanceWindowToChart(deepseek?.total_window), [deepseek])
+  const openaiBalance = openai?.balance == null ? '—' : `$${openai.balance.toFixed(2)}`
+  const openaiCreditDetails = openai ? [
+    `月度参考额度 $${openai.monthly_allowance}；余额以官方账单实测为准`,
+    openai.grant_amount != null
+      ? `本期发放 $${openai.grant_amount.toFixed(2)}${openai.grant_amount < openai.monthly_allowance ? '（按天折算）' : ''}` : '',
+    openai.window_end ? `参考周期结束 ${beijingTime(openai.window_end)}（北京时间）` : '',
+    openai.observed_at ? `采集于 ${beijingTime(openai.observed_at)}` : '',
+  ].filter(Boolean).join('；') : ''
 
   return <>
     <div className="codex-quota-pair">
       <section className="codex-quota-panel" id="quota-codex">
         <QuotaHeader title={titles.codex} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
           error={codexError} hasData={!!codex?.groups.length}>
-          <External href="https://status.openai.com/">OpenAI 状态 ↗</External>
+          <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
         </QuotaHeader>
-        {codex?.groups.length ? codex.groups.map(group => <div key={group.id} className="codex-quota-row">
+        {codex?.groups.length ? <div className="codex-quota-rows">{codex.groups.map(group => <div key={group.id} className="codex-quota-row">
           <span>{group.name}</span><Windows windows={group.windows} />
-        </div>) : <p>{codexError || (snapshots.codex ? '点击「刷新」读取实时额度' : '正在读取额度')}</p>}
+        </div>)}</div> : <p>{codexError || (snapshots.codex ? '点击「刷新」读取实时额度' : '正在读取额度')}</p>}
         <Chart data={codexGraph} label={titles.codex} />
       </section>
       <section className="codex-quota-panel">
         <QuotaHeader title={titles.openai} href="https://platform.openai.com/settings/organization/billing/overview"
           error={openaiError} hasData={openai?.available} />
-        {openai?.available ? <details className="codex-quota-details">
-          <summary>API 余额 {openai.balance == null ? '—' : `$${openai.balance.toFixed(2)}`}</summary>
-          <div>月度参考额度 ${openai.monthly_allowance}，余额以官方账单实测为准。</div>
-          {openai.grant_amount != null && <div>本期发放 ${openai.grant_amount.toFixed(2)}
-            {openai.grant_amount < openai.monthly_allowance ? '（按天折算）' : ''}</div>}
-          {openai.window_end && <div>参考周期结束 {beijingTime(openai.window_end)}（北京时间）</div>}
-          {openai.observed_at && <div>采集于 {beijingTime(openai.observed_at)}</div>}
-        </details> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
+        {openai?.available ? <div className="codex-quota-rows"><div className="codex-quota-row">
+          <span>API 余额</span>
+          <QuotaHint text={openaiCreditDetails} label={`API 余额 ${openaiBalance}`} className="codex-quota-balance">
+            {openaiBalance}
+          </QuotaHint>
+        </div></div> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
         <Chart data={openaiGraph} label={titles.openai} />
       </section>
     </div>
     <section className="codex-quota-panel">
       <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text} />
-      {origin?.text && <div className="codex-quota-row">美元钱包 <strong>{origin.text}</strong></div>}
+      {origin?.text && <div className="codex-quota-row"><span>美元钱包</span><span className="codex-quota-value">{origin.text}</span></div>}
       <p>每天 00:00（北京时间）自动检查{origin?.observed_at ? ` · 上次成功 ${beijingTime(origin.observed_at * 1000)}` : ''}</p>
-      {!origin?.text && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
+      {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
     </section>
     <section className="codex-quota-panel" id="quota-opencode">
       <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" error={opencodeError} hasData={!!opencode?.windows.length} />
-      {opencode?.windows.length ? <>
-        <div className="codex-quota-row">套餐余额 <Windows windows={opencode.windows} stale={stale} /></div>
-        {stale && <p>数据停在 {formatClock(lastOpenCodeAt)}</p>}
-      </> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取套餐余额')}</p>}
-      {opencodeGraph && <p>虚线为整周期匀速基准：每月 100%、每周 50%、5 小时 20%。</p>}
+      {opencode?.windows.length ? <div className="codex-quota-rows"><div className="codex-quota-row">
+        <span>套餐余额</span><Windows windows={opencode.windows} stale={stale} lastSuccess={lastOpenCodeAt} />
+      </div></div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取套餐余额')}</p>}
+      {opencodeGraph && <p>虚线为整周期匀速基准：每月 100%、每周 50%、5 小时 20%，与当前剩余无关。</p>}
       <Chart data={opencodeGraph} label={titles.opencode} />
     </section>
     <section className="codex-quota-panel" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length} />
-      {deepseek?.balances.length ? deepseek.balances.map(item => <div className="codex-quota-row" key={item.currency}>
-        <span>总余额{item.currency ? `（${item.currency}）` : ''}</span><strong>¥{item.total_balance}</strong>
-      </div>) : <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取余额')}</p>}
+      {deepseek?.balances.length ? <div className="codex-quota-rows">{deepseek.balances.map(item => <div className="codex-quota-row" key={item.currency}>
+        <span>总余额{item.currency ? `（${item.currency}）` : ''}</span><span className="codex-quota-value">¥{item.total_balance}</span>
+      </div>)}</div> : <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取余额')}</p>}
       <Chart data={deepseekGraph} label={titles.deepseek} />
     </section>
   </>

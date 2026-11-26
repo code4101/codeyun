@@ -1,0 +1,96 @@
+.freebill-toolbar,
+.freebill-toolbar-title,
+.freebill-toolbar-actions {
+  display: flex;
+  align-items: center;
+}
+
+.freebill-toolbar { justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.freebill-toolbar-title { gap: 8px; min-width: 0; }
+.freebill-toolbar-title h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: 0; line-height: 1.2; }
+.freebill-toolbar-actions { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+.freebill-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 5px 11px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 3px;
+  background: var(--el-fill-color-blank, #fff);
+  color: var(--el-text-color-regular, #606266);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.freebill-toolbar-button:hover:not(:disabled) {
+  border-color: var(--el-color-primary-light-7, #c6e2ff);
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  color: var(--el-color-primary, #409eff);
+}
+
+.freebill-toolbar-button.plain:hover:not(:disabled) {
+  border-color: var(--el-color-primary, #409eff);
+  background: var(--el-fill-color-blank, #fff);
+}
+
+.freebill-toolbar-button.text { border-color: transparent; background: transparent; }
+.freebill-toolbar-button.text:hover:not(:disabled) { border-color: transparent; background: var(--el-fill-color-light, #f5f7fa); color: inherit; }
+.freebill-toolbar-title .freebill-toolbar-button { padding-inline: 3px; }
+.freebill-toolbar-actions .freebill-toolbar-button ~ .freebill-toolbar-button,
+.freebill-toolbar-title .freebill-toolbar-button + .freebill-toolbar-button { margin-left: 12px; }
+.freebill-toolbar-actions > input:first-of-type + .freebill-toolbar-button { margin-left: 0; }
+.freebill-toolbar-title .freebill-toolbar-button { gap: 4px; }
+.freebill-toolbar-button:disabled { opacity: .55; cursor: not-allowed; }
+
+.freebill-toolbar-help {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: #64748b;
+  cursor: help;
+}
+
+.freebill-toolbar-help [role='tooltip'] {
+  visibility: hidden;
+  pointer-events: none;
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 128px));
+  padding: 5px 11px;
+  border-radius: 4px;
+  color: #fff;
+  background: #303133;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.freebill-toolbar-help:is(:hover, :focus-visible) [role='tooltip'] { visibility: visible; }
+
+.freebill-toolbar-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: freebill-toolbar-spin 1s linear infinite;
+}
+@keyframes freebill-toolbar-spin { to { transform: rotate(1turn); } }
+
+@media (max-width: 980px) {
+  .freebill-toolbar { align-items: stretch; flex-direction: column; }
+  .freebill-toolbar-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 390px) {
+  .freebill-toolbar-title { flex-wrap: wrap; }
+}

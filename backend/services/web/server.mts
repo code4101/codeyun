@@ -15,6 +15,7 @@ import { createFeatureAccessCheck } from './feature-access.mts'
 import { createPythonForwarder } from './forward-python.mts'
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
 import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
+import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -48,6 +49,7 @@ const gateway = process.env.CODEYUN_WEB_PYTHON_PORT
   : null
 const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
+const freebillInterpretRules = defaultApi ? createFreebillInterpretRuleProjection() : undefined
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -176,7 +178,10 @@ const server = createServer((request, response) => {
   const path = decodePath(rawPath)
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
   const protectedCatalog = protectedRoute(path)
-  if (gateway && isDefaultApiPath(path, protectedCatalog)) return gateway.relayHttp(request, response, true)
+  if (gateway && isDefaultApiPath(path, protectedCatalog)) {
+    const projection = path === freebillInterpretRulesPath && request.method === 'GET' ? freebillInterpretRules : undefined
+    return gateway.relayHttp(request, response, true, projection)
+  }
   if (applyCors(request, response)) return
   // The furnace reads are public in FastAPI. Their fallback preserves data failures
   // and parser edge cases, and disabling the default gateway restores the Python routes.

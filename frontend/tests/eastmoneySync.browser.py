@@ -1,6 +1,7 @@
 """Exercise the sync route with fixture trades, quotes and workbook data."""
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -30,7 +31,10 @@ class SyncFixture:
             items[key] = {**items[key], 'effective_value': enabled, 'visible': enabled}
         user = {'id': 14, 'username': 'sync-fixture', 'is_superuser': False}
         subject = {**context['subject'], 'kind': 'user', 'is_authenticated': True, 'is_superuser': False, 'user_id': 14}
-        await page.add_init_script("localStorage.setItem('token', 'sync-fixture')")
+        origin = json.dumps(f"{urlsplit(BASE).scheme}://{urlsplit(BASE).netloc}")
+        await page.add_init_script(
+            f"if (window === window.top && location.origin === {origin}) localStorage.setItem('token', 'sync-fixture')"
+        )
         await page.route_web_socket('**/api/access/context/events', lambda _: None)
         await page.route_web_socket('**/api/note-sheets/ws/resources/sheet/*', lambda _: None)
         await page.route('**/api/access/context', lambda route: route.fulfill(json={**context, 'flat_items': items, 'subject': subject}))

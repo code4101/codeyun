@@ -1,6 +1,6 @@
 import { request, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
-import { pipeline } from 'node:stream'
+import { pipeline, Transform } from 'node:stream'
 import type { Duplex } from 'node:stream'
 
 const hopHeaders = new Set([
@@ -36,15 +36,47 @@ function writeUpgradeReply(socket: Duplex, reply: IncomingMessage, headers: Outg
   socket.write(lines.join('\r\n') + '\r\n\r\n')
 }
 
+export type JsonObjectProjection = {
+  mediaType: string
+  prefix: string
+  nativeHeader: string
+}
+
+/** Prepend static members to a compact JSON object streamed by an authenticated upstream. */
+function projectJson(reply: IncomingMessage, outgoing: ServerResponse, projection: JsonObjectProjection,
+  headers: OutgoingHttpHeaders) {
+  for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name]
+  outgoing.writeHead(200, {
+    ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
+    [projection.nativeHeader]: 'typescript',
+  })
+  let first = true
+  const stream = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      if (!first) { done(null, chunk); return }
+      first = false
+      if (chunk[0] !== 0x7b) { done(new Error('Expected an upstream JSON object')); return }
+      this.push(projection.prefix)
+      done(null, chunk.subarray(1))
+    },
+  })
+  pipeline(reply, stream, outgoing, () => {})
+}
+
 /** A single attempt to the fixed loopback upstream. Python owns authorization and application responses. */
 export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttpHeaders) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid Python gateway port')
   const upstream = { hostname: '127.0.0.1', port }
   const webSockets = new Set<Duplex>()
 
-  function relayHttp(incoming: IncomingMessage, outgoing: ServerResponse, fromIngress = false) {
+  function relayHttp(incoming: IncomingMessage, outgoing: ServerResponse, fromIngress = false, projection?: JsonObjectProjection) {
+    const headers = upstreamHeaders(incoming.headers, fromIngress)
+    if (projection) {
+      headers.accept = projection.mediaType
+      headers['accept-encoding'] = 'identity'
+    }
     const relay = request({ ...upstream, method: incoming.method, path: incoming.url,
-      headers: upstreamHeaders(incoming.headers, fromIngress) })
+      headers })
     // The public default location already enforces its established upload and response deadlines.
     const timer = fromIngress ? undefined : setTimeout(() => relay.destroy(new Error('Python gateway header timeout')), 10_000)
     function stop() {
@@ -65,7 +97,19 @@ export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttp
     relay.once('response', reply => {
       clearTimeout(timer)
       if (outgoing.destroyed) { reply.destroy(); return }
-      outgoing.writeHead(reply.statusCode ?? 502, { ...forwardedHeaders(reply.headers), ...runtimeHeaders })
+      const headers = { ...forwardedHeaders(reply.headers), ...runtimeHeaders }
+      if (projection && reply.statusCode === 200
+        && reply.headers['content-type']?.split(';', 1)[0] === projection.mediaType) {
+        if (reply.headers['content-encoding'] && reply.headers['content-encoding'] !== 'identity') {
+          reply.resume()
+          outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
+          outgoing.end()
+          return
+        }
+        projectJson(reply, outgoing, projection, headers)
+        return
+      }
+      outgoing.writeHead(reply.statusCode ?? 502, headers)
       pipeline(reply, outgoing, () => {})
     })
     incoming.pipe(relay)

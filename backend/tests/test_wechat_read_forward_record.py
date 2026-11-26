@@ -50,6 +50,15 @@ def test_match_record_entries_in_order_with_wrapped_text_and_elided_file_name():
     assert checks[2]['ocr'] == 'night_re...rt.txt'
 
 
+def test_record_file_wrap_requires_adjacent_lines_on_the_same_page():
+    entry = {'datatype': 8, 'file_name': '课程活动报告修订版.docx'}
+    page = [{'text': '课程活动报告修订', 'x': 81, 'y': 212, 'w': 130, 'h': 14, 'page': 0},
+            {'text': '版.docx', 'x': 78, 'y': 229, 'w': 55, 'h': 14, 'page': 0}]
+    assert match_record_entries([entry], page)[0]['ocr'] == entry['file_name']
+    with pytest.raises(RecordMismatch):
+        match_record_entries([entry], [page[0], {**page[1], 'page': 1}])
+
+
 def test_match_record_entries_reports_missing_or_out_of_order_entries():
     items = record_items(message(ITEMS))
     with pytest.raises(RecordMismatch, match='night_report.txt'):

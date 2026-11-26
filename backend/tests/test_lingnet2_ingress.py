@@ -1,4 +1,5 @@
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -10,14 +11,22 @@ import subprocess
 import tempfile
 from threading import Event, Thread
 import time
+import tomllib
 
 import httpx
 import pytest
 
-from backend.core.temp_paths import codeyun_temp_root
 from scripts.deploy.lingnet2_ingress import MOUNT, route_config
 from scripts.deploy.node_web_ingress import route_config as node_web_config
 
+
+ROOT = Path(__file__).resolve().parents[2]
+FRP_TEMPLATES = ROOT / 'scripts' / 'deploy' / 'lingnet2-tunnel'
+PROCESS_FLAGS = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+CANONICAL = '/cluster/lingnet'
+BRIDGE = MOUNT + '/host-preview.js'
+EVENTS = MOUNT + '/api/events'
+SPA = 'return 200 "CodeYun SPA";'
 
 SITE = '''server {
     listen 127.0.0.1:{frontend};
@@ -25,10 +34,97 @@ SITE = '''server {
         proxy_pass http://127.0.0.1:{legacy};
     }
     location / {
-        return 200 "CodeYun SPA";
+        {spa}
     }
 }
-'''
+'''.replace('{spa}', SPA)
+
+
+def _process_env(root):
+    env = {key: os.environ[key] for key in ('PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR') if key in os.environ}
+    return dict(env, TEMP=str(root), TMP=str(root), TMPDIR=str(root))
+
+
+@dataclass(frozen=True)
+class HostPackage:
+    root: Path
+    index: bytes
+    assets: tuple[str, str]
+
+
+def _host_package(root, route):
+    manifest = json.loads((root / '.vite' / 'manifest.json').read_bytes())
+    entry = manifest['index.html']['file']
+    index = (root / 'index.html').read_bytes()
+    assert f'src="/{entry}"'.encode() in index
+    assert b'/@vite/client' not in index
+    reachable = {'index.html'}
+    pending = ['index.html']
+    while pending:
+        chunk = manifest[pending.pop()]
+        for dependency in chunk.get('imports', []) + chunk.get('dynamicImports', []):
+            if dependency not in reachable:
+                reachable.add(dependency)
+                pending.append(dependency)
+    routes = {name: f'src/plugins/modules/lingnet/{name}.tsx' for name in ('route', 'preview')}
+    assert reachable.intersection(routes.values()) == {routes[route]}
+    route_asset = manifest[routes[route]]['file']
+    assert (BRIDGE.encode() in (root / route_asset).read_bytes()) == (route == 'preview')
+    return HostPackage(root, index, (entry, route_asset))
+
+
+@pytest.fixture(scope='module')
+def host_packages(tmp_path_factory):
+    frontend = os.environ.get('CODEYUN_TEST_HOST_FRONTEND')
+    if not frontend:
+        pytest.skip('Set CODEYUN_TEST_HOST_FRONTEND to build both CodeYun packages offline')
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node is required to build both CodeYun packages offline')
+    with tempfile.TemporaryDirectory(prefix='host-packages-', dir=tmp_path_factory.getbasetemp()) as tmp:
+        root = Path(tmp)
+        builder = ROOT / 'scripts' / 'deploy' / 'build_lingnet2_ingress_fixture.mjs'
+        source = str(Path(frontend).resolve(strict=True))
+        for mode in ('production', 'lingnet2-release'):
+            subprocess.run([node, str(builder), source, mode], cwd=root, env=_process_env(root),
+                           timeout=600, check=True, **PROCESS_FLAGS)
+        yield _host_package(root / 'production', 'route'), _host_package(root / 'lingnet2-release', 'preview')
+
+
+def _package_site(site, package):
+    return site.replace('    location / {', f'''    root "{package.root.as_posix()}";
+    index index.html;
+    location ^~ /assets/ {{
+        try_files $uri =404;
+    }}
+    location / {{''').replace(SPA, 'try_files $uri /index.html;')
+
+
+def _ingress_sites(site, target, packages):
+    installed, release = (_package_site(site, package) for package in packages) if packages else (site, site)
+    cutover = route_config(release, target)
+    rollback = route_config(cutover, None)
+    if packages:
+        rollback = rollback.replace(f'root "{packages[1].root.as_posix()}";', f'root "{packages[0].root.as_posix()}";')
+    assert rollback == installed
+    return installed, cutover, rollback
+
+
+def test_packaged_ingress_config_switches_entry_and_rolls_back(host_packages):
+    original, release = host_packages
+    assert original.index != release.index
+    assert original.assets[0] != release.assets[0]
+    site = SITE.replace('{frontend}', '18878').replace('{legacy}', '18879')
+    installed, cutover, rollback = _ingress_sites(site, 18880, host_packages)
+    assert f'root "{original.root.as_posix()}";' in installed
+    assert rollback == installed
+    assert f'root "{release.root.as_posix()}";' in cutover
+    assert cutover.count('proxy_pass http://127.0.0.1:18880;') == 2
+    assert f'location = {MOUNT} {{' in cutover
+    assert f'location ^~ {MOUNT}/ {{' in cutover
+    assert 'proxy_buffering off;' in cutover
+    assert 'try_files $uri /index.html;' in cutover
+    assert 'proxy_pass http://127.0.0.1:18879;' in cutover
 
 
 @pytest.mark.parametrize('newline', ['\n', '\r\n'])
@@ -75,7 +171,13 @@ def _upstream(name):
                 self.send_header('Location', MOUNT + '/')
                 self.end_headers()
                 return
-            if self.path == MOUNT + '/events':
+            if self.path == BRIDGE:
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/javascript')
+                self.end_headers()
+                self.wfile.write(b'export const fixture = "lingnet2";')
+                return
+            if self.path == EVENTS:
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/event-stream')
                 self.end_headers()
@@ -127,28 +229,65 @@ def _wait_for_status(client, path, status, *, timeout=8):
     pytest.fail(f'{path} did not return {status}')
 
 
-@contextmanager
-def _frp_tunnel(root, target, flags):
+def _frp_binaries():
     bin_dir = os.environ.get('CODEYUN_TEST_FRP_BIN')
     suffix = '.exe' if os.name == 'nt' else ''
-    frpc, frps = (shutil.which(binary + suffix, path=bin_dir) for binary in ('frpc', 'frps'))
-    if not (frpc and frps):
-        pytest.skip('Set CODEYUN_TEST_FRP_BIN to test the real FRP tunnel')
+    return tuple(shutil.which(binary + suffix, path=bin_dir) for binary in ('frpc', 'frps'))
+
+
+def _frp_env(control, visitor, target, token, key):
+    return {'FRP_SERVER_ADDR': '127.0.0.1', 'FRP_SERVER_PORT': str(control), 'FRP_AUTH_TOKEN': token,
+            'CODEYUN_LINGNET2_STCP_KEY': key, 'CODEYUN_LINGNET2_LOCAL_PORT': str(target),
+            'CODEYUN_LINGNET2_VISITOR_PORT': str(visitor)}
+
+
+def test_frp_templates_route_stcp_over_loopback():
+    control, visitor, target = 18882, 18880, 18881
+    env = _frp_env(control, visitor, target, 'fixture-token', 'fixture-key')
+
+    def read(side):
+        # Substitute this fixture's nonempty values into the checked-in template.
+        # Real frpc verify still checks template evaluation and empty-value rejection.
+        text = (FRP_TEMPLATES / f'{side}.toml').read_text(encoding='utf-8')
+        for key, value in env.items():
+            plain = '{{ .Envs.' + key + ' }}'
+            quoted = '{{ printf "%q" .Envs.' + key + ' }}'
+            required = '{{ if .Envs.' + key + ' }}' + quoted + '{{ else }}missing_required_' + key + '{{ end }}'
+            text = text.replace(required, json.dumps(value)).replace(quoted, json.dumps(value)).replace(plain, value)
+        return tomllib.loads(text)
+
+    mf, yun = read('mf'), read('yun')
+    for side in (mf, yun):
+        assert (side['serverAddr'], side['serverPort']) == ('127.0.0.1', control)
+        assert side['auth'] == {'method': 'token', 'token': env['FRP_AUTH_TOKEN']}
+    proxy, = mf['proxies']
+    endpoint, = yun['visitors']
+    assert proxy['type'] == endpoint['type'] == 'stcp'
+    assert proxy['name'] == endpoint['serverName']
+    assert proxy['secretKey'] == endpoint['secretKey'] == env['CODEYUN_LINGNET2_STCP_KEY']
+    assert (proxy['localIP'], proxy['localPort']) == ('127.0.0.1', target)
+    assert (endpoint['bindAddr'], endpoint['bindPort']) == ('127.0.0.1', visitor)
+
+
+@contextmanager
+def _frp_tunnel(root, target, binaries):
+    frpc, frps = binaries
     control, visitor = _loopback_ports(2)
     token, key = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
-    env = dict(os.environ, FRP_SERVER_ADDR='127.0.0.1', FRP_SERVER_PORT=str(control), FRP_AUTH_TOKEN=token,
-               CODEYUN_LINGNET2_STCP_KEY=key, CODEYUN_LINGNET2_LOCAL_PORT=str(target),
-               CODEYUN_LINGNET2_VISITOR_PORT=str(visitor))
+    env = _process_env(root) | _frp_env(control, visitor, target, token, key)
     config = root / 'frps.toml'
     config.write_text(f'bindAddr = "127.0.0.1"\nbindPort = {control}\nproxyBindAddr = "127.0.0.1"\n'
                       f'auth.method = "token"\nauth.token = "{token}"\n', encoding='utf-8')
-    templates = Path(__file__).resolve().parents[2] / 'scripts' / 'deploy' / 'lingnet2-tunnel'
-    options = dict(cwd=root, env=env, **flags)
+    options = dict(cwd=root, env=env, **PROCESS_FLAGS)
 
     def stop(process):
         if process.poll() is None:
             process.terminate()
-            process.wait(timeout=5)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
 
     def start(stack, command, name):
         output = stack.enter_context((root / (name + '.log')).open('wb'))
@@ -159,7 +298,7 @@ def _frp_tunnel(root, target, flags):
     with ExitStack() as stack:
         start(stack, [frps, '-c', str(config)], 'frps')
         for side in ('mf', 'yun'):
-            path = str(templates / (side + '.toml'))
+            path = str(FRP_TEMPLATES / (side + '.toml'))
             verify_command = [frpc, 'verify', '-c', path]
             verify = subprocess.run(verify_command, capture_output=True, text=True, timeout=10, **options)
             assert verify.returncode == 0, verify.stderr
@@ -173,48 +312,90 @@ def _frp_tunnel(root, target, flags):
         yield visitor, lambda: stop(process)
 
 
-@pytest.mark.parametrize('via_frp', [False, True], ids=['direct', 'stcp'])
-def test_isolated_nginx_mount_streams_and_rolls_back(via_frp):
-    nginx = os.environ.get('CODEYUN_TEST_NGINX') or shutil.which('nginx')
+def _assert_entry(client, package):
+    response = client.get(CANONICAL)
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/html')
+    assert response.content == package.index
+    for asset in package.assets:
+        response = client.get('/' + asset)
+        assert response.status_code == 200
+        assert response.headers['content-type'].startswith('application/javascript')
+        assert response.content == (package.root / asset).read_bytes()
+
+
+@pytest.mark.parametrize(('via_frp', 'packaged'),
+                         [(False, False), (True, False), (False, True), (True, True)],
+                         ids=['direct', 'stcp', 'packaged-direct', 'packaged-stcp'])
+def test_isolated_nginx_mount_streams_and_rolls_back(via_frp, packaged, tmp_path, request):
+    nginx = shutil.which(os.environ.get('CODEYUN_TEST_NGINX') or 'nginx')
+    frp = _frp_binaries() if via_frp else ()
+    missing = []
     if not nginx:
-        pytest.skip('Set CODEYUN_TEST_NGINX to test the real Nginx ingress')
-    flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+        missing.append('Nginx (CODEYUN_TEST_NGINX)')
+    if via_frp and not all(frp):
+        missing.append('frpc/frps (CODEYUN_TEST_FRP_BIN)')
+    if missing:
+        pytest.skip('Missing ' + ' and '.join(missing))
+    packages = request.getfixturevalue('host_packages') if packaged else None
     frontend, = _loopback_ports(1)
 
     with (_upstream('legacy') as (legacy, _), _upstream('lingnet2') as (target, release),
-          tempfile.TemporaryDirectory(prefix='test-lingnet2-ingress-', dir=codeyun_temp_root()) as tmp,
           ExitStack() as stack,
-          httpx.Client(base_url=f'http://127.0.0.1:{frontend}', timeout=3, trust_env=False) as client):
-        root = Path(tmp)
+          httpx.Client(base_url=f'http://127.0.0.1:{frontend}', timeout=3, trust_env=False,
+                       limits=httpx.Limits(max_keepalive_connections=0)) as client):
+        root = tmp_path
         if via_frp:
-            target, stop_visitor = stack.enter_context(_frp_tunnel(root, target, flags))
+            target, stop_visitor = stack.enter_context(_frp_tunnel(root, target, frp))
         (root / 'logs').mkdir()
         (root / 'temp').mkdir()
-        command = [nginx, '-p', root.as_posix() + '/', '-c', 'nginx.conf']
-        options = dict(cwd=root, capture_output=True, text=True, timeout=10, **flags)
+        command = [nginx, '-p', root.as_posix() + '/', '-c', 'nginx.conf', '-e', 'stderr']
+        process_options = dict(cwd=root, env=_process_env(root), **PROCESS_FLAGS)
+        options = dict(**process_options, capture_output=True, text=True, timeout=10)
         site = SITE.replace('{frontend}', str(frontend)).replace('{legacy}', str(legacy))
+        installed, candidate, rolled_back = _ingress_sites(site, target, packages)
+        temp_paths = ''.join(f'{kind}_temp_path temp/{kind};\n'
+                             for kind in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'))
+        prefix = ('daemon off;\npid logs/nginx.pid;\nerror_log logs/error.log;\nevents {}\nhttp {\n'
+                  'access_log off;\ntypes { text/html html; application/javascript js; }\n' + temp_paths)
 
         def stage(content):
-            config = 'daemon off;\nerror_log logs/error.log;\nevents {}\nhttp {\n' + content + '\n}\n'
+            config = prefix + content + '\n}\n'
             (root / 'nginx.conf.next').write_text(config, encoding='utf-8')
             (root / 'nginx.conf.next').replace(root / 'nginx.conf')
             result = subprocess.run(command + ['-t'], **options)
             assert result.returncode == 0, result.stderr
 
-        stage(site)
+        def reload(content):
+            stage(content)
+            result = subprocess.run(command + ['-s', 'reload'], **options)
+            assert result.returncode == 0, result.stderr
+
+        def check_fallback(path, package=None):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert response.content == (package.index if package else b'CodeYun SPA')
+
+        stage(installed)
         with (root / 'nginx-output.log').open('wb') as output:
-            proc = subprocess.Popen(command, cwd=root, stdout=output, stderr=output, **flags)
+            proc = subprocess.Popen(command, stdout=output, stderr=output, **process_options)
         try:
             _wait_for_status(client, MOUNT, 200)
-            candidate = route_config(site, target)
-            stage(candidate)
-            reload_result = subprocess.run(command + ['-s', 'reload'], **options)
-            assert reload_result.returncode == 0, reload_result.stderr
+            if packages:
+                _assert_entry(client, packages[0])
+                check_fallback(BRIDGE, packages[0])
+            reload(candidate)
             _wait_for_status(client, MOUNT, 308)
             assert client.get(MOUNT).headers['location'] == MOUNT + '/'
-            assert client.get(MOUNT + '-other').text == 'CodeYun SPA'
-            for prefix in ('lingnet', 'device-agent'):
-                assert client.get(f'/api/{prefix}/manifest').json()['upstream'] == 'legacy'
+            check_fallback(MOUNT + '-other', packages[1] if packages else None)
+            if packages:
+                _assert_entry(client, packages[1])
+                bridge = client.get(BRIDGE)
+                assert bridge.status_code == 200
+                assert bridge.headers['content-type'] == 'application/javascript'
+                assert bridge.text == 'export const fixture = "lingnet2";'
+            for namespace in ('lingnet', 'device-agent'):
+                assert client.get(f'/api/{namespace}/manifest').json()['upstream'] == 'legacy'
             path = MOUNT + '/api/session?proof=a%2Fb'
             body = b'X' * (1024 * 1024 + 1)
             response = client.post(path, content=body, headers={'Origin': 'https://fixture.invalid', 'Cookie': 'session=demo'})
@@ -222,30 +403,35 @@ def test_isolated_nginx_mount_streams_and_rolls_back(via_frp):
                                        'origin': 'https://fixture.invalid', 'cookie': 'session=demo',
                                        'body_ok': True, 'length': len(body)}
             assert client.get(MOUNT + '/unavailable').status_code == 503
-            with client.stream('GET', MOUNT + '/events') as response:
+            with client.stream('GET', EVENTS) as response:
+                assert response.status_code == 200
                 assert response.headers['content-type'] == 'text/event-stream'
-                lines = (line for line in response.iter_lines() if line)
+                lines = response.iter_lines()
                 assert next(lines) == 'data: first'
+                assert next(lines) == ''
                 release.set()
-                assert list(lines) == ['data: second']
+                assert list(lines) == ['data: second', '']
 
             if via_frp:
                 stop_visitor()
                 assert client.post(path, content=b'X').status_code == 502
                 assert client.get('/api/device-agent/manifest').json()['upstream'] == 'legacy'
+                if packages:
+                    assert client.get(EVENTS).status_code == 502
+                    _assert_entry(client, packages[1])
 
-            rolled_back = route_config(candidate, None)
-            assert rolled_back == site
-            stage(rolled_back)
-            reload_result = subprocess.run(command + ['-s', 'reload'], **options)
-            assert reload_result.returncode == 0, reload_result.stderr
+            reload(rolled_back)
             _wait_for_status(client, MOUNT, 200)
-            assert client.get(path).text == 'CodeYun SPA'
+            check_fallback(path, packages[0] if packages else None)
+            if packages:
+                _assert_entry(client, packages[0])
+                check_fallback(EVENTS, packages[0])
+                assert client.get('/' + packages[1].assets[1]).status_code == 404
             assert client.get('/api/lingnet/manifest').json()['upstream'] == 'legacy'
         finally:
             if proc.poll() is None:
-                subprocess.run(command + ['-s', 'stop'], **options)
                 try:
+                    subprocess.run(command + ['-s', 'stop'], **options)
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()

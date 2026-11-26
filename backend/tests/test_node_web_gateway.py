@@ -19,10 +19,13 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from backend.api.routes.access import access as access_api
+from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.music.music_tools import router as music_router
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
+from backend.core.access.feature_access import save_feature_access_policy_overrides
+from backend.core.freebill import dataset
 from backend.core.freebill import open_score_library
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, User
@@ -30,6 +33,7 @@ from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import (
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
     HttpProbe, OPEN_SCORES_URL, OPEN_SCORE_HEADER, OPEN_SCORE_MISSING, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL,
+    FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     release_content,
 )
 
@@ -62,6 +66,96 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(dataset, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setenv('CODEYUN_FREEBILL_WORK_DIR', str(tmp_path / 'personal'))
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    for table in (AppSetting, FeatureAccessPolicy, User):
+        table.__table__.create(engine)
+
+    def session_dependency():
+        with Session(engine) as session:
+            yield session
+
+    def allow(user_id, enabled):
+        with Session(engine) as session:
+            save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=user_id,
+                                                 overrides={'note-tools': 'allow',
+                                                            'notes.freebill': 'allow' if enabled else 'deny'})
+
+    users = []
+    with Session(engine) as session:
+        for number in (1, 2):
+            user = User(username=f'freebill-gateway-{number}', hashed_password='unused', is_active=True)
+            session.add(user)
+            session.commit()
+            users.append((user.id, {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}))
+    for user_id, _ in users:
+        allow(user_id, True)
+
+    app = FastAPI()
+    app.include_router(freebill_router, prefix='/api/freebill')
+    app.dependency_overrides[access_api.get_session] = session_dependency
+    accepts = []
+    legacy_upstream = False
+
+    @app.middleware('http')
+    async def observe_negotiation(request, call_next):
+        accepts.append(request.headers.get('accept'))
+        if legacy_upstream:
+            request.scope['headers'] = [(name, value) for name, value in request.scope['headers'] if name != b'accept']
+        return await call_next(Request(request.scope, request.receive))
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream, socket.socket() as address:
+        address.bind(('127.0.0.1', 0))
+        port = address.getsockname()[1]
+        address.close()
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        process = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            route = FREEBILL_RULES_URL + '?dataset=demo'
+            first, second = (headers for _, headers in users)
+            for path, auth_headers, expected in (
+                (route, {}, {401, 403}),
+                (route, {'Authorization': 'Bearer incorrect'}, {401}),
+                (route, first, {200}),
+                (FREEBILL_RULES_URL + '?dataset=invalid', first, {422}),
+                (FREEBILL_RULES_URL + '?dataset=personal&dataset=demo', second, {200}),
+            ):
+                baseline = http(upstream, 'GET', path, headers=auth_headers)
+                request_count = len(accepts)
+                status, headers, body = http(port, 'GET', path, headers=auth_headers)
+                assert accepts[request_count:] == [INTERPRET_RULE_STATE_MEDIA_TYPE]
+                assert status == baseline[0] and status in expected
+                assert json.loads(body) == json.loads(baseline[2])
+                assert headers.get(FREEBILL_RULES_HEADER) == ('typescript' if status == 200 else None)
+                assert headers.get('WWW-Authenticate') == baseline[1].get('WWW-Authenticate')
+                if status == 200:
+                    assert headers['Cache-Control'] == 'private, no-store'
+
+            edit = {'rules': [{'name': 'First account only', 'matcher': {'kind': 'field', 'field': 'type',
+                     'op': 'eq', 'value': '餐饮'}, 'set_nature': '常规'}]}
+            result = http(port, 'PUT', route, headers={**first, 'Content-Type': 'application/json'}, body=json.dumps(edit))
+            assert result[0] == 200, result[2]
+            assert result[1].get(FREEBILL_RULES_HEADER) is None
+            assert json.loads(http(port, 'GET', route, headers=first)[2])['rules'][0]['name'] == 'First account only'
+            assert len(json.loads(http(port, 'GET', route, headers=second)[2])['rules']) == 3
+            assert json.loads(http(port, 'GET', FREEBILL_RULES_URL, headers=first)[2])['rules'] == []
+
+            allow(users[0][0], False)
+            assert http(port, 'GET', route, headers=first)[0] == 403
+            legacy_upstream = True
+            status, headers, body = http(port, 'GET', route, headers=second)
+            assert status == 200 and headers.get(FREEBILL_RULES_HEADER) is None
+            assert json.loads(body) == json.loads(http(upstream, 'GET', route, headers=second)[2])
+        finally:
+            candidate.stop_worker(process)
+            engine.dispose()
 
 
 def test_open_score_details_use_current_projection_and_relay_cache_misses(monkeypatch, tmp_path):

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CommentsTool } from './CommentsTool'
 import { DirectVideo } from './DirectVideo'
-import type { StudyDockSurfaces, mountVideoStudyDock } from './mountVideoStudyDock'
+import type { StudyDockModel } from './VideoStudyDock'
 import { activeSeekFragment } from './seekFragments'
 import { subtitleStageLabels } from './subtitleStage'
 import { setVideoCaptions } from './videoCaptions'
@@ -14,8 +14,8 @@ import { useVideoKeyframes } from './useVideoKeyframes'
 interface StudyVideoProps {
   id: string
   owner: string
-  dock: ReturnType<typeof mountVideoStudyDock> | undefined
-  surfaces: StudyDockSurfaces
+  updateDock: (model: StudyDockModel) => void
+  surfaces: { player: HTMLElement | null; comments: HTMLElement | null }
   positions: Readonly<Record<string, number>>
   savePosition: (id: string, seconds: number) => void
   openResource: (id: string) => void
@@ -39,7 +39,7 @@ function localCaptionHint(source: string) {
   return '本机语音转写 · 时间按语音停顿估计，专有名词可能有误'
 }
 
-export function StudyVideo({ id, owner, dock, surfaces, positions, savePosition, openResource }: StudyVideoProps) {
+export function StudyVideo({ id, owner, updateDock, surfaces, positions, savePosition, openResource }: StudyVideoProps) {
   const session = useState(() => createStudyVideoSession(id, owner, savePosition))[0]
   const { study, media, online, source, loading, connecting, current, error, status, cacheBusy } =
     useSyncExternalStore(session.subscribe, session.getSnapshot)
@@ -64,7 +64,7 @@ export function StudyVideo({ id, owner, dock, surfaces, positions, savePosition,
   }
 
   useEffect(() => {
-    dock?.update({
+    updateDock({
       id, positions, study, cacheBusy, activeSentence, activeFragment, frames: frames.items, seek: session.seek,
       openResource: videoId => actions.current.openResource(videoId),
       deleteFrame: frame => { void actions.current.removeFrame(frame) },
@@ -81,7 +81,7 @@ export function StudyVideo({ id, owner, dock, surfaces, positions, savePosition,
         }
       },
     })
-  }, [dock, id, positions, study, cacheBusy, activeSentence, activeFragment, frames.items, session])
+  }, [updateDock, id, positions, study, cacheBusy, activeSentence, activeFragment, frames.items, session])
 
   const src = source === 'online' ? (online && (online.url || 'dash')) : study?.media_url
   const qualities = online?.qualities || []

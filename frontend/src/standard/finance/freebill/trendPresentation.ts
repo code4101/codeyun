@@ -6,7 +6,6 @@ import type {
 } from '@/api/freebill'
 
 export interface FreebillTrendView {
-  target: HTMLDivElement
   items: FreebillMonthlyTrendItem[]
   granularity: FreebillTrendGranularity
   nature: FreebillStandardNature

@@ -1,0 +1,176 @@
+.freebill-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.freebill-record-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.freebill-record-field {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.freebill-record-grid.is-batch .freebill-record-field { grid-template-columns: 118px minmax(0, 1fr); }
+.freebill-record-field > label { color: #475569; font-size: 12px; white-space: nowrap; }
+
+.freebill-record-field input:not([type='checkbox']),
+.freebill-record-field select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-fill-color-blank, #fff);
+  color: var(--el-text-color-regular, #606266);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.freebill-record-field input:not([type='checkbox']):focus,
+.freebill-record-field select:focus { outline: none; border-color: var(--el-color-primary, #409eff); }
+.freebill-record-field input:not([type='checkbox']):disabled,
+.freebill-record-field select:disabled {
+  border-color: var(--el-border-color-light, #e4e7ed);
+  background: var(--el-fill-color-light, #f5f7fa);
+  color: var(--el-text-color-placeholder, #a8abb2);
+  cursor: not-allowed;
+}
+
+.freebill-record-select { position: relative; display: flex; }
+.freebill-record-select select { appearance: none; padding-right: 28px; }
+.freebill-record-select select:has(option:checked:disabled) { color: var(--el-text-color-placeholder, #a8abb2); }
+.freebill-record-select::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--el-text-color-placeholder, #a8abb2);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.freebill-record-number { position: relative; display: flex; }
+.freebill-record-number input:not([type='checkbox']) { padding-right: 25px; text-align: center; }
+.freebill-record-steppers {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  display: grid;
+  width: 24px;
+  overflow: hidden;
+  border-left: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 0 3px 3px 0;
+}
+
+.freebill-record-steppers button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  color: var(--el-text-color-regular, #606266);
+  background: var(--el-fill-color-light, #f5f7fa);
+  cursor: pointer;
+}
+
+.freebill-record-steppers button + button { border-top: 1px solid var(--el-border-color, #dcdfe6); }
+.freebill-record-steppers button::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 1px 0 0 1px;
+  transform: translateY(1px) rotate(45deg);
+}
+.freebill-record-steppers button + button::before { transform: translateY(-1px) rotate(225deg); }
+.freebill-record-steppers button:not(:disabled):hover { color: var(--el-color-primary, #409eff); }
+.freebill-record-steppers button:disabled { color: var(--el-disabled-border-color, #e4e7ed); cursor: not-allowed; }
+
+.freebill-record-field > .freebill-record-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--el-text-color-regular, #606266);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.freebill-record-check input {
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.freebill-record-check input:checked { border-color: var(--el-color-primary, #409eff); background: var(--el-color-primary, #409eff); }
+.freebill-record-check input:checked::after {
+  content: '';
+  width: 3px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.freebill-record-footer { display: flex; justify-content: flex-end; align-items: center; gap: 20px; padding-top: 16px; }
+.freebill-record-footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 15px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-fill-color-blank, #fff);
+  color: var(--el-text-color-regular, #606266);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.freebill-record-footer button:hover:not(:disabled) {
+  border-color: var(--el-color-primary-light-7, #c6e2ff);
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  color: var(--el-color-primary, #409eff);
+}
+.freebill-record-footer .freebill-record-save { background: var(--el-color-primary, #409eff); border-color: var(--el-color-primary, #409eff); color: #fff; }
+.freebill-record-footer .freebill-record-save:hover:not(:disabled) { background: var(--el-color-primary-light-3, #79bbff); color: #fff; }
+.freebill-record-footer button:disabled { cursor: not-allowed; opacity: .55; }
+.freebill-record-clear { margin-right: auto; }
+.freebill-record-spinner {
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 1px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: freebill-record-spin 1s linear infinite;
+}
+@keyframes freebill-record-spin { to { transform: rotate(1turn); } }
+
+@media (max-width: 600px) {
+
+  .freebill-record-grid { grid-template-columns: minmax(0, 1fr); }
+  .freebill-record-footer { gap: 8px; flex-wrap: wrap; }
+}

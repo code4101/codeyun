@@ -58,28 +58,32 @@ function QuotaWorkspace() {
   }
 
   return <main className="codex-quota-page">
-    <h1>本机 AI 模型与额度</h1>
-    <div className="codex-quota-actions">
-      <label>模型供应商 <select aria-label="模型供应商" value={provider} disabled={action.busy}
+    <div className="codex-quota-page-head">
+      <h1>本机 AI 模型与额度</h1>
+      {action.busy && <span role="status" className="codex-quota-busy">切换中…</span>}
+    </div>
+    <div className="codex-quota-actions codex-quota-picker">
+      <button className="codex-quota-apply" type="button" disabled={!status || action.busy} onClick={applyProvider}>
+        {reapply ? '重新应用当前供应商' : '切换 Codex 模型供应商'}
+      </button>
+      <select aria-label="模型供应商" value={provider} disabled={action.busy}
         onChange={event => selectProvider(event.currentTarget.value)}>
         {providers.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
-      </select></label>
-      <button type="button" disabled={!status || action.busy} onClick={applyProvider}>
-        {action.busy ? '切换中…' : reapply ? '重新应用当前供应商' : '切换 Codex 模型供应商'}
-      </button>
+      </select>
       {provider === 'deepseek' && <a href="https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrations/codex"
-        target="_blank" rel="noopener noreferrer">DeepSeek 配置文档</a>}
+        className="codex-quota-help" target="_blank" rel="noopener noreferrer" aria-label="DeepSeek 配置文档"
+        title="查看 DeepSeek 官方文档">?</a>}
     </div>
     {setup.error && <p role="alert">{setup.error}{' '}<button type="button" onClick={setup.retry}>重试</button></p>}
     {action.error && <p role="alert">{action.error}</p>}
     {action.notice && <p role="status">{action.notice}</p>}
-    {provider === 'opencode' && status && !status.opencode_proxy_running &&
-      <p>OpenCode 代理未运行，请先在「集群 / 运行」里启动 opencode-proxy 服务。</p>}
-    <div className="codex-quota-actions">
-      <button type="button" disabled={refreshing} onClick={refresh}>{refreshing ? '采集中…' : '刷新'}</button>
+    <div className="codex-quota-actions codex-quota-observed">
+      <button className="codex-quota-refresh" type="button" disabled={refreshing} onClick={refresh}>{refreshing ? '采集中…' : '刷新'}</button>
       <small>{Number.isFinite(latest) ? `最近采集 ${formatClock(new Date(latest).toISOString())}` : '尚未采集'}
         {' · 常规额度每个整点采集，OriginCoder 每天采集'}</small>
     </div>
+    {provider === 'opencode' && status && !status.opencode_proxy_running &&
+      <p className="codex-quota-hint">OpenCode 代理未运行，请先在「集群 / 运行」里启动 opencode-proxy 服务。</p>}
     <QuotaPanels snapshots={snapshots} now={Date.now()} />
   </main>
 }

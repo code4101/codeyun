@@ -23,7 +23,7 @@ test('lazy/shared chunks do not import the application boot entry for code or CS
   assert.deepEqual(backwards.map(([key]) => key), [], 'boot entry imports invalidate unrelated pages')
 })
 
-function staticFiles(entries) {
+function staticFiles(entries, { includeDynamic = false } = {}) {
   const visited = new Set()
   const files = new Set()
   function visit(key) {
@@ -34,6 +34,7 @@ function staticFiles(entries) {
     files.add(chunk.file)
     for (const css of chunk.css ?? []) files.add(css)
     for (const dependency of chunk.imports ?? []) visit(dependency)
+    if (includeDynamic) for (const dependency of chunk.dynamicImports ?? []) visit(dependency)
   }
   entries.forEach(visit)
   return files
@@ -529,6 +530,53 @@ test('the sheet grid loads its React settings and access dialogs only when opene
   assert.ok(!files.has(manifest[sheetWorkspaceDialogs].file))
   assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
     && chunk.dynamicImports?.includes(sheetWorkspaceDialogs)))
+})
+
+test('React sheet mount entries do not load Element Plus messages or loading directives', () => {
+  for (const entry of [sheetGrid, 'src/standard/stock/eastmoney/mountSyncSheet.ts']) {
+    const files = staticFiles([entry])
+    assert.deepEqual([...files].filter(file => /\/(?:el-message|el-message-box|el-loading)-[^/]+\.js$/.test(file)), [], entry)
+  }
+})
+
+test('workbook and embedded sheet entries use the host navigation without Vue Router', () => {
+  for (const entry of [sheetGrid, 'src/standard/stock/eastmoney/mountSyncSheet.ts']) {
+    assert.deepEqual([...staticFiles([entry])].filter(file => /\/vue-router-[^/]+\.js$/.test(file)), [], entry)
+  }
+})
+
+test('the Freebill route and its lazy workspace have no Vue runtime or Element Plus dependencies', () => {
+  const route = 'src/standard/finance/freebill/route.tsx'
+  const workspace = manifest[route]?.dynamicImports?.find(key => manifest[key]?.name === 'FreebillWorkspace')
+  assert.ok(workspace && manifest[workspace]?.isDynamicEntry, 'Freebill route must load its React workspace')
+  for (const file of staticFiles([route], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i, route)
+  }
+})
+
+test('the video study dock loads its React transcript without a Vue runtime dependency', () => {
+  const host = Object.values(manifest).find(chunk => chunk.name === 'VueTranscriptToolHost')
+  const entry = host?.dynamicImports?.find(key => manifest[key]?.name === 'TranscriptTool')
+  assert.ok(entry && manifest[entry].isDynamicEntry)
+  for (const file of staticFiles([entry], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i, entry)
+  }
+})
+
+test('workbook, Eastmoney and Freebill sheet mounts have no Vue runtime dependencies', () => {
+  for (const entry of [sheetGrid, 'src/standard/stock/eastmoney/mountSyncSheet.ts', 'src/standard/finance/freebill/FreebillSheetPanel.tsx']) {
+    for (const file of staticFiles([entry], { includeDynamic: true })) {
+      assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia/i, entry)
+    }
+  }
+})
+
+test('Freebill filter panels load directly in React without Vue or Element Plus', () => {
+  const entry = 'src/standard/finance/freebill/FreebillProgramBar.tsx'
+  assert.ok(manifest[entry]?.isDynamicEntry, entry)
+  for (const file of staticFiles([entry], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-(?:date-picker|select|input)/i, entry)
+  }
 })
 
 test('the sheet grid loads Handsontable without its Vue wrapper', () => {

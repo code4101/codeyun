@@ -1,10 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildPaceSegmentItems, buildPaceSegments } from './chartPaces.ts'
+import { quotaChartOptions } from './quotaChartOptions.ts'
 
 const day = (n: number) => `2026-09-${String(n).padStart(2, '0')}T00:00:00Z`
 const pace = (start: number, end: number) => ({
   startAt: day(start), endAt: day(end), startValue: 100, endValue: 0, label: '',
+})
+
+test('measured start dots draw above close reference dots at their real value and time', () => {
+  const measuredAt = '2026-09-20T00:27:00Z'
+  const options = quotaChartOptions({
+    windowStart: day(19), windowEnd: day(27), resetAt: day(27), max: 100,
+    points: [{ at: measuredAt, value: 99 }], paces: [pace(20, 27)],
+  })!
+  const markers = options.series.filter(series => series.type === 'scatter') as Array<{
+    itemStyle?: { color?: string }; data: unknown; z?: number
+  }>
+  const measured = markers.find(series => series.itemStyle?.color === '#22c55e')
+  const reference = markers.find(series => series.itemStyle?.color === '#94a3b8')
+  assert.deepEqual(measured?.data, [[Date.parse(measuredAt), 99]])
+  assert.deepEqual(reference?.data, [[Date.parse(day(20)), 100]])
+  assert.ok(Number(measured?.z) > Number(reference?.z))
+})
+
+test('the first recorded point after a reset gap is marked even on the same local day', () => {
+  const at = (hour: number) => new Date(2026, 8, 20, hour).toISOString()
+  const options = quotaChartOptions({
+    windowStart: day(19), windowEnd: day(27), max: 100,
+    points: [
+      { at: at(10), value: 7 }, { at: at(11), value: 4 }, { at: at(12), value: null },
+      { at: at(13), value: 99 }, { at: at(14), value: 98 },
+    ],
+  })!
+  assert.deepEqual(options.series.find(series => series.type === 'scatter')?.data, [
+    [Date.parse(at(10)), 7], [Date.parse(at(13)), 99],
+  ])
 })
 
 test('early reset clips the old reference without changing its slope or source', () => {

@@ -1,0 +1,43 @@
+.workbook-dialog.sheet-feedback-dialog { box-sizing: border-box; width: min(490px, calc(100vw - 24px)); }
+.sheet-feedback-dialog-content { max-height: 65vh; overflow: auto; }
+.sheet-feedback-dialog-content .workbook-scroll-inner { width: 100%; }
+.sheet-feedback-message { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet-feedback-dialog :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #d7e0ed;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+}
+.sheet-feedback-dialog textarea { resize: vertical; }
+.sheet-feedback-validation { margin: 7px 0 0; color: #a42017; }
+.sheet-feedback-dialog footer { flex-wrap: wrap; }
+.workbook-dialog button.sheet-feedback-confirm,
+.workbook-dialog button.sheet-feedback-confirm:hover { background: #1465c0; color: #fff; }
+.sheet-feedback-notices {
+  position: fixed;
+  z-index: 4500;
+  inset: 12px 12px auto;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.sheet-feedback-notice {
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid #d7e0ed;
+  border-radius: 6px;
+  background: #f7faff;
+  box-shadow: 0 4px 14px #1f29371a;
+  color: #334155;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sheet-feedback-notice.tone-success, .sheet-feedback-message.tone-success { color: #166534; }
+.sheet-feedback-notice.tone-warning, .sheet-feedback-message.tone-warning { color: #854d0e; }
+.sheet-feedback-notice.tone-error { color: #a42017; }

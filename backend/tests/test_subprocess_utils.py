@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+from pathlib import Path
+
+import pytest
 
 from backend.core.services import _subprocess as subprocess_utils
 
@@ -398,7 +402,7 @@ def test_python_service_env_patches_real_child_interpreter():
 
 def test_apply_node_windows_hide_env_injects_node_options(monkeypatch, tmp_path):
     preload = tmp_path / "scripts" / "runtime/node_windows_hide_child_processes.cjs"
-    preload.parent.mkdir()
+    preload.parent.mkdir(parents=True)
     preload.write_text("", encoding="utf-8")
     env = {"NODE_OPTIONS": "--max-old-space-size=2048"}
 
@@ -409,3 +413,26 @@ def test_apply_node_windows_hide_env_injects_node_options(monkeypatch, tmp_path)
     assert result is env
     assert f"--require={preload.as_posix()}" in env["NODE_OPTIONS"]
     assert "--max-old-space-size=2048" in env["NODE_OPTIONS"]
+
+
+def test_node_windows_preload_preserves_exec_promises():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is unavailable")
+    preload = Path(__file__).resolve().parents[2] / "scripts" / "runtime" / "node_windows_hide_child_processes.cjs"
+    script = """
+        const assert = require('node:assert/strict');
+        const { exec, execFile } = require('node:child_process');
+        const { promisify } = require('node:util');
+        (async () => {
+            const result = promisify(execFile)(process.execPath, ['-e', 'console.log(123); console.error(456)']);
+            assert.ok(result.child.pid);
+            const { stdout, stderr } = await result;
+            assert.equal(stdout.trim(), '123');
+            assert.equal(stderr.trim(), '456');
+            await assert.rejects(promisify(exec)('exit 7'), error =>
+                error.code === 7 && error.stdout === '' && error.stderr === '');
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    """
+    subprocess.run([node, "--require", str(preload), "-e", script], check=True, timeout=20,
+                   **subprocess_utils.hidden_subprocess_kwargs())

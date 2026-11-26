@@ -7,6 +7,7 @@
   overflow: hidden;
 }
 .study-dock-host { flex: 1; }
+.study-player-surface { flex-shrink: 0; min-width: 0; }
 .study-player { padding: 20px; min-width: 0; }
 .study-player h1 { font-size: 20px; margin: 0 0 18px; color: var(--reader-text); }
 .study-player-frame {

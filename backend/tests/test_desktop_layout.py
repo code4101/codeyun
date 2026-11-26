@@ -139,6 +139,7 @@ def test_single_account_wechat_uses_vision_standard_size():
     rect = layout.wechat_standard_rect(work)
     assert rect == (960, 0, 960 + STANDARD_SIZE[0], STANDARD_SIZE[1])
     assert rect == (960, 0, 1920, 1152)  # the everyday right half of the 1920x1152 work area
+    assert layout.wechat_standard_rect((0, 0, 1920, 1032)) == (960, 0, 1920, 1032)
 
 
 

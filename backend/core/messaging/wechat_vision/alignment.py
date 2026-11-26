@@ -3,7 +3,7 @@
 Aligning costs a capture, OCR-free edge scans and possibly drags, so it runs
 once per WeChat process/window state instead of once per action. After a
 successful alignment :func:`save_record` persists who was aligned (wxid, PID +
-process creation time against PID reuse, main hwnd), where (DWM visible rect),
+process creation time against PID reuse, main hwnd), where (DWM visible rect and display work area),
 what was measured, under which ``STANDARD_LAYOUT`` (hash) and when.
 
 ``WeChatWindows.open`` compares a Win32-only :func:`snapshot` with the record
@@ -50,10 +50,19 @@ def process_create_time(pid: int) -> float:
 
 def snapshot(pid: int, hwnd: int) -> dict[str, Any]:
     """Win32-only identity and geometry of the main window: no capture, milliseconds."""
+    from ctypes import windll
+    from ctypes.wintypes import HWND
+    import win32api
+    import win32con
     import win32gui
+    from backend.core.devices.window_capture_preview import set_dpi_awareness
     from pyxllib.autogui.window import get_extended_frame_bounds
+
+    set_dpi_awareness()
     iconic = bool(win32gui.IsIconic(hwnd))
+    monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST))
     return {'pid': pid, 'create_time': process_create_time(pid), 'hwnd': hwnd, 'iconic': iconic,
+            'work_area': list(monitor['Work']), 'dpi': windll.user32.GetDpiForWindow(HWND(hwnd)),
             'visible': None if iconic else list(get_extended_frame_bounds(hwnd))}
 
 
@@ -76,6 +85,7 @@ def save_record(account_id: str, snap: dict, measured: dict, *, root: Path | Non
                 now: float | None = None) -> dict:
     record = {'account_id': account_id, 'pid': snap['pid'], 'create_time': snap['create_time'],
               'hwnd': snap['hwnd'], 'visible': snap['visible'],
+              'work_area': snap.get('work_area'), 'dpi': snap.get('dpi'),
               'measured': {key: measured.get(key) for key in ('nav_edge_x', 'divider_x', 'input_top_y')},
               'layout_hash': layout_hash(), 'aligned_at': time.time() if now is None else now}
     records = load_records(root)
@@ -96,6 +106,9 @@ def drift_reason(record: dict | None, snap: dict) -> str | None:
         return 'layout_changed'
     for key in ('pid', 'create_time', 'hwnd'):
         if record.get(key) != snap[key]:
+            return f'{key}_changed'
+    for key in ('work_area', 'dpi'):
+        if record.get(key) != snap.get(key):
             return f'{key}_changed'
     if not snap.get('iconic') and list(record.get('visible') or []) != list(snap['visible']):
         return 'rect_changed'

@@ -2776,8 +2776,17 @@ def select_due_kernel_scheduler_tasks(
     *,
     scheduler_settings_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Select due tasks by derived time while preserving their original fact."""
+    """Select due tasks without consuming business triggers during a login stall."""
 
+    # Login recovery deliberately backs off between attempts. A later login
+    # timestamp must not let older business triggers run on the loading screen.
+    # The formal login Job's terminal replaces this fact after verified login.
+    login_stalled = any(
+        task.get("id") == LOGIN_GAME_SCHEDULER_TASK_ID
+        and task.get("last_result") == "error"
+        and str(task.get("last_message") or "").startswith("FanxiuLoginStalled:")
+        for task in tasks
+    )
     return sorted(
         (
             task
@@ -2785,7 +2794,8 @@ def select_due_kernel_scheduler_tasks(
                 tasks,
                 scheduler_settings_path=scheduler_settings_path,
             )
-            if data_annotation_task_due(task) and task_supported(task)
+            if (not login_stalled or task.get("id") == LOGIN_GAME_SCHEDULER_TASK_ID)
+            and data_annotation_task_due(task) and task_supported(task)
         ),
         key=kernel_scheduler_dispatch_sort_key,
     )
