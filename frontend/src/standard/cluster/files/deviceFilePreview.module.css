@@ -1,0 +1,71 @@
+.dialog {
+  position: fixed;
+  inset: 5vh 0 auto;
+  width: 86vw;
+  max-width: none;
+  max-height: 95vh;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+  box-shadow: 0 12px 32px 4px #0000000a, 0 8px 20px #00000014;
+}
+
+.dialog::backdrop { background: #00000080; }
+
+.header { position: relative; padding: 0 24px 17px 0; }
+.header h2 { margin: 0; font-size: 18px; font-weight: 400; line-height: 24px; overflow-wrap: anywhere; }
+
+.close {
+  position: absolute;
+  top: -16px;
+  right: -16px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  padding: 0;
+  color: #909399;
+  background: transparent;
+  cursor: pointer;
+}
+
+.close svg, .download svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.15; }
+.close:hover { color: #409eff; }
+.body { position: relative; height: min(76vh, 820px); min-height: 520px; font-size: 14px; }
+
+.error, .loading { display: grid; place-items: center; height: 100%; box-sizing: border-box; text-align: center; }
+.error { padding: 24px; color: #b42318; }
+.loading { background: #ffffffdf; }
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid transparent;
+  border-top-color: #409eff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+
+.footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 16px; }
+.footer span { color: #b42318; font-size: 14px; }
+.download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 8px 15px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.download:hover:not(:disabled) { color: #409eff; border-color: #c6e2ff; background: #ecf5ff; }
+.download:disabled { opacity: 0.55; cursor: default; }

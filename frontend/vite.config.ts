@@ -39,7 +39,7 @@ const devOptimizedDeps = [
   '@file-viewer/preset-office',
   '@file-viewer/renderer-archive',
   '@file-viewer/renderer-email',
-  '@file-viewer/vue3',
+  '@file-viewer/react',
   '@handsontable/vue3',
   '@vue-flow/background',
   '@vue-flow/controls',
@@ -51,6 +51,7 @@ const devOptimizedDeps = [
   'dompurify',
   'echarts',
   'element-plus',
+  'element-plus/es', // ElementPlusResolver uses this ID in lazy Vue chunks.
   ...elementPlusStyles,
   'handsontable',
   'hyperformula',

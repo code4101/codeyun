@@ -1,0 +1,146 @@
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fff, #f8fbff);
+}
+
+.meta, .list, .rules { display: flex; flex-direction: column; gap: 10px; }
+.meta { gap: 6px; }
+.titleRow { display: flex; align-items: center; gap: 8px; }
+.title { font-size: 14px; font-weight: 700; color: #0f172a; }
+.detail, .hint { color: #64748b; font-size: 12px; }
+.hint { line-height: 1.5; }
+
+.info { display: inline-flex; position: relative; }
+.info button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  color: #475569;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: help;
+}
+
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  visibility: hidden;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 4px 12px #0f172a1a;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.55;
+  pointer-events: none;
+}
+.info:hover .tooltip, .info:focus-within .tooltip { visibility: visible; }
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+.ghost { opacity: .45; }
+
+.handle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: #e2e8f0eb;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: grab;
+}
+.handle:hover { background: #bfdbfef5; color: #1d4ed8; }
+.handle:active { cursor: grabbing; transform: scale(.98); }
+
+.control {
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 23px 0 8px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  appearance: none;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23a8abb2'/%3E%3C/svg%3E") right 8px center / 12px 12px no-repeat;
+  color: #606266;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.control:hover { border-color: #c0c4cc; }
+.control:focus { border-color: #409eff; outline: none; }
+.field { flex: 1 1 132px; min-width: 100px; }
+.direction { flex: 0 0 72px; min-width: 0; }
+
+.remove {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #f56c6c;
+  cursor: pointer;
+}
+.remove:hover { background: #fef0f0; }
+.remove svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.1; }
+
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 11px;
+  border: 1px solid #dcdfe6;
+  border-radius: 3px;
+  background: #fff;
+  color: #606266;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.actions button:hover { border-color: #c6e2ff; color: #409eff; background: #ecf5ff; }
+.actions .add { min-width: 64px; border-color: #a0cfff; color: #409eff; background: #ecf5ff; }
+.actions .add:hover { border-color: #409eff; }
+
+@media (max-width: 780px) {
+  .rule { flex-wrap: wrap; }
+  .field { min-width: 0; width: 100%; }
+  .direction { flex-basis: 76px; }
+  .tooltip { left: -68px; max-width: min(280px, calc(100vw - 80px)); }
+}

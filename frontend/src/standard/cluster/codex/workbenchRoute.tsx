@@ -165,6 +165,25 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
   const projectLabel = current?.thread.cwd?.split(/[\\/]/).pop() || project?.label || 'codeyun'
   const connected = desktop.connected
 
+  const chatList = <>
+    <div className="navigation">
+      <button type="button" className="new-chat" onClick={() => newChat()}>＋ 新建聊天</button>
+      <input aria-label="搜索聊天" value={search} placeholder="搜索项目与聊天…" onChange={event => setSearch(event.target.value)} />
+      {!desktop.chats.length && !desktop.refreshing && <p className="muted">{desktop.error ? '桌面连接不可用' : '暂无本机聊天'}</p>}
+    </div>
+    <ResourceExplorerView nodes={group.nodes} selectedId={selected} compactFolders={false} label="项目与聊天"
+      onOpen={node => open(node.id)} onToggle={toggle} renderFileIcon={() => null}
+      renderLabel={row => <><span>{row.label}</span>{running.has(row.id) && <i className="running" aria-label="运行中" />}</>}
+      renderActions={({ node }) => {
+        const projectId = group.projectIds.get(node.id)
+        if (!projectId) return null
+        const label = `在 ${node.name} 中新建会话`
+        return <button type="button" className="project-new" aria-label={label} title={label}
+          onClick={event => { event.stopPropagation(); newChat(projectId) }}
+          onKeyDown={event => event.stopPropagation()}>＋</button>
+      }} />
+  </>
+
   return <div className={`codex-workbench library-reader-theme-dialog is-reader-theme-dark${route.query.ui === '1' ? ' standalone' : ''}`}>
     <header className="brand">
       <div><strong>Codex</strong><span>CodeYun 工作台</span></div>
@@ -188,63 +207,46 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
         renderTitle={() => null} renderActions={() => null}
         renderTool={id => id === 'execution'
           ? <DesktopExecution current={current} showProcess={showProcess} setShowProcess={setShowProcess} />
-          : <>
-      <div className="navigation">
-        <button type="button" className="new-chat" onClick={() => newChat()}>＋ 新建聊天</button>
-        <input aria-label="搜索聊天" value={search} placeholder="搜索项目与聊天…" onChange={event => setSearch(event.target.value)} />
-        {!desktop.chats.length && !desktop.refreshing && <p className="muted">{desktop.error ? '桌面连接不可用' : '暂无本机聊天'}</p>}
-      </div>
-      <ResourceExplorerView nodes={group.nodes} selectedId={selected} compactFolders={false} label="项目与聊天"
-        onOpen={node => open(node.id)} onToggle={toggle} renderFileIcon={() => null}
-        renderLabel={row => <><span>{row.label}</span>{running.has(row.id) && <i className="running" aria-label="运行中" />}</>}
-        renderActions={({ node }) => {
-          const projectId = group.projectIds.get(node.id)
-          if (!projectId) return null
-          const label = `在 ${node.name} 中新建会话`
-          return <button type="button" className="project-new" aria-label={label} title={label}
-            onClick={event => { event.stopPropagation(); newChat(projectId) }}
-            onKeyDown={event => event.stopPropagation()}>＋</button>
-        }} />
-          </>}>
+          : chatList}>
         <div className="editor-tab-strip">
           <EditorTabsView tabs={tabs} active={selected} evict={close} label="打开的聊天"
             onActivate={open} onClose={close} onMove={move} />
           <button type="button" className="tab-new" aria-label="新建聊天" onClick={() => newChat()}>＋</button>
         </div>
         <div className="codex-workbench-conversation">
-      {current && <div className="chat-heading">
-        <span>{current.thread.title}</span><button type="button" aria-label="查看执行详情" onClick={() => dock.toggle('execution')}>⋯</button>
-      </div>}
-      <div ref={feed} className="feed" aria-busy={desktop.loading} onScroll={event => {
-        const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
-        followLatest.current = scrollHeight - scrollTop - clientHeight < 80
-      }}>
-        {!connected && desktop.error ? <ConnectionError message={desktop.error} refreshing={desktop.refreshing} retry={() => void desktop.refresh()} />
-          : selected ? <DesktopConversation current={current} loading={desktop.loading} showProcess={showProcess} older={older} />
-            : <Welcome setDraft={setDraft} />}
-      </div>
-      <div className="composer-area">
-        {error && connected && <p className="alert" role="alert">{error}</p>}
-        {notice && <p className="notice" role="status">{notice}</p>}
-        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void send() }}>
-          <div className="composer-context"><span>▱ {projectLabel}</span><span>本机 Codex 桌面</span></div>
-          <textarea ref={composer} value={draft} onChange={event => setDraft(event.target.value)}
-            aria-label={selected ? '继续聊天' : '新聊天消息'} placeholder={selected ? '继续这段聊天…' : '描述你想完成的工作…'}
-            onKeyDown={event => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              void send()
-            }} />
-          <div className="composer-footer">
-            <span>{!connected ? '等待桌面连接，草稿会保留' : selected ? '与桌面共同操作同一会话' : '新聊天将在 Codex 桌面创建'}</span>
-            <button type="submit" disabled={desktop.sending || !desktop.canSend || !draft.trim()}>{desktop.sending ? '提交中…' : '发送 ↑'}</button>
+          {current && <div className="chat-heading">
+            <span>{current.thread.title}</span><button type="button" aria-label="查看执行详情" onClick={() => dock.toggle('execution')}>⋯</button>
+          </div>}
+          <div ref={feed} className="feed" aria-busy={desktop.loading} onScroll={event => {
+            const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+            followLatest.current = scrollHeight - scrollTop - clientHeight < 80
+          }}>
+            {!connected && desktop.error ? <ConnectionError message={desktop.error} refreshing={desktop.refreshing} retry={() => void desktop.refresh()} />
+              : selected ? <DesktopConversation current={current} loading={desktop.loading} showProcess={showProcess} older={older} />
+                : <Welcome setDraft={setDraft} />}
           </div>
-        </form>
-        <footer>
-          <label><input type="checkbox" checked={desktop.autoSync} onChange={event => desktop.setAutoSync(event.target.checked)} /> 自动同步</label>
-          <span>{desktop.syncedAt ? `更新于 ${desktop.syncedAt}` : '等待连接'}</span><span>Enter 发送 · Shift+Enter 换行</span>
-        </footer>
-      </div>
+          <div className="composer-area">
+            {error && connected && <p className="alert" role="alert">{error}</p>}
+            {notice && <p className="notice" role="status">{notice}</p>}
+            <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void send() }}>
+              <div className="composer-context"><span>▱ {projectLabel}</span><span>本机 Codex 桌面</span></div>
+              <textarea ref={composer} value={draft} onChange={event => setDraft(event.target.value)}
+                aria-label={selected ? '继续聊天' : '新聊天消息'} placeholder={selected ? '继续这段聊天…' : '描述你想完成的工作…'}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  void send()
+                }} />
+              <div className="composer-footer">
+                <span>{!connected ? '等待桌面连接，草稿会保留' : selected ? '与桌面共同操作同一会话' : '新聊天将在 Codex 桌面创建'}</span>
+                <button type="submit" disabled={desktop.sending || !desktop.canSend || !draft.trim()}>{desktop.sending ? '提交中…' : '发送 ↑'}</button>
+              </div>
+            </form>
+            <footer>
+              <label><input type="checkbox" checked={desktop.autoSync} onChange={event => desktop.setAutoSync(event.target.checked)} /> 自动同步</label>
+              <span>{desktop.syncedAt ? `更新于 ${desktop.syncedAt}` : '等待连接'}</span><span>Enter 发送 · Shift+Enter 换行</span>
+            </footer>
+          </div>
         </div>
       </WorkbenchDock>
     </div>

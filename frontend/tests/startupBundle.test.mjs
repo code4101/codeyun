@@ -99,9 +99,7 @@ const diaryReactViews = ['DiaryCalendarView', 'DiaryGraphView', 'DiaryListView',
   .map(name => `src/standard/notes/center/${name}.tsx`)
 const diary = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(diaryCalendarView)) ?? 'src/standard/notes/center/route.tsx'
-const codexWorkbenchFrame = 'src/standard/cluster/codex/mountWorkbenchFrame.ts'
-const codexWorkbench = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(codexWorkbenchFrame)) ?? 'src/standard/cluster/codex/workbenchRoute.tsx'
+const codexWorkbench = 'src/standard/cluster/codex/workbenchRoute.tsx'
 const windowProjection = 'src/features/devices/window-projection/WindowProjectionWorkspace.tsx'
 const runtimeOperations = 'src/standard/cluster/tasks/mountRuntimeOperations.ts'
 const clusterRuntime = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
@@ -119,9 +117,10 @@ const labelmeEditor = 'src/features/annotation/mountLabelmeEditor.ts'
 const clusterLabelme = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(labelmeEditor)) ?? 'src/standard/cluster/labelme/route.tsx'
 const fanxiuLabelme = 'src/standard/fanxiu/labelme/route.tsx'
-const codexHistoryPanels = 'src/standard/cluster/codex/mountHistoryPanels.ts'
+const codexHistoryWorkload = 'src/standard/cluster/codex/HistoryWorkload.tsx'
+const codexHistoryDetail = 'src/standard/cluster/codex/HistoryMessageDetail.tsx'
 const codexHistory = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(codexHistoryPanels)) ?? 'src/standard/cluster/codex/historyRoute.tsx'
+  && manifest[key].dynamicImports?.includes(codexHistoryWorkload)) ?? 'src/standard/cluster/codex/historyRoute.tsx'
 const rimeCorpus = 'src/standard/cluster/rime-context/mountCorpus.ts'
 const rimeContext = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(rimeCorpus)) ?? 'src/standard/cluster/rime-context/route.tsx'
@@ -129,8 +128,10 @@ const refundExecution = 'src/standard/attendance/orders/mountOrderExecution.ts'
 const attendanceOrders = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(refundExecution)) ?? 'src/standard/attendance/orders/route.tsx'
 const fileMedia = 'src/standard/cluster/files/mountFileMedia.ts'
+const gallerySortEditor = 'src/features/media/components/GallerySortProgramBar.tsx'
 const fileBrowser = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(fileMedia)) ?? 'src/standard/cluster/files/route.tsx'
+const deviceFileViewer = manifest[fileBrowser]?.dynamicImports?.find(key => manifest[key]?.name === 'GenericFileViewer')
 const chatWorkspace = 'src/standard/ai/ai-chat/mountChatWorkspace.ts'
 const aiChat = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatWorkspace)) ?? 'src/standard/ai/ai-chat/route.tsx'
@@ -509,8 +510,6 @@ test('React routes with legacy tools load their Vue components separately', () =
     [paperReadingWorkspace, paperReading], [musicTools, musicAnalysis],
     [chanCourse, chanFileBrowser],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
-    [codexWorkbench, codexWorkbenchFrame],
-    [codexHistory, codexHistoryPanels],
     [rimeContext, rimeCorpus], [attendanceOrders, refundExecution],
     [fileBrowser, fileMedia], [aiChat, chatWorkspace], [aiConfig, configSettings],
     [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
@@ -523,6 +522,49 @@ test('React routes with legacy tools load their Vue components separately', () =
     assert.ok(!files.has(manifest[widget].file), page)
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
+  }
+})
+
+test('the Codex desktop workbench and all its tools render without Vue', () => {
+  for (const file of staticFiles([codexWorkbench], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountWorkbenchFrame|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('device file previews load the React viewer independently of the Vue gallery', () => {
+  assert.ok(manifest[deviceFileViewer]?.isDynamicEntry)
+  const routeFiles = staticFiles([fileBrowser])
+  assert.ok(!routeFiles.has(manifest[deviceFileViewer].file))
+  assert.ok(Object.values(manifest).some(chunk => routeFiles.has(chunk.file)
+    && chunk.dynamicImports?.includes(deviceFileViewer)))
+  for (const file of staticFiles([deviceFileViewer], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountFileMedia|VueGenericFileViewerHost|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+})
+
+test('device gallery loads the Vue-free React sort editor only on demand', () => {
+  assert.ok(manifest[gallerySortEditor]?.isDynamicEntry)
+  const file = manifest[gallerySortEditor].file
+  assert.ok(!staticFiles([fileBrowser]).has(file))
+  assert.ok(!staticFiles([fileMedia]).has(file))
+  assert.ok(staticFiles([fileMedia], { includeDynamic: true }).has(file))
+  for (const dependency of staticFiles([gallerySortEditor], { includeDynamic: true })) {
+    assert.doesNotMatch(dependency, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+})
+
+test('Codex history independently loads two Vue-free React panels', () => {
+  assert.ok(manifest[codexHistoryDetail]?.isDynamicEntry)
+  assert.ok(manifest[codexHistoryWorkload]?.isDynamicEntry)
+  assert.ok(manifest[codexHistory]?.dynamicImports?.includes(codexHistoryDetail))
+  assert.ok(manifest[codexHistory]?.dynamicImports?.includes(codexHistoryWorkload))
+  const detail = staticFiles([codexHistoryDetail], { includeDynamic: true })
+  const workload = staticFiles([codexHistoryWorkload], { includeDynamic: true })
+  assert.ok(!detail.has(manifest[codexHistory].file))
+  assert.ok(!detail.has(manifest[codexHistoryWorkload].file))
+  assert.ok(!workload.has(manifest[codexHistoryDetail].file))
+  for (const file of [...workload, ...detail, ...staticFiles([codexHistory])]) {
+    assert.doesNotMatch(file, /mountHistoryWorkload|vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
 })
 

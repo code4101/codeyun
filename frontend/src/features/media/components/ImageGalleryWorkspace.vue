@@ -1,584 +1,25 @@
 <template>
-  <section
-    v-if="images.length || showSidebarWhenEmpty"
-    class="workspace"
-    :class="{
-      'is-sidebar-collapsed': !showSidebarModel,
-      'is-top-panels-layout': isTopPanelsLayout,
-    }"
-  >
-    <div
-      v-if="isTopPanelsLayout && (showSidebarModel || (showGalleryTop && $slots['gallery-top']))"
-      class="workspace-top-panels"
-      :class="{ 'is-single-panel': !(showSidebarModel && showGalleryTop && $slots['gallery-top']) }"
-    >
-      <section v-if="showSidebarModel" class="sidebar-panel">
-        <ImageGallerySidebarPanel
-          :source-label="sourceLabel"
-          :source-tag="sourceTag"
-          :source-tag-type="sourceTagType"
-          :show-visible-count-stat="showVisibleCountStat"
-          :visible-count="visibleImages.length"
-          :loaded-count="images.length"
-          :item-count-label="itemCountLabel"
-          :total-bytes="totalBytes"
-          :summary-total-bytes="summaryTotalBytes"
-          :keyword="keyword"
-          :show-sort-program="showSortProgram"
-          :sort-program="sortProgram"
-          :sort-summary-label="sortSummaryLabel"
-          :show-thumbnail-scale-control="showThumbnailScaleControl"
-          :thumbnail-scale="thumbnailScale"
-          :show-view-mode-control="showViewModeControl"
-          :view-mode="viewMode"
-          :view-mode-label="viewModeLabel"
-          :show-folder-filter="showFolderFilter"
-          :current-folder-label="currentFolderLabel"
-          :all-items-label="allItemsLabel"
-          :images-length="images.length"
-          :folder-filter="folderFilter"
-          :all-folders-key="ALL_FOLDERS"
-          :folder-options="folderOptions"
-          @update:keyword="keyword = $event"
-          @update:sort-program="sortProgram = $event"
-          @update:thumbnail-scale="thumbnailScale = $event"
-          @update:view-mode="viewMode = $event"
-          @update:folder-filter="folderFilter = $event"
-        >
-          <template v-if="$slots['sidebar-extra']" #extra>
-            <slot name="sidebar-extra" />
-          </template>
-        </ImageGallerySidebarPanel>
-      </section>
-
-      <section v-if="showGalleryTop && $slots['gallery-top']" class="gallery-top-panel">
-        <slot name="gallery-top" />
-      </section>
-    </div>
-
-    <aside v-else-if="showSidebarModel" class="sidebar-panel">
-      <ImageGallerySidebarPanel
-        :source-label="sourceLabel"
-        :source-tag="sourceTag"
-        :source-tag-type="sourceTagType"
-        :show-visible-count-stat="showVisibleCountStat"
-        :visible-count="visibleImages.length"
-        :loaded-count="images.length"
-        :item-count-label="itemCountLabel"
-        :total-bytes="totalBytes"
-        :summary-total-bytes="summaryTotalBytes"
-        :keyword="keyword"
-        :show-sort-program="showSortProgram"
-        :sort-program="sortProgram"
-        :sort-summary-label="sortSummaryLabel"
-        :show-thumbnail-scale-control="showThumbnailScaleControl"
-        :thumbnail-scale="thumbnailScale"
-        :show-view-mode-control="showViewModeControl"
-        :view-mode="viewMode"
-        :view-mode-label="viewModeLabel"
-        :show-folder-filter="showFolderFilter"
-        :current-folder-label="currentFolderLabel"
-        :all-items-label="allItemsLabel"
-        :images-length="images.length"
-        :folder-filter="folderFilter"
-        :all-folders-key="ALL_FOLDERS"
-        :folder-options="folderOptions"
-        @update:keyword="keyword = $event"
-        @update:sort-program="sortProgram = $event"
-        @update:thumbnail-scale="thumbnailScale = $event"
-        @update:view-mode="viewMode = $event"
-        @update:folder-filter="folderFilter = $event"
-      >
-        <template v-if="$slots['sidebar-extra']" #extra>
-          <slot name="sidebar-extra" />
-        </template>
-      </ImageGallerySidebarPanel>
-    </aside>
-
-    <main class="gallery-panel">
-      <div v-if="$slots['gallery-controls']" class="gallery-controls">
-        <slot
-          name="gallery-controls"
-          :thumbnail-scale="thumbnailScale"
-          :view-mode="viewMode"
-          :set-thumbnail-scale="handleThumbnailScaleChange"
-          :set-view-mode="handleViewModeChange"
-        />
-      </div>
-
-      <div v-if="!isTopPanelsLayout && showGalleryTop && $slots['gallery-top']" class="gallery-top">
-        <slot name="gallery-top" />
-      </div>
-
-      <div
-        v-if="showGallerySummary || showFolderFilter || keyword"
-        class="gallery-toolbar"
-      >
-        <div>
-          <template v-if="showGallerySummary">
-            <div v-if="showResultLabel" class="section-label">浏览结果</div>
-            <h2>{{ visibleImages.length }} {{ itemCountLabel }}</h2>
-          </template>
-          <p v-if="showFolderFilter || keyword">
-            <template v-if="showFolderFilter">目录筛：{{ currentFolderLabel }}</template>
-            <template v-if="keyword">
-              <span v-if="showFolderFilter"> · </span>
-              搜索：{{ keyword }}
-            </template>
-          </p>
-        </div>
-      </div>
-
-      <div
-        v-if="visibleImages.length"
-        ref="galleryScrollRef"
-        class="gallery-scroll"
-        tabindex="-1"
-        @scroll="handleGalleryScroll"
-      >
-        <div
-          v-if="viewMode === 'grid'"
-          class="gallery-grid"
-          :style="{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumbnailWidth}px, 1fr))` }"
-        >
-          <article
-            v-for="image in visibleImages"
-            :key="image.id"
-            :ref="(element) => registerMediaCard(image.id, element)"
-            :data-image-id="image.id"
-            class="image-card"
-            @click="handleOpenPreview(image.id)"
-            @keydown.enter.prevent="handleOpenPreview(image.id)"
-            @keydown.space.prevent="handleOpenPreview(image.id)"
-            role="button"
-            tabindex="0"
-          >
-            <div class="thumb-frame">
-              <template v-if="image.url">
-                <img
-                  v-if="!isPdf(image) && (!isVideo(image) || image.urlVariant === 'thumbnail')"
-                  class="thumb-media"
-                  :src="image.url"
-                  :alt="image.name"
-                  loading="lazy"
-                  @load="handleImageLoad(image.id, $event)"
-                />
-                <video
-                  v-else-if="isVideo(image)"
-                  class="thumb-media thumb-video"
-                  :src="image.url"
-                  preload="metadata"
-                  muted
-                  playsinline
-                  @loadedmetadata="handleVideoMetadata(image.id, $event)"
-                />
-              </template>
-              <div v-if="isPdf(image)" class="document-placeholder">
-                <span class="document-placeholder-icon">PDF</span>
-              </div>
-              <div v-else-if="!image.url" class="thumb-placeholder">{{ getLoadingText(image) }}</div>
-
-              <div class="media-badge-group">
-                <span class="media-kind-badge">{{ getMediaFormatLabel(image) }}</span>
-                <span v-if="isVideo(image) && hasDuration(image)" class="media-duration-badge">
-                  {{ formatDuration(image.duration) }}
-                </span>
-              </div>
-
-              <button
-                v-if="shouldShowQuickDeleteButton(image)"
-                type="button"
-                class="media-quick-delete-button"
-                :class="{ 'is-disabled': deletingImageId === image.id }"
-                :disabled="deletingImageId === image.id"
-                @click.stop="handleDeleteImage(image.id)"
-              >
-                删
-              </button>
-
-              <button
-                v-if="openPdfDocument && isPdf(image)"
-                type="button"
-                class="media-open-reader-button"
-                :class="{ 'is-disabled': openingPdfImageId === image.id }"
-                :disabled="openingPdfImageId === image.id"
-                @click.stop="handleOpenPdfDocument(image)"
-              >
-                阅读
-              </button>
-
-              <div v-if="shouldShowWeightPanel(image)" class="media-weight-panel" @click.stop>
-                <button
-                  type="button"
-                  class="media-weight-button"
-                  :class="{ 'is-disabled': isWeightUpdating(image.id) }"
-                  :disabled="isWeightUpdating(image.id)"
-                  @click.stop="handleAdjustImageWeight(image.id, 1)"
-                >
-                  <el-icon><ArrowUp /></el-icon>
-                </button>
-                <span class="media-weight-value">{{ getImageWeight(image) }}</span>
-                <button
-                  type="button"
-                  class="media-weight-button"
-                  :class="{ 'is-disabled': isWeightUpdating(image.id) }"
-                  :disabled="isWeightUpdating(image.id)"
-                  @click.stop="handleAdjustImageWeight(image.id, -1)"
-                >
-                  <el-icon><ArrowDown /></el-icon>
-                </button>
-              </div>
-            </div>
-
-            <div class="image-meta">
-              <div class="image-name" :title="image.name">{{ image.name }}</div>
-              <div class="image-path" :title="image.relativePath">{{ image.relativePath }}</div>
-              <div class="image-subline">
-                <span>{{ formatFileSize(image.size) }}</span>
-                <span>{{ formatDate(image.modifiedAt) }}</span>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <div
-          v-else-if="renderedMasonryColumns.some((column) => column.length)"
-          class="gallery-masonry"
-          :style="{ gridTemplateColumns: `repeat(${masonryColumnCount}, minmax(0, 1fr))` }"
-        >
-          <div
-            v-for="(column, columnIndex) in renderedMasonryColumns"
-            :key="columnIndex"
-            class="masonry-column"
-          >
-            <article
-              v-for="image in column"
-              :key="image.id"
-              :ref="(element) => registerMediaCard(image.id, element)"
-              :data-image-id="image.id"
-              class="masonry-item"
-              @click="handleOpenPreview(image.id)"
-              @keydown.enter.prevent="handleOpenPreview(image.id)"
-              @keydown.space.prevent="handleOpenPreview(image.id)"
-              role="button"
-              tabindex="0"
-            >
-              <div class="masonry-frame">
-                <template v-if="image.url">
-                  <img
-                    v-if="!isPdf(image) && (!isVideo(image) || image.urlVariant === 'thumbnail')"
-                    class="masonry-thumb"
-                    :src="image.url"
-                    :alt="image.name"
-                    loading="lazy"
-                    @load="handleImageLoad(image.id, $event)"
-                  />
-                  <video
-                    v-else-if="isVideo(image)"
-                    class="masonry-thumb masonry-video"
-                    :src="image.url"
-                    preload="metadata"
-                    muted
-                    playsinline
-                    @loadedmetadata="handleVideoMetadata(image.id, $event)"
-                  />
-                </template>
-                <div v-if="isPdf(image)" class="document-placeholder is-masonry">
-                  <span class="document-placeholder-icon">PDF</span>
-                </div>
-                <div v-else-if="!image.url" class="masonry-placeholder">{{ getLoadingText(image) }}</div>
-
-                <div class="media-badge-group">
-                  <span class="media-kind-badge">{{ getMediaFormatLabel(image) }}</span>
-                  <span v-if="isVideo(image) && hasDuration(image)" class="media-duration-badge">
-                    {{ formatDuration(image.duration) }}
-                  </span>
-                </div>
-
-                <button
-                  v-if="shouldShowQuickDeleteButton(image)"
-                  type="button"
-                  class="media-quick-delete-button"
-                  :class="{ 'is-disabled': deletingImageId === image.id }"
-                  :disabled="deletingImageId === image.id"
-                  @click.stop="handleDeleteImage(image.id)"
-                >
-                  删
-                </button>
-
-                <button
-                  v-if="openPdfDocument && isPdf(image)"
-                  type="button"
-                  class="media-open-reader-button"
-                  :class="{ 'is-disabled': openingPdfImageId === image.id }"
-                  :disabled="openingPdfImageId === image.id"
-                  @click.stop="handleOpenPdfDocument(image)"
-                >
-                  阅读
-                </button>
-
-                <div v-if="shouldShowWeightPanel(image)" class="media-weight-panel" @click.stop>
-                  <button
-                    type="button"
-                    class="media-weight-button"
-                    :class="{ 'is-disabled': isWeightUpdating(image.id) }"
-                    :disabled="isWeightUpdating(image.id)"
-                    @click.stop="handleAdjustImageWeight(image.id, 1)"
-                  >
-                    <el-icon><ArrowUp /></el-icon>
-                  </button>
-                  <span class="media-weight-value">{{ getImageWeight(image) }}</span>
-                  <button
-                    type="button"
-                    class="media-weight-button"
-                    :class="{ 'is-disabled': isWeightUpdating(image.id) }"
-                    :disabled="isWeightUpdating(image.id)"
-                    @click.stop="handleAdjustImageWeight(image.id, -1)"
-                  >
-                    <el-icon><ArrowDown /></el-icon>
-                  </button>
-                </div>
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <div v-else class="gallery-loading-inline">缩略图加载中</div>
-
-        <div
-          v-if="viewMode === 'masonry' && masonryTargetCount < visibleImages.length"
-          ref="masonryLoadMoreSentinelRef"
-          class="gallery-load-more-sentinel"
-          aria-hidden="true"
-        />
-      </div>
-
-      <div v-else class="empty-inline">
-        <div class="empty-inline-text">{{ emptyInlineText }}</div>
-      </div>
-    </main>
-  </section>
-
-  <section v-else class="empty-panel">
-    <div class="empty-badge">{{ emptyBadge }}</div>
-    <h2>{{ emptyTitle }}</h2>
-    <p>{{ emptyDescription }}</p>
-    <div v-if="emptySteps.length" class="empty-steps">
-      <span v-for="step in emptySteps" :key="step">{{ step }}</span>
-    </div>
-  </section>
-
-  <el-dialog
-    v-model="previewVisible"
-    class="preview-dialog"
-    :class="{ 'is-pdf-preview': previewImage && isPdf(previewImage) }"
-    width="92vw"
-    top="4vh"
-    destroy-on-close
-    @close-auto-focus="handlePreviewCloseAutoFocus"
-  >
-    <template #header>
-      <div class="preview-header" v-if="previewImage">
-        <div class="preview-actions">
-          <el-button
-            v-if="previewClip && isVideo(previewImage)"
-            type="primary"
-            @click="playPreviewClip"
-          >
-            播放片段
-          </el-button>
-          <el-button :disabled="!hasPreviousImage" @click="handleShowPrevious">上一张</el-button>
-          <el-button type="primary" :disabled="!hasNextImage" @click="handleShowNext">下一张</el-button>
-          <el-button
-            v-if="setVideoCover && isVideo(previewImage)"
-            plain
-            :loading="settingCoverImageId === previewImage.id"
-            @click="handleSetVideoCover"
-          >
-            {{ setCoverButtonText }}
-          </el-button>
-          <el-button
-            v-if="openFileInLocalBrowser && isVideo(previewImage)"
-            plain
-            :loading="openingLocalBrowserImageId === previewImage.id"
-            @click="handleOpenFileInLocalBrowser(previewImage)"
-          >
-            {{ openLocalBrowserButtonText }}
-          </el-button>
-          <div
-            v-if="shouldShowWeightPanel(previewImage)"
-            class="preview-weight-control"
-            aria-label="调整当前文件权重"
-          >
-            <el-button
-              class="preview-weight-button"
-              :disabled="isWeightUpdating(previewImage.id)"
-              title="权重加一（↑）"
-              aria-label="权重加一"
-              @click="handleAdjustImageWeight(previewImage.id, 1)"
-            >
-              <el-icon><ArrowUp /></el-icon>
-            </el-button>
-            <span class="preview-weight-value" title="当前权重">
-              {{ getImageWeight(previewImage) }}
-            </span>
-            <el-button
-              class="preview-weight-button"
-              :disabled="isWeightUpdating(previewImage.id)"
-              title="权重减一（↓）"
-              aria-label="权重减一"
-              @click="handleAdjustImageWeight(previewImage.id, -1)"
-            >
-              <el-icon><ArrowDown /></el-icon>
-            </el-button>
-          </div>
-          <el-button
-            v-if="openPdfDocument && isPdf(previewImage)"
-            plain
-            :loading="openingPdfImageId === previewImage.id"
-            @click="handleOpenPdfDocument(previewImage)"
-          >
-            {{ openPdfButtonText }}
-          </el-button>
-        </div>
-        <div class="preview-header-side">
-          <el-tag>{{ previewPositionText }}</el-tag>
-          <el-button
-            v-if="deleteImage && (!canDeleteImage || canDeleteImage(previewImage))"
-            type="danger"
-            plain
-            :loading="deletingImageId === previewImage.id"
-            @click="handleDeleteImage(previewImage.id)"
-          >
-            {{ deleteButtonText }}
-          </el-button>
-        </div>
-      </div>
-    </template>
-
-    <div v-if="previewImage" class="preview-layout">
-      <div class="preview-stage">
-        <template v-if="previewImage.url">
-          <el-image
-            v-if="!isVideo(previewImage) && !isPdf(previewImage)"
-            class="preview-image"
-            :src="previewImage.url"
-            :alt="previewImage.name"
-            :preview-src-list="[previewImage.url]"
-            :initial-index="0"
-            fit="contain"
-            hide-on-click-modal
-            preview-teleported
-            title="点击放大查看原图"
-            @load="handleImageLoad(previewImage.id, $event)"
-          />
-          <video
-            v-else-if="isVideo(previewImage)"
-            ref="previewVideoRef"
-            class="preview-video"
-            :src="previewVideoSource"
-            @keydown.up.capture="handlePreviewVideoWeightKey(1, $event)"
-            @keydown.down.capture="handlePreviewVideoWeightKey(-1, $event)"
-            controls
-            playsinline
-            preload="metadata"
-            @loadedmetadata="handlePreviewVideoLoadedMetadata(previewImage.id, $event)"
-            @timeupdate="handlePreviewVideoTimeUpdate"
-            @seeking="handlePreviewVideoSeeking"
-            @waiting="handlePreviewVideoWaiting"
-            @canplay="handlePreviewVideoCanPlay"
-            @playing="handlePreviewVideoPlaying"
-            @error="handlePreviewVideoError"
-          />
-          <iframe
-            v-else
-            class="preview-pdf"
-            :src="previewImage.url"
-            :title="previewImage.name"
-          />
-        </template>
-        <div v-else class="preview-placeholder">{{ getLoadingText(previewImage) }}</div>
-        <div
-          v-if="previewClipStatusText"
-          class="preview-clip-status"
-          :class="{ 'is-error': previewClipStatus === 'error' }"
-        >
-          {{ previewClipStatusText }}
-        </div>
-      </div>
-
-      <div class="preview-sidebar">
-        <div class="meta-card">
-          <div class="meta-row">
-            <span class="meta-label">文件夹</span>
-            <span class="meta-value">{{ getPreviewFolderPath(previewImage) }}</span>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">文件名</span>
-            <span class="meta-value">{{ previewImage.name }}</span>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">格式</span>
-            <span class="meta-value">{{ getMediaFormatLabel(previewImage) }}</span>
-          </div>
-          <div v-if="isVideo(previewImage) && hasDuration(previewImage)" class="meta-row">
-            <span class="meta-label">时长</span>
-            <span class="meta-value">{{ formatDuration(previewImage.duration) }}</span>
-          </div>
-          <div v-if="previewClip && isVideo(previewImage)" class="meta-row">
-            <span class="meta-label">片段</span>
-            <span class="meta-value">{{ previewClipLabel }}</span>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">分辨率</span>
-            <span class="meta-value">{{ formatResolution(previewImage) }}</span>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">大小</span>
-            <span class="meta-value">{{ formatFileSize(previewImage.size) }}</span>
-          </div>
-          <div
-            v-if="typeof previewImage.createdAt === 'number' || previewImage.createdAt === null"
-            class="meta-row"
-          >
-            <span class="meta-label">创建时间</span>
-            <span class="meta-value">
-              {{ typeof previewImage.createdAt === 'number' ? formatDate(previewImage.createdAt) : '--' }}
-            </span>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">修改时间</span>
-            <span class="meta-value">{{ formatDate(previewImage.modifiedAt) }}</span>
-          </div>
-          <div v-if="revealImageInFolder" class="meta-actions">
-            <el-button
-              plain
-              class="preview-reveal-button"
-              :loading="revealingImageId === previewImage.id"
-              @click="handleRevealImageInFolder"
-            >
-              {{ revealButtonText }}
-            </el-button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </el-dialog>
+  <div ref="workspaceViewsHost" class="workspace-views-host" />
+  <Teleport v-if="galleryTopHost && showGalleryTop && $slots['gallery-top']" :to="galleryTopHost">
+    <slot name="gallery-top" />
+  </Teleport>
+  <Teleport v-if="galleryControlsHost && $slots['gallery-controls-after']" :to="galleryControlsHost">
+    <slot name="gallery-controls-after" />
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
-import { ElMessage } from 'element-plus';
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
+import { createElement, type ReactNode } from 'react';
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, toRef, useSlots, watch, watchEffect } from 'vue';
+import { showGalleryMessage } from '@/features/media/galleryMessage';
 
-import ImageGallerySidebarPanel from '@/features/media/components/ImageGallerySidebarPanel.vue';
+import type { GalleryCardActions, GalleryCardLayout, GalleryMediaCard } from './GalleryMediaCards';
+import type { GalleryPreviewActions, GalleryPreviewModel } from './GalleryPreview';
+import { mountGalleryWorkspaceViews, type GalleryControls } from './galleryWorkspaceViews';
 import {
   ALL_FOLDERS,
   cloneGallerySortProgram,
-  formatDate,
   formatDuration,
-  formatFileSize,
-  formatResolution,
   isPdfGalleryItem,
   isVideoGalleryItem,
   type GalleryImage,
@@ -601,6 +42,9 @@ import {
 const props = withDefaults(
   defineProps<{
     images: GalleryImage[];
+    sidebarExtra?: ReactNode;
+    renderControls?: (controls: GalleryControls, after?: ReactNode) => ReactNode;
+    footer?: ReactNode;
     sourceLabel?: string;
     sourceTag?: string;
     sourceTagType?: '' | 'primary' | 'success' | 'warning' | 'info' | 'danger';
@@ -693,11 +137,6 @@ const allItemsLabel = computed(() => `全部${props.itemLabel}`);
 const emptyInlineText = computed(() =>
   props.emptyInlineText || `当前筛选条件下没有可显示的${props.itemLabel}`
 );
-const showGallerySummary = computed(() => props.showGallerySummary);
-const showVisibleCountStat = computed(() => props.showVisibleCountStat);
-const showThumbnailScaleControl = computed(() => props.showThumbnailScaleControl);
-const showViewModeControl = computed(() => props.showViewModeControl);
-const isTopPanelsLayout = computed(() => props.layoutMode === 'top-panels');
 const summaryTotalBytes = computed(() =>
   typeof props.summaryTotalBytes === 'number' && Number.isFinite(props.summaryTotalBytes) && props.summaryTotalBytes >= 0
     ? props.summaryTotalBytes
@@ -715,7 +154,6 @@ const {
   thumbnailScale,
   thumbnailWidth,
   viewMode,
-  viewModeLabel,
   previewVisible,
   previewImageId,
   previewIndex,
@@ -1004,13 +442,37 @@ const rebuildMasonryColumnHeights = () => {
 
 const renderedMasonryColumns = computed(() => {
   const candidateById = new Map(visibleImages.value.map((image) => [image.id, image]));
-  const columns = masonryRenderedColumnIds.value.map((columnIds) =>
+  return masonryRenderedColumnIds.value.map((columnIds) =>
     columnIds
       .map((imageId) => candidateById.get(imageId) ?? null)
       .filter((image): image is GalleryImage => Boolean(image))
   );
-  return columns.length ? columns : createCurrentEmptyMasonryColumnIds();
 });
+
+const describeCard = (image: GalleryImage): GalleryMediaCard => ({
+  id: image.id,
+  name: image.name,
+  relativePath: image.relativePath,
+  size: image.size,
+  modifiedAt: image.modifiedAt,
+  kind: isPdf(image) ? 'pdf' : isVideo(image) ? 'video' : 'image',
+  url: image.url,
+  isThumbnail: image.urlVariant === 'thumbnail',
+  format: getMediaFormatLabel(image),
+  duration: isVideo(image) && hasDuration(image) ? formatDuration(image.duration) : undefined,
+  placeholder: getLoadingText(image),
+  weight: shouldShowWeightPanel(image) ? getImageWeight(image) : undefined,
+  updatingWeight: isWeightUpdating(image.id),
+  showDelete: shouldShowQuickDeleteButton(image),
+  deleting: deletingImageId.value === image.id,
+  showReader: Boolean(props.openPdfDocument) && isPdf(image),
+  openingReader: openingPdfImageId.value === image.id,
+});
+
+const cardLayout = computed<GalleryCardLayout>(() => viewMode.value === 'grid'
+  ? { mode: 'grid', width: thumbnailWidth.value, cards: visibleImages.value.map(describeCard) }
+  : { mode: 'masonry', columnCount: masonryColumnCount.value,
+      columns: renderedMasonryColumns.value.map(column => column.map(describeCard)) });
 
 const syncRenderedMasonryColumns = () => {
   ensureMasonryColumnState();
@@ -1299,8 +761,10 @@ const disconnectMasonryLoadMoreObserver = () => {
   masonryLoadMoreObserver = null;
 };
 
-const registerMediaCard = (imageId: string, element: Element | null) => {
+const registerMediaCard: GalleryCardActions['register'] = (imageId, element, previous) => {
   const previousElement = mediaCardElements.get(imageId);
+  // A React ref can detach after a newer card with the same identity mounts.
+  if (!element && previousElement !== previous) return;
   if (previousElement && mediaVisibilityObserver) {
     mediaVisibilityObserver.unobserve(previousElement);
   }
@@ -1353,7 +817,7 @@ const rebuildMediaVisibilityObserver = async () => {
   }
 };
 
-const rebuildMasonryLoadMoreObserver = async () => {
+const rebuildMasonryLoadMoreObserver = () => {
   disconnectMasonryLoadMoreObserver();
   if (
     viewMode.value !== 'masonry' ||
@@ -1361,11 +825,6 @@ const rebuildMasonryLoadMoreObserver = async () => {
     !masonryLoadMoreSentinelRef.value ||
     typeof IntersectionObserver === 'undefined'
   ) {
-    return;
-  }
-
-  await nextTick();
-  if (!galleryScrollRef.value || !masonryLoadMoreSentinelRef.value) {
     return;
   }
 
@@ -1389,6 +848,7 @@ const rebuildMasonryLoadMoreObserver = async () => {
 };
 
 const handleOpenPreview = async (imageId: string) => {
+  if (!previewVisible.value) pendingFocusRestoreImageId.value = getFocusedImageId() ?? imageId;
   previewClip.value = null;
   previewClipStatus.value = 'idle';
   await ensureImage(imageId, { full: true });
@@ -1434,6 +894,7 @@ const seekPreviewClipStart = async () => {
 };
 
 const openMediaClip = async (imageId: string, startSeconds: number, endSeconds: number) => {
+  if (!previewVisible.value) pendingFocusRestoreImageId.value = getFocusedImageId() ?? imageId;
   previewClip.value = normalizePreviewClip(startSeconds, endSeconds);
   previewClipStatus.value = 'loading';
   await ensureImage(imageId, { full: true });
@@ -1645,6 +1106,19 @@ const handleOpenPdfDocument = async (image: GalleryImage) => {
   }
 };
 
+const cardActions: GalleryCardActions = {
+  open: handleOpenPreview,
+  remove: handleDeleteImage,
+  read: (id) => {
+    const image = props.images.find(item => item.id === id);
+    if (image) void handleOpenPdfDocument(image);
+  },
+  adjustWeight: handleAdjustImageWeight,
+  imageLoaded: handleImageLoad,
+  videoLoaded: handleVideoMetadata,
+  register: registerMediaCard,
+};
+
 const handleOpenFileInLocalBrowser = async (image: GalleryImage) => {
   if (!props.openFileInLocalBrowser) {
     return;
@@ -1692,7 +1166,7 @@ const handleSetVideoCover = async () => {
   try {
     const blob = await capturePreviewFrameBlob();
     if (!blob) {
-      ElMessage.error('当前视频帧还不能截图，请等待视频画面加载后再试');
+      showGalleryMessage('error', '当前视频帧还不能截图，请等待视频画面加载后再试');
       return;
     }
 
@@ -1729,7 +1203,7 @@ watch(
     }
     resetThumbnailWarmQueue();
     void rebuildMediaVisibilityObserver();
-    void rebuildMasonryLoadMoreObserver();
+    rebuildMasonryLoadMoreObserver();
     prewarmVisibleMedia();
     void nextTick().then(() => maybeLoadMoreMasonry());
   }
@@ -1738,10 +1212,12 @@ watch(
 watch(galleryScrollRef, () => {
   syncRenderedMasonryColumns();
   void rebuildMediaVisibilityObserver();
-  void rebuildMasonryLoadMoreObserver();
+  rebuildMasonryLoadMoreObserver();
   prewarmVisibleMedia();
   void nextTick().then(() => maybeLoadMoreMasonry());
 });
+
+watch(masonryLoadMoreSentinelRef, rebuildMasonryLoadMoreObserver);
 
 watch(
   () => props.ensureImageReady,
@@ -1750,7 +1226,7 @@ watch(
     syncRenderedMasonryColumns();
     resetThumbnailWarmQueue();
     void rebuildMediaVisibilityObserver();
-    void rebuildMasonryLoadMoreObserver();
+    rebuildMasonryLoadMoreObserver();
     prewarmVisibleMedia();
     void nextTick().then(() => maybeLoadMoreMasonry());
   }
@@ -1765,7 +1241,7 @@ watch(
     }
     syncRenderedMasonryColumns();
     ensureMasonryBatches();
-    void rebuildMasonryLoadMoreObserver();
+    rebuildMasonryLoadMoreObserver();
   }
 );
 
@@ -1804,7 +1280,7 @@ watch(viewMode, () => {
   syncRenderedMasonryColumns();
   resetThumbnailWarmQueue();
   void rebuildMediaVisibilityObserver();
-  void rebuildMasonryLoadMoreObserver();
+  rebuildMasonryLoadMoreObserver();
   prewarmVisibleMedia();
   void nextTick().then(() => maybeLoadMoreMasonry());
 });
@@ -1820,6 +1296,7 @@ watch(previewVisible, (visible) => {
     return;
   }
 
+  handlePreviewCloseAutoFocus();
   previewClip.value = null;
   previewClipStatus.value = 'idle';
   if (!lastPreviewedVideoId.value) {
@@ -1833,9 +1310,129 @@ watch(previewVisible, (visible) => {
   });
 });
 
+const previewModel = computed<GalleryPreviewModel | null>(() => {
+  const image = previewImage.value;
+  if (!image) return null;
+  const video = isVideo(image);
+  const pdf = isPdf(image);
+  const command = (label: string, pending: string | null) => ({ label, busy: pending === image.id });
+  return {
+    image: { ...image }, kind: video ? 'video' : pdf ? 'pdf' : 'image', videoSource: previewVideoSource.value,
+    canPlayClip: video && Boolean(previewClip.value), clipLabel: video ? previewClipLabel.value : '',
+    clipStatus: previewClipStatusText.value, clipError: previewClipStatus.value === 'error',
+    previous: hasPreviousImage.value, next: hasNextImage.value, position: previewPositionText.value,
+    folder: getPreviewFolderPath(image), format: getMediaFormatLabel(image),
+    duration: video && hasDuration(image) ? formatDuration(image.duration) : '', placeholder: getLoadingText(image),
+    weight: shouldShowWeightPanel(image) ? getImageWeight(image) : undefined, weightBusy: isWeightUpdating(image.id),
+    cover: video && props.setVideoCover ? command(props.setCoverButtonText, settingCoverImageId.value) : undefined,
+    local: video && props.openFileInLocalBrowser ? command(props.openLocalBrowserButtonText, openingLocalBrowserImageId.value) : undefined,
+    reader: pdf && props.openPdfDocument ? command(props.openPdfButtonText, openingPdfImageId.value) : undefined,
+    delete: props.deleteImage && (props.canDeleteImage?.(image) ?? true)
+      ? command(props.deleteButtonText, deletingImageId.value) : undefined,
+    reveal: props.revealImageInFolder ? command(props.revealButtonText, revealingImageId.value) : undefined,
+  };
+});
+
+const previewActions: GalleryPreviewActions = {
+  playClip: playPreviewClip, previous: handleShowPrevious, next: handleShowNext,
+  setCover: handleSetVideoCover, openLocal: handleOpenFileInLocalBrowser, read: handleOpenPdfDocument,
+  remove: handleDeleteImage, reveal: handleRevealImageInFolder, adjustWeight: handleAdjustImageWeight,
+  close: () => { previewVisible.value = false; },
+  imageLoaded: handleImageLoad,
+  attachVideo: (element, previous) => {
+    if (element || previewVideoRef.value === previous) previewVideoRef.value = element;
+  },
+  videoWeightKey: handlePreviewVideoWeightKey, videoMetadata: handlePreviewVideoLoadedMetadata,
+  videoTime: handlePreviewVideoTimeUpdate, videoSeeking: handlePreviewVideoSeeking, videoWaiting: handlePreviewVideoWaiting,
+  videoCanPlay: handlePreviewVideoCanPlay, videoPlaying: handlePreviewVideoPlaying, videoError: handlePreviewVideoError,
+};
+
+const workspaceViewsHost = shallowRef<HTMLDivElement | null>(null);
+const galleryTopHost = shallowRef<HTMLElement | null>(null);
+const galleryControlsHost = shallowRef<HTMLDivElement | null>(null);
+const slots = useSlots();
+let workspaceViews: ReturnType<typeof mountGalleryWorkspaceViews> | undefined;
+
+const bindGalleryTop = (element: HTMLElement | null) => { galleryTopHost.value = element; };
+const bindGalleryControls = (element: HTMLDivElement | null) => { galleryControlsHost.value = element; };
+const bindGalleryScroll = (element: HTMLDivElement | null) => { galleryScrollRef.value = element; };
+const bindMasonryLoadMore = (element: HTMLDivElement | null) => { masonryLoadMoreSentinelRef.value = element; };
+
+const sidebarActions = {
+  onKeyword: (value: string) => { keyword.value = value; },
+  onSortProgram: (value: GallerySortProgram) => { sortProgram.value = value; },
+  onThumbnailScale: handleThumbnailScaleChange,
+  onViewMode: handleViewModeChange,
+  onFolderFilter: (value: string) => { folderFilter.value = value; },
+};
+
+watchEffect(() => {
+  if (!workspaceViewsHost.value) return;
+  workspaceViews ??= mountGalleryWorkspaceViews(workspaceViewsHost.value);
+  const count = visibleImages.value.length;
+  workspaceViews.render({
+    topPanels: props.layoutMode === 'top-panels',
+    empty: props.images.length || props.showSidebarWhenEmpty ? null : {
+      badge: props.emptyBadge,
+      title: props.emptyTitle,
+      description: props.emptyDescription,
+      steps: props.emptySteps,
+    },
+    emptyText: emptyInlineText.value,
+    summary: props.showGallerySummary ? { label: props.showResultLabel, count, unit: props.itemCountLabel } : null,
+    folder: props.showFolderFilter ? currentFolderLabel.value : null,
+    keyword: keyword.value,
+    sidebar: showSidebarModel.value ? {
+      ...sidebarActions,
+      extra: props.sidebarExtra,
+      sourceLabel: props.sourceLabel,
+      sourceTag: props.sourceTag,
+      sourceTagType: props.sourceTagType,
+      showVisibleCountStat: props.showVisibleCountStat,
+      visibleCount: count,
+      loadedCount: props.images.length,
+      itemCountLabel: props.itemCountLabel,
+      totalBytes: totalBytes.value,
+      summaryTotalBytes: summaryTotalBytes.value,
+      keyword: keyword.value,
+      showSortProgram: props.showSortProgram,
+      sortProgram: sortProgram.value,
+      sortSummaryLabel: sortSummaryLabel.value,
+      showThumbnailScaleControl: props.showThumbnailScaleControl,
+      thumbnailScale: thumbnailScale.value,
+      showViewModeControl: props.showViewModeControl,
+      viewMode: viewMode.value,
+      showFolderFilter: props.showFolderFilter,
+      currentFolderLabel: currentFolderLabel.value,
+      allItemsLabel: allItemsLabel.value,
+      imagesLength: props.images.length,
+      folderFilter: folderFilter.value,
+      allFoldersKey: ALL_FOLDERS,
+      folderOptions: folderOptions.value,
+    } : null,
+    cards: count ? { layout: cardLayout.value, actions: cardActions } : null,
+    bindTop: props.showGalleryTop && slots['gallery-top'] ? bindGalleryTop : undefined,
+    controls: props.renderControls?.({
+      thumbnailScale: thumbnailScale.value,
+      viewMode: viewMode.value,
+      setThumbnailScale: handleThumbnailScaleChange,
+      setViewMode: handleViewModeChange,
+    }, slots['gallery-controls-after']
+      ? createElement('div', { ref: bindGalleryControls, style: { display: 'contents' } })
+      : undefined),
+    footer: props.footer,
+    bindScroll: bindGalleryScroll,
+    onScroll: handleGalleryScroll,
+    bindLoadMore: viewMode.value === 'masonry' && masonryTargetCount.value < count ? bindMasonryLoadMore : undefined,
+    preview: previewVisible.value && previewModel.value
+      ? { model: previewModel.value, actions: previewActions }
+      : null,
+  });
+}, { flush: 'post' });
+
 onMounted(() => {
   void rebuildMediaVisibilityObserver();
-  void rebuildMasonryLoadMoreObserver();
+  rebuildMasonryLoadMoreObserver();
   prewarmVisibleMedia();
 });
 
@@ -1845,990 +1442,15 @@ onBeforeUnmount(() => {
   resetThumbnailWarmQueue();
 });
 
+onUnmounted(() => workspaceViews?.unmount());
+
 defineExpose({
   openMediaClip,
 });
 </script>
 
 <style scoped>
-.workspace {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
-  gap: 18px;
-}
-
-.workspace.is-top-panels-layout {
-  display: flex;
-  flex-direction: column;
-}
-
-.workspace.is-sidebar-collapsed {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.workspace-top-panels {
-  display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
-  gap: 18px;
-  align-items: stretch;
-}
-
-.workspace-top-panels.is-single-panel {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.sidebar-panel,
-.gallery-top-panel,
-.gallery-panel,
-.empty-panel {
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 24px;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
-  min-height: 0;
-}
-
-.sidebar-panel {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.gallery-top-panel {
-  min-width: 0;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.gallery-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.sidebar-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.eyebrow,
-.section-label {
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #64748b;
-}
-
-.sidebar-header h2,
-.gallery-toolbar h2,
-.preview-header h3 {
-  margin: 6px 0 0;
-  font-size: 22px;
-  color: #0f172a;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.stat-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stat-card-wide {
-  grid-column: 1 / -1;
-}
-
-.stat-card strong {
-  font-size: 28px;
-  line-height: 1;
-  color: #0f172a;
-}
-
-.stat-value-compact {
-  font-size: 19px;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-
-.stat-label,
-.section-value,
-.gallery-toolbar p,
-.preview-header p,
-.meta-label,
-.image-path,
-.image-subline {
-  color: #64748b;
-}
-
-.control-group {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.section-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.folders-group {
-  flex: 1;
-  min-height: 0;
-}
-
-.folder-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.folder-item {
-  width: 100%;
-  border: none;
-  background: transparent;
-  border-radius: 16px;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  cursor: pointer;
-  text-align: left;
-  color: #334155;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.folder-item:hover {
-  background: #eef4ff;
-  color: #1d4ed8;
-  transform: translateY(-1px);
-}
-
-.folder-item.is-active {
-  background: linear-gradient(135deg, #2563eb 0%, #0f766e 100%);
-  color: #ffffff;
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.22);
-}
-
-.folder-item.is-active .folder-path,
-.folder-item.is-active .folder-count {
-  color: rgba(255, 255, 255, 0.82);
-}
-
-.folder-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.folder-name,
-.image-name {
-  font-weight: 600;
-  color: inherit;
-}
-
-.folder-path,
-.image-path {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.folder-count {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.gallery-panel {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.gallery-top {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.gallery-toolbar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.view-mode-switch {
-  width: fit-content;
-}
-
-.gallery-toolbar p,
-.preview-header p {
-  margin: 8px 0 0;
-  word-break: break-all;
-}
-
-.gallery-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding-right: 2px;
-}
-
-.gallery-grid {
-  display: grid;
-  gap: 16px;
-  align-items: start;
-}
-
-.gallery-masonry {
-  display: grid;
-  gap: 0;
-}
-
-.masonry-column {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
-}
-
-.gallery-loading-inline {
-  min-height: 180px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.gallery-load-more-sentinel {
-  width: 100%;
-  height: 1px;
-}
-
-.image-card {
-  border: 1px solid #dbe4f0;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  border-radius: 20px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-self: start;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.image-card:hover {
-  transform: translateY(-3px);
-  border-color: #93c5fd;
-  box-shadow: 0 18px 36px rgba(30, 41, 59, 0.12);
-}
-
-.image-card:focus-visible,
-.masonry-item:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 3px;
-}
-
-.thumb-frame,
-.masonry-frame {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background:
-    linear-gradient(135deg, rgba(148, 163, 184, 0.18), rgba(226, 232, 240, 0.1)),
-    linear-gradient(45deg, #eff6ff 25%, transparent 25%),
-    linear-gradient(-45deg, #eff6ff 25%, transparent 25%);
-  background-size: auto, 18px 18px, 18px 18px;
-  background-position: 0 0, 0 0, 9px 9px;
-}
-
-.thumb-frame {
-  border-radius: 16px;
-  min-height: 140px;
-}
-
-.masonry-frame {
-  border-radius: 0;
-}
-
-.thumb-media,
-.masonry-thumb {
-  width: 100%;
-  height: auto;
-  object-fit: contain;
-  display: block;
-  background: #e2e8f0;
-  pointer-events: none;
-}
-
-.thumb-video,
-.masonry-video {
-  background: #0f172a;
-}
-
-.document-placeholder {
-  width: 100%;
-  min-height: 140px;
-  aspect-ratio: 4 / 3;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background:
-    linear-gradient(180deg, rgba(248, 250, 252, 0.98), rgba(226, 232, 240, 0.96));
-  color: #b91c1c;
-}
-
-.document-placeholder.is-masonry {
-  min-height: 180px;
-}
-
-.document-placeholder-icon {
-  min-width: 64px;
-  height: 82px;
-  border-radius: 8px;
-  border: 1px solid rgba(185, 28, 28, 0.22);
-  background: #ffffff;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.media-badge-group {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.media-kind-badge,
-.media-duration-badge {
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #f8fafc;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(8px);
-}
-
-.media-weight-panel {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 5px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.82);
-  color: #f8fafc;
-  backdrop-filter: blur(8px);
-}
-
-.media-quick-delete-button {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  min-width: 30px;
-  height: 24px;
-  border: none;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: rgba(185, 28, 28, 0.9);
-  color: #fff7ed;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  box-shadow: 0 6px 16px rgba(127, 29, 29, 0.28);
-  transition:
-    background-color 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.2s ease;
-}
-
-.media-quick-delete-button:hover:not(.is-disabled) {
-  background: rgba(153, 27, 27, 0.96);
-  transform: translateY(-1px);
-}
-
-.media-quick-delete-button.is-disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
-.media-open-reader-button {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  z-index: 1;
-  height: 26px;
-  border: none;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.92);
-  color: #eff6ff;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 6px 16px rgba(30, 64, 175, 0.24);
-  transition:
-    background-color 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.2s ease;
-}
-
-.media-open-reader-button:hover:not(.is-disabled) {
-  background: rgba(29, 78, 216, 0.96);
-  transform: translateY(-1px);
-}
-
-.media-open-reader-button.is-disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
-.media-weight-value {
-  min-width: 12px;
-  text-align: center;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.media-weight-button {
-  width: 14px;
-  height: 14px;
-  border: none;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(248, 250, 252, 0.16);
-  color: #f8fafc;
-  cursor: pointer;
-  transition:
-    background-color 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.2s ease;
-}
-
-.media-weight-button:hover:not(.is-disabled) {
-  background: rgba(248, 250, 252, 0.28);
-  transform: translateY(-1px);
-}
-
-.media-weight-button.is-disabled {
-  opacity: 0.45;
-  cursor: wait;
-}
-
-.media-weight-button :deep(svg) {
-  width: 8px;
-  height: 8px;
-}
-
-.thumb-placeholder,
-.masonry-placeholder,
-.preview-placeholder {
-  width: 100%;
-  min-height: 140px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.image-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.image-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #0f172a;
-}
-
-.image-subline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-}
-
-.masonry-item {
-  width: 100%;
-  display: block;
-  margin: 0;
-  border: none;
-  padding: 0;
-  background: transparent;
-  border-radius: 0;
-  overflow: hidden;
-  cursor: pointer;
-  break-inside: avoid;
-  box-shadow: none;
-  transition: opacity 0.2s ease;
-}
-
-.masonry-item:hover {
-  transform: none;
-  box-shadow: none;
-  opacity: 0.96;
-}
-
-.empty-panel {
-  padding: 56px 24px;
-  text-align: center;
-}
-
-.empty-badge {
-  width: fit-content;
-  min-width: 96px;
-  height: 42px;
-  margin: 0 auto 18px;
-  padding: 0 18px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #2563eb 0%, #0f766e 100%);
-  color: #ffffff;
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  box-shadow: 0 18px 36px rgba(37, 99, 235, 0.24);
-}
-
-.empty-panel h2 {
-  margin: 0 0 10px;
-  color: #0f172a;
-}
-
-.empty-panel p {
-  max-width: 620px;
-  margin: 0 auto;
-  color: #475569;
-}
-
-.empty-steps {
-  margin-top: 22px;
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.empty-steps span {
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 13px;
-}
-
-.empty-inline {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.empty-inline-text {
-  padding: 24px 28px;
-  border-radius: 18px;
-  background: #f8fafc;
-  color: #64748b;
-}
-
-:global(.preview-dialog.el-dialog) {
-  max-width: 1240px;
-  border-radius: 24px;
-  height: 92vh;
-  height: 92dvh;
-  max-height: 92vh;
-  max-height: 92dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-:global(.preview-dialog .el-dialog__body) {
-  padding-top: 8px;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-  height: auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.preview-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.preview-header-main {
-  min-width: 0;
-}
-
-.preview-header-side {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
-.preview-tags {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.preview-layout {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 18px;
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-}
-
-.preview-stage {
-  position: relative;
-  min-height: 0;
-  border-radius: 22px;
-  background: #0f172a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  overflow: hidden;
-}
-
-.preview-video {
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.preview-image {
-  position: absolute;
-  inset: 16px;
-  display: block;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  cursor: zoom-in;
-}
-
-.preview-image :deep(.el-image__inner) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.preview-video {
-  width: 100%;
-  background: #000000;
-}
-
-.preview-video:focus,
-.preview-video:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.preview-clip-status {
-  position: absolute;
-  left: 24px;
-  top: 24px;
-  max-width: min(520px, calc(100% - 48px));
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.82);
-  color: #f8fafc;
-  font-size: 13px;
-  line-height: 1.5;
-  pointer-events: none;
-}
-
-.preview-clip-status.is-error {
-  background: rgba(153, 27, 27, 0.9);
-}
-
-.preview-pdf {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 12px;
-  background: #ffffff;
-}
-
-.preview-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-height: min(22vh, 240px);
-  overflow: auto;
-  padding-right: 4px;
-}
-
-:global(.preview-dialog.is-pdf-preview.el-dialog) {
-  max-width: none;
-}
-
-:global(.preview-dialog.is-pdf-preview .el-dialog__body) {
-  height: auto;
-}
-
-.preview-dialog.is-pdf-preview .preview-layout {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-  grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
-}
-
-.preview-dialog.is-pdf-preview .preview-stage {
-  padding: 0;
-  background: #e2e8f0;
-}
-
-.preview-dialog.is-pdf-preview .preview-sidebar {
-  max-height: none;
-}
-
-.meta-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  background: #f8fafc;
-  padding: 16px;
-}
-
-.meta-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.meta-row + .meta-row {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
-}
-
-.meta-actions {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
-}
-
-.meta-value {
-  color: #0f172a;
-  text-align: right;
-  word-break: break-all;
-}
-
-.preview-reveal-button {
-  width: 100%;
-}
-
-.preview-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.preview-weight-control {
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  overflow: hidden;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
-  background: var(--el-fill-color-blank);
-}
-
-.preview-weight-button.el-button {
-  width: 32px;
-  height: 30px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-}
-
-.preview-weight-value {
-  min-width: 30px;
-  padding: 0 6px;
-  color: var(--el-text-color-regular);
-  text-align: center;
-  font-size: 13px;
-  line-height: 30px;
-  border-right: 1px solid var(--el-border-color-lighter);
-  border-left: 1px solid var(--el-border-color-lighter);
-}
-
-.preview-actions-top {
-  justify-content: flex-end;
-}
-
-.action-tip {
-  font-size: 12px;
-  color: #64748b;
-}
-
-.preview-action-tip {
-  max-width: 360px;
-  text-align: right;
-}
-
-@media (max-width: 1180px) {
-  .workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .folder-list {
-    max-height: 280px;
-  }
-
-  :global(.preview-dialog.is-pdf-preview .el-dialog__body) {
-    height: auto;
-  }
-
-  .preview-dialog.is-pdf-preview .preview-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, auto);
-  }
-
-  .preview-dialog.is-pdf-preview .preview-sidebar {
-    max-height: min(20vh, 180px);
-  }
-}
-
-@media (max-width: 780px) {
-  .workspace-top-panels {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar-panel,
-  .gallery-panel,
-  .empty-panel {
-    border-radius: 20px;
-  }
-
-  .sidebar-panel,
-  .gallery-panel {
-    padding: 18px;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .stat-card-wide {
-    grid-column: auto;
-  }
-
-  .gallery-toolbar {
-    align-items: flex-start;
-  }
-
-  .preview-header,
-  .preview-header-side,
-  .preview-actions-top {
-    align-items: flex-start;
-  }
-
-  .preview-header {
-    flex-direction: column;
-  }
-
-  .preview-header-side {
-    width: 100%;
-    margin-left: 0;
-    justify-content: space-between;
-  }
-
-  .preview-action-tip {
-    max-width: none;
-    text-align: left;
-  }
-
-  .image-subline,
-  .meta-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .meta-value {
-    text-align: left;
-  }
-
-  .preview-sidebar {
-    max-height: min(28vh, 320px);
-  }
-
+.workspace-views-host {
+  display: contents;
 }
 </style>

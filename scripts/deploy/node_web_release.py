@@ -51,6 +51,8 @@ FREEBILL_RULES_HEADER = 'X-CodeYun-Freebill-Interpret-Rules'
 ADMIN_DOWNLOAD_CATALOG_URL = '/api/admin-downloads/catalog'
 ADMIN_DOWNLOAD_METADATA_URL = '/api/admin-downloads/codeyun-node-probe/metadata'
 ADMIN_DOWNLOAD_HEADER = 'X-CodeYun-Admin-Downloads'
+AUTHOR_RESUME_URL = '/api/admin/author-resume'
+AUTHOR_RESUME_HEADER = 'X-CodeYun-Author-Resume'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -166,6 +168,15 @@ def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str
 
 def default_api_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     return {path: local_http_baseline(path, {status}, port=port) for path, status in DEFAULT_API_PROBES}
+
+
+def author_resume_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
+    results = {}
+    for suffix in ('', '/latex', '/latex/2015/pages/1', '/latex/2015/source', f'/images/{"0" * 64}.png'):
+        path = f'{AUTHOR_RESUME_URL}{suffix}'
+        sample = local_http_baseline(path, {401}, port=port)
+        results[path] = HttpProbe(sample.body, sample.status, native_header=AUTHOR_RESUME_HEADER)
+    return results
 
 
 def admin_download_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:

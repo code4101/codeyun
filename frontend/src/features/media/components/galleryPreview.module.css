@@ -1,0 +1,263 @@
+.previewHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+
+
+.previewHeaderSide {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+
+
+.previewLayout {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.previewStage {
+  position: relative;
+  min-height: 0;
+  border-radius: 22px;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.previewVideo {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.previewImage {
+  position: absolute;
+  inset: 16px;
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  cursor: zoom-in;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.previewImage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+
+
+.previewVideo {
+  width: 100%;
+  background: #000000;
+}
+
+.previewVideo:focus,
+.previewVideo:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.previewClipStatus {
+  position: absolute;
+  left: 24px;
+  top: 24px;
+  max-width: min(520px, calc(100% - 48px));
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.previewClipStatus.isError {
+  background: rgba(153, 27, 27, 0.9);
+}
+
+.previewPdf {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.previewSidebar {
+  max-height: min(22vh, 240px);
+  overflow: auto;
+  padding-right: 4px;
+}
+
+
+
+
+
+.pdfLayout {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.pdfLayout .previewStage {
+  padding: 0;
+  background: #e2e8f0;
+}
+
+.pdfLayout .previewSidebar {
+  max-height: none;
+}
+
+.metaCard {
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #f8fafc;
+  padding: 16px;
+}
+
+.metaRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.metaRow + .metaRow {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.metaActions {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.metaValue {
+  color: #0f172a;
+  text-align: right;
+  word-break: break-all;
+}
+
+.metaActions .command {
+  width: 100%;
+}
+
+.previewActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.previewWeightControl {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-blank);
+}
+
+.previewWeightButton {
+  width: 32px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.previewWeightValue {
+  min-width: 30px;
+  padding: 0 6px;
+  color: var(--el-text-color-regular);
+  text-align: center;
+  font-size: 13px;
+  line-height: 30px;
+  border-right: 1px solid var(--el-border-color-lighter);
+  border-left: 1px solid var(--el-border-color-lighter);
+}
+
+
+.previewPlaceholder { width: 100%; min-height: 140px; display: grid; place-items: center; color: #64748b; font-size: 13px; }
+.metaLabel { color: #64748b; }
+.command, .previewWeightButton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 8px 15px; box-sizing: border-box;
+  border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; color: #606266;
+  font: inherit; font-size: 14px; line-height: 1; cursor: pointer; white-space: nowrap;
+}
+.command + .command { margin-left: 12px; }
+.command[data-tone='primary'] { background: #409eff; color: #fff; border-color: #409eff; }
+.command[data-tone='danger'] { background: #fef0f0; border-color: #fab6b6; color: #f56c6c; }
+.command:hover:not(:disabled), .previewWeightButton:hover:not(:disabled) { filter: brightness(.98); }
+.command:disabled, .previewWeightButton:disabled { opacity: .5; cursor: not-allowed; }
+.previewWeightControl .previewWeightButton { width: 32px; height: 30px; border: 0; padding: 0; border-radius: 0; }
+.previewWeightButton svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1; }
+.position { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid #d9ecff; border-radius: 4px; background: #ecf5ff; color: #409eff; font-size: 12px; white-space: nowrap; }
+.spinner { width: 12px; height: 12px; border: 1px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (max-width: 1180px) {
+  .pdfLayout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, auto); }
+  .pdfLayout .previewSidebar { max-height: min(20vh, 180px); }
+}
+@media (max-width: 780px) {
+  .previewHeader, .previewHeaderSide { align-items: flex-start; }
+  .previewHeader { flex-direction: column; }
+  .previewHeaderSide { width: 100%; margin-left: 0; justify-content: space-between; }
+  .metaRow { flex-direction: column; align-items: flex-start; }
+  .metaValue { text-align: left; }
+  .previewSidebar { max-height: min(28vh, 320px); }
+}
+.previewDialog {
+  position: fixed;
+  inset: 4vh 0 auto;
+  box-sizing: border-box;
+  width: 92vw;
+  max-width: 1240px;
+  height: 92vh;
+  height: 92dvh;
+  max-height: none;
+  margin: 0 auto;
+  padding: 16px;
+  border: 0;
+  border-radius: 24px;
+  background: white;
+  color: #303133;
+  overflow: hidden;
+  flex-direction: column;
+  box-shadow: 0 12px 32px 4px #0000000a, 0 8px 20px #00000014;
+}
+.previewDialog[open] { display: flex; }
+.previewDialog::backdrop { background: #00000080; }
+.pdfDialog { max-width: none; }
+.frameHeader { padding: 0 32px 16px 0; }
+.previewBody { display: flex; flex: 1; min-height: 0; padding-top: 8px; font-size: 14px; }
+.close { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 48px; height: 44px;
+  border: 0; padding: 0; background: transparent; color: #909399; cursor: pointer; }
+.close:hover { color: #409eff; }
+.close:focus-visible { outline: 1px solid #409eff; outline-offset: -14px; border-radius: 50%; }
+.close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.15; }
+.previewDialog :global(.el-message) { position: absolute; }

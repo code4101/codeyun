@@ -123,6 +123,7 @@
 }
 
 .codex-workload-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -182,6 +183,7 @@
 
 .codex-workload-range {
   min-width: 0;
+  width: min(426px, 100%);
 }
 
 .codex-workload-granularity small {
@@ -191,11 +193,81 @@
 }
 
 .codex-workload-granularity-select {
-  width: 132px;
+  height: 24px;
+  padding: 0 22px 0 8px;
+  appearance: none;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-fill-color-blank, #fff);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23a8abb2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 6px center;
+  background-repeat: no-repeat;
+  background-size: 12px;
+  color: var(--el-text-color-regular, #606266);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .codex-workload-range-picker {
-  width: 252px;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px 0 9px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-fill-color-blank, #fff);
+  color: var(--el-text-color-regular, #606266);
+}
+.codex-workload-range-picker:focus-within { border-color: var(--el-color-primary, #409eff); }
+.codex-workload-range-picker[aria-disabled=true] { background: var(--el-fill-color-light, #f5f7fa); }
+.codex-workload-range-picker input { flex: 1 1 0; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; text-align: center; font: inherit; font-size: 12px; }
+.codex-workload-date-separator { flex: none; font-size: 12px; }
+.codex-workload-date-icon { width: 14px; height: 14px; flex: none; color: var(--el-text-color-placeholder, #a8abb2); }
+.codex-workload-date-clear { flex: none; display: grid; place-items: center; width: 12px; height: 12px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent; color: var(--el-text-color-placeholder, #a8abb2); font: 10px/1 sans-serif; cursor: pointer; opacity: 0; }
+.codex-workload-range-picker:hover .codex-workload-date-clear:not(:disabled),
+.codex-workload-range-picker:focus-within .codex-workload-date-clear:not(:disabled) { opacity: 1; }
+
+.codex-workload-date-popup { position: fixed; z-index: 2200; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--el-border-color-light, #e4e7ed); border-radius: 4px; background: var(--el-bg-color, #fff); box-shadow: 0 2px 12px #0002; font-size: 12px; }
+.codex-workload-date-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.codex-workload-date-scroll::after { content: ''; display: block; block-size: var(--scroll-tail, 0px); }
+.codex-workload-calendars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.codex-workload-calendar { min-width: 0; padding: 16px; color: var(--el-text-color-regular, #606266); }
+.codex-workload-calendar + .codex-workload-calendar { border-left: 1px solid var(--el-border-color-light, #e4e7ed); }
+.codex-workload-calendar-heading { display: flex; align-items: center; gap: 2px; min-height: 26px; margin-bottom: 5px; }
+.codex-workload-calendar-heading strong { flex: 1; min-width: 0; text-align: center; font-size: 16px; white-space: nowrap; }
+.codex-workload-calendar-heading button, .codex-workload-calendar-days button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.codex-workload-calendar-heading button { width: 20px; padding: 0; font-size: 16px; }
+.codex-workload-calendar-heading button:disabled { color: var(--el-text-color-placeholder, #a8abb2); cursor: default; }
+.codex-workload-calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 38px; align-items: center; text-align: center; }
+.codex-workload-calendar-days > span { height: 100%; align-content: center; border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5); }
+.codex-workload-calendar-days button { height: 30px; padding: 0; }
+.codex-workload-calendar-days button:disabled { background: var(--el-fill-color-light, #f5f7fa); color: var(--el-text-color-placeholder, #a8abb2); cursor: default; }
+.codex-workload-calendar-days button[data-range=true]:not(:disabled) { background: var(--el-color-primary-light-9, #ecf5ff); }
+.codex-workload-calendar-days button[data-edge=true]:not(:disabled) span { display: grid; place-items: center; width: 24px; height: 24px; margin: auto; border-radius: 50%; background: var(--el-color-primary, #409eff); color: white; }
+.codex-workload-calendar-days button:not(:disabled):hover { color: var(--el-color-primary, #409eff); }
+@media (max-width: 650px) {
+  .codex-workload-calendars { grid-template-columns: minmax(0, 1fr); }
+  .codex-workload-calendar + .codex-workload-calendar { border-left: 0; border-top: 1px solid var(--el-border-color-light, #e4e7ed); }
+}
+
+.codex-workload-help { position: relative; }
+.codex-workload-help .codex-help-button span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; color: white; background: var(--el-text-color-secondary, #909399); font: 10px/1 sans-serif; }
+.codex-workload-tooltip { position: absolute; z-index: 6; inset: auto auto calc(100% + 2px) -75px; display: none; width: max-content; max-width: 240px; padding: 6px 8px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; background: var(--el-bg-color, #fff); color: var(--el-text-color-regular, #606266); box-shadow: 0 2px 12px #0002; font-size: 12px; white-space: normal; }
+.codex-workload-help:is(:hover, :focus-within, .is-open) .codex-workload-tooltip { display: block; }
+.codex-workload-loading { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; border-radius: inherit; background: #fffc; }
+.codex-workload-loading span { width: 30px; height: 30px; border: 2px solid transparent; border-top-color: var(--el-color-primary, #409eff); border-radius: 50%; animation: codex-workload-spin .8s linear infinite; }
+@keyframes codex-workload-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .codex-workload-loading span { animation: none; } }
+
+@media (max-width: 430px) {
+  .codex-workload-granularity-select { padding-inline: 5px 15px; background-position: right 3px center; background-size: 9px; }
+  .codex-workload-range-picker { padding-inline: 4px; }
+  .codex-workload-date-clear:not(:disabled) { opacity: 1; }
 }
 
 .codex-workload-stats {
@@ -561,11 +633,13 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  gap: 8px;
   overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
 }
+
+.codex-message-outline-cards { display: flex; flex: none; flex-direction: column; gap: 8px; }
+.codex-message-outline-scroll::after { content: ''; flex: 0 0 var(--scroll-tail, 0px); }
 
 .codex-message-resizer {
   flex-shrink: 0;
@@ -575,6 +649,7 @@
   border-bottom: 1px solid var(--el-border-color-lighter);
   background: var(--el-fill-color-light);
   cursor: ns-resize;
+  touch-action: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -653,10 +728,32 @@
   padding: 12px 14px 14px;
 }
 
-.codex-message-scroll .el-scrollbar__wrap {
-  height: 100%;
+.codex-message-scroll {
+  overflow: hidden auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
+.codex-message-scroll::after { content: ''; display: block; block-size: var(--scroll-tail, 0px); }
+
+.codex-message-icon { flex: none; width: 1em; height: 1em; }
+.codex-history-detail-tag {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--el-color-primary-light-5);
+  border-radius: 4px;
+  background: var(--el-fill-color-blank);
+  color: var(--el-color-primary);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.codex-history-detail-tag.is-info { color: var(--el-color-info); border-color: var(--el-color-info-light-5); }
+.codex-history-detail-tag.is-warning { color: var(--el-color-warning); border-color: var(--el-color-warning-light-5); }
+.codex-history-detail-tag.is-success { color: var(--el-color-success); border-color: var(--el-color-success-light-5); }
+.codex-history-message-empty { margin: 0; padding: 40px 18px; color: var(--el-text-color-secondary); text-align: center; }
 
 .codex-message-card {
   padding: 12px 14px;

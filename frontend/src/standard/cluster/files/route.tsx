@@ -6,6 +6,7 @@ import { resolveCodeyunPreviewKind } from '@/features/files/filePreviewRegistry'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { DeviceDirectoryBrowser } from './DeviceDirectoryBrowser'
+import { DeviceFilePreview } from './DeviceFilePreview'
 import type { FileMediaBinding, MountedFileMedia } from './fileMediaContract'
 import {
   DEFAULT_DIRECTORY_PAGE_SIZE,
@@ -46,16 +47,14 @@ interface FilePreviewRequest {
   item: DeviceDirectoryItem
 }
 
-function FileMediaHost({ account, binding, preview }: {
+function FileMediaHost({ account, binding }: {
   account: ReactRouteServices['account']
   binding: FileMediaBinding
-  preview?: FilePreviewRequest
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const latest = useRef({ binding, preview })
-  latest.current = { binding, preview }
+  const latest = useRef(binding)
+  latest.current = binding
   const mounted = useRef<MountedFileMedia | null>(null)
-  const opened = useRef<FilePreviewRequest | undefined>(undefined)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -69,36 +68,24 @@ function FileMediaHost({ account, binding, preview }: {
       lifetime.abort()
       mounted.current?.unmount()
       mounted.current = null
-      opened.current = undefined
     }
     const stop = account.subscribe(() => { if (account.getGeneration() !== generation) destroy() })
     setReady(false)
     setError('')
     void import('./mountFileMedia').then(module => {
       if (lifetime.signal.aborted) return
-      const { binding, preview } = latest.current
       mounted.current = module.mountFileMedia(element, account, {
-        ...binding,
+        ...latest.current,
         signal: lifetime.signal,
-        reloadDirectory: () => { if (!lifetime.signal.aborted) latest.current.binding.reloadDirectory() },
-        setSidebar: visible => { if (!lifetime.signal.aborted) latest.current.binding.setSidebar(visible) },
+        reloadDirectory: () => { if (!lifetime.signal.aborted) latest.current.reloadDirectory() },
+        setSidebar: visible => { if (!lifetime.signal.aborted) latest.current.setSidebar(visible) },
       })
-      if (preview) {
-        opened.current = preview
-        mounted.current.preview(preview.item)
-      }
       setReady(true)
     }).catch(reason => { if (!lifetime.signal.aborted) setError(errorMessage(reason)) })
     return () => { stop(); destroy() }
   }, [account, attempt])
 
   useLayoutEffect(() => { mounted.current?.update(binding.state) }, [binding.state])
-  useEffect(() => {
-    if (preview && mounted.current && opened.current !== preview) {
-      opened.current = preview
-      mounted.current.preview(preview.item)
-    }
-  }, [preview])
   return <div className={styles.media}>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试预览</button></p>
       : !ready && <p role="status">正在加载媒体预览…</p>}
@@ -132,6 +119,7 @@ function FileBrowser({ account, route, navigation }: ReactRouteServices) {
     ?? (Boolean(requestedPath) || loadPersistedRecursiveDisplay(storageKey))
   const limit = scanLimit?.entryId === entryId ? scanLimit.value : loadPersistedMediaScanLimit(storageKey)
   const scopeKey = JSON.stringify([entryId, path])
+  const previewKey = JSON.stringify([scopeKey, recursive, limit])
   const requestKey = JSON.stringify([scopeKey, directoryAttempt])
   const current = directory?.key === requestKey ? directory : null
   const listing = current?.listing ?? null
@@ -191,7 +179,10 @@ function FileBrowser({ account, route, navigation }: ReactRouteServices) {
   }, [account, entryId, path, requestKey, storageKey])
 
   useEffect(() => {
-    setPreview(current => current?.key === scopeKey ? current : undefined)
+    setPreview(current => current?.key === previewKey ? current : undefined)
+  }, [previewKey])
+
+  useEffect(() => {
     setPathError('')
   }, [scopeKey])
 
@@ -215,7 +206,7 @@ function FileBrowser({ account, route, navigation }: ReactRouteServices) {
   }) ?? []
   const parent = getAbsoluteParentPath(path)
   const galleryVisible = !isDeviceRootPath(path)
-  const previewRequest = preview?.key === scopeKey ? preview : undefined
+  const previewRequest = preview?.key === previewKey ? preview : undefined
   const directoriesVisible = !galleryVisible || sidebar
 
   return <section className={styles.workspace} aria-label="浏览文件">
@@ -248,16 +239,17 @@ function FileBrowser({ account, route, navigation }: ReactRouteServices) {
         setScanLimit({ entryId, value: next })
       },
       openDirectory: nextPath => open({ entryId, path: nextPath, recursive }),
-      previewFile: item => setPreview({ key: scopeKey, item }),
+      previewFile: item => setPreview({ key: previewKey, item }),
       changePage: number => setPage({ key: requestKey, number }),
     }} />}
     {pathError && <p className={styles.error} role="alert">{pathError}</p>}
     {current?.error && <p className={styles.error} role="alert">目录读取失败：{current.error}{' '}
       <button type="button" onClick={() => retryDirectory(attempt => attempt + 1)}>重试</button>
     </p>}
-    {(galleryVisible || previewRequest) && <FileMediaHost key={scopeKey} account={account} preview={previewRequest} binding={{
+    {galleryVisible && <FileMediaHost key={scopeKey} account={account} binding={{
       state: { entryId, path, recursive, scanLimit: limit, listing, loading, showSidebar: sidebar },
       navigation, setSidebar, reloadDirectory: () => retryDirectory(attempt => attempt + 1),
     }} />}
+    {previewRequest && <DeviceFilePreview entryId={entryId} item={previewRequest.item} close={() => setPreview(undefined)} />}
   </section>
 }

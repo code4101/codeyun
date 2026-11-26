@@ -1,13 +1,16 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
+import React, { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { errorMessage } from '@/api/httpErrors'
 import { StandardPagination } from '@/components/StandardPagination'
 import type { ReactRouteServices } from '@/router/reactRoute'
+import { createHistoryColors, loadHistoryColors } from './historyColors'
 import { ALL_HISTORY_DEVICES, HISTORY_PAGE_SIZE, historyTimestamp, loadHistoryIndex, threadKey, type HistoryIndex, type HistoryThread } from './historyIndex'
-import type { HistoryPanelState, MountedHistoryPanels, ThreadSurfaces } from './historyPanels'
 import './codexHistory.css'
 
 const emptyIndex: HistoryIndex = { threads: [], total: 0 }
+const loadDetail = () => import('./HistoryMessageDetail')
+const loadWorkload = () => import('./HistoryWorkload')
+type ThreadSurfaces = Record<string, Record<string, string>>
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -41,13 +44,7 @@ function CodexHistory({ services, initialEntry, initialRoot }: {
   const [loadingIndex, setLoadingIndex] = useState(false)
   const [indexError, setIndexError] = useState('')
   const [selected, setSelected] = useState<HistoryThread | null>(null)
-  const [surfaces, setSurfaces] = useState<ThreadSurfaces>({})
-  const workloadHost = useRef<HTMLDivElement>(null)
-  const detailHost = useRef<HTMLDivElement>(null)
-  const panels = useRef<MountedHistoryPanels | null>(null)
-  const [panelsError, setPanelsError] = useState('')
-  const [panelsReady, setPanelsReady] = useState(false)
-  const [panelsAttempt, setPanelsAttempt] = useState(0)
+  const [colors, setColors] = useState(() => createHistoryColors())
 
   const isAll = entryId === ALL_HISTORY_DEVICES
   const source = useMemo(() => {
@@ -55,11 +52,9 @@ function CodexHistory({ services, initialEntry, initialRoot }: {
     return entries.length ? { entryId, devices: entries, rootDir: isAll ? undefined : requestedRoot } : null
   }, [devices, entryId, isAll, requestedRoot])
   const showWorkspace = devices.length > 0
-  const panelState = useMemo<HistoryPanelState>(() => ({
-    source, selected, threads: index.threads, refresh,
-  }), [source, selected, index.threads, refresh])
-  const latestPanelState = useRef(panelState)
-  latestPanelState.current = panelState
+  const surfaces = useMemo<ThreadSurfaces>(() => Object.fromEntries(
+    index.threads.map(thread => [threadKey(thread), colors.thread(thread)]),
+  ), [index.threads, colors])
 
   useEffect(() => {
     const generation = account.getGeneration()
@@ -117,28 +112,16 @@ function CodexHistory({ services, initialEntry, initialRoot }: {
     return () => { stop(); request.abort() }
   }, [account, source, page, refresh])
 
-  useLayoutEffect(() => {
-    const workload = workloadHost.current
-    const detail = detailHost.current
-    if (!showWorkspace || !workload || !detail) return
+  useEffect(() => {
+    if (!showWorkspace) return
     const request = new AbortController()
     const generation = account.getGeneration()
-    const discard = () => {
-      request.abort()
-      panels.current?.unmount()
-      panels.current = null
-    }
-    const stop = account.subscribe(() => { if (account.getGeneration() !== generation) discard() })
-    setPanelsError('')
-    setPanelsReady(false)
-    void import('./mountHistoryPanels').then(({ mountHistoryPanels }) => {
-      if (request.signal.aborted) return
-      panels.current = mountHistoryPanels({ workload, detail }, latestPanelState.current, request.signal, setSurfaces)
-      setPanelsReady(true)
-    }).catch(reason => { if (!request.signal.aborted) setPanelsError(errorMessage(reason)) })
-    return () => { stop(); discard() }
-  }, [account, showWorkspace, panelsAttempt])
-  useLayoutEffect(() => { panels.current?.update(panelState) }, [panelState])
+    const stop = account.subscribe(() => { if (account.getGeneration() !== generation) request.abort() })
+    void loadHistoryColors(refresh > 0, request.signal, setColors).catch(reason => {
+      if (!request.signal.aborted) console.warn('Failed to load note type palette for Codex project colors:', reason)
+    })
+    return () => { stop(); request.abort() }
+  }, [account, refresh, showWorkspace])
 
   function clearSelection() {
     setIndex(emptyIndex)
@@ -201,19 +184,40 @@ function CodexHistory({ services, initialEntry, initialRoot }: {
           </div>
           <button type="submit" className="codex-history-button" disabled={loadingIndex}>刷新</button>
         </form>
-        {panelsError ? <p role="alert" className="codex-error-banner">
-          {panelsError} <button type="button" onClick={() => setPanelsAttempt(value => value + 1)}>重试工作统计与消息</button>
-        </p> : !panelsReady && <p role="status">正在加载工作统计与消息…</p>}
-        <div ref={workloadHost} />
+        <HistoryPanelSlot load={loadWorkload} label="工作统计" viewProps={{ account, source, refresh, colors }} />
         {(indexError || index.warning) && <p role="alert" className="codex-error-banner">{indexError || index.warning}</p>}
       </section>
       <section className="codex-workspace">
         <HistoryThreads index={index} page={page} loading={loadingIndex} isAll={isAll} selected={selected} surfaces={surfaces}
           onPageChange={changePage} onSelect={thread => setSelected({ ...thread })} />
-        <div ref={detailHost} className="codex-history-detail-host" />
+        <div className="codex-history-detail-host">
+          <HistoryPanelSlot load={loadDetail} label="消息" viewProps={{ account, colors, selected, allDevices: isAll }} />
+        </div>
       </section>
     </section>}
   </div>
+}
+
+function HistoryPanelSlot<Props extends object>({ load, label, viewProps }: {
+  load: () => Promise<{ default: React.ComponentType<Props> }>
+  label: string
+  viewProps: Props
+}) {
+  const [View, setView] = useState<React.ComponentType<Props>>()
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    void load().then(({ default: panel }) => {
+      if (active) setView(() => panel)
+    }).catch(reason => { if (active) setError(errorMessage(reason)) })
+    return () => { active = false }
+  }, [load, attempt])
+  if (View) return <View {...viewProps} />
+  return error ? <p role="alert" className="codex-error-banner">{error} <button type="button" onClick={() => {
+    setError('')
+    setAttempt(value => value + 1)
+  }}>重试{label}</button></p> : <p role="status">正在加载{label}…</p>
 }
 
 function HistoryThreads({

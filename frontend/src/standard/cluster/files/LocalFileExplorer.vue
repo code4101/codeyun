@@ -38,10 +38,9 @@ const previewUrl = ref('');
 const hasSelection = computed(() => Boolean(selectedFile.value));
 const selectedFileName = computed(() => selectedFile.value?.name || '');
 const selectedFilePath = computed(() => selectedFile.value?.path || '');
-const selectedMimeType = computed(() => previewBlob.value?.type || '');
 const selectedSize = computed(() => selectedFile.value?.size ?? previewBlob.value?.size);
 const selectedKindLabel = computed(() => formatPreviewKindLabel(selectedPreviewKind.value));
-const GenericFileViewer = defineAsyncComponent(() => import('@/features/files/GenericFileViewer.vue'));
+const GenericFileViewer = defineAsyncComponent(() => import('@/features/files/VueGenericFileViewerHost.vue'));
 
 const sortedFiles = computed(() => files.value);
 
@@ -278,7 +277,6 @@ onBeforeUnmount(() => {
             class="generic-preview"
             :file-blob="previewBlob"
             :filename="selectedFileName"
-            :mime-type="selectedMimeType"
             :size="selectedSize ?? undefined"
           />
         </section>

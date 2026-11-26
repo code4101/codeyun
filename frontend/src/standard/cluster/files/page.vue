@@ -32,6 +32,9 @@
           ref="galleryWorkspaceRef"
           :images="displayMediaItems"
           :show-sidebar="showSidebarPanel"
+          :sidebar-extra="gallerySortTools"
+          :render-controls="renderGalleryControls"
+          :footer="galleryFooter"
           :show-sidebar-when-empty="true"
           :show-sort-program="false"
           :show-thumbnail-scale-control="false"
@@ -91,143 +94,18 @@
             </DeviceDirectoryBridge>
           </template>
 
-          <template #gallery-controls="{ thumbnailScale, viewMode, setThumbnailScale, setViewMode }">
-            <div v-if="showMediaToolbar || hasToolbarAfterSlot" class="media-top-toolbar">
-              <div class="media-top-toolbar-left">
-                <div v-if="showMediaToolbar" class="media-toolbar-group media-toolbar-group-mode">
-                  <el-button-group class="media-view-mode-switch">
-                    <el-button
-                      :type="viewMode === 'masonry' ? 'primary' : 'default'"
-                      :class="{ 'is-active': viewMode === 'masonry' }"
-                      @click="setViewMode('masonry')"
-                    >
-                      瀑布流
-                    </el-button>
-                    <el-button
-                      :type="viewMode === 'grid' ? 'primary' : 'default'"
-                      :class="{ 'is-active': viewMode === 'grid' }"
-                      @click="setViewMode('grid')"
-                    >
-                      卡片
-                    </el-button>
-                  </el-button-group>
-                </div>
-
-                <div v-if="showMediaToolbar" class="media-toolbar-group media-toolbar-group-scale">
-                  <span class="media-toolbar-label">缩放比例</span>
-                  <el-slider
-                    class="media-toolbar-slider"
-                    :min="10"
-                    :max="100"
-                    :step="5"
-                    :model-value="thumbnailScale"
-                    @update:model-value="(value) => setThumbnailScale(Number(value))"
-                  />
-                  <span class="media-toolbar-value">{{ thumbnailScale }}%</span>
-                </div>
-
-                <div v-if="showMediaToolbar" class="media-toolbar-group media-toolbar-group-duration">
-                  <span class="media-toolbar-label">总时长</span>
-                  <span class="media-toolbar-value media-duration-value">{{ mediaTotalDurationDaysText }}</span>
-                </div>
-
-                <div v-if="showMediaToolbar && mediaVisualHashHint" class="media-toolbar-group media-toolbar-group-index">
-                  <span class="media-toolbar-label">视觉索引</span>
-                  <span class="media-index-pill" :class="`is-${mediaVisualHashHint.tone}`">
-                    <el-icon v-if="mediaVisualHashHint.loading" class="media-index-pill-icon is-loading">
-                      <Loading />
-                    </el-icon>
-                    <span>{{ mediaVisualHashHint.label }}</span>
-                  </span>
-                  <el-tooltip effect="light" placement="top">
-                    <template #content>
-                      <div class="media-index-tooltip">{{ mediaVisualHashHint.detail }}</div>
-                    </template>
-                    <button type="button" class="media-index-help" aria-label="视觉索引说明">
-                      <el-icon><QuestionFilled /></el-icon>
-                    </button>
-                  </el-tooltip>
-                </div>
-              </div>
-
-              <div v-if="showMediaToolbar" class="media-pagination-inline media-pagination-inline-top">
-                <AsyncStandardPagination
-                  :page="currentMediaPage"
-                  :page-size="mediaPageSize"
-                  :total="mediaTotalCount"
-                  :disabled="isLoadingListing || isLoadingMediaPage"
-                  :page-size-options="MEDIA_PAGE_SIZE_OPTIONS"
-                  @page-change="handleMediaPageChange"
-                  @page-size-change="handleMediaPageSizeChange"
-                />
-              </div>
-
-              <slot
-                name="toolbar-after"
-                :selected-entry-id="selectedEntryId"
-                :selected-path="normalizedPathInput"
-                :media-items="mediaItems"
-                :media-total-count="mediaTotalCount"
-                :can-browse="canBrowse"
-                :recursive-display="recursiveDisplay"
-                :media-scan-limit="mediaScanLimit"
-                :reload-directory="loadDirectory"
-              />
-            </div>
-          </template>
-
-          <template #sidebar-extra>
-            <div v-if="showWorkspaceChrome" class="device-gallery-sidebar-stack">
-              <section v-if="showDirectorySortTools" class="sort-summary-card">
-                <div class="sort-summary-copy">
-                  <span class="sort-summary-title">目录排序</span>
-                  <p class="sort-summary-text">{{ directorySortSummary }}</p>
-                </div>
-                <el-button
-                  size="small"
-                  text
-                  class="sort-summary-toggle"
-                  @click="showDirectorySortEditor = !showDirectorySortEditor"
-                >
-                  {{ showDirectorySortEditor ? '收起编辑器' : '编辑排序' }}
-                </el-button>
-              </section>
-              <AsyncGallerySortProgramBar
-                v-if="showDirectorySortTools && showDirectorySortEditor"
-                v-model="directorySortProgram"
-                title="目录排序"
-                caption="基于 devicefile 索引聚合递归大小、文件数、最新修改时间和权重。"
-                help-text="只影响当前层子目录顺序，不重新递归扫描设备目录。"
-                :field-options="DIRECTORY_SORT_FIELD_OPTIONS"
-                :default-program="DEFAULT_DIRECTORY_SORT_PROGRAM"
-                collapse-meta-to-tooltip
-              />
-              <template v-if="showMediaToolbar">
-                <section class="sort-summary-card">
-                  <div class="sort-summary-copy">
-                    <span class="sort-summary-title">媒体排序</span>
-                    <p class="sort-summary-text">{{ mediaSortSummary }}</p>
-                  </div>
-                  <el-button
-                    size="small"
-                    text
-                    class="sort-summary-toggle"
-                    @click="showMediaSortEditor = !showMediaSortEditor"
-                  >
-                    {{ showMediaSortEditor ? '收起编辑器' : '编辑排序' }}
-                  </el-button>
-                </section>
-                <AsyncGallerySortProgramBar
-                  v-if="showMediaSortEditor"
-                  v-model="backendSortProgram"
-                  title="媒体排序"
-                  empty-text=""
-                  :show-caption="false"
-                  :show-help-text="false"
-                  :show-hint="false"
-                />
-              </template>
-            </div>
+          <template v-if="slots['toolbar-after']" #gallery-controls-after>
+            <slot
+              name="toolbar-after"
+              :selected-entry-id="selectedEntryId"
+              :selected-path="normalizedPathInput"
+              :media-items="mediaItems"
+              :media-total-count="mediaTotalCount"
+              :can-browse="canBrowse"
+              :recursive-display="recursiveDisplay"
+              :media-scan-limit="mediaScanLimit"
+              :reload-directory="loadDirectory"
+            />
           </template>
         </AsyncImageGalleryWorkspace>
 
@@ -260,17 +138,6 @@
           </div>
         </section>
 
-        <div v-if="showMediaToolbar" class="media-pagination-bar">
-          <AsyncStandardPagination
-            :page="currentMediaPage"
-            :page-size="mediaPageSize"
-            :total="mediaTotalCount"
-            :disabled="isLoadingListing || isLoadingMediaPage"
-            :page-size-options="MEDIA_PAGE_SIZE_OPTIONS"
-            @page-change="handleMediaPageChange"
-            @page-size-change="handleMediaPageSizeChange"
-          />
-        </div>
       </section>
     </section>
 
@@ -302,7 +169,6 @@
           class="generic-file-preview-viewer"
           :file-blob="genericPreviewBlob"
           :filename="genericPreviewFile?.name || ''"
-          :mime-type="genericPreviewBlob?.type || ''"
           :size="genericPreviewFile?.size ?? genericPreviewBlob?.size ?? undefined"
         />
       </div>
@@ -320,12 +186,17 @@
 </template>
 
 <script setup lang="ts">
+import { createElement, type ReactNode } from 'react';
 import { protectedMediaRootNames } from '@/plugins';
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Download, Loading, QuestionFilled } from '@element-plus/icons-vue';
+import { showGalleryMessage } from '@/features/media/galleryMessage';
+import { Download } from '@element-plus/icons-vue';
 import DeviceDirectoryBridge from './DeviceDirectoryBridge.vue';
+import { DeviceGallerySortTools } from './DeviceGallerySortTools';
+import { DeviceGalleryPagination, DeviceGalleryToolbar, type MediaIndexHint } from './DeviceGalleryToolbar';
+import type { GalleryControls } from '@/features/media/components/galleryWorkspaceViews';
 import type { DeviceDirectoryModel } from './DeviceDirectoryBrowser';
 import type { FileMediaBinding } from './fileMediaContract';
 import {
@@ -430,10 +301,8 @@ const MEDIA_PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 const STREAMABLE_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm']);
 const STREAMABLE_VIDEO_EXTENSIONS = ['.mp4', '.webm'];
 const DEFAULT_BACKEND_SORT_PROGRAM = createDefaultGallerySortProgram();
-const AsyncGenericFileViewer = defineAsyncComponent(() => import('@/features/files/GenericFileViewer.vue'));
-const AsyncGallerySortProgramBar = defineAsyncComponent(() => import('@/features/media/components/GallerySortProgramBar.vue'));
+const AsyncGenericFileViewer = defineAsyncComponent(() => import('@/features/files/VueGenericFileViewerHost.vue'));
 const AsyncImageGalleryWorkspace = defineAsyncComponent(() => import('@/features/media/components/ImageGalleryWorkspace.vue'));
-const AsyncStandardPagination = defineAsyncComponent(() => import('@/components/StandardPagination.vue'));
 
 const route = useRoute();
 const router = useRouter();
@@ -633,7 +502,6 @@ const fallbackFileEntries = computed(() => visibleListingItems.value.filter((ent
   const previewKind = resolveCodeyunPreviewKind(entry.name || entry.path);
   return previewKind === 'generic' || previewKind === 'unsupported';
 }));
-const hasToolbarAfterSlot = computed(() => Boolean(slots['toolbar-after']));
 const galleryStorageKey = computed(() => `device_media_gallery_${selectedEntryId.value || 'default'}`);
 const mediaTotalDurationDaysText = computed(() => `${(mediaTotalDurationMs.value / 86_400_000).toFixed(2)}天`);
 const isPreviewableMediaPath = (nameOrPath: string) => {
@@ -678,7 +546,7 @@ const orderedMediaItems = computed(() => mediaItems.value);
 const duplicateClusterRuleActive = computed(() =>
   backendSortProgram.value.rules.some((rule) => rule.field === 'duplicate_cluster')
 );
-const mediaVisualHashHint = computed(() => {
+const mediaVisualHashHint = computed<MediaIndexHint | null>(() => {
   const status = mediaVisualHashStatus.value;
   if (!duplicateClusterRuleActive.value || !status || status.total_image_count <= 0) {
     return null;
@@ -702,6 +570,29 @@ const mediaVisualHashHint = computed(() => {
   };
 });
 const showMediaToolbar = computed(() => displayMediaItems.value.length > 0);
+const galleryPagination = computed(() => showMediaToolbar.value ? {
+  page: currentMediaPage.value,
+  pageSize: mediaPageSize.value,
+  total: mediaTotalCount.value,
+  disabled: isLoadingListing.value || isLoadingMediaPage.value,
+  pageSizeOptions: MEDIA_PAGE_SIZE_OPTIONS,
+  onPageChange: handleMediaPageChange,
+  onPageSizeChange: handleMediaPageSizeChange,
+} : null);
+const galleryFooter = computed(() => galleryPagination.value
+  ? createElement(DeviceGalleryPagination, { pagination: galleryPagination.value, footer: true })
+  : null);
+const renderGalleryControls = (controls: GalleryControls, after?: ReactNode) => {
+  const pagination = galleryPagination.value;
+  if (!pagination && !after) return null;
+  return createElement(DeviceGalleryToolbar, {
+    controls,
+    duration: mediaTotalDurationDaysText.value,
+    index: mediaVisualHashHint.value,
+    pagination,
+    after,
+  });
+};
 const isBrowsingDeviceRoot = computed(() => isDeviceRootPath(normalizedPathInput.value));
 const isEmptyDirectoryWorkspace = computed(() => (
   canBrowse.value
@@ -725,6 +616,37 @@ const showSidebarPanel = computed(() => showWorkspaceChrome.value && showSidebar
 const showDirectoryPanel = computed(() => showWorkspaceChrome.value ? showSidebar.value : true);
 const directorySortSummary = computed(() => formatDirectorySortProgramSummary(directorySortProgram.value));
 const mediaSortSummary = computed(() => formatGallerySortSummary(backendSortProgram.value));
+const gallerySortTools = computed(() => showWorkspaceChrome.value ? createElement(DeviceGallerySortTools, {
+  directory: showDirectorySortTools.value ? {
+    title: '目录排序',
+    summary: directorySortSummary.value,
+    open: showDirectorySortEditor.value,
+    toggle: () => { showDirectorySortEditor.value = !showDirectorySortEditor.value; },
+    editor: {
+      modelValue: directorySortProgram.value,
+      onChange: value => { directorySortProgram.value = value as DeviceDirectorySortProgram; },
+      caption: '基于 devicefile 索引聚合递归大小、文件数、最新修改时间和权重。',
+      helpText: '只影响当前层子目录顺序，不重新递归扫描设备目录。',
+      fieldOptions: DIRECTORY_SORT_FIELD_OPTIONS,
+      defaultProgram: DEFAULT_DIRECTORY_SORT_PROGRAM,
+      collapseMetaToTooltip: true,
+    },
+  } : undefined,
+  media: showMediaToolbar.value ? {
+    title: '媒体排序',
+    summary: mediaSortSummary.value,
+    open: showMediaSortEditor.value,
+    toggle: () => { showMediaSortEditor.value = !showMediaSortEditor.value; },
+    editor: {
+      modelValue: backendSortProgram.value,
+      onChange: value => { backendSortProgram.value = value as GallerySortProgram; },
+      emptyText: '',
+      showCaption: false,
+      showHelpText: false,
+      showHint: false,
+    },
+  } : undefined,
+}) : null);
 const mediaEmptyInlineText = computed(() =>
   isLoadingMediaPage.value
     ? '图片加载中...'
@@ -1409,12 +1331,12 @@ const revealDeviceMediaInFolder = async (image: GalleryImage) => {
   try {
     const result = await revealDeviceEntryInFolder(selectedEntryId.value, buildImagePayload(targetImage));
     if (!result.launched) {
-      ElMessage.info(result.detail || '当前设备不支持直接打开所在目录');
+      showGalleryMessage('info', result.detail || '当前设备不支持直接打开所在目录');
     }
     return result.launched;
   } catch (error) {
     console.error('Failed to reveal device media file in folder', error);
-    ElMessage.error('打开所在目录失败');
+    showGalleryMessage('error', '打开所在目录失败');
     return false;
   } finally {
     if (revealingPath.value === targetPath) {
@@ -1443,7 +1365,7 @@ const openPdfDocument = async (image: GalleryImage) => {
     return true;
   } catch (error) {
     console.error('Failed to open PDF document reader', error);
-    ElMessage.error('打开 PDF 阅读器失败');
+    showGalleryMessage('error', '打开 PDF 阅读器失败');
     return false;
   } finally {
     if (openingPdfPath.value === target.absolutePath) {
@@ -1465,14 +1387,14 @@ const openDeviceMediaInLocalBrowser = async (image: GalleryImage) => {
   try {
     const result = await openDeviceEntryInLocalBrowser(selectedEntryId.value, buildImagePayload(targetImage));
     if (!result.launched) {
-      ElMessage.info(result.detail || '当前设备不支持直接用本地浏览器打开');
+      showGalleryMessage('info', result.detail || '当前设备不支持直接用本地浏览器打开');
     } else {
-      ElMessage.success('已请求本地浏览器打开原文件');
+      showGalleryMessage('success', '已请求本地浏览器打开原文件');
     }
     return result.launched;
   } catch (error) {
     console.error('Failed to open device media file in local browser', error);
-    ElMessage.error('本地浏览器打开失败');
+    showGalleryMessage('error', '本地浏览器打开失败');
     return false;
   }
 };
@@ -1487,11 +1409,11 @@ const setVideoCover = async (imageId: string, cover: Blob) => {
     if (target.urlVariant !== 'full') {
       await ensureMediaReady(target);
     }
-    ElMessage.success('封面已更新');
+    showGalleryMessage('success', '封面已更新');
     return true;
   } catch (error) {
     console.error('Failed to set device media cover', error);
-    ElMessage.error('设置封面失败');
+    showGalleryMessage('error', '设置封面失败');
     return false;
   }
 };
@@ -1506,7 +1428,7 @@ const updateImageWeight = async (imageId: string, nextWeight: number) => {
     return true;
   } catch (error) {
     console.error('Failed to update device media weight', error);
-    ElMessage.error('更新权重失败');
+    showGalleryMessage('error', '更新权重失败');
     return false;
   }
 };
@@ -1515,7 +1437,7 @@ const deleteImage = async (imageId: string) => {
   const target = mediaItems.value.find((item) => item.id === imageId);
   if (!target || !selectedEntryId.value) return false;
   if (isPermanentMediaLibraryPath(target.absolutePath)) {
-    ElMessage.info('第1组是永久收藏区');
+    showGalleryMessage('info', '第1组是永久收藏区');
     return false;
   }
   const entryId = selectedEntryId.value;
@@ -1540,11 +1462,11 @@ const deleteImage = async (imageId: string) => {
     removeMediaItemLocally(imageId);
     markMediaListingDirty();
     props.external?.reloadDirectory();
-    ElMessage.success('文件已删除');
+    showGalleryMessage('success', '文件已删除');
     return true;
   } catch (error) {
     console.error('Failed to delete device media file', error);
-    ElMessage.error('删除文件失败');
+    showGalleryMessage('error', '删除文件失败');
     return false;
   }
 };
@@ -1896,7 +1818,6 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  openFallbackFilePreview,
   openMediaClip,
   openMediaRecordClip,
   ensureMediaPlayableUrl,
@@ -2167,8 +2088,7 @@ defineExpose({
   font-weight: 600;
 }
 
-.media-actions,
-.media-pagination-bar {
+.media-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2178,184 +2098,6 @@ defineExpose({
 
 .media-actions {
   padding: 0 4px;
-}
-
-.media-pagination-bar {
-  padding: 0 4px;
-  justify-content: flex-end;
-}
-
-.media-pagination-inline {
-  margin-left: auto;
-}
-
-.media-top-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.media-top-toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.media-toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.media-toolbar-group-mode {
-  gap: 0;
-}
-
-.media-toolbar-group-scale {
-  min-width: 280px;
-}
-
-.media-toolbar-group-duration {
-  gap: 8px;
-}
-
-.media-toolbar-group-index {
-  gap: 8px;
-}
-
-.media-toolbar-label {
-  color: #64748b;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.media-view-mode-switch :deep(.el-button) {
-  min-width: 76px;
-  font-weight: 600;
-}
-
-.media-toolbar-slider {
-  width: 160px;
-}
-
-.media-toolbar-value {
-  min-width: 44px;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.media-duration-value {
-  min-width: 64px;
-  text-align: left;
-}
-
-.media-index-pill {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  border: 1px solid transparent;
-}
-
-.media-index-pill.is-ready,
-.media-index-pill.is-cached {
-  background: rgba(236, 253, 245, 0.96);
-  border-color: rgba(16, 185, 129, 0.2);
-  color: #047857;
-}
-
-.media-index-pill.is-active,
-.media-index-pill.is-warming {
-  background: rgba(239, 246, 255, 0.96);
-  border-color: rgba(59, 130, 246, 0.2);
-  color: #1d4ed8;
-}
-
-.media-index-pill-icon {
-  font-size: 13px;
-}
-
-.media-index-help {
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(248, 250, 252, 0.9);
-  color: #64748b;
-  cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease;
-}
-
-.media-index-help:hover {
-  background: rgba(219, 234, 254, 0.92);
-  color: #2563eb;
-}
-
-.media-index-tooltip {
-  max-width: 280px;
-  line-height: 1.6;
-  white-space: pre-line;
-}
-
-.device-gallery-sidebar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sort-summary-card {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(248, 250, 252, 0.88);
-}
-
-.sort-summary-copy {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sort-summary-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.sort-summary-text {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #475569;
-  word-break: break-word;
-}
-
-.sort-summary-toggle {
-  flex-shrink: 0;
-  padding-inline: 0;
 }
 
 .device-gallery-sort-select {
@@ -2651,27 +2393,6 @@ defineExpose({
   .hero-field-row {
     grid-template-columns: 1fr;
     gap: 8px;
-  }
-
-  .media-pagination-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .media-top-toolbar,
-  .media-top-toolbar-left {
-    align-items: stretch;
-  }
-
-  .media-top-toolbar-left,
-  .media-toolbar-group {
-    flex-direction: column;
-  }
-
-  .media-toolbar-group-scale,
-  .media-toolbar-slider {
-    min-width: 0;
-    width: 100%;
   }
 
   .hero-actions :deep(.el-button),

@@ -1,4 +1,4 @@
-import type { DeviceDirectoryItem, DeviceDirectoryListing } from '@/api/deviceFiles'
+import type { DeviceDirectoryListing } from '@/api/deviceFiles'
 import type { RouteNavigation } from '@/router/reactRoute'
 
 export interface FileMediaState {
@@ -21,6 +21,5 @@ export interface FileMediaBinding {
 
 export interface MountedFileMedia {
   update: (state: FileMediaState) => void
-  preview: (item: DeviceDirectoryItem) => void
   unmount: () => void
 }

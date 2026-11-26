@@ -21,11 +21,7 @@ from backend.core.settings import get_settings, ROOT_DIR
 
 router = APIRouter(dependencies=[Depends(get_current_active_superuser)])
 PRIVATE_HEADERS = {'Cache-Control': 'private, no-store', 'Vary': 'Authorization'}
-LATEX_VERSIONS = {
-    '2015': '2015 · 毕业求职版',
-    '2017': '2017/7/19 · 入职快乐前',
-    'later': '较新版 · 含 2020 年经历',
-}
+LATEX_VERSIONS = json.loads((ROOT_DIR / 'backend/core/resources/author_resume_latex.json').read_text(encoding='utf-8'))
 RESUME_SEED_DIR = ROOT_DIR / 'backend' / 'assets' / 'author_resume'
 RESUME_LANES = {'experience': 'experiences', 'thought': 'thoughts'}
 RESUME_IMAGE_LIMIT = 10 * 1024 * 1024
@@ -139,6 +135,12 @@ def get_resume_image(name: str) -> FileResponse:
         raise HTTPException(404)
     return FileResponse(path, media_type=f'image/{match[1]}',
                         headers={**PRIVATE_HEADERS, 'X-Content-Type-Options': 'nosniff'})
+
+
+@router.get('/author-resume/access', include_in_schema=False, status_code=204)
+def check_resume_access() -> Response:
+    """Allow the Node reader to apply the same live superuser decision before opening any files."""
+    return Response(status_code=204, headers=PRIVATE_HEADERS)
 
 
 @router.get('/author-resume')

@@ -1,9 +1,9 @@
 import type { IncomingMessage } from 'node:http'
 
-type Decision = { allowed: true } | { allowed: false; status: 401 | 403; body: { detail: string }; challenge: string | null }
+type Decision = { allowed: true } | { allowed: false; status: 400 | 401 | 403; body: { detail: string }; challenge: string | null }
 
 /** Ask the policy owner on the same host. Decisions are made per request. */
-export function createFeatureAccessCheck(path: string, port: number, options?: { accept: string; cookie?: boolean }) {
+export function createFeatureAccessCheck(path: string, port: number, options?: { accept?: string; cookie?: boolean; denyBadRequest?: boolean }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !path.startsWith('/api/')) {
     throw new Error('Invalid local feature access check endpoint')
   }
@@ -20,10 +20,11 @@ export function createFeatureAccessCheck(path: string, port: number, options?: {
       signal: AbortSignal.timeout(2_000),
     })
     if (response.status === 204) return { allowed: true }
-    if (response.status === 401 || response.status === 403) {
+    const status = response.status
+    if (status === 401 || status === 403 || (status === 400 && options?.denyBadRequest)) {
       const body: { detail?: unknown } = await response.json()
       if (typeof body.detail === 'string') {
-        return { allowed: false, status: response.status, body: { detail: body.detail },
+        return { allowed: false, status, body: { detail: body.detail },
           challenge: response.headers.get('www-authenticate') }
       }
     }

@@ -181,12 +181,8 @@ export const useImageGalleryState = (
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (!previewVisible.value) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      previewVisible.value = false;
-      return;
-    }
+    // The topmost native dialog handles Escape. Original-image tools own their arrow keys.
+    if (event.target instanceof Element && event.target.closest('[data-gallery-original-dialog]')) return;
 
     const isArrowKey = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     const isVerticalArrowKey = event.key === 'ArrowUp' || event.key === 'ArrowDown';

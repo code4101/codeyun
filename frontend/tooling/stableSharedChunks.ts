@@ -130,6 +130,13 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'paper-reader-shared')
           continue
         }
+        // The Codex history route, messages and chart share the transport and presentation model.
+        if (['src/api/codexSessions.ts', 'src/standard/cluster/codex/historyIndex.ts',
+          'src/standard/cluster/codex/historyColors.ts', 'src/standard/cluster/codex/historyMessageModel.ts']
+          .some(file => module === root + file)) {
+          assignments.set(module, 'codex-history-shared')
+          continue
+        }
         // Playback and the lazy transcript share fragment timing helpers.
         if (module === root + 'src/standard/video/video-study/seekFragments.ts') {
           assignments.set(module, 'video-seek-fragments')

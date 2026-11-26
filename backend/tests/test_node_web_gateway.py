@@ -9,7 +9,7 @@ import time
 from types import SimpleNamespace
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
@@ -22,6 +22,7 @@ from backend.api.routes.access import access as access_api
 from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.music.music_tools import router as music_router
+from backend.api.routes.personal_data import author_resume as resume_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
@@ -37,6 +38,7 @@ from scripts.deploy.node_web_release import (
     HttpProbe, OPEN_SCORES_URL, OPEN_SCORE_HEADER, OPEN_SCORE_MISSING, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL,
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
+    AUTHOR_RESUME_HEADER, AUTHOR_RESUME_URL, author_resume_baselines,
     release_content,
 )
 
@@ -169,6 +171,122 @@ def test_admin_download_catalog_is_native_but_checks_current_python_permissions(
                 session.add(owner)
                 session.commit()
             compare(metadata, cookie, 403)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_author_resume_reads_use_live_python_permissions_and_shared_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    seed = tmp_path / 'seed'
+    data = tmp_path / 'data'
+    latex = data / 'latex'
+    images = data / 'images'
+    document = data / 'resume.json'
+    version = latex / '2015'
+    for folder in (seed, images, version):
+        folder.mkdir(parents=True)
+    payload = {'experiences': [{'id': 'sample', 'startDate': '2020', 'paragraphs': ['示例']}], 'thoughts': []}
+    (seed / 'resume.json').write_text(json.dumps(payload), encoding='utf-8')
+    (seed / 'portrait.jpg').write_bytes(b'synthetic portrait')
+    (version / 'page-1.png').write_bytes(b'0123456789')
+    (version / 'page-1.preview.webp').write_bytes(b'preview')
+    (version / 'template.tex').write_bytes(b'first\r\nsecond\rthird\n')
+    image = f'{"f" * 64}.png'
+    (images / image).write_bytes(b'uploaded image fixture')
+    monkeypatch.setattr(resume_api, 'RESUME_SEED_DIR', seed)
+    monkeypatch.setattr(resume_api, 'resume_document_path', lambda: document)
+    monkeypatch.setattr(resume_api, 'latex_archive_root', lambda: latex)
+    monkeypatch.setattr(resume_api, 'resume_images_root', lambda: images)
+
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        admin = User(username='resume-admin', hashed_password='unused', is_active=True, is_superuser=True)
+        member = User(username='resume-member', hashed_password='unused', is_active=True)
+        session.add_all([admin, member])
+        session.commit()
+        admin_id = admin.id
+        admin_header = {'Authorization': f'Bearer {auth.create_user_access_token(admin)}'}
+        member_header = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    access = f'{AUTHOR_RESUME_URL}/access'
+    archive = f'{AUTHOR_RESUME_URL}/latex'
+    page = f'{archive}/2015/pages/1'
+    app = FastAPI()
+    app.include_router(resume_api.router, prefix='/api/admin')
+    app.dependency_overrides[auth.get_session] = sessions
+    requests = []
+    legacy_upstream = False
+
+    @app.middleware('http')
+    async def observe(request, call_next):
+        requests.append(request.url.path)
+        if legacy_upstream and request.url.path == access:
+            return Response(status_code=404)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        config = {'document': str(document), 'seed': str(seed), 'latex': str(latex), 'images': str(images)}
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True, author_resume=config)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            candidate.verify_http(port, revision, author_resume_baselines(upstream))
+
+            def compare(path, headers, status, *, native=True):
+                original_status, original_headers, original_body = http(upstream, 'GET', path, headers=headers)
+                requests.clear()
+                actual_status, actual_headers, body = http(port, 'GET', path, headers=headers)
+                assert actual_status == original_status == status
+                for name in ('WWW-Authenticate', 'Cache-Control', 'Vary', 'X-Content-Type-Options', 'Content-Type',
+                             'Content-Range', 'Content-Disposition', 'Last-Modified', 'ETag', 'Accept-Ranges'):
+                    assert actual_headers.get(name) == original_headers.get(name)
+                assert actual_headers.get(AUTHOR_RESUME_HEADER) == ('typescript' if native else None)
+                assert requests == ([access] if native else [access, path.split('?', 1)[0]])
+                if original_headers.get_content_type() == 'application/json':
+                    assert json.loads(body) == json.loads(original_body)
+                    return json.loads(body)
+                assert body == original_body
+                return body
+
+            assert http(upstream, 'GET', access, headers=admin_header)[0] == 204
+            assert compare(AUTHOR_RESUME_URL, admin_header, 200)['experiences'][0]['endDate'] == '2020'
+            assert compare(archive, admin_header, 200)[0]['pages'] == [1]
+            assert compare(page, admin_header, 200) == b'0123456789'
+            assert compare(f'{page}?size=preview', admin_header, 200) == b'preview'
+            assert compare(f'{archive}/2015/source', admin_header, 200) == b'first\nsecond\nthird\n'
+            compare(f'{AUTHOR_RESUME_URL}/images/{image}', admin_header, 200)
+            compare(f'{archive}/2015/pages/2', admin_header, 404)
+            compare(page, member_header, 400)
+            compare(page, {'Authorization': 'Bearer invalid'}, 401)
+            compare(page, {**admin_header, 'Range': 'bytes=3-6'}, 206)
+            compare(page, {**admin_header, 'Range': 'bytes=-3'}, 206, native=False)
+            compare(f'{page}?size=invalid', admin_header, 422, native=False)
+
+            edit = {'startDate': '2021', 'endDate': '2022', 'body': '第一段\n\n第二段'}
+            status, headers, _ = http(port, 'PATCH', f'{AUTHOR_RESUME_URL}/entries/experience/sample',
+                                      body=json.dumps(edit), headers={**admin_header, 'Content-Type': 'application/json'})
+            assert status == 200 and headers.get(AUTHOR_RESUME_HEADER) is None
+            latest = compare(AUTHOR_RESUME_URL, admin_header, 200)
+            assert latest['experiences'][0]['paragraphs'] == ['第一段', '第二段']
+            legacy_upstream = True
+            compare(AUTHOR_RESUME_URL, admin_header, 200, native=False)
+            legacy_upstream = False
+
+            with Session(engine) as session:
+                owner = session.get(User, admin_id)
+                owner.is_superuser = False
+                session.commit()
+            compare(AUTHOR_RESUME_URL, admin_header, 400)
         finally:
             candidate.stop_worker(worker)
             engine.dispose()

@@ -17,6 +17,7 @@ import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_prince
 import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
+import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -54,6 +55,8 @@ if (defaultApi && !gateway) throw new Error('The default API entry requires a Py
 const freebillInterpretRules = defaultApi ? createFreebillInterpretRuleProjection() : undefined
 const downloadsRoot = process.env.CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT
 const adminDownloads = defaultApi && downloadsRoot ? createAdminDownloadHandler(downloadsRoot, pythonPort) : null
+const resumeConfig: ResumeReaderConfig | null = JSON.parse(process.env.CODEYUN_WEB_AUTHOR_RESUME || 'null')
+const authorResume = defaultApi && resumeConfig ? createAuthorResumeReader(resumeConfig, pythonPort, runtimeHeaders) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -186,6 +189,14 @@ const server = createServer((request, response) => {
     void adminDownloads(request, response, path, sendJson).catch(() => {
       if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
     })
+    return
+  }
+  if (gateway && authorResume && isAuthorResumeRead(path, request.method)) {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void authorResume(request, response, path, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
   const protectedCatalog = protectedRoute(path)

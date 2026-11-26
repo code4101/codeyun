@@ -110,26 +110,34 @@ async def main():
                     await capture.goto(BASE + PAGE_PATH + "?ui=1&thread=alpha", wait_until="commit")
                     await expect(capture.locator(".feed strong")).to_have_text("最新回复", timeout=30000)
                     await capture.get_by_role("checkbox", name="自动同步").uncheck()
-                    await capture.screenshot(path=folder / f"{phase}-{width}.png")
+                    await capture.screenshot(path=folder / f"{phase}-{width}.png", animations="disabled")
                     if width == 390:
                         await capture.locator('[data-mobile-tool="chats"]').click()
                         await expect(capture.get_by_role("treeitem", name="甲聊天")).to_be_visible()
-                        await capture.screenshot(path=folder / f"{phase}-navigation-{width}.png")
+                        await capture.screenshot(path=folder / f"{phase}-navigation-{width}.png", animations="disabled")
                         await capture.get_by_role("button", name="关闭工具").click()
                         await capture.locator('[data-mobile-tool="execution"]').click()
                     else:
                         await capture.get_by_role("button", name="查看执行详情").click()
                     await expect(capture.get_by_role("checkbox", name="在对话中展示过程消息")).to_be_visible()
-                    await capture.screenshot(path=folder / f"{phase}-execution-{width}.png")
+                    await capture.screenshot(path=folder / f"{phase}-execution-{width}.png", animations="disabled")
                     await capture.close()
                 if os.environ.get("CODEX_WORKBENCH_CAPTURE_ONLY"):
                     return
             page = await browser.new_page(service_workers="block")
             calls, posts = await attach(page, admin=True)
+            legacy_requests = []
+            page.on("request", lambda request: legacy_requests.append(request.url)
+                    if not urlsplit(request.url).path.endswith(".css")
+                    and re.search(r"/(?:mountWorkbenchFrame|vue-runtime|vue-router|pinia|element-plus)[-./]", request.url) else None)
             await page.goto(BASE + PAGE_PATH + "?ui=1&thread=alpha", wait_until="commit")
             feed = page.locator(".codex-workbench .feed")
             await expect(feed.locator("strong")).to_have_text("最新回复", timeout=30000)
-            await expect(feed.locator(".codex-workbench-message.user")).to_have_css("align-items", "flex-end")
+            user_message = feed.locator(".codex-workbench-message.user")
+            assert await user_message.evaluate("""message => {
+                const bubble = message.querySelector('.message-body');
+                return Math.abs(message.getBoundingClientRect().right - bubble.getBoundingClientRect().right) < 1;
+            }""")
             await expect(feed.get_by_text("原来的问题")).to_be_visible()
             assert not await page.evaluate("Boolean(window.fixtureUnsafe)")
             assert not await feed.locator("[onload]").count()
@@ -152,6 +160,18 @@ async def main():
             await page.get_by_text("命令执行 · 已完成").click()
             await expect(page.get_by_text('"command": "fixture command"', exact=False)).to_be_visible()
             await page.get_by_role("button", name="查看执行详情").click()
+
+            # A layout saved through the window menu must survive a fresh route mount.
+            await page.get_by_role("menuitem", name="窗口", exact=True).click()
+            await page.get_by_role("menuitem", name="区域", exact=True).hover()
+            await page.get_by_role("menuitem", name="✓ 左侧").click()
+            await expect(page.get_by_role("treeitem", name="甲聊天")).to_be_hidden()
+            await page.reload(wait_until="commit")
+            await expect(feed.get_by_text("原来的问题")).to_be_visible()
+            await expect(page.get_by_role("treeitem", name="甲聊天")).to_be_hidden()
+            await page.get_by_role("menuitem", name="窗口", exact=True).click()
+            await page.get_by_role("menuitem", name="恢复默认布局", exact=True).click()
+            await expect(page.get_by_role("treeitem", name="甲聊天")).to_be_visible()
 
             composer = page.get_by_role("textbox", name="继续聊天")
             await composer.fill("给甲的草稿")
@@ -183,6 +203,7 @@ async def main():
             await page.get_by_role("textbox", name="继续聊天").fill("不能发往未确认的会话")
             await expect(page.get_by_role("button", name="发送 ↑")).to_be_disabled()
             assert len(posts) == 2
+            assert not legacy_requests, legacy_requests
 
             denied = await browser.new_page(service_workers="block")
             denied_calls, _ = await attach(denied, admin=False)

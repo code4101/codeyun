@@ -1,5 +1,5 @@
 import type { DeviceDirectorySortField, DeviceDirectorySortProgram } from '@/api/deviceFiles'
-import { createDefaultGallerySortProgram, normalizeGallerySortProgram, type GallerySortProgram } from '@/features/media/imageGallery'
+import { createDefaultGallerySortProgram, normalizeGallerySortProgram, type GallerySortProgram } from '@/features/media/imageGalleryModel'
 import {
   formatPathInput as formatSharedPathInput,
   isDeviceRootPath as isSharedDeviceRootPath,

@@ -5,6 +5,7 @@
   "backend/services/web/file-stream.mts",
   "backend/services/web/pydantic-integer.mts",
   "backend/services/admin_downloads/catalog.mts",
+  "backend/services/author_resume/reader.mts",
   "backend/services/freebill/interpret-rules.mts",
   "backend/services/mystia/catalog.mts",
   "backend/services/mystia/http.mts",
@@ -20,6 +21,7 @@
   "backend/core/freebill/open_score_catalog.json",
   "backend/core/freebill/interpret_rule_catalog.json",
   "backend/core/music/multitrack_catalog.json",
+  "backend/core/resources/author_resume_latex.json",
   "backend/core/guigubahuang/guide.json",
   "backend/core/zaohua/grade_definitions.json"
 ]
