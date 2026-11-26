@@ -64,7 +64,7 @@ docs/自动化/上下文/CodeYun自动化协作交接.md
 | 后端大 API | `backend/api/routes/resources/filesystem.py`, `backend/api/routes/fanxiu/fanxiu.py`, `backend/api/routes/stock/eastmoney.py`, `backend/api/routes/devices/device_entries.py`, `backend/api/routes/notes/note_sheets.py` | 大文件、长函数、路由和业务逻辑混杂 |
 | 凡修 Kernel 调度与行为树 | `backend/core/fanxiu/data_annotation/`, `backend/core/fanxiu/behavior_tree/` | 状态流转复杂、真实运行验证要求高 |
 | Runtime/后台任务 | `backend/core/runtime/`, `backend/api/routes/runtime/task_manager.py` | 长驻任务、队列状态、重试和日志路径 |
-| 前端高复杂页面 | `frontend/src/standard/cluster/`, `frontend/src/standard/fanxiu/`, `frontend/src/features/media/components/ImageGalleryWorkspace.vue` | 状态重复、请求重复、组件过大 |
+| 前端高复杂页面 | `frontend/src/standard/cluster/`, `frontend/src/standard/fanxiu/`, `frontend/src/features/media/components/ImageGalleryWorkspace.tsx` | 状态重复、请求重复、组件过大 |
 | 数据/文件/扫描链路 | 文件系统扫描、Everything、图片/文档处理、缓存、序列化、数据库查询 | 慢接口、重复 IO、响应体过大 |
 
 ## 前端巡检交接处理规则

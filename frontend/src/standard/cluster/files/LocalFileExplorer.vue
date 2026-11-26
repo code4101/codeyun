@@ -12,7 +12,7 @@ import {
   resolveCodeyunPreviewKind,
   type CodeyunPreviewKind,
 } from '@/features/files/filePreviewRegistry';
-import { formatDate, formatFileSize } from '@/features/media/imageGallery';
+import { formatDate, formatFileSize } from '@/features/media/imageGalleryModel';
 
 interface FileExplorerItem {
   name: string;

@@ -1,0 +1,275 @@
+.rime-articles .rime-section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-bottom: 1px solid #e3e7ed;
+  background: #fff;
+}
+
+.rime-articles .rime-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rime-articles .rime-section-title > strong {
+  flex: 0 0 auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rime-articles .rime-section-path {
+  min-width: 0;
+  overflow: hidden;
+  color: #344054;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rime-articles .rime-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.rime-articles .rime-unavailable p {
+  margin: 0 0 12px;
+}
+
+.rime-articles .rime-article-table {
+  border-collapse: collapse;
+  table-layout: auto;
+  width: auto;
+  max-width: 100%;
+  font-size: 13px;
+  background: #fff;
+}
+
+.rime-articles .rime-article-table th,
+.rime-articles .rime-article-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e5e8ee;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.rime-articles .rime-article-table th {
+  color: #667085;
+  font-weight: 500;
+  background: #f1f4f8;
+}
+
+.rime-articles {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.rime-articles .rime-history-article {
+  margin: 12px 14px 24px;
+  max-width: 920px;
+  border: 1px solid #d8dee6;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.rime-articles .rime-history-article pre {
+  margin: 0;
+  padding: 14px 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+  font-family: inherit;
+  font-size: 15px;
+  color: #1f2933;
+}
+
+.rime-articles .history-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e5e8ee;
+  color: #667085;
+  font-size: 13px;
+  background: #f8fafc;
+}
+
+.rime-articles .history-save-state {
+  margin-left: auto;
+  color: #667085;
+}
+
+.rime-articles .history-save-state.is-saved {
+  color: #389e0d;
+}
+
+.rime-articles .history-save-state.is-error {
+  color: #d92d20;
+}
+
+.rime-articles .article-content-editor {
+  width: 100%;
+}
+
+.rime-articles .article-content-editor textarea {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 14px 16px;
+  line-height: 1.75;
+  font-family: inherit;
+  font-size: 15px;
+  color: #1f2933;
+  background: #fff;
+}
+
+.rime-articles .rime-article-table {
+  margin: 12px 14px 24px;
+}
+
+.rime-articles .article-row {
+  cursor: pointer;
+}
+
+.rime-articles .article-row:hover {
+  background: #f5f8fc;
+}
+
+.rime-articles .article-row.is-selected {
+  background: #dfeaff;
+}
+
+.rime-articles .article-title {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rime-articles .article-empty {
+  padding: 18px 14px;
+}
+
+.rime-articles .rime-article-content {
+  margin: 0 14px 24px;
+}
+
+.rime-article-dialog .article-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rime-article-dialog .article-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: #667085;
+}
+
+
+.rime-articles .rime-article-table-scroll { overflow-x: auto; }
+.rime-articles .rime-section-actions button,
+.rime-articles .history-pager > button,
+.rime-article-dialog footer button {
+  min-height: 24px;
+  padding: 3px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rime-articles .rime-section-actions button:first-child { color: #409eff; background: #ecf5ff; border-color: #b3d8ff; }
+.rime-articles .rime-section-actions button { height: 24px; padding-block: 0; line-height: 1; }
+.rime-articles .rime-section-actions button + button { margin-left: 12px; }
+.rime-articles button:disabled, .rime-article-dialog button:disabled { cursor: default; opacity: .55; }
+.rime-articles .rime-unavailable { padding: 18px 14px; color: #667085; }
+.rime-articles .rime-article-table td:first-child { height: 32px; }
+.rime-articles .rime-article-toggle {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 40px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #dcdfe6;
+  cursor: pointer;
+}
+.rime-articles .rime-article-toggle::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+}
+.rime-articles .rime-article-toggle[aria-checked="true"] { background: #409eff; }
+.rime-articles .rime-article-toggle[aria-checked="true"]::before { left: 21px; }
+.rime-articles .rime-article-delete {
+  width: 16px;
+  padding: 0 3px;
+  border: none;
+  background: transparent;
+  color: #f56c6c;
+  cursor: pointer;
+  font-size: 16px;
+}
+.rime-articles .article-content-editor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(4lh + 28px);
+  max-height: calc(24lh + 28px);
+  field-sizing: content;
+  resize: vertical;
+}
+.rime-article-dialog {
+  box-sizing: border-box;
+  width: min(680px, calc(100vw - 32px));
+  padding: 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+}
+.rime-article-dialog.is-confirmation { width: min(420px, calc(100vw - 32px)); }
+.rime-article-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.rime-article-dialog h2 { margin: 0 0 12px; font-size: 18px; font-weight: 400; }
+.rime-article-dialog [role="alert"] { color: #9e2c24; }
+.rime-article-dialog :is(.article-dialog-field input, textarea) {
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+  font: inherit;
+}
+.rime-article-dialog textarea { resize: vertical; }
+.rime-article-dialog .article-dialog-check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.rime-article-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.rime-article-dialog footer button { min-height: 32px; }
+.rime-article-dialog footer button[type="submit"] { background: #409eff; border-color: #409eff; color: #fff; }
+@media (max-width: 760px) {
+  .rime-articles .rime-section-head, .rime-articles .rime-section-title {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .rime-articles .rime-section-title { gap: 4px; }
+  .rime-articles .rime-section-actions { flex-wrap: wrap; margin-left: 0; }
+  .rime-articles .rime-article-table { width: calc(100% - 28px); }
+}

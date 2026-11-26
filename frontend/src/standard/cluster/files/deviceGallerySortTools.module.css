@@ -36,7 +36,22 @@
   word-break: break-word;
 }
 
-.summary .toggle {
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  padding-inline: 0;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #606266;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
 }
+
+.toggle:hover { background: #f5f7fa; }

@@ -1,5 +1,5 @@
 import api, { DEFAULT_API_TIMEOUT_MS, getDeviceEntryPath } from '@/api';
-import type { GalleryItemKind, GallerySortProgram } from '@/features/media/imageGallery';
+import type { GalleryItemKind, GallerySortProgram } from '@/features/media/imageGalleryModel';
 import { monitorPolledTask, runLongTask, type LongTaskSnapshot } from '@/utils/longTask';
 import {
   shouldAttemptDeviceMediaSync,

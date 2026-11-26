@@ -1,5 +1,4 @@
 import React, { memo, type ComponentProps, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
 import { GalleryMediaCards } from './GalleryMediaCards';
 import { GalleryPreview } from './GalleryPreview';
 import { ImageGallerySidebarPanel } from './ImageGallerySidebarPanel';
@@ -15,7 +14,7 @@ export interface GalleryControls {
   setViewMode: (value: GalleryViewMode) => void;
 }
 
-interface GalleryWorkspaceViewProps {
+export interface GalleryWorkspaceViewProps {
   topPanels: boolean;
   sidebar: ComponentProps<typeof ImageGallerySidebarPanel> | null;
   cards: ComponentProps<typeof GalleryMediaCards> | null;
@@ -25,7 +24,7 @@ interface GalleryWorkspaceViewProps {
   summary: { label: boolean; count: number; unit: string } | null;
   folder: string | null;
   keyword: string;
-  bindTop?: (element: HTMLElement | null) => void;
+  top?: ReactNode;
   controls?: ReactNode;
   footer?: ReactNode;
   bindScroll: (element: HTMLDivElement | null) => void;
@@ -33,9 +32,9 @@ interface GalleryWorkspaceViewProps {
   bindLoadMore?: (element: HTMLDivElement | null) => void;
 }
 
-function GalleryWorkspaceView({
+export function GalleryWorkspaceView({
   topPanels, sidebar, cards, preview, empty, emptyText,
-  summary, folder, keyword, bindTop, controls, footer, bindScroll, onScroll, bindLoadMore,
+  summary, folder, keyword, top, controls, footer, bindScroll, onScroll, bindLoadMore,
 }: GalleryWorkspaceViewProps) {
   const sidebarContent = sidebar && <div><ImageGallerySidebarPanel {...sidebar} /></div>;
   return <>
@@ -47,14 +46,14 @@ function GalleryWorkspaceView({
         {empty.steps.map(step => <span key={step}>{step}</span>)}
       </div>}
     </section> : <section className={`workspace ${styles.workspace}${sidebar ? '' : ` ${styles.collapsed}`}${topPanels ? ` is-top-panels-layout ${styles.topLayout}` : ''}`}>
-      {topPanels ? (sidebar || bindTop) && <div className={`${styles.topPanels}${sidebar && bindTop ? '' : ` ${styles.singlePanel}`}`}>
+      {topPanels ? (sidebar || top) && <div className={`${styles.topPanels}${sidebar && top ? '' : ` ${styles.singlePanel}`}`}>
         {sidebarContent && <section className={styles.sidebar}>{sidebarContent}</section>}
-        {bindTop && <section className={styles.topPanel} ref={bindTop} />}
+        {top && <section className={styles.topPanel}>{top}</section>}
       </div> : sidebarContent && <aside className={styles.sidebar}>{sidebarContent}</aside>}
 
       <main className={`gallery-panel ${styles.gallery}`}>
-        {controls && <div className={styles.controls}>{controls}</div>}
-        {!topPanels && bindTop && <div className={styles.top} ref={bindTop} />}
+        {controls !== undefined && <div className={styles.controls}>{controls}</div>}
+        {!topPanels && top && <div className={styles.top}>{top}</div>}
         {(summary || folder !== null || keyword) && <div className={styles.toolbar}><div>
           {summary && <>
             {summary.label && <div className={styles.sectionLabel}>浏览结果</div>}
@@ -74,17 +73,4 @@ function GalleryWorkspaceView({
     {footer}
     {preview && <GalleryPreview {...preview} />}
   </>;
-}
-
-export function mountGalleryWorkspaceViews(host: HTMLDivElement) {
-  const root = createRoot(host);
-  return {
-    render(props: GalleryWorkspaceViewProps) {
-      root.render(<GalleryWorkspaceView {...props} />);
-    },
-    unmount() {
-      // The file route can unmount the Vue workspace during its own React commit.
-      queueMicrotask(() => root.unmount());
-    },
-  };
 }

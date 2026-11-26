@@ -16,8 +16,3 @@ export interface CourseFileBrowser {
   ensureMediaPlayableUrl: (id: string) => Promise<string>
   ensureMediaRecordPlayableUrl: (record: DeviceImageRecord) => Promise<string>
 }
-
-export interface CourseToolbarTarget {
-  host: HTMLElement
-  scope: CourseToolbarScope
-}

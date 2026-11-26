@@ -1,12 +1,14 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { errorMessage } from '@/api/httpErrors'
 import type { AccountSession } from '@/features/account/accountSession'
 import type { ReactRouteServices, RouteNavigation } from '@/router/reactRoute'
 import { compatibilityHref, type BrowserQuery } from '@/router/resolveCompatibility'
-import type { mountCorpus } from './mountCorpus'
+import type { CorpusWorkspace } from './CorpusWorkspace'
 import { rimeView, type CorpusView, type RimeView } from './rimeView'
 import { PerformanceView, RuntimeConfigView } from './runtimeViews'
+import { WeightCompareView, type WeightCompareDraft } from './WeightCompareView'
+import { PredictionIndexView, initialIndexDraft } from './PredictionIndexView'
 import './rimeWorkspace.css'
 
 const views: Array<{ view: RimeView; label: string }> = [
@@ -68,49 +70,47 @@ function RimeWorkspace({ account, navigation, route }: ReactRouteServices) {
         </nav>
         {view === 'config' ? <RuntimeConfigView key={entryId} account={account} entryId={entryId} />
           : view === 'perf' ? <PerformanceView key={entryId} account={account} entryId={entryId} />
-          : <CorpusHost key={entryId} account={account} entryId={entryId} view={view} navigation={navigation} />}
+          : <CorpusSurface key={entryId} account={account} entryId={entryId} view={view} navigation={navigation} />}
       </>}
   </div>
 }
 
-function CorpusHost({ account, entryId, view, navigation }: {
+function CorpusSurface({ account, entryId, view, navigation }: {
   account: AccountSession; entryId: string; view: CorpusView; navigation: RouteNavigation
 }) {
-  const host = useRef<HTMLDivElement>(null)
-  const mounted = useRef<ReturnType<typeof mountCorpus> | null>(null)
-  const desired = useRef(view)
-  desired.current = view
-  const [ready, setReady] = useState(false)
+  const [visitedArticles, setVisitedArticles] = useState(view === 'articles')
+  const [indexDraft, setIndexDraft] = useState(initialIndexDraft)
+  const [weightDraft, setWeightDraft] = useState<WeightCompareDraft>({ source: 'snapshot', text: '采用\n才用' })
+  useLayoutEffect(() => { if (view === 'articles') setVisitedArticles(true) }, [view])
+  return <>
+    {(view === 'articles' || visitedArticles) && <CorpusHost account={account} entryId={entryId}
+      active={view === 'articles'} navigation={navigation} />}
+    {view === 'index' && <PredictionIndexView account={account} entryId={entryId} draft={indexDraft} changeDraft={setIndexDraft} />}
+    {view === 'weight' && <WeightCompareView account={account} entryId={entryId} draft={weightDraft} changeDraft={setWeightDraft} />}
+  </>
+}
+
+function CorpusHost({ account, entryId, active, navigation }: {
+  account: AccountSession; entryId: string; active: boolean; navigation: RouteNavigation
+}) {
+  const [Workspace, setWorkspace] = useState<typeof CorpusWorkspace | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
-  useLayoutEffect(() => {
-    const element = host.current
-    if (!element) return
-    const generation = account.getGeneration()
-    let active = true
-    const canSave = () => generation === account.getGeneration()
-    const destroy = () => {
-      active = false
-      mounted.current?.unmount()
-      mounted.current = null
-    }
-    const stop = account.subscribe(() => { if (!canSave()) destroy() })
-    setReady(false)
-    setError('')
-    void import('./mountCorpus').then(module => {
-      if (!active || !canSave()) return
-      mounted.current = module.mountCorpus(element, entryId, desired.current, canSave)
-      setReady(true)
-    }).catch(failure => { if (active) setError(errorMessage(failure)) })
-    return () => { stop(); destroy() }
-  }, [account, entryId, attempt])
-  useLayoutEffect(() => { mounted.current?.update(view) }, [view])
-  useLayoutEffect(() => navigation.beforeLeave?.(async () => await mounted.current?.flush() ?? true), [navigation])
+  useEffect(() => {
+    let alive = true
+    void import('./CorpusWorkspace').then(module => {
+      if (alive) setWorkspace(() => module.CorpusWorkspace)
+    }).catch(failure => { if (alive) setError(errorMessage(failure)) })
+    return () => { alive = false }
+  }, [attempt])
 
-  return <>
-    {error ? <p className="rime-native-message" role="alert">{error} <button type="button" onClick={() => setAttempt(attempt + 1)}>重试</button></p>
-      : !ready && <p className="rime-native-message" role="status">正在加载语料工作区…</p>}
-    <div ref={host} className="rime-corpus-host" />
-  </>
+  if (Workspace) return <Workspace account={account} entryId={entryId} active={active} navigation={navigation} />
+  if (!active) return null
+  return error
+    ? <p className="rime-native-message" role="alert">{error} <button type="button" onClick={() => {
+      setError('')
+      setAttempt(attempt + 1)
+    }}>重试</button></p>
+    : <p className="rime-native-message" role="status">正在加载语料工作区…</p>
 }

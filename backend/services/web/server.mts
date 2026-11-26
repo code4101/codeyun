@@ -9,6 +9,7 @@ import { createTheaterCatalogReader } from '../volcano_princess/catalog.mts'
 import { createVolcanoAudioHandler, isVolcanoAudioPath } from '../volcano_princess/http.mts'
 import { createExchangeRatesHandler, exchangeRatesPath } from '../reference_data/http.mts'
 import { createMusicInstrumentRegistryHandler, musicInstrumentRegistryPath } from '../music_tools/http.mts'
+import { createMusicJobMediaReader, isMusicJobMediaRead, musicJobMediaType, type MusicMediaRoots } from '../music_tools/job-media.mts'
 import { createOpenScoreDetailHandler, isOpenScoreDetail, openScoresPath, readOpenScoreCatalog,
   type OpenScoreCacheConfig } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
@@ -61,6 +62,8 @@ const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WE
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
 const openScoreDetail = defaultApi && openScoreCache ? createOpenScoreDetailHandler(openScoreCache, openScoreCatalog) : null
+const musicMediaRoots: MusicMediaRoots | null = JSON.parse(process.env.CODEYUN_WEB_MUSIC_MEDIA || 'null')
+const musicJobMedia = defaultApi && musicMediaRoots ? createMusicJobMediaReader(musicMediaRoots, pythonPort, runtimeHeaders) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -183,6 +186,8 @@ const server = createServer((request, response) => {
   const target = request.url ?? ''
   const rawPath = target.split('?', 1)[0]
   const path = decodePath(rawPath)
+  const musicRead = isMusicJobMediaRead(path, request.method)
+  if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
   if (gateway && adminDownloads && isAdminDownloadRead(path, request.method)) {
     applyCors(request, response)
@@ -197,6 +202,14 @@ const server = createServer((request, response) => {
       if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
     }
     void authorResume(request, response, path, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
+  if (gateway && musicJobMedia && musicRead) {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void musicJobMedia(request, response, path).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
   const protectedCatalog = protectedRoute(path)

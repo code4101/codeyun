@@ -17,6 +17,7 @@
   "backend/services/reference_data/http.mts",
   "backend/services/music_tools/http.mts",
   "backend/services/music_tools/open_scores.mts",
+  "backend/services/music_tools/job-media.mts",
   "backend/services/zaohua/furnaces.mts",
   "backend/core/freebill/open_score_catalog.json",
   "backend/core/freebill/interpret_rule_catalog.json",

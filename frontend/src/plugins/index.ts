@@ -1,4 +1,5 @@
 import type { AppPageDefinition } from '@/router/pageRegistryTypes'
+import { configureProtectedMediaRoots } from '@/features/media/mediaRootProtection'
 export { pluginPermissionNodes } from './permissions'
 
 export interface PluginMenuItem {
@@ -32,6 +33,7 @@ const pluginModules = Object.values(pluginModuleFiles)
   .filter((module): module is PluginFrontendModule => Boolean(module))
 
 export const protectedMediaRootNames = pluginModules.flatMap(module => module.protectedMediaRootNames ?? [])
+configureProtectedMediaRoots(protectedMediaRootNames)
 
 function normalizePluginPage(page: AppPageDefinition): AppPageDefinition {
   return {

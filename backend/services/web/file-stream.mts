@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
 type ByteRange = { start: number; end: number }
+export type FileSnapshot = { size: number; mtimeNs: bigint; modified: string; etag: string }
 
 function byteRanges(value: string, size: number): ByteRange[] | 'unsatisfiable' | 'fallback' {
   const request = /^\s*bytes\s*=(.*)$/i.exec(value)
@@ -63,14 +64,15 @@ function validators(mtimeNs: bigint, size: number) {
 
 /** The caller validates the path and retains ownership of the file handle. */
 export async function streamMedia(request: IncomingMessage, response: ServerResponse, handle: FileHandle,
-  type: string, runtimeHeaders: OutgoingHttpHeaders,
+  type: string, runtimeHeaders: OutgoingHttpHeaders, snapshot?: FileSnapshot,
 ): Promise<'sent' | 'missing' | 'unsupported'> {
   const stat = await handle.stat({ bigint: true })
   if (!stat.isFile()) return 'missing'
   if (response.destroyed) return 'sent'
   const size = Number(stat.size)
   if (!Number.isSafeInteger(size)) return 'unsupported'
-  const { modified, etag } = validators(stat.mtimeNs, size)
+  if (snapshot && (size !== snapshot.size || stat.mtimeNs !== snapshot.mtimeNs)) return 'unsupported'
+  const { modified, etag } = snapshot ?? validators(stat.mtimeNs, size)
   const ifRange = request.headers['if-range']
   const useRange = request.headers.range && (!ifRange || ifRange === etag || ifRange === modified)
   const ranges = useRange ? byteRanges(request.headers.range!, size) : []

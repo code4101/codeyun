@@ -12,7 +12,7 @@ import { configGroups, configHint, displayPerformanceSection, formatMs, formatPe
 type PanelProps = { account: AccountSession; entryId: string }
 type Feedback = { error?: boolean; text: string }
 
-function useOperation(account: AccountSession, entryId: string) {
+export function useRimeOperation(account: AccountSession, entryId: string) {
   const [operation, setOperation] = useState('')
   const scope = useRef<{ signal: AbortSignal; busy: boolean } | null>(null)
   useLayoutEffect(() => {
@@ -74,7 +74,7 @@ export function RuntimeConfigView({ account, entryId }: PanelProps) {
   const [config, setConfig] = useState<RimeRuntimeConfigResponse | null>(null)
   const [draft, setDraft] = useState<Record<string, RimeRuntimeConfigValue>>({})
   const [feedback, setFeedback] = useState<Feedback | null>(null)
-  const { operation, run } = useOperation(account, entryId)
+  const { operation, run } = useRimeOperation(account, entryId)
   const changed = Boolean(config && Object.keys(draft).some(key => draft[key] !== config.config[key]))
   const reset = () => setDraft({ ...config?.config })
 
@@ -129,7 +129,7 @@ export function RuntimeConfigView({ account, entryId }: PanelProps) {
 export function PerformanceView({ account, entryId }: PanelProps) {
   const [data, setData] = useState<RimePerformanceResponse | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
-  const { operation, run } = useOperation(account, entryId)
+  const { operation, run } = useRimeOperation(account, entryId)
   const enabled = Boolean(data?.config.enable_perf_debug)
   const totals = performanceOverview(data)
 

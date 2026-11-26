@@ -1,16 +1,16 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { fetchAttendanceConfig, type AttendanceConfigResponse } from '@/api/attendance'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { markBootPerf, markBootPerfAsync } from '@/utils/bootPerf'
-import type { mountOrderExecution, OrderExecutionState } from './mountOrderExecution'
+import type { OrderExecutionState } from './orderExecutionController'
 import { detailDraftKey } from './orderDrafts'
 import { RefundDetails } from './RefundDetails'
 import { RefundHistory, type HistoryQuery } from './RefundHistory'
 import './orders.css'
 
 type OrderTab = 'refund' | 'detail'
-type MountedExecution = ReturnType<typeof mountOrderExecution>
+type Execution = typeof import('./OrderExecution').default
 
 const tabs = [{ id: 'refund', label: '退款' }, { id: 'detail', label: '详情' }] as const
 markBootPerf('attendance-orders.module')
@@ -89,41 +89,24 @@ function ExecutionHost({ state, signal, refreshHistory }: {
   signal: AbortSignal
   refreshHistory: () => void
 }) {
-  const host = useRef<HTMLDivElement>(null)
-  const mounted = useRef<MountedExecution | null>(null)
-  const latest = useRef(state)
-  const reload = useRef(refreshHistory)
-  latest.current = state
-  reload.current = refreshHistory
-  const [ready, setReady] = useState(false)
+  const [Execution, setExecution] = useState<Execution | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     let disposed = false
-    const element = host.current
-    if (!element) return
-    function unmount() {
-      disposed = true
-      mounted.current?.unmount()
-      mounted.current = null
-    }
-    signal.addEventListener('abort', unmount, { once: true })
-    void import('./mountOrderExecution').then(module => {
-      if (disposed || signal.aborted) return
-      mounted.current = module.mountOrderExecution(element, latest.current, signal, () => reload.current())
-      setReady(true)
-    }).catch(reason => { if (!disposed && !signal.aborted) setError(errorMessage(reason)) })
-    return () => { signal.removeEventListener('abort', unmount); unmount() }
+    if (signal.aborted) return
+    void import('./OrderExecution').then(module => {
+      if (!disposed && !signal.aborted) setExecution(() => module.default)
+    }, reason => { if (!disposed && !signal.aborted) setError(errorMessage(reason)) })
+    return () => { disposed = true }
   }, [attempt, signal])
 
-  useLayoutEffect(() => { mounted.current?.update(state) }, [state])
-
   return <div className="order-execution-host">
-    <div ref={host} />
+    {Execution && <Execution state={state} signal={signal} refreshHistory={refreshHistory} />}
     {error ? <p role="alert" className="order-error">加载订单操作失败：{error} <button type="button" onClick={() => {
       setError('')
       setAttempt(value => value + 1)
-    }}>重试</button></p> : !ready && <p role="status" className="order-status">正在加载订单操作…</p>}
+    }}>重试</button></p> : !Execution && <p role="status" className="order-status">正在加载订单操作…</p>}
   </div>
 }

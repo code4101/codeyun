@@ -3,7 +3,8 @@ import { getMusicToolInfo, type MusicToolInfo } from '@/api/musicTools'
 import { useCatalogResource } from '@/components/catalog/useCatalogResource'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { InstrumentRegistry } from './InstrumentRegistry'
-import type { mountMusicAnalysis } from './mountMusicAnalysis'
+import type { MusicAnalysisWorkspace } from './MusicAnalysisWorkspace'
+import type { MusicCommandMode } from './musicAnalysisController'
 import './musicTools.css'
 
 const views = [
@@ -12,40 +13,29 @@ const views = [
 ] as const
 
 function AnalysisWorkspace({ initialMode, active, toolInfo, id, label }: {
-  initialMode: Parameters<typeof mountMusicAnalysis>[1]
+  initialMode: MusicCommandMode
   active: boolean
   toolInfo: MusicToolInfo | null
   id: string
   label: string
 }) {
-  const host = useRef<HTMLDivElement>(null)
-  const island = useRef<ReturnType<typeof mountMusicAnalysis> | null>(null)
-  const latest = useRef({ active, toolInfo })
+  const [Workspace, setWorkspace] = useState<typeof MusicAnalysisWorkspace | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    latest.current = { active, toolInfo }
-    island.current?.update(latest.current)
-  }, [active, toolInfo])
-
-  useEffect(() => {
     let disposed = false
-    void import('./mountMusicAnalysis').then(({ mountMusicAnalysis }) => {
-      if (disposed || !host.current) return
-      island.current = mountMusicAnalysis(host.current, initialMode, latest.current)
+    void import('./MusicAnalysisWorkspace').then(({ MusicAnalysisWorkspace }) => {
+      if (disposed) return
+      setWorkspace(() => MusicAnalysisWorkspace)
       setLoadState('ready')
     }).catch(error => {
       if (disposed) return
       console.error(error)
       setLoadState('failed')
     })
-    return () => {
-      disposed = true
-      island.current?.dispose()
-      island.current = null
-    }
-  }, [attempt, initialMode])
+    return () => { disposed = true }
+  }, [attempt])
 
   return <div className="music-analysis-panel" role="tabpanel" id={id} aria-labelledby={label} hidden={!active}>
     {loadState === 'loading' && <p role="status">正在加载音频解析…</p>}
@@ -53,14 +43,14 @@ function AnalysisWorkspace({ initialMode, active, toolInfo, id, label }: {
       setLoadState('loading')
       setAttempt(value => value + 1)
     }}>重试</button></p>}
-    <div className="music-analysis-host" ref={host} />
+    {Workspace && <Workspace initialMode={initialMode} active={active} toolInfo={toolInfo} />}
   </div>
 }
 
 function MusicToolsPage({ route }: Pick<ReactRouteServices, 'route'>) {
   const [view, setView] = useState<typeof views[number]['key']>('workspace')
   const [instrumentVisited, setInstrumentVisited] = useState(false)
-  const [mode] = useState<Parameters<typeof mountMusicAnalysis>[1]>(() =>
+  const [mode] = useState<MusicCommandMode>(() =>
     route.query.mode === 'multitrack' || route.query.mode === 'humming' ? route.query.mode : 'separate')
   const info = useCatalogResource(getMusicToolInfo)
   const tabGroup = useId()

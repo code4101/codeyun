@@ -1,0 +1,94 @@
+:where(.music-player-host, .music-score-host) .music-play-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #dcdfe6;
+  border-radius: 50%;
+  background: #fff;
+  color: #606266;
+  cursor: pointer;
+}
+
+:where(.music-player-host, .music-score-host) .music-play-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+:where(.music-player-host, .music-score-host) .music-play-button:hover:not(:disabled) {
+  border-color: #c6e2ff;
+  background: #ecf5ff;
+  color: #409eff;
+}
+
+:where(.music-player-host, .music-score-host) .music-range {
+  --music-range-color: #409eff;
+  appearance: none;
+  height: 32px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+:where(.music-player-host, .music-score-host) .music-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--music-range-color) var(--music-range-progress), #e4e7ed var(--music-range-progress));
+}
+
+:where(.music-player-host, .music-score-host) .music-range::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: 2px solid var(--music-range-color);
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(var(--music-range-thumb-offset));
+}
+
+:where(.music-player-host, .music-score-host) .music-range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #e4e7ed;
+}
+
+:where(.music-player-host, .music-score-host) .music-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--music-range-color);
+}
+
+:where(.music-player-host, .music-score-host) .music-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--music-range-color);
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(var(--music-range-thumb-offset));
+}
+
+:where(.music-player-host, .music-score-host) .timeline {
+  flex: 1;
+  min-width: 180px;
+}
+
+:where(.music-player-host, .music-score-host) .time-text {
+  width: 48px;
+  font-variant-numeric: tabular-nums;
+  color: #475467;
+  text-align: center;
+}
+
+:where(.music-player-host, .music-score-host) :is(.music-range, .music-play-button):focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: 2px;
+}

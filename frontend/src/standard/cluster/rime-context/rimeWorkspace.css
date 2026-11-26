@@ -9,7 +9,7 @@
   color: #1f2933;
 }
 
-.rime-corpus-host, .rime-native-body { flex: 1; min-height: 0; min-width: 0; }
+.rime-native-body { flex: 1; min-height: 0; min-width: 0; }
 .rime-native-body { margin: 0; overflow: auto; }
 .rime-native-tabs, .rime-native-heading, .rime-native-summary {
   background: #fff;

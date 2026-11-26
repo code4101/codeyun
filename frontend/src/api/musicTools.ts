@@ -352,13 +352,13 @@ export const rerunMusicJob = async (jobId: string, engine: MusicSeparationEngine
   return response.data
 }
 
-export const getMusicSeparationTask = async (taskId: string) => {
-  const response = await api.get<MusicTaskPayload>(`/music-tools/tasks/${taskId}`)
+export const getMusicSeparationTask = async (taskId: string, signal?: AbortSignal) => {
+  const response = await api.get<MusicTaskPayload>(`/music-tools/tasks/${taskId}`, { signal })
   return response.data
 }
 
-export const listMusicJobs = async () => {
-  const response = await api.get<{ jobs: MusicJob[] }>('/music-tools/jobs')
+export const listMusicJobs = async (signal?: AbortSignal) => {
+  const response = await api.get<{ jobs: MusicJob[] }>('/music-tools/jobs', { signal })
   return response.data
 }
 
@@ -377,13 +377,13 @@ export const getMusicJobScore = async (jobId: string) => {
   return response.data
 }
 
-export const getMusicJobCreativeBrief = async (jobId: string) => {
-  const response = await api.get<MusicCreativeBrief>(`/music-tools/jobs/${jobId}/creative-brief`)
+export const getMusicJobCreativeBrief = async (jobId: string, signal?: AbortSignal) => {
+  const response = await api.get<MusicCreativeBrief>(`/music-tools/jobs/${jobId}/creative-brief`, { signal })
   return response.data
 }
 
-export const listMusicJobCreativePrompts = async (jobId: string) => {
-  const response = await api.get<{ records: MusicCreativePromptRecord[] }>(`/music-tools/jobs/${jobId}/creative-prompts`)
+export const listMusicJobCreativePrompts = async (jobId: string, signal?: AbortSignal) => {
+  const response = await api.get<{ records: MusicCreativePromptRecord[] }>(`/music-tools/jobs/${jobId}/creative-prompts`, { signal })
   return response.data
 }
 
@@ -395,8 +395,8 @@ export const saveMusicJobCreativePrompt = async (
   return response.data
 }
 
-export const listMusicJobScores = async (jobId: string) => {
-  const response = await api.get<{ scores: MusicScoreInfo[] }>(`/music-tools/jobs/${jobId}/scores`)
+export const listMusicJobScores = async (jobId: string, signal?: AbortSignal) => {
+  const response = await api.get<{ scores: MusicScoreInfo[] }>(`/music-tools/jobs/${jobId}/scores`, { signal })
   return response.data
 }
 
@@ -405,8 +405,8 @@ export const getMusicInstrumentRegistry = async (signal?: AbortSignal) => {
   return response.data
 }
 
-export const listMultitrackLibrary = async () => {
-  const response = await api.get<{ sources: MultitrackLibrarySource[] }>('/music-tools/multitrack-library')
+export const listMultitrackLibrary = async (signal?: AbortSignal) => {
+  const response = await api.get<{ sources: MultitrackLibrarySource[] }>('/music-tools/multitrack-library', { signal })
   return response.data
 }
 

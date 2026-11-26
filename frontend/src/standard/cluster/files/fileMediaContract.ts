@@ -18,8 +18,3 @@ export interface FileMediaBinding {
   reloadDirectory: () => void
   signal?: AbortSignal
 }
-
-export interface MountedFileMedia {
-  update: (state: FileMediaState) => void
-  unmount: () => void
-}

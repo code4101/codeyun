@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type RefCallback } from 'react'
+import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeviceDirectoryItem } from '@/api/deviceFiles'
 import { CatalogViewport } from '@/components/catalog/CatalogViewport'
 import { StandardPagination } from '@/components/StandardPagination'
@@ -58,10 +58,9 @@ function FileTable({ files, previewingPath, previewFile }: Pick<DeviceDirectoryM
   </section>
 }
 
-export function DeviceDirectoryBrowser({ model, captureConfig, captureDirectory }: {
+export function DeviceDirectoryBrowser({ model, directoryAfter }: {
   model: DeviceDirectoryModel
-  captureConfig?: RefCallback<HTMLDivElement>
-  captureDirectory?: RefCallback<HTMLDivElement>
+  directoryAfter?: ReactNode
 }) {
   const [scanDraft, setScanDraft] = useState<string | null>(null)
   const [pathDraft, setPathDraft] = useState<string | null>(null)
@@ -94,7 +93,6 @@ export function DeviceDirectoryBrowser({ model, captureConfig, captureDirectory 
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
       </label>
     </div>
-    {captureConfig && <div ref={captureConfig} />}
     <form className={styles.toolbar} onSubmit={event => {
       event.preventDefault()
       if (model.canBrowse && !model.loading) commitPath(true)
@@ -111,7 +109,7 @@ export function DeviceDirectoryBrowser({ model, captureConfig, captureDirectory 
       <span className={styles.count}>{model.directories.length} 项</span>
     </form>
     {model.fixedRoot && <p className={styles.boundary}>当前页面限制在 {model.fixedRoot} 及其子目录。</p>}
-    {captureDirectory && <div ref={captureDirectory} />}
+    {directoryAfter}
     {model.directories.length ? <div className={styles.directories}>
       {model.directories.slice(offset, offset + model.pageSize).map(item => <button type="button" key={item.path}
         className={styles.directory} disabled={model.loading} onClick={() => model.openDirectory(item.path)}>

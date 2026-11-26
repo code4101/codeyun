@@ -45,7 +45,7 @@ function MediaIndex({ index }: { index: MediaIndexHint }) {
 }
 
 export function DeviceGalleryPagination({ pagination, footer = false }: { pagination: PaginationProps; footer?: boolean }) {
-  return <div className={footer ? styles.footer : `media-pagination-inline ${styles.inline}`}>
+  return <div className={`${styles.pagination} ${footer ? styles.footer : `media-pagination-inline ${styles.inline}`}`}>
     <StandardPagination {...pagination} />
   </div>;
 }

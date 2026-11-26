@@ -1,0 +1,249 @@
+.orders-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.attendance-orders .orders-layout .panel-card {
+  padding: 24px;
+  border-radius: 22px;
+  background: #fffaf2;
+  border: 1px solid rgba(122, 93, 56, 0.14);
+  box-shadow: 0 12px 28px rgba(68, 48, 26, 0.08);
+}
+
+.attendance-orders .orders-layout .panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.attendance-orders .orders-layout .panel-header h2 {
+  margin: 0;
+  font-size: 22px;
+  color: #322719;
+}
+
+.attendance-orders .orders-layout .section-action-row {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.attendance-orders .order-execute-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 8px 15px;
+  color: #606266;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.attendance-orders .order-execute-button:hover:not(:disabled) { filter: brightness(.96); }
+.attendance-orders .order-execute-button:disabled { cursor: default; opacity: .55; }
+.attendance-orders .order-execute-primary { color: #fff; background: #409eff; border-color: #409eff; }
+.attendance-orders .order-execute-danger { color: #fff; background: #f56c6c; border-color: #f56c6c; }
+.attendance-orders .order-execute-spinner { animation: order-execute-spin .8s linear infinite; }
+@keyframes order-execute-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .attendance-orders .order-execute-spinner { animation: none; } }
+
+.attendance-orders .refund-error-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 16px;
+  color: #b84040;
+  background: #fef0f0;
+  border-radius: 4px;
+}
+.attendance-orders .refund-error-alert button {
+  margin-inline-start: auto;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.attendance-orders .order-execute-notice {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  z-index: 1999;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 10px 16px;
+  border: 1px solid #e1f3d8;
+  border-radius: 4px;
+  color: #529b2e;
+  background: #f0f9eb;
+}
+.attendance-orders .order-execute-notice[data-tone="warning"] { color: #a46923; background: #fdf6ec; border-color: #faecd8; }
+.attendance-orders .order-execute-notice[data-tone="error"] { color: #b84040; background: #fef0f0; border-color: #fde2e2; }
+
+.attendance-orders .order-execute-dialog {
+  box-sizing: border-box;
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  padding: 16px;
+  color: #303133;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 12px rgb(0 0 0 / 12%);
+}
+.attendance-orders .order-execute-dialog[data-safety="true"] { border: 1px solid rgb(133 100 59 / 16%); border-radius: 18px; }
+.attendance-orders .order-execute-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.attendance-orders .order-execute-dialog h2 { margin: 0 0 12px; color: #322719; font-size: 18px; font-weight: 400; }
+.attendance-orders .order-execute-dialog-message { display: flex; align-items: start; gap: 12px; }
+.attendance-orders .order-execute-dialog-message svg { flex: none; color: #e6a23c; }
+.attendance-orders .order-execute-dialog-message p { margin: 0; color: #5f4a30; font-size: 14px; line-height: 1.7; }
+.attendance-orders .order-execute-dialog footer { display: flex; justify-content: end; gap: 12px; margin-top: 16px; }
+.attendance-orders .order-execute-confirm { color: #fff; background: #409eff; border-color: #409eff; }
+.attendance-orders .order-execute-dialog[data-safety="true"] .order-execute-confirm {
+  color: #6a5536;
+  background: #fffaf2;
+  border-color: rgb(133 100 59 / 24%);
+}
+.attendance-orders .order-execute-dialog[data-safety="true"] .order-execute-cancel {
+  color: #fffaf2;
+  background: #cb8f34;
+  border-color: #cb8f34;
+  box-shadow: 0 10px 18px rgb(203 143 52 / 22%);
+}
+
+.attendance-orders .orders-layout .sheet-frame {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  border-radius: 18px;
+  border: 1px solid rgba(133, 100, 59, 0.14);
+  background: rgba(255, 253, 248, 0.95);
+  -webkit-overflow-scrolling: touch;
+}
+
+.attendance-orders .orders-layout .sheet-frame .handsontable {
+  font-size: 14px;
+}
+
+.attendance-orders .orders-layout .sheet-frame .htCore td,
+.attendance-orders .orders-layout .sheet-frame .htCore th {
+  vertical-align: middle;
+}
+
+.attendance-orders .orders-layout .sheet-frame .htCore thead th {
+  height: 42px;
+  padding: 0 4px;
+  white-space: normal;
+}
+
+.attendance-orders .orders-layout .sheet-frame .htCore thead th .relative {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+}
+
+.attendance-orders .orders-layout .sheet-frame .htCore thead th .colHeader {
+  display: block;
+  max-width: 100%;
+  color: #4f3c25;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: visible;
+  text-align: center;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.attendance-orders .orders-layout .sheet-frame td.hot-readonly-cell {
+  color: #6a5536;
+  background: rgba(219, 194, 146, 0.1);
+}
+
+@media (max-width: 640px) {
+  .orders-layout {
+    gap: 12px;
+  }
+
+  .attendance-orders .orders-layout .panel-card {
+    padding: 12px;
+    border-radius: 16px;
+    box-shadow: 0 8px 18px rgba(68, 48, 26, 0.06);
+  }
+
+  .attendance-orders .orders-layout .panel-header {
+    margin-bottom: 10px;
+  }
+
+  .attendance-orders .orders-layout .panel-header h2 {
+    font-size: 20px;
+  }
+
+  .attendance-orders .orders-layout .section-action-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .attendance-orders .orders-layout .section-action-row .order-execute-button {
+    width: 100%;
+    min-height: 38px;
+    margin: 0;
+    padding: 8px 10px;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame {
+    border-radius: 12px;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame .handsontable {
+    font-size: 13px;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame .htCore td,
+  .attendance-orders .orders-layout .sheet-frame .htCore tbody th {
+    height: 26px;
+    padding: 0 4px;
+    line-height: 1.25;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame .htCore thead th,
+  .attendance-orders .orders-layout .sheet-frame .htCore thead th .relative {
+    height: 42px;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame .htCore td {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .attendance-orders .orders-layout .sheet-frame .htCore th {
+    white-space: normal;
+  }
+
+}
+

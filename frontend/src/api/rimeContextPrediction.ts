@@ -368,10 +368,11 @@ export interface RimeWeightCompareAdjustPayload {
 export async function fetchRimeContextPredictionTree(
   entryId: string,
   query: RimeContextPredictionTreeQuery = {},
+  signal?: AbortSignal,
 ): Promise<RimeContextPredictionTree> {
   const response = await api.get<RimeContextPredictionTree>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/tree'),
-    { params: { source: query.source || 'snapshot', limit: query.limit || 50000 } },
+    { params: { source: query.source || 'snapshot', limit: query.limit || 50000 }, signal },
   );
   return response.data;
 }
@@ -379,11 +380,12 @@ export async function fetchRimeContextPredictionTree(
 export async function refreshRimeContextPredictionTree(
   entryId: string,
   query: RimeContextPredictionTreeQuery = {},
+  signal?: AbortSignal,
 ): Promise<RimeContextPredictionTree> {
   const response = await api.post<RimeContextPredictionTree>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/tree/refresh'),
     undefined,
-    { params: { source: query.source || 'snapshot', limit: query.limit || 50000 } },
+    { params: { source: query.source || 'snapshot', limit: query.limit || 50000 }, signal },
   );
   return response.data;
 }
@@ -438,10 +440,12 @@ export async function resetRimePerformanceStats(
 export async function compareRimeContextWeights(
   entryId: string,
   payload: RimeWeightComparePayload,
+  signal?: AbortSignal,
 ): Promise<RimeWeightCompareResponse> {
   const response = await api.post<RimeWeightCompareResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/weight-compare'),
     payload,
+    { signal },
   );
   return response.data;
 }
@@ -449,19 +453,23 @@ export async function compareRimeContextWeights(
 export async function adjustRimeContextWeightCompare(
   entryId: string,
   payload: RimeWeightCompareAdjustPayload,
+  signal?: AbortSignal,
 ): Promise<RimeWeightCompareResponse> {
   const response = await api.post<RimeWeightCompareResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/weight-compare/adjust'),
     payload,
+    { signal },
   );
   return response.data;
 }
 
 export async function fetchRimeContextArticles(
   entryId: string,
+  signal?: AbortSignal,
 ): Promise<RimeContextArticlesResponse> {
   const response = await api.get<RimeContextArticlesResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/articles'),
+    { signal },
   );
   return response.data;
 }
@@ -481,10 +489,11 @@ export async function fetchRimeContextArticleContent(
   entryId: string,
   articleId: string,
   query: RimeContextArticleContentQuery = { page: 1, page_size: 2000 },
+  signal?: AbortSignal,
 ): Promise<RimeContextArticleContentResponse> {
   const response = await api.get<RimeContextArticleContentResponse>(
     getDeviceEntryPath(entryId, `/rime/context-prediction/articles/${articleId}/content`),
-    { params: query },
+    { params: query, signal },
   );
   return response.data;
 }
@@ -514,10 +523,11 @@ export async function fetchRimeContextLint(
 export async function deleteRimeContextCandidate(
   entryId: string,
   payload: RimeContextCandidateDeletePayload,
+  signal?: AbortSignal,
 ): Promise<RimeContextPredictionTree> {
   const response = await api.delete<RimeContextPredictionTree>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/candidates'),
-    { data: payload },
+    { data: payload, signal },
   );
   return response.data;
 }
@@ -525,10 +535,12 @@ export async function deleteRimeContextCandidate(
 export async function updateRimeContextCandidate(
   entryId: string,
   payload: RimeContextCandidateUpdatePayload,
+  signal?: AbortSignal,
 ): Promise<RimeContextPredictionTree> {
   const response = await api.patch<RimeContextPredictionTree>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/candidates'),
     payload,
+    { signal },
   );
   return response.data;
 }
@@ -536,10 +548,12 @@ export async function updateRimeContextCandidate(
 export async function importRimeContextArticle(
   entryId: string,
   payload: RimeContextArticleImportPayload,
+  signal?: AbortSignal,
 ): Promise<RimeContextArticlesResponse> {
   const response = await api.post<RimeContextArticlesResponse>(
     getDeviceEntryPath(entryId, '/rime/context-prediction/articles'),
     payload,
+    { signal },
   );
   return response.data;
 }
@@ -559,10 +573,12 @@ export async function updateRimeContextArticle(
   entryId: string,
   articleId: string,
   payload: RimeContextArticleUpdatePayload,
+  signal?: AbortSignal,
 ): Promise<RimeContextArticlesResponse> {
   const response = await api.patch<RimeContextArticlesResponse>(
     getDeviceEntryPath(entryId, `/rime/context-prediction/articles/${articleId}`),
     payload,
+    { signal },
   );
   return response.data;
 }
@@ -571,10 +587,12 @@ export async function saveRimeContextArticleContent(
   entryId: string,
   articleId: string,
   payload: RimeContextArticleContentSavePayload,
+  signal?: AbortSignal,
 ): Promise<RimeContextArticleContentResponse> {
   const response = await api.put<RimeContextArticleContentResponse>(
     getDeviceEntryPath(entryId, `/rime/context-prediction/articles/${articleId}/content`),
     payload,
+    { signal },
   );
   return response.data;
 }
@@ -582,9 +600,11 @@ export async function saveRimeContextArticleContent(
 export async function deleteRimeContextArticle(
   entryId: string,
   articleId: string,
+  signal?: AbortSignal,
 ): Promise<RimeContextArticlesResponse> {
   const response = await api.delete<RimeContextArticlesResponse>(
     getDeviceEntryPath(entryId, `/rime/context-prediction/articles/${articleId}`),
+    { signal },
   );
   return response.data;
 }

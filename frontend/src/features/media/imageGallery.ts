@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
+import type { createWorkspaceState } from '@/utils/workspaceState';
 import {
   ALL_FOLDERS, ROOT_FOLDER, DEFAULT_THUMBNAIL_REFERENCE_WIDTH, buildGalleryFolderOptions,
   createDefaultGallerySortProgram, formatGallerySortSummary, isImageInFolder,
@@ -6,20 +6,25 @@ import {
   type GalleryImage, type GallerySortProgram, type GalleryViewMode,
 } from './imageGalleryModel';
 
-export * from './imageGalleryModel';
+export type GalleryMediaMetadata = { width: number | null; height: number | null; duration: number | null };
 
-export const useImageGalleryState = (
-  images: Ref<GalleryImage[]>,
+type Value<T> = { value: T };
+
+export function createImageGalleryState(
+  workspace: ReturnType<typeof createWorkspaceState>,
+  images: Readonly<Value<GalleryImage[]>>,
   options: {
     storageKeyPrefix?: string;
-    showSidebar: Ref<boolean>;
+    showSidebar: Value<boolean>;
     allItemsLabel?: string;
-    enableFolderFilter?: Ref<boolean>;
-    preserveOrder?: Ref<boolean>;
+    enableFolderFilter?: Readonly<Value<boolean>>;
+    preserveOrder?: Readonly<Value<boolean>>;
+    updateMediaMetadata: (imageId: string, metadata: GalleryMediaMetadata) => void;
     onPreviewArrowKey?: (direction: -1 | 1) => boolean;
     onPreviewVerticalArrowKey?: (direction: -1 | 1) => boolean;
   }
-) => {
+) {
+  const { cell: ref, computed, watch, afterUpdate } = workspace;
   const storageKeyPrefix = options.storageKeyPrefix ?? 'image_gallery';
   const allItemsLabel = options.allItemsLabel ?? '全部图片';
   const enableFolderFilter = options.enableFolderFilter;
@@ -34,6 +39,7 @@ export const useImageGalleryState = (
   const previewImageId = ref<string | null>(null);
   const galleryWidth = ref(0);
   let galleryResizeObserver: ResizeObserver | null = null;
+  let disposed = false;
 
   const normalizedKeyword = computed(() => keyword.value.trim().toLowerCase());
 
@@ -48,8 +54,6 @@ export const useImageGalleryState = (
     if (!galleryWidth.value) return scaledWidth;
     return Math.min(scaledWidth, galleryWidth.value);
   });
-
-  const viewModeLabel = computed(() => (viewMode.value === 'masonry' ? '瀑布流' : '卡片'));
 
   const currentFolderLabel = computed(() => {
     if (enableFolderFilter && !enableFolderFilter.value) return allItemsLabel;
@@ -80,8 +84,6 @@ export const useImageGalleryState = (
 
     return sortGalleryImages(result, sortProgram.value);
   });
-
-  const filteredBytes = computed(() => visibleImages.value.reduce((sum, image) => sum + image.size, 0));
 
   const previewIndex = computed(() => {
     if (!previewImageId.value) return -1;
@@ -118,9 +120,7 @@ export const useImageGalleryState = (
       return;
     }
 
-    image.width = width;
-    image.height = height;
-    image.duration = duration;
+    options.updateMediaMetadata(image.id, { width, height, duration });
   };
 
   const handleImageLoad = (imageId: string, event: Event) => {
@@ -152,7 +152,7 @@ export const useImageGalleryState = (
     galleryResizeObserver?.disconnect();
     galleryResizeObserver = null;
 
-    if (!galleryScrollRef.value) return;
+    if (disposed || !galleryScrollRef.value) return;
 
     if (typeof ResizeObserver !== 'undefined') {
       galleryResizeObserver = new ResizeObserver((entries) => {
@@ -240,8 +240,7 @@ export const useImageGalleryState = (
     sortProgram,
     (value) => {
       localStorage.setItem(`${storageKeyPrefix}_sort_program`, JSON.stringify(normalizeGallerySortProgram(value)));
-    },
-    { deep: true }
+    }
   );
 
   watch(viewMode, (value) => {
@@ -258,7 +257,7 @@ export const useImageGalleryState = (
         return;
       }
 
-      await nextTick();
+      await afterUpdate();
       attachGalleryObserver();
     }
   );
@@ -279,7 +278,7 @@ export const useImageGalleryState = (
     );
   }
 
-  onMounted(() => {
+  function start() {
     try {
       const savedShowSidebar = localStorage.getItem(`${storageKeyPrefix}_show_sidebar`);
       const savedThumbnailScale = localStorage.getItem(`${storageKeyPrefix}_thumbnail_scale`);
@@ -312,14 +311,17 @@ export const useImageGalleryState = (
     }
 
     window.addEventListener('keydown', handleKeydown, { capture: true });
-  });
+  }
 
-  onBeforeUnmount(() => {
+  function dispose() {
+    disposed = true;
     window.removeEventListener('keydown', handleKeydown, { capture: true });
     galleryResizeObserver?.disconnect();
-  });
+  }
 
   return {
+    start,
+    dispose,
     galleryScrollRef,
     keyword,
     folderFilter,
@@ -329,7 +331,6 @@ export const useImageGalleryState = (
     thumbnailScale,
     thumbnailWidth,
     viewMode,
-    viewModeLabel,
     previewVisible,
     previewImageId,
     previewIndex,
@@ -341,9 +342,8 @@ export const useImageGalleryState = (
     currentFolderLabel,
     visibleImages,
     totalBytes,
-    filteredBytes,
     setPreviewImage,
     handleImageLoad,
     handleVideoMetadata,
   };
-};
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from 'react'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { fetchDeviceDirectoryItems, type DeviceDirectoryItem, type DeviceDirectoryListing } from '@/api/deviceFiles'
 import { errorMessage } from '@/api/httpErrors'
@@ -7,7 +7,7 @@ import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { DeviceDirectoryBrowser } from './DeviceDirectoryBrowser'
 import { DeviceFilePreview } from './DeviceFilePreview'
-import type { FileMediaBinding, MountedFileMedia } from './fileMediaContract'
+import type { FileMediaBinding } from './fileMediaContract'
 import {
   DEFAULT_DIRECTORY_PAGE_SIZE,
   DEVICE_ROOT_SENTINEL,
@@ -47,49 +47,30 @@ interface FilePreviewRequest {
   item: DeviceDirectoryItem
 }
 
+type DeviceBrowserProps = ComponentProps<typeof import('./DeviceBrowserView').default>
+
 function FileMediaHost({ account, binding }: {
   account: ReactRouteServices['account']
   binding: FileMediaBinding
 }) {
-  const host = useRef<HTMLDivElement>(null)
-  const latest = useRef(binding)
-  latest.current = binding
-  const mounted = useRef<MountedFileMedia | null>(null)
-  const [ready, setReady] = useState(false)
+  const [Browser, setBrowser] = useState<ComponentType<DeviceBrowserProps> | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
-  useLayoutEffect(() => {
-    const element = host.current
-    if (!element) return
-    const generation = account.getGeneration()
-    const lifetime = new AbortController()
-    const destroy = () => {
-      lifetime.abort()
-      mounted.current?.unmount()
-      mounted.current = null
-    }
-    const stop = account.subscribe(() => { if (account.getGeneration() !== generation) destroy() })
-    setReady(false)
+  useEffect(() => {
+    let cancelled = false
+    setBrowser(null)
     setError('')
-    void import('./mountFileMedia').then(module => {
-      if (lifetime.signal.aborted) return
-      mounted.current = module.mountFileMedia(element, account, {
-        ...latest.current,
-        signal: lifetime.signal,
-        reloadDirectory: () => { if (!lifetime.signal.aborted) latest.current.reloadDirectory() },
-        setSidebar: visible => { if (!lifetime.signal.aborted) latest.current.setSidebar(visible) },
-      })
-      setReady(true)
-    }).catch(reason => { if (!lifetime.signal.aborted) setError(errorMessage(reason)) })
-    return () => { stop(); destroy() }
-  }, [account, attempt])
+    void import('./DeviceBrowserView').then(module => {
+      if (!cancelled) setBrowser(() => module.default)
+    }).catch(reason => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [attempt])
 
-  useLayoutEffect(() => { mounted.current?.update(binding.state) }, [binding.state])
   return <div className={styles.media}>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试预览</button></p>
-      : !ready && <p role="status">正在加载媒体预览…</p>}
-    <div ref={host} />
+      : !Browser && <p role="status">正在加载媒体预览…</p>}
+    {Browser && <Browser account={account} navigation={binding.navigation} external={binding} />}
   </div>
 }
 

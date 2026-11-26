@@ -187,8 +187,13 @@ def _expected_stems_for_job(job: dict[str, Any]) -> tuple[str, ...]:
     return SEPARATED_STEMS_BY_ENGINE[_normalize_engine(str(job.get("engine") or "demucs"))]
 
 
+def music_storage_path() -> Path:
+    """Directory shared by the music application and the web file reader."""
+    return get_settings().data_dir / "music-tools"
+
+
 def _storage_root() -> Path:
-    path = get_settings().data_dir / "music-tools"
+    path = music_storage_path()
     path.mkdir(parents=True, exist_ok=True)
     return path
 

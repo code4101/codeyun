@@ -1,15 +1,13 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from 'react'
 import { fetchDeviceMedia } from '@/api/deviceFiles'
 import type { ReactRouteServices } from '@/router/reactRoute'
-import type { CourseFileBrowser, CourseToolbarScope, CourseToolbarTarget } from './browserContract'
+import type { CourseFileBrowser, CourseToolbarScope } from './browserContract'
 import { chooseClipAttempts, formatClipRange, rememberClip, toCourseMediaItem, type CourseClip } from './clipSelection'
-import type { mountChanFileBrowser } from './mountChanFileBrowser'
 import { probeVideo } from './probeVideo'
 import './chanCourse.css'
 
 const candidateLimit = 200
-type MountedBrowser = Awaited<ReturnType<typeof mountChanFileBrowser>>
+type BrowserProps = ComponentProps<typeof import('../files/DeviceBrowserView').default>
 
 function browseScope(scope?: CourseToolbarScope) {
   return scope?.canBrowse && scope.selectedEntryId && scope.selectedPath
@@ -30,67 +28,49 @@ export default function ChanCourseRoute(services: ReactRouteServices) {
 }
 
 function ChanCourse(services: ReactRouteServices) {
-  const stage = useRef<HTMLDivElement>(null)
-  const latest = useRef(services)
-  latest.current = services
-  const mounted = useRef<MountedBrowser | null>(null)
-  const targetRef = useRef<CourseToolbarTarget | null>(null)
+  const browserRef = useRef<CourseFileBrowser | null>(null)
+  const scopeRef = useRef<CourseToolbarScope | null>(null)
+  const [Browser, setBrowser] = useState<ComponentType<BrowserProps> | null>(null)
   const pending = useRef<AbortController | null>(null)
   const recent = useRef<string[]>([])
-  const [target, setTarget] = useState<CourseToolbarTarget | null>(null)
   const [clip, setClip] = useState<CourseClip | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const { account, route } = services
+  const { account, route, navigation } = services
 
   useEffect(() => {
-    if (!stage.current) return
-    const controller = new AbortController()
+    let cancelled = false
     const generation = account.getGeneration()
     const stopAccount = account.subscribe(() => {
-      if (account.getGeneration() !== generation) {
-        controller.abort()
-        pending.current?.abort()
-        mounted.current?.unmount()
-        mounted.current = null
-      }
+      if (account.getGeneration() !== generation) pending.current?.abort()
     })
-    const host = stage.current
-    void import('./mountChanFileBrowser').then(async ({ mountChanFileBrowser }) => {
-      if (controller.signal.aborted) return
-      const browser = await mountChanFileBrowser(host, latest.current, controller.signal, next => {
-        if (controller.signal.aborted) return
-        if (browseScope(next?.scope) !== browseScope(targetRef.current?.scope)) pending.current?.abort()
-        targetRef.current = next
-        setTarget(next)
-      })
-      if (controller.signal.aborted) { browser.unmount(); return }
-      mounted.current = browser
-      browser.sync(latest.current.route.fullPath)
-      setLoading(false)
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setLoading(false)
-        setFailed(true)
-      }
-    })
+    void import('../files/DeviceBrowserView').then(module => {
+      if (!cancelled) setBrowser(() => module.default)
+    }).catch(() => { if (!cancelled) setFailed(true) })
     return () => {
-      controller.abort()
+      cancelled = true
       pending.current?.abort()
       stopAccount()
-      mounted.current?.unmount()
-      mounted.current = null
     }
   }, [account, attempt])
 
-  useEffect(() => { mounted.current?.sync(route.fullPath) }, [route.fullPath])
+  const updateScope = useCallback((scope: CourseToolbarScope) => {
+    if (browseScope(scope) !== browseScope(scopeRef.current ?? undefined)) pending.current?.abort()
+    scopeRef.current = scope
+  }, [])
+  const attach = useCallback((browser: CourseFileBrowser | null) => {
+    browserRef.current = browser
+    if (!browser) {
+      scopeRef.current = null
+      pending.current?.abort()
+    }
+  }, [])
 
   async function playRandom() {
-    const browser = mounted.current?.browser.value
-    const scope = targetRef.current?.scope
+    const browser = browserRef.current
+    const scope = scopeRef.current
     if (!browser || !scope?.canBrowse || !scope.selectedEntryId || !scope.selectedPath || pending.current) return
     const controller = new AbortController()
     const { signal } = controller
@@ -109,7 +89,7 @@ function ChanCourse(services: ReactRouteServices) {
           sort_program: { rules: [{ field: 'random', direction: 'asc', nulls: 'last' }] },
           offset: 0,
           limit: candidateLimit,
-        })
+        }, signal)
         candidates = chooseClipAttempts(result.media.map(toCourseMediaItem), recent.current)
       } catch {
         listingFailed = true
@@ -140,36 +120,39 @@ function ChanCourse(services: ReactRouteServices) {
       if (!signal.aborted) setNotice('随机候选都无法直接播放，请稍后再试或增加加载上限')
     } finally {
       pending.current = null
-      if (mounted.current) setBusy(false)
+      if (browserRef.current) setBusy(false)
     }
   }
 
   async function replay() {
-    const browser = mounted.current?.browser.value
-    if (!browser || !clip || pending.current || !browseScope(targetRef.current?.scope)) return
+    const browser = browserRef.current
+    if (!browser || !clip || pending.current || !browseScope(scopeRef.current ?? undefined)) return
     setNotice('')
     try {
       await openClip(browser, clip)
     } catch {
-      if (mounted.current) setNotice('片段播放失败')
+      if (browserRef.current) setNotice('片段播放失败')
     }
   }
 
   return <div className="course-file-workspace">
-    {loading && <p role="status">正在加载禅课目录…</p>}
+    {!Browser && !failed && <p role="status">正在加载禅课目录…</p>}
     {failed && <p role="alert">禅课目录加载失败 <button type="button" onClick={() => {
       setFailed(false)
-      setLoading(true)
       setAttempt(value => value + 1)
     }}>重试</button></p>}
-    <div ref={stage} />
-    {target && createPortal(<div className="course-clip-controls" aria-label="禅课片段">
-      <button type="button" className="course-clip-new" disabled={!target.scope.canBrowse || busy}
-        onClick={() => void playRandom()}>{busy ? '正在查找片段…' : '随机新片段'}</button>
-      <button type="button" disabled={!clip || !target.scope.canBrowse || busy}
-        title="重新打开刚才随机到的这个片段" onClick={() => void replay()}>再看此段</button>
-      {clip && <span className="course-clip-current" title={clip.item.name}>{clip.item.name} · {formatClipRange(clip)}</span>}
-      {notice && <span role="status">{notice}</span>}
-    </div>, target.host)}
+    {Browser && <Browser account={account} route={route} navigation={navigation}
+      fixedDeviceId="codepc_mf" fixedRootPath={String.raw`D:\data\m2311禅课合辑`}
+      attach={attach} onScope={updateScope} toolbarAfter={scope =>
+        <div className="course-toolbar-host">
+          <div className="course-clip-controls" aria-label="禅课片段">
+            <button type="button" className="course-clip-new" disabled={!scope.canBrowse || busy}
+              onClick={() => void playRandom()}>{busy ? '正在查找片段…' : '随机新片段'}</button>
+            <button type="button" disabled={!clip || !scope.canBrowse || busy}
+              title="重新打开刚才随机到的这个片段" onClick={() => void replay()}>再看此段</button>
+            {clip && <span className="course-clip-current" title={clip.item.name}>{clip.item.name} · {formatClipRange(clip)}</span>}
+            {notice && <span role="status">{notice}</span>}
+          </div>
+        </div>} />}
   </div>
 }

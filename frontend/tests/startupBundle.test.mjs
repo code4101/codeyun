@@ -65,7 +65,7 @@ const paperReadingWorkspace = Object.keys(manifest).find(key => manifest[key].is
   && manifest[key].name === 'PaperReadingWorkspace') ?? 'src/standard/research/papers/PaperReadingWorkspace.tsx'
 const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(paperReadingWorkspace)) ?? 'src/standard/research/papers/route.tsx'
-const musicAnalysis = 'src/standard/music/music-tools/mountMusicAnalysis.ts'
+const musicAnalysis = 'src/standard/music/music-tools/MusicAnalysisWorkspace.tsx'
 const musicTools = 'src/standard/music/music-tools/route.tsx'
 const recharge = 'src/standard/fanxiu/recharge/route.tsx'
 const fanxiuResource = 'src/standard/fanxiu/resource-view/route.tsx'
@@ -76,9 +76,7 @@ const chatArchiveBook = 'src/standard/messaging/wechat/ArchiveBook.tsx'
 const chatArchive = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatArchiveBook)) ?? 'src/standard/messaging/wechat/route.tsx'
 const attendanceConfigs = 'src/standard/attendance/configs/route.tsx'
-const chanFileBrowser = 'src/standard/cluster/view-chan-course/mountChanFileBrowser.ts'
-const chanCourse = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(chanFileBrowser)) ?? 'src/standard/cluster/view-chan-course/route.tsx'
+const chanCourse = 'src/standard/cluster/view-chan-course/route.tsx'
 const paperPdf = 'src/features/research/paper/PaperPdf.tsx'
 const githubProjects = 'src/standard/development/github-projects/route.tsx'
 const digitalFootprint = 'src/standard/personal-data/digital-footprint/route.tsx'
@@ -121,17 +119,17 @@ const codexHistoryWorkload = 'src/standard/cluster/codex/HistoryWorkload.tsx'
 const codexHistoryDetail = 'src/standard/cluster/codex/HistoryMessageDetail.tsx'
 const codexHistory = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(codexHistoryWorkload)) ?? 'src/standard/cluster/codex/historyRoute.tsx'
-const rimeCorpus = 'src/standard/cluster/rime-context/mountCorpus.ts'
+const rimeCorpus = 'src/standard/cluster/rime-context/CorpusWorkspace.tsx'
 const rimeContext = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(rimeCorpus)) ?? 'src/standard/cluster/rime-context/route.tsx'
-const refundExecution = 'src/standard/attendance/orders/mountOrderExecution.ts'
+const refundExecution = 'src/standard/attendance/orders/OrderExecution.tsx'
 const attendanceOrders = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(refundExecution)) ?? 'src/standard/attendance/orders/route.tsx'
-const fileMedia = 'src/standard/cluster/files/mountFileMedia.ts'
+const fileMedia = 'src/standard/cluster/files/DeviceBrowserView.tsx'
 const gallerySortEditor = 'src/features/media/components/GallerySortProgramBar.tsx'
-const fileBrowser = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(fileMedia)) ?? 'src/standard/cluster/files/route.tsx'
-const deviceFileViewer = manifest[fileBrowser]?.dynamicImports?.find(key => manifest[key]?.name === 'GenericFileViewer')
+const fileBrowser = 'src/standard/cluster/files/route.tsx'
+const deviceFileViewer = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].name === 'GenericFileViewer')
 const chatWorkspace = 'src/standard/ai/ai-chat/mountChatWorkspace.ts'
 const aiChat = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatWorkspace)) ?? 'src/standard/ai/ai-chat/route.tsx'
@@ -507,11 +505,9 @@ test('schedule ranking pages load legacy activity details only on demand', () =>
 
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
-    [paperReadingWorkspace, paperReading], [musicTools, musicAnalysis],
-    [chanCourse, chanFileBrowser],
+    [paperReadingWorkspace, paperReading],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
-    [rimeContext, rimeCorpus], [attendanceOrders, refundExecution],
-    [fileBrowser, fileMedia], [aiChat, chatWorkspace], [aiConfig, configSettings],
+    [aiChat, chatWorkspace], [aiConfig, configSettings],
     [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
     [clusterLabelme, labelmeEditor], [fanxiuLabelme, labelmeEditor],
     [projectGraph, graphWorkspace], [lingnet, lingnetPanels],
@@ -525,20 +521,61 @@ test('React routes with legacy tools load their Vue components separately', () =
   }
 })
 
+test('attendance order execution loads Handsontable on demand without Vue', () => {
+  assert.ok(manifest[refundExecution]?.isDynamicEntry)
+  const initial = staticFiles([attendanceOrders])
+  assert.ok(!initial.has(manifest[refundExecution].file))
+  assert.ok(Object.values(manifest).some(chunk => initial.has(chunk.file) && chunk.dynamicImports?.includes(refundExecution)))
+  for (const file of staticFiles([attendanceOrders], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountOrderExecution|handsontable-vue|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('music tools load the React analysis workspace lazily without Vue', () => {
+  assert.ok(manifest[musicAnalysis]?.isDynamicEntry)
+  const initialFiles = staticFiles([musicTools])
+  assert.ok(!initialFiles.has(manifest[musicAnalysis].file))
+  assert.ok(Object.values(manifest).some(chunk => initialFiles.has(chunk.file)
+    && chunk.dynamicImports?.includes(musicAnalysis)))
+  for (const file of staticFiles([musicTools], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountMusicAnalysis|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('Rime settings, prediction, and corpus stay free of Vue runtime dependencies', () => {
+  assert.ok(manifest[rimeCorpus]?.isDynamicEntry)
+  assert.ok(manifest[rimeContext]?.dynamicImports?.includes(rimeCorpus))
+  assert.ok(!staticFiles([rimeContext]).has(manifest[rimeCorpus].file))
+  for (const file of staticFiles([rimeContext], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountCorpus|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
 test('the Codex desktop workbench and all its tools render without Vue', () => {
   for (const file of staticFiles([codexWorkbench], { includeDynamic: true })) {
     assert.doesNotMatch(file, /mountWorkbenchFrame|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
 })
 
-test('device file previews load the React viewer independently of the Vue gallery', () => {
+test('device files and Chan course share a lazy Vue-free browser', () => {
+  assert.ok(manifest[fileMedia]?.isDynamicEntry)
+  for (const page of [fileBrowser, chanCourse]) {
+    assert.ok(!staticFiles([page]).has(manifest[fileMedia].file), page)
+    assert.ok(staticFiles([page], { includeDynamic: true }).has(manifest[fileMedia].file), page)
+    for (const file of staticFiles([page], { includeDynamic: true })) {
+      assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+    }
+  }
+})
+
+test('device file previews load the React viewer independently of the gallery', () => {
   assert.ok(manifest[deviceFileViewer]?.isDynamicEntry)
   const routeFiles = staticFiles([fileBrowser])
   assert.ok(!routeFiles.has(manifest[deviceFileViewer].file))
   assert.ok(Object.values(manifest).some(chunk => routeFiles.has(chunk.file)
     && chunk.dynamicImports?.includes(deviceFileViewer)))
   for (const file of staticFiles([deviceFileViewer], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /mountFileMedia|VueGenericFileViewerHost|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+    assert.doesNotMatch(file, /DeviceBrowserView|VueGenericFileViewerHost|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
   }
 })
 
@@ -611,22 +648,24 @@ test('video study and its lazy tool panels have no Vue runtime or Element Plus d
   }
 })
 
-test('the installed job intelligence plugin loads a Vue-free React route', async context => {
-  const plugin = 'src/plugins/modules/job-intel'
-  const route = `${plugin}/route.tsx`
-  assert.ok(!manifest[`${plugin}/page.vue`], 'the old job intelligence page must stay out of the build')
-  if (!manifest[route]) {
-    const installed = await stat(new URL(`../${plugin}/index.ts`, import.meta.url)).then(() => true, error => {
-      if (error.code !== 'ENOENT') throw error
-      return false
-    })
-    if (!installed) return context.skip('optional local plugin is absent')
-  }
-  assert.ok(manifest[route]?.isDynamicEntry, 'the installed plugin must register its React route')
-  for (const file of staticFiles([route], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
-  }
-})
+for (const [name, legacyFile] of [['job-intel', 'page.vue'], ['media-sync', 'MnView.vue']]) {
+  test(`the installed ${name} plugin loads a Vue-free React route`, async context => {
+    const plugin = `src/plugins/modules/${name}`
+    const route = `${plugin}/route.tsx`
+    assert.ok(!manifest[`${plugin}/${legacyFile}`], 'the old Vue page must stay out of the build')
+    if (!manifest[route]) {
+      const installed = await stat(new URL(`../${plugin}/index.ts`, import.meta.url)).then(() => true, error => {
+        if (error.code !== 'ENOENT') throw error
+        return false
+      })
+      if (!installed) return context.skip('optional local plugin is absent')
+    }
+    assert.ok(manifest[route]?.isDynamicEntry, 'the installed plugin must register its React route')
+    for (const file of staticFiles([route], { includeDynamic: true })) {
+      assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+    }
+  })
+}
 
 test('workbook, Eastmoney and Freebill sheet mounts have no Vue runtime dependencies', () => {
   for (const entry of [sheetGrid, 'src/standard/stock/eastmoney/mountSyncSheet.ts', 'src/standard/finance/freebill/FreebillSheetPanel.tsx']) {

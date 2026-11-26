@@ -21,7 +21,7 @@ from websockets.sync.client import connect
 from backend.api.routes.access import access as access_api
 from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
-from backend.api.routes.music.music_tools import router as music_router
+from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
 from backend.api.routes.personal_data import author_resume as resume_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
@@ -29,6 +29,7 @@ from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_RO
 from backend.core.access.feature_access import save_feature_access_policy_overrides
 from backend.core.freebill import dataset
 from backend.core.freebill import open_score_library
+from backend.core.music import service as music_service
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, User
@@ -380,6 +381,92 @@ def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch
         finally:
             candidate.stop_worker(process)
             engine.dispose()
+
+
+def test_music_job_media_preserves_fastapi_downloads_and_legacy_fallback(monkeypatch, tmp_path):
+    monkeypatch.setattr(music_service, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    scores = tmp_path / 'transcriptions'
+    monkeypatch.setattr(music_service, 'TRANSCRIPTION_ROOT', scores)
+    job_id = 'fixture-media'
+    music_service._upsert_job({'job_id': job_id, 'status': 'completed', 'engine': 'demucs'})
+    jobs = music_service.music_storage_path() / 'jobs'
+    job = jobs / job_id
+    job.mkdir(parents=True, exist_ok=True)
+    original = job / 'original.mp3'
+    original.write_bytes(b'0123456789')
+    score = scores / 'take'
+    score.mkdir(parents=True)
+    (score / '乐谱.mid').write_bytes(b'MThd0123456789')
+    (score / 'private.mid').write_bytes(b'unlisted')
+    (score / 'score-manifest.json').write_text(
+        json.dumps({'job_id': job_id, 'files': {'midi': '乐谱.mid'}}), encoding='utf-8',
+    )
+    prefix = f'/api/music-tools/jobs/{job_id}'
+    audio_url = f'{prefix}/audio/original'
+    score_url = f'{prefix}/score/file/%E4%B9%90%E8%B0%B1.mid'
+    app = FastAPI()
+    app.include_router(music_router, prefix='/api/music-tools')
+    app_requests = []
+    legacy = False
+
+    @app.middleware('http')
+    async def observe(request, call_next):
+        accept = request.headers.get('accept')
+        app_requests.append((request.url.path, accept, request.headers.get('authorization')))
+        if legacy and accept == MUSIC_FILE_MEDIA_TYPE:
+            request.scope['headers'] = [(key, val) for key, val in request.scope['headers'] if key != b'accept']
+        return await call_next(Request(request.scope, request.receive))
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        music_media={'audio': str(jobs), 'score': str(scores)})
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, expected, *, native=False, method='GET', headers=None):
+                kwargs = {'headers': headers or {}}
+                status, baseline, payload = http(upstream, method, path, **kwargs)
+                actual, result, body = http(port, method, path, **kwargs)
+                assert actual == status == expected
+                assert body == payload
+                assert result.get('X-CodeYun-Music-Media') == ('nodejs' if native else None)
+                for field in ('Content-Type', 'Content-Length', 'Content-Disposition', 'Last-Modified', 'ETag',
+                              'Accept-Ranges', 'Content-Range', 'Allow'):
+                    assert result.get(field) == baseline.get(field), field
+                return result
+
+            validators = compare(audio_url, 200, native=True, headers={'Authorization': 'Bearer invalid-token'})
+            assert app_requests[-1] == (audio_url, MUSIC_FILE_MEDIA_TYPE, 'Bearer invalid-token')
+            assert compare(score_url, 200, native=True)['Content-Disposition'].startswith("attachment; filename*=utf-8''")
+            compare(audio_url, 206, native=True, headers={'Range': 'bytes=2-4', 'If-Range': validators['ETag']})
+            compare(score_url, 206, native=True, headers={'Range': 'bytes=3-'})
+            compare(audio_url, 200, native=True, headers={'Range': 'bytes=2-4', 'If-Range': '"stale"'})
+            compare(audio_url, 206, headers={'Range': 'bytes=-3'})
+            compare(audio_url, 416, headers={'Range': 'bytes=10-'})
+            compare(audio_url, 400, headers={'Range': 'invalid'})
+            compare(audio_url, 405, method='HEAD')
+            compare(audio_url, 405, method='POST')
+            compare(f'{prefix}/score/file/private.mid', 404)
+            compare(f'{prefix}/audio/vocals', 404)
+            compare('/api/music-tools/jobs/missing/audio/original', 404)
+
+            # An external request for the internal representation still gets the ordinary file.
+            external = {'Accept': MUSIC_FILE_MEDIA_TYPE, 'Host': 'codeyun.test'}
+            compare(audio_url, 200, native=True, headers=external)
+            proxy_headers = {'Accept': MUSIC_FILE_MEDIA_TYPE, 'X-Forwarded-For': '203.0.113.11'}
+            assert http(upstream, 'GET', audio_url, headers=proxy_headers)[2] == b'0123456789'
+            assert http(port, 'GET', audio_url, headers={'Accept': MUSIC_FILE_MEDIA_TYPE, 'Range': 'bytes=-3'})[2] == b'789'
+
+            original.write_bytes(b'updated')
+            compare(audio_url, 200, native=True)
+            legacy = True
+            compare(audio_url, 200)
+        finally:
+            candidate.stop_worker(worker)
 
 
 def test_open_score_details_use_current_projection_and_relay_cache_misses(monkeypatch, tmp_path):

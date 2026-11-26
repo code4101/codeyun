@@ -40,7 +40,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 11  # Includes the private author resume read configuration.
+RUNNER_PROTOCOL = 12  # Includes music job media roots.
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class SlotRelease:
     open_score_cache: dict[str, Any] | None = None
     admin_download_root: str | None = None
     author_resume: dict[str, str] | None = None
+    music_media: dict[str, str] | None = None
 
     @property
     def identity(self) -> str:
@@ -204,6 +205,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_OPEN_SCORE_CACHE': json.dumps(release.open_score_cache) if release.open_score_cache else '',
            'CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT': release.admin_download_root or '',
            'CODEYUN_WEB_AUTHOR_RESUME': json.dumps(release.author_resume) if release.author_resume else '',
+           'CODEYUN_WEB_MUSIC_MEDIA': json.dumps(release.music_media) if release.music_media else '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -381,7 +383,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None,
           python_port: int | None = None, default_api: bool | None = None,
           zaohua_furnaces: dict[str, Any] | None = None, open_score_cache: dict[str, Any] | None = None,
-          admin_download_root: str | None = None, author_resume: dict[str, str] | None = None) -> dict:
+          admin_download_root: str | None = None, author_resume: dict[str, str] | None = None,
+          music_media: dict[str, str] | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -391,7 +394,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               mystia=mystia, theater=theater, audio=audio, exchange=exchange,
                               music_instruments=music_instruments, python_port=python_port, default_api=default_api,
                               zaohua_furnaces=zaohua_furnaces, open_score_cache=open_score_cache,
-                              admin_download_root=admin_download_root, author_resume=author_resume)
+                              admin_download_root=admin_download_root, author_resume=author_resume, music_media=music_media)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -472,7 +475,7 @@ def main() -> int:
         settings = get_settings()
         root = settings.data_dir / 'deploy' / 'node-web'
         if args.command == 'stage':
-            from backend.core.music.service import INSTRUMENT_REGISTRY_PATH
+            from backend.core.music.service import INSTRUMENT_REGISTRY_PATH, TRANSCRIPTION_ROOT, music_storage_path
             from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
             from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
             from backend.core.volcano_princess.catalog import (
@@ -509,6 +512,8 @@ def main() -> int:
                            music_instruments=music_instruments, zaohua_furnaces=furnaces, open_score_cache=score_cache,
                            admin_download_root=str(download_root().resolve()) if args.default_api else None,
                            author_resume=author_resume,
+                           music_media={'audio': str((music_storage_path() / 'jobs').resolve()),
+                                        'score': str(TRANSCRIPTION_ROOT.resolve())} if args.default_api else None,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

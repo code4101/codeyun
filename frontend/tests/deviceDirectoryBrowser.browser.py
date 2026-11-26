@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright, expect
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5173").rstrip("/")
 API = re.compile(r"^(?:https?|wss?)://[^/]+/api(?:/|$)")
-MEDIA_CHUNK = re.compile(r"/mountFileMedia(?:-[^.]+)?\.(?:ts|js)(?:\?|$)")
+MEDIA_CHUNK = re.compile(r"/DeviceBrowserView(?:-[^.]+)?\.(?:tsx|js)(?:\?|$)")
 COURSE_ROOT = "D:/data/m2311禅课合辑"
 
 
@@ -21,7 +21,7 @@ def row(path, name, is_dir=False):
     return dict(path=f"{path}/{name}", name=name, is_dir=is_dir, size=None if is_dir else 12, modified_at=1000)
 
 
-async def mock_api(page, key, allowed=True, with_media=False):
+async def mock_api(page, key, allowed=True, with_media=False, media_total=1):
     calls = []
     course = key == "cluster.view-chan-course"
     media_root = COURSE_ROOT if course else "C:/资料"
@@ -74,7 +74,12 @@ async def mock_api(page, key, allowed=True, with_media=False):
                 file = {**row(media_root, "gallery-sample.png"), "id": 7, "absolute_path": f"{media_root}/gallery-sample.png",
                         "relative_path": "gallery-sample.png", "folder_path": "", "width": 160, "height": 120, "kind": "image"}
                 media.append(file)
-            listing = {"absolute_path": data["absolute_path"], "total_count": len(media), "media": media}
+            listing = {"absolute_path": data["absolute_path"], "total_count": media_total if media else 0, "media": media}
+            if media and any(rule["field"] == "duplicate_cluster" for rule in (data.get("sort_program") or {}).get("rules", [])):
+                listing["visual_hash_status"] = {
+                    "requested": True, "total_image_count": 1, "indexed_count": 0, "missing_count": 1,
+                    "computed_count": 0, "reused_content_hash_count": 0, "prewarm_scheduled_count": 1, "complete": False,
+                }
             return await route.fulfill(json={"status": "completed", "result": listing} if path.endswith("/tasks") else listing)
         if with_media and path.endswith(("/files/content", "/files/thumbnail")):
             absolute_path = data.get("absolute_path", [""])[0].replace("\\", "/")
@@ -240,7 +245,7 @@ async def verify_gallery_controls(browser):
             render_errors.append(message.text)
 
     page.on("console", record_unmount_error)
-    calls = await mock_api(page, "cluster.files", with_media=True)
+    calls = await mock_api(page, "cluster.files", with_media=True, media_total=120)
     await page.goto(BASE + "/cluster/files?entry_id=alpha&path=C%3A%2F%E8%B5%84%E6%96%99", wait_until="commit")
 
     sidebar = page.locator("[data-gallery-sidebar]")
@@ -263,6 +268,36 @@ async def verify_gallery_controls(browser):
     await expect(search).to_have_value("")
     await expect(card).to_be_visible()
     assert sum("/files/media/list" in endpoint for endpoint, _ in calls) == media_queries
+
+    toolbar = page.locator(".media-top-toolbar")
+    slider = toolbar.get_by_role("slider", name="缩放比例")
+    await slider.press("ArrowRight")
+    await expect(slider).to_have_value("35")
+    await slider.press("ArrowLeft")
+    await expect(slider).to_have_value("30")
+
+    top_pagination = toolbar.get_by_role("navigation", name="分页")
+    bottom_pagination = page.get_by_role("navigation", name="分页").last
+
+    def fetches_page(request, offset, limit):
+        return (
+            request.method == "POST" and "/files/media/list" in urlsplit(request.url).path
+            and request.post_data_json.get("offset") == offset and request.post_data_json.get("limit") == limit
+        )
+
+    async with page.expect_request(lambda req: fetches_page(req, 50, 50)):
+        await top_pagination.get_by_role("button", name="下一页").click()
+    await expect(bottom_pagination.get_by_role("button", name="当前页 2，共 3 页")).to_be_enabled()
+    await bottom_pagination.get_by_role("button", name="当前页 2，共 3 页").dblclick()
+    page_number = bottom_pagination.get_by_role("textbox", name="当前页，共 3 页")
+    await page_number.fill("3")
+    async with page.expect_request(lambda req: fetches_page(req, 100, 50)):
+        await page_number.press("Enter")
+    await expect(top_pagination.get_by_role("button", name="当前页 3，共 3 页")).to_be_enabled()
+    async with page.expect_request(lambda req: fetches_page(req, 0, 20)):
+        await bottom_pagination.get_by_role("combobox", name="每页条数").select_option("20")
+    await expect(top_pagination.get_by_role("button", name="当前页 1，共 6 页")).to_be_enabled()
+    await expect(top_pagination.get_by_role("combobox", name="每页条数")).to_have_value("20")
 
     await expect(card.get_by_role("img", name="gallery-sample.png")).to_be_visible()
     await page.get_by_role("button", name="卡片", exact=True).click()
@@ -340,8 +375,13 @@ async def verify_gallery_controls(browser):
     async with page.expect_request(lambda req: requested(req, "/files/list_dir", [("name", "asc"), ("recursive_total_bytes", "desc")])):
         await directory.get_by_role("combobox", name="第 1 项排序方向").select_option("asc")
     await expect(summary).to_contain_text("目录名升序 -> 递归总大小降序")
+    await slider.press("ArrowRight")
+    await expect(slider).to_have_value("35")
     await page.reload(wait_until="commit")
     await expect(first_field).to_have_value("name", timeout=30000)
+    await expect(slider).to_have_value("35")
+    await slider.press("ArrowLeft")
+    await expect(slider).to_have_value("30")
     async with page.expect_request(lambda req: requested(req, "/files/list_dir", [("name", "asc")])):
         await directory.get_by_role("button", name="删除第 2 项规则").click()
     async with page.expect_request(lambda req: requested(req, "/files/list_dir", [("recursive_total_bytes", "desc")])):
@@ -354,6 +394,11 @@ async def verify_gallery_controls(browser):
     await target.scroll_into_view_if_needed()
     async with page.expect_request(lambda req: requested(req, "/files/media/list", [("modified_at", "desc"), ("weight", "desc")])):
         await source.drag_to(target, target_position={"x": 12, "y": 25})
+    async with page.expect_request(lambda req: requested(req, "/files/media/list", [("duplicate_cluster", "desc"), ("weight", "desc")])):
+        await media.get_by_role("combobox", name="第 1 项排序字段").select_option("duplicate_cluster")
+    await expect(toolbar.get_by_text("当前页索引补齐中 0/1")).to_be_visible()
+    await toolbar.get_by_role("button", name="视觉索引说明").focus()
+    await expect(toolbar.get_by_role("tooltip")).to_contain_text("后端只会对当前页条目复用或补齐视觉哈希")
     async with page.expect_request(lambda req: requested(req, "/files/media/list", [("size", "desc"), ("weight", "desc")])):
         await media.get_by_role("combobox", name="第 1 项排序字段").select_option("size")
     await page.get_by_role("button", name="收起边栏和目录").click()

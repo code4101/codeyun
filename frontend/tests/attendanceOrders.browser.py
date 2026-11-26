@@ -13,7 +13,7 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/
 PATH = '/kq5034/orders'
 KEY = 'attendance.orders'
 API = re.compile(r'^https?://[^/]+/api(?:/|$)')
-EXECUTOR = re.compile(r'/mountOrderExecution(?:-[^.]+)?\.(?:ts|js)(?:\?|$)')
+EXECUTOR = re.compile(r'/OrderExecution(?:-[^.]+)?\.(?:tsx|js)(?:\?|$)')
 ORDER_ID = '456700000000000000021'
 QUERY_ROW = {'学员名称': '测试学员', '微信支付订单号': ORDER_ID, '商户订单号': 'fixture-shop',
              '订单金额': 10, '已返款': 0, '退款额度': 2, '退款原因': '模拟数据'}
@@ -84,7 +84,10 @@ class Fixture:
         if url.path == '/api/attendance/order-execute':
             assert request.method == 'POST'
             payload = request.post_data_json
-            assert payload['action'] == 'refund' and payload['rows'][0]['微信支付订单号'] == ORDER_ID
+            assert payload['rows'][0]['微信支付订单号'] == ORDER_ID
+            if payload['action'] == 'inspect':
+                return await route.fulfill(json={'rows': [QUERY_ROW]})
+            assert payload['action'] == 'refund'
             return await route.fulfill(json={'rows': [{**QUERY_ROW, '执行退款': '模拟退款完成'}]})
         return await route.fulfill(status=404, json={})
 
@@ -124,8 +127,15 @@ async def verify(page, fixture):
 
     execute = page.get_by_role('button', name='执行退款')
     await expect(execute).to_be_visible(timeout=30000)
+    input_grid = page.locator('.sheet-frame').nth(0)
+    await input_grid.locator('.ht_master tbody td').first.dblclick()
+    await input_grid.locator('textarea.handsontableInput:visible').fill(ORDER_ID)
+    await page.keyboard.press('Enter')
+    await page.get_by_role('button', name='查询已返款').click()
+    await expect(page.get_by_role('status').filter(has_text='订单状态已刷新')).to_be_visible()
+    assert sum(path == 'order-execute' and payload['action'] == 'inspect' for path, payload, _ in fixture.calls) == 1
     def payments():
-        return [payload for path, payload, _ in fixture.calls if path == 'order-execute']
+        return [payload for path, payload, _ in fixture.calls if path == 'order-execute' and payload['action'] == 'refund']
     first = page.get_by_role('dialog', name='第一次确认')
     second = page.get_by_role('dialog', name='第二次确认')
     await execute.click()

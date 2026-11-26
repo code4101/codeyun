@@ -20,7 +20,7 @@ function SortSection({ title, summary, open, toggle, editor }: SortSectionProps)
         <span className={styles.title}>{title}</span>
         <p className={styles.text}>{summary}</p>
       </div>
-      <button type="button" className={`el-button el-button--small is-text ${styles.toggle}`}
+      <button type="button" className={styles.toggle}
         onClick={toggle}><span>{open ? '收起编辑器' : '编辑排序'}</span></button>
     </section>
     {open && <div><Suspense fallback={null}><SortEditor title={title} {...editor} /></Suspense></div>}

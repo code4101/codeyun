@@ -5,8 +5,10 @@ Writes retain authentication; multipart defaults and file responses are HTTP-onl
 """
 from __future__ import annotations
 import mimetypes
-from fastapi import APIRouter, Depends, File, Form, UploadFile
-from fastapi.responses import FileResponse
+from pathlib import Path
+import stat
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from backend.core.access.auth import get_current_active_user
 from backend.core.music import service
 from backend.core.music.contracts import (
@@ -135,6 +137,7 @@ from backend.core.music.service import (
 
 router = APIRouter()
 SIGNED_IN = [Depends(get_current_active_user)]
+MUSIC_FILE_MEDIA_TYPE = "application/vnd.codeyun.music-file+json"
 
 
 @router.get("/info", response_model=MusicToolInfo)
@@ -241,16 +244,46 @@ def cancel_music_separation_task(task_id: str):
     return service.cancel_music_separation_task(task_id=task_id)
 
 
+def _music_file_response(request: Request, path: Path, root: Path):
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if (
+        request.headers.get("accept") == MUSIC_FILE_MEDIA_TYPE
+        and request.client is not None
+        and request.client.host == "127.0.0.1"
+        and request.url.hostname == "127.0.0.1"
+        and request.headers.get("x-forwarded-for") is None
+        and request.headers.get("x-forwarded-proto") is None
+    ):
+        # The gateway receives only paths relative to the configured artifact root.
+        try:
+            resolved = path.resolve(strict=True)
+            relative = resolved.relative_to(root.resolve())
+            file_stat = resolved.stat()
+        except (OSError, ValueError):
+            pass
+        else:
+            if stat.S_ISREG(file_stat.st_mode):
+                file = FileResponse(path, media_type=media_type, filename=path.name, stat_result=file_stat)
+                return JSONResponse(
+                    {"path": relative.as_posix(), "mtime_ns": str(file_stat.st_mtime_ns),
+                     "content_type": file.headers["content-type"], "disposition": file.headers["content-disposition"],
+                     "size": file_stat.st_size, "modified": file.headers["last-modified"], "etag": file.headers["etag"]},
+                    media_type=MUSIC_FILE_MEDIA_TYPE,
+                    headers={"Cache-Control": "private, no-store", "Vary": "Accept"},
+                )
+    return FileResponse(path, media_type=media_type, filename=path.name)
+
+
 @router.get("/jobs/{job_id}/audio/{stem}")
-def get_music_job_audio(job_id: str, stem: str):
+def get_music_job_audio(request: Request, job_id: str, stem: str):
     path = service.get_music_job_audio_path(job_id=job_id, stem=stem)
-    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream", filename=path.name)
+    return _music_file_response(request, path, service.music_storage_path() / "jobs")
 
 
 @router.get("/jobs/{job_id}/score/file/{filename}")
-def get_music_job_score_file(job_id: str, filename: str):
+def get_music_job_score_file(request: Request, job_id: str, filename: str):
     path = service.get_music_job_score_file_path(job_id=job_id, filename=filename)
-    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream", filename=path.name)
+    return _music_file_response(request, path, service.TRANSCRIPTION_ROOT)
 
 
 @router.get("/jobs/{job_id}/log")

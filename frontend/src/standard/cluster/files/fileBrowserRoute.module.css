@@ -24,11 +24,6 @@
   min-width: 0;
 }
 
-.media :global(.device-file-page) {
-  min-height: 0;
-  padding: 0;
-}
-
 .empty {
   margin: 16px;
   padding: 16px;
