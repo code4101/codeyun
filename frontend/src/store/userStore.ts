@@ -6,12 +6,18 @@ export const accountSessionKey: InjectionKey<AccountSession> = Symbol('account-s
 
 export const useUserStore = defineStore('user', () => {
   const shared = hasInjectionContext() ? inject(accountSessionKey, null) : null
-  const { getSnapshot, subscribe, ...actions } = shared ?? createAccountSession()
+  const { getSnapshot, getGeneration, subscribe, ...actions } = shared ?? createAccountSession()
   const state = shallowRef(getSnapshot())
-  onScopeDispose(subscribe(() => { state.value = getSnapshot() }))
+  const accountGeneration = shallowRef(getGeneration())
+  onScopeDispose(subscribe(() => {
+    accountGeneration.value = getGeneration()
+    state.value = getSnapshot()
+  }))
 
   return {
     ...actions,
+    getGeneration,
+    accountGeneration: computed(() => accountGeneration.value),
     token: computed(() => state.value.token),
     refreshToken: computed(() => state.value.refreshToken),
     user: computed(() => state.value.user),

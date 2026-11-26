@@ -1,0 +1,9 @@
+.workbook-dialog.sheet-user-match-dialog { width: min(420px, calc(100vw - 24px)); }
+.sheet-user-match-option { display: flex; align-items: center; gap: 6px; }
+.workbook-dialog .sheet-user-match-option > input { margin-inline-start: 0; }
+.sheet-user-match-hint, .sheet-user-match-status, .sheet-user-match-error { margin: 8px 0 0; }
+.sheet-user-match-hint { color: #63574a; font-size: 12px; }
+.sheet-user-match-status { padding: 7px 8px; border-radius: 4px; background: #f0f6ff; }
+.sheet-user-match-error, .workbook-dialog .sheet-user-match-restart { color: #b42318; }
+.workbook-dialog button.sheet-user-match-start,
+.workbook-dialog button.sheet-user-match-start:hover { background: #1465c0; color: #fff; }

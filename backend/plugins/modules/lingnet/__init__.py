@@ -44,6 +44,7 @@ def require_lingnet_admin(
 
 class CodeYunHost(Host):
     name = "CodeYun"
+    legacy_default_folder_audience = "codeyun"
 
     def maintenance_defaults(self, name: str) -> dict[str, Any]:
         if name != '凡修':

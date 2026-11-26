@@ -12,7 +12,6 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AccountUserSelect: typeof import('./features/access/components/AccountUserSelect.vue')['default']
-    AttendanceFeedbackHistoryList: typeof import('./features/attendance/components/AttendanceFeedbackHistoryList.vue')['default']
     DirSummary: typeof import('./components/filetree/DirSummary.vue')['default']
     DirTree: typeof import('./components/filetree/DirTree.vue')['default']
     DockIcon: typeof import('./components/docking/DockIcon.vue')['default']

@@ -1,12 +1,41 @@
 <script setup lang="ts">
-import ChevronIcon from '@lingnet/ChevronIcon.vue'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { User } from '@element-plus/icons-vue'
 import type Handsontable from 'handsontable/base'
+import { mountSheetFormulaBar, type SheetFormulaBarProps } from './SheetFormulaBar'
+import type { mountSheetLookupPanel, SheetLookupPanelProps } from './SheetLookupPanel'
+import type { mountSheetWorkspaceDialogs, SheetWorkspaceDialogs } from './mountSheetWorkspaceDialogs'
+import type { SheetFormatDialogProps, SheetFormatOption, SheetFormatRow } from './SheetFormatDialog'
+import type { mountSheetRichTextToolbar, SheetRichTextToolbarProps } from './SheetRichTextToolbar'
+import type {
+  ColumnFilterOptionStat, ColumnFilterOptionView, ColumnFilterOptionGroupView, ColumnFilterOptionListEntry,
+  mountSheetColumnPopovers, SheetColumnPopoversProps,
+} from './SheetColumnPopovers'
+import { mountSheetPagination } from './mountSheetPagination'
+import {
+  getDefinedNameWorksheetScopeKey,
+  isDefinedNameValid,
+  validateDefinedNameDraftRows,
+  type DefinedNameDraftRow,
+  type DefinedNameScopeKey,
+} from './sheetDefinedNames'
+import { createSheetEditHistory } from './sheetEditHistory'
+import {
+  isSheetDraftForPage,
+  normalizeNonNegativeInt,
+  normalizePaginationDeletedRowIndexes,
+  normalizePaginationRowIndexes,
+  normalizePositivePageNumber,
+  normalizeTimestampMs,
+  readSheetDraft,
+  sheetDraftKeys,
+  withSheetDraftStorage,
+  writeSheetDraft,
+  type SheetDraftPayload as PersistedSheetDraft,
+  type SheetPagePatchState,
+} from './sheetDraft'
 
-import StandardPagination from '@/components/StandardPagination.vue'
 import type {
   AttendanceSheetRefundedCheckResponse,
   AttendanceCourseUpdateDataCourseType,
@@ -87,26 +116,6 @@ import type {
 
 markBootPerf('note-sheet-workspace.module')
 
-const HotTable = defineAsyncComponent(() => markBootPerfAsync('note-sheet-workspace.HotTable.import', async () => {
-  const [
-    hotTableModule,
-    handsontableSetupModule,
-  ] = await Promise.all([
-    import('@handsontable/vue3'),
-    import('@/components/data-grid/handsontableSetup'),
-    import('handsontable/styles/handsontable.css'),
-    import('handsontable/styles/ht-theme-main.css'),
-  ])
-
-  markBootPerf('note-sheet-workspace.HotTable.modules-loaded')
-  handsontableSetupModule.registerCodeyunHandsontableModules()
-  markBootPerf('note-sheet-workspace.HotTable.modules-registered')
-  return hotTableModule.HotTable
-}))
-const AttendanceFeedbackHistoryList = defineAsyncComponent(() => import('@/features/attendance/components/AttendanceFeedbackHistoryList.vue'))
-const NoteSheetAccessDialog = defineAsyncComponent(() => import('./NoteSheetAccessDialog.vue'))
-const SheetSettingsDialogHost = defineAsyncComponent(() => import('./SheetSettingsDialogHost.vue'))
-const StandardColorPickerPopover = defineAsyncComponent(() => import('@/features/color-tools/components/StandardColorPickerPopover.vue'))
 
 let attendanceApiPromise: Promise<typeof import('@/api/attendance')> | null = null
 
@@ -181,9 +190,6 @@ const DEFAULT_CELL_BACKGROUND_COLOR = '#FEF3C7'
 const DEFAULT_RICH_TEXT_INLINE_TEXT_COLOR = '#FF0000'
 const RICH_TEXT_INLINE_TOOLBAR_COLORS_STORAGE_KEY = 'codeyun.noteSheet.richTextInlineToolbarColors.v1'
 const FORMULA_CELL_REFERENCE_RE = /(^|[^A-Za-z0-9_.$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(!])/g
-const DEFINED_NAME_RE = /^[\p{L}_][\p{L}\p{N}_.]*$/u
-const DEFINED_NAME_A1_RE = /^\$?[A-Za-z]{1,3}\$?\d+$/
-const DEFINED_NAME_R1C1_RE = /^[Rr]\d*[Cc]\d+$/
 const MULTI_TEXT_ITEM_SEPARATOR_RE = /[,\uFF0C\u3001;\uFF1B\r\n]+/g
 const ATTENDANCE_SUMMARY_WORKBOOK_ID = 2
 const ATTENDANCE_SUMMARY_SHEET_ID = 4
@@ -229,12 +235,6 @@ const SHEET_CELL_ACTION_ATTENDANCE_EXPORT = 'attendance_export'
 const SHEET_CELL_ACTION_CLOCKIN_LINK_DETECT = 'clockin_link_detect'
 const SHEET_CELL_ACTION_ATTENDANCE_COURSE_UPDATE_DATA = 'attendance_course_update_data'
 const SHEET_CELL_ACTION_ATTENDANCE_VIDEO_REVISION = 'attendance_video_revision'
-const ROW_DETAIL_DIALOG_SIZE_STORAGE_KEY = 'codeyun.noteSheet.rowDetailDialog.size.v1'
-const ROW_DETAIL_DIALOG_DEFAULT_WIDTH = 760
-const ROW_DETAIL_DIALOG_DEFAULT_HEIGHT = 760
-const ROW_DETAIL_DIALOG_MIN_WIDTH = 420
-const ROW_DETAIL_DIALOG_MIN_HEIGHT = 280
-const ROW_DETAIL_DIALOG_VIEWPORT_MARGIN = 24
 const SHEET_CELL_ACTION_LABELS = {
   [SHEET_CELL_ACTION_EXCEL_IMPORT_RESET]: '导入excel',
   [SHEET_CELL_ACTION_REGISTRATION_ADD_STUDENT]: '新增学员',
@@ -260,9 +260,6 @@ const LEGACY_SHEET_CELL_ACTION_LABEL_TYPES = new Map<string, keyof typeof SHEET_
   [normalizeLegacySheetCellActionLabel(SHEET_CELL_ACTION_LABELS[SHEET_CELL_ACTION_ATTENDANCE_EXPORT]), SHEET_CELL_ACTION_ATTENDANCE_EXPORT],
   [normalizeLegacySheetCellActionLabel(SHEET_CELL_ACTION_LABELS[SHEET_CELL_ACTION_CLOCKIN_LINK_DETECT]), SHEET_CELL_ACTION_CLOCKIN_LINK_DETECT],
 ])
-const EXCEL_IMPORT_RESET_BUTTON_LABEL = '清空原表数据后导入新表数据'
-const EXCEL_IMPORT_APPEND_BUTTON_LABEL = '添加新表数据'
-const EXCEL_IMPORT_SYNC_BUTTON_LABEL = '按名单同步并保留已有信息'
 const SHEET_CELL_ACTION_BUTTON_TRIGGER_GUARD_MS = 700
 const REGISTRATION_MATCH_RUN_POLL_MS = 2000
 const INITIAL_SHEET_ACTION_STATUS_REFRESH_DELAY_MS = 1600
@@ -402,29 +399,6 @@ type NormalizedExternalSheetRowFilterProgram = {
   default: boolean
   rules: NormalizedExternalSheetRowFilterRule[]
 }
-type ColumnFilterOptionStat = {
-  value: string
-  label: string
-  count: number
-}
-type ColumnFilterOptionView = ColumnFilterOptionStat & {
-  selected: boolean
-}
-type ColumnFilterOptionGroupChildView = ColumnFilterOptionView & {
-  displayLabel: string
-}
-type ColumnFilterOptionGroupView = {
-  key: string
-  label: string
-  count: number
-  selected: boolean
-  indeterminate: boolean
-  expanded: boolean
-  children: ColumnFilterOptionGroupChildView[]
-}
-type ColumnFilterOptionListEntry =
-  | { kind: 'group'; group: ColumnFilterOptionGroupView }
-  | { kind: 'option'; option: ColumnFilterOptionView }
 type ColumnFilterGlobalOptionsCacheEntry = {
   options: ColumnFilterOptionStat[]
   totalRows: number
@@ -542,7 +516,7 @@ type SheetResolvedCellValueStyle = {
   fontFamily?: string
   fontSize?: string
   lineHeight?: string
-  textAlign?: string
+  textAlign?: CellTextAlign
 }
 
 type HashColorStyle = {
@@ -776,12 +750,6 @@ type DeferredCellSelectionState = {
   previousSelection: SheetSelectionRange | null
   previousFormulaBarCell: FormulaBarCell | null
   previousSheetHeaderCell: SelectedSheetHeaderCell | null
-}
-
-type FormulaBarInputExpose = {
-  input?: HTMLInputElement | HTMLTextAreaElement
-  focus?: () => void
-  blur?: () => void
 }
 
 type SheetActiveEditor = {
@@ -1027,14 +995,7 @@ type SheetDocument = {
   defined_names?: NoteSheetDefinedNameItem[]
 }
 
-type SheetDraftPayload = {
-  version: 1
-  updatedAt: number
-  sheetVersion?: number | null
-  title: string
-  document: SheetDocument
-  pageState?: SheetPagePatchState | null
-}
+type SheetDraftPayload = PersistedSheetDraft<SheetDocument>
 
 type SheetDocumentCacheEntry = {
   workbookId: number | null
@@ -1077,11 +1038,6 @@ type SheetRowDetailItem = {
   editable: boolean
   valueStyle?: SheetResolvedCellValueStyle | null
   link?: SheetCellLink | null
-}
-
-type RowDetailDialogSize = {
-  width: number
-  height: number
 }
 
 type SheetRowDetail = {
@@ -1165,16 +1121,6 @@ type StudentLookupDetailRecord = {
   sections: StudentLookupDetailSection[]
 }
 
-type SheetPagePatchState = {
-  paginationEnabled: boolean
-  page: number
-  pageSize: number
-  rowOffset: number
-  loadedRowCount: number
-  rowIndexes?: number[] | null
-  deletedRowIndexes?: number[] | null
-}
-
 type SheetLocalHistoryPageState = SheetPagePatchState & {
   pageCount: number
   totalRowCount: number
@@ -1185,12 +1131,6 @@ type SheetLocalHistorySnapshot = {
   title: string
   document: SheetDocument
   pageState: SheetLocalHistoryPageState
-}
-
-type SheetLocalHistoryEntry = SheetLocalHistorySnapshot & {
-  key: string
-  reason: string
-  createdAt: number
 }
 
 type FormulaCellModel = {
@@ -1382,6 +1322,7 @@ const canPersistSheet = computed(() => (
 ))
 
 const currentPage = ref(1)
+const sheetPageChanging = ref(false)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 const pageCount = ref(1)
 const totalRowCount = ref(0)
@@ -1391,12 +1332,9 @@ const pageLoadedRowCount = ref(0)
 const pageRowIndexes = ref<number[] | null>(null)
 const pendingDeletedPageRowIndexes = ref<number[]>([])
 
-const legacyStorageKey = computed(() => (
-  `notes.sheet.${props.sheetId ?? 'empty'}.page.${currentPage.value}.size.${pageSize.value}.draft.v3`
-))
-const storageKey = computed(() => (
-  `${legacyStorageKey.value}.client.${encodeURIComponent(getSaveClientInstanceId())}`
-))
+const draftKeys = computed(() => props.sheetId == null
+  ? null
+  : sheetDraftKeys(props.sheetId, currentPage.value, pageSize.value, getSaveClientInstanceId()))
 
 let textMeasureContext: CanvasRenderingContext2D | null = null
 const textMeasureCache = new Map<string, number>()
@@ -1406,11 +1344,11 @@ const cellHashColorStyleCache = new Map<string, HashColorStyle | null>()
 const columnFilterGlobalOptionsCache = new Map<string, ColumnFilterGlobalOptionsCacheEntry>()
 const sheetDocumentCache = new Map<string, SheetDocumentCacheEntry>()
 
-const hotTableRef = ref<{ hotInstance: Handsontable } | null>(null)
+const hotTableHost = shallowRef<HTMLElement | null>(null)
+const hotTableRef = shallowRef<Handsontable | null>(null)
+const hotTableFailure = ref(false)
 const sheetFrameRef = ref<HTMLElement | null>(null)
 const contextMenuFallbackButtonRef = ref<HTMLButtonElement | null>(null)
-const columnNotePopoverRef = ref<HTMLElement | null>(null)
-const columnFilterPopoverRef = ref<HTMLElement | null>(null)
 const columnHeaders = ref<string[]>([...DEFAULT_SHEET_COLUMNS])
 const headerGroups = ref<SheetHeaderGroupCell[][]>([])
 const mergedCells = ref<SheetMergedCell[]>([])
@@ -1438,42 +1376,37 @@ const sheetWorkbookItems = ref<WorkbookRefItem[]>([])
 const sheetViewportHeight = ref<number | 'auto'>('auto')
 const sheetSettingsInitialValue = shallowRef<Required<SheetViewSettings> | null>(null)
 const sheetSettingsColumnFilterDraft = ref<Record<string, boolean>>({})
-const sheetAccessDialogVisible = ref(false)
-type DefinedNameScopeKey = 'workbook' | `worksheet:${number}`
-type DefinedNameDraftRow = {
-  key: string
-  scopeKey: DefinedNameScopeKey
-  name: string
-  formula: string
-  comment: string
-}
+const sheetAccessDialog = shallowRef<SheetWorkspaceDialogs['access']>(null)
 const definedNamesDialogVisible = ref(false)
 const definedNamesLoading = ref(false)
 const definedNamesSaving = ref(false)
+const definedNamesLoadFailed = ref(false)
+let definedNamesRequestVersion = 0
 const definedNameDraftRows = ref<DefinedNameDraftRow[]>([])
+const definedNameDraftWorksheetScopes = shallowRef<NoteSheetDefinedNameWorksheetScope[]>([])
 const definedNamesError = ref('')
 const definedNameWorksheetScopes = ref<NoteSheetDefinedNameWorksheetScope[]>([])
-const excelImportDialogVisible = ref(false)
-const excelImportFileInputRef = ref<HTMLInputElement | null>(null)
-const excelImportFile = ref<File | null>(null)
-const excelImportInstruction = ref('')
 const excelImportRunningMode = ref<NoteSheetExcelImportMode | null>(null)
-const excelImportRunning = computed(() => excelImportRunningMode.value !== null)
-const excelImportActionCell = ref<{ documentRow: number; column: number } | null>(null)
+const excelImportActionCell = shallowRef<{ documentRow: number; column: number } | null>(null)
+const excelImportError = ref('')
+let excelImportRequest: AbortController | null = null
 const userMatchDialogVisible = ref(false)
 const userMatchUseBrowserFallback = ref(true)
 const userMatchStartPending = ref(false)
+const userMatchError = ref('')
 const userMatchRunStatus = ref<NoteSheetRegistrationMatchRunResponse | null>(null)
+let userMatchContextGeneration = 0
+let userMatchStatusRequestVersion = 0
 const clockinLinkDetectionRunStatus = ref<NoteSheetClockinLinkDetectionRunResponse | null>(null)
 const sheetCellActionRunning = ref<SheetCellActionType | null>(null)
 const attendanceWjxAiPrecheckRunning = ref(false)
 const attendanceRefundedCheckRunning = ref(false)
-const rowDetailDialogVisible = ref(false)
 const rowDetail = ref<SheetRowDetail | null>(null)
-const rowDetailDialogSize = ref<RowDetailDialogSize | null>(loadRowDetailDialogSizePreference())
+let rowDetailTarget: { rowId: string; documentIndex: number } | null = null
 const studentLookupFeedbackDialogVisible = ref(false)
 const studentLookupFeedbackCorrectionRequest = ref('')
 const studentLookupFeedbackSubmitting = ref(false)
+const studentLookupFeedbackError = ref('')
 const studentLookupFeedbackLastSubmittedKey = ref('')
 const studentLookupFeedbackSubmittedAt = ref('')
 const studentLookupFeedbackHistoryItems = ref<AttendanceWjxDataItem[]>([])
@@ -1539,21 +1472,6 @@ const userMatchRunSummary = computed(() => {
   const fallbackSuffix = run.use_browser_fallback ? '，含小鹅通兜底' : ''
   return `${actionLabel}中：${progress}，已更新 ${run.updated_count} 行${fallbackSuffix}`
 })
-const rowDetailDialogTitle = computed(() => (
-  rowDetail.value?.mode === 'new_registration_student'
-    ? '新增学员'
-    : (rowDetail.value?.rowLabel ? `第 ${rowDetail.value.rowLabel} 行` : '单独显示此条')
-))
-const rowDetailDialogWidth = computed(() => (
-  rowDetailDialogSize.value?.width
-    ? `${rowDetailDialogSize.value.width}px`
-    : 'min(760px, calc(100vw - 48px))'
-))
-const rowDetailDialogStyle = computed(() => (
-  rowDetailDialogSize.value?.height
-    ? { '--sheet-row-detail-dialog-height': `${rowDetailDialogSize.value.height}px` }
-    : {}
-))
 const sheetSettingsColumnFilterSummary = computed(() => {
   const total = columnHeaders.value.length
   const enabledCount = columnHeaders.value.filter((header) => sheetSettingsColumnFilterDraft.value[header] === true).length
@@ -1565,12 +1483,10 @@ const columnSettingsSelectionBounds = ref<{ start: number; end: number } | null>
 const columnSettingsDraft = ref<ColumnSettingsDraft>(createDefaultColumnSettingsDraft())
 const columnSettingsTouched = ref<ColumnSettingsTouchedState>(createColumnSettingsTouchedState())
 const columnSettingsMixed = ref<ColumnSettingsMixedState>(createColumnSettingsMixedState())
-const cellLinkDialogVisible = ref(false)
 const cellLinkDialogTarget = ref<LinkDialogTarget | null>(null)
-const cellLinkDraftUrl = ref('')
+const cellLinkInitialUrl = ref('')
 const cellStyleDialogVisible = ref(false)
 const cellStyleDialogCells = ref<SelectedSheetCell[]>([])
-const activeCellStyleColorField = ref<SheetCellColorField | null>(null)
 const cellStyleDraft = ref<SheetCellStyleDraft>({
   cell_type: '',
   background_color: '',
@@ -1590,17 +1506,6 @@ const cellStyleDraftTouched = ref<SheetCellStyleDraftTouched>({
   vertical_align: false,
 })
 const copiedCellFormat = ref<{ cell_type: CellFormatType; style: SheetCellStyle | null } | null>(null)
-const cellRichTextDialogVisible = ref(false)
-const cellRichTextDialogCell = ref<SelectedSheetCell | null>(null)
-const cellRichTextTextareaRef = ref<HTMLTextAreaElement | null>(null)
-const cellRichTextDraftText = ref('')
-const cellRichTextDraftSpans = ref<SheetRichTextSpan[]>([])
-const cellRichTextSelection = ref({ start: 0, end: 0 })
-const activeCellRichTextColorField = ref<SheetRichTextColorField | null>(null)
-const cellRichTextDraftColors = ref<Record<SheetRichTextColorField, string>>({
-  text_color: DEFAULT_CELL_TEXT_COLOR,
-  background_color: DEFAULT_CELL_BACKGROUND_COLOR,
-})
 const richTextInlineToolbar = ref<RichTextInlineToolbarState>({
   visible: false,
   x: 0,
@@ -1627,7 +1532,8 @@ const richTextContentEditorSegments = computed(() => (
 const formulaBarCell = ref<FormulaBarCell | null>(null)
 const formulaBarDraft = ref('')
 const formulaBarFocused = ref(false)
-const formulaBarInputRef = ref<FormulaBarInputExpose | null>(null)
+const formulaBarInputRef = shallowRef<HTMLInputElement | null>(null)
+const formulaBarHost = shallowRef<HTMLDivElement | null>(null)
 const SHEET_PERF_LOG_LIMIT = 1000
 const SHEET_PERF_LOG_FLUSH_URL = '/api/note-sheets/perf-logs'
 const SHEET_PERF_LOG_FLUSH_DELAY_MS = 800
@@ -2776,7 +2682,6 @@ const studentLookupGroupOptions = computed(() => {
   groups.sort((left, right) => STUDENT_LOOKUP_COLLATOR.compare(left, right))
   return groups
 })
-const shouldShowStudentLookupGroupSelect = computed(() => studentLookupGroupOptions.value.length > 0)
 const studentLookupPanelTitle = computed(() => '速查')
 const sheetWorkspaceViewOptions = computed<SheetWorkspaceViewOption[]>(() => {
   const options: SheetWorkspaceViewOption[] = [{ value: 'sheet', label: '表格' }]
@@ -2821,10 +2726,6 @@ const attendanceCourseUpdateTarget = computed(() => {
   }
   return null
 })
-const studentLookupPrimaryLabel = computed(() => (isStudentLookupQuestionnaireMode.value ? '序号' : '学员'))
-const studentLookupEmptyText = computed(() => (
-  isStudentLookupQuestionnaireMode.value ? '选择序号后显示完整信息' : ''
-))
 const studentLookupStudentPlaceholder = computed(() => {
   const columns = studentLookupColumnIndexes.value
   if (!columns) {
@@ -3192,7 +3093,7 @@ function closeSheetWorkspaceViewLinkMenu() {
   sheetWorkspaceViewLinkMenu.value.visible = false
 }
 
-function openSheetWorkspaceViewLinkMenu(event: MouseEvent) {
+function openSheetWorkspaceViewLinkMenu(event: MouseEvent, trigger: HTMLButtonElement) {
   if (!canReadSheet.value || typeof window === 'undefined') {
     return
   }
@@ -3208,10 +3109,9 @@ function openSheetWorkspaceViewLinkMenu(event: MouseEvent) {
   const menuHeight = 8 + menuItemCount * 32
   const maxX = Math.max(margin, window.innerWidth - menuWidth - margin)
   const maxY = Math.max(margin, window.innerHeight - menuHeight - margin)
-  const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-  const triggerRect = trigger?.getBoundingClientRect()
-  const targetX = triggerRect?.left ?? event.clientX
-  const targetY = triggerRect ? triggerRect.bottom + 4 : event.clientY
+  const triggerRect = trigger.getBoundingClientRect()
+  const targetX = triggerRect.left
+  const targetY = triggerRect.bottom + 4
   sheetWorkspaceViewLinkMenu.value.x = Math.min(Math.max(targetX, margin), maxX)
   sheetWorkspaceViewLinkMenu.value.y = Math.min(Math.max(targetY, margin), maxY)
   sheetWorkspaceViewLinkMenu.value.visible = true
@@ -3331,14 +3231,24 @@ async function renameWorksheetTitle(nextTitle: string) {
 
 function openSheetAccessFromWorkspaceViewMenu() {
   closeSheetWorkspaceViewLinkMenu()
-  if (props.sheetId == null) {
+  const { sheetId, workbookId } = props
+  if (sheetId == null) {
     return
   }
   if (!canManageAccess.value) {
     warnReadOnlyAction()
     return
   }
-  sheetAccessDialogVisible.value = true
+  const accountGeneration = userStore.getGeneration()
+  const request: NonNullable<SheetWorkspaceDialogs['access']> = {
+    target: { type: 'sheet', id: sheetId, title: sheetTitle.value || '工作表' },
+    current: () => sheetAccessDialog.value === request && props.sheetId === sheetId
+      && props.workbookId === workbookId && userStore.getGeneration() === accountGeneration && canManageAccess.value,
+    beforeSave: flush,
+    close: () => { if (sheetAccessDialog.value === request) sheetAccessDialog.value = null },
+    saved: handleSheetAccessSaved,
+  }
+  sheetAccessDialog.value = request
 }
 
 function handleSheetAccessSaved(access: NoteSheetResourceAccess) {
@@ -3391,16 +3301,6 @@ const cellStyleDialogTitle = computed(() => {
   const count = cellStyleDialogCells.value.length
   return count > 1 ? `设置 ${count} 个单元格格式` : '设置单元格格式'
 })
-
-const cellRichTextSelectionText = computed(() => {
-  const start = Math.min(cellRichTextSelection.value.start, cellRichTextSelection.value.end)
-  const end = Math.max(cellRichTextSelection.value.start, cellRichTextSelection.value.end)
-  return start === end ? '未选择文字' : `${end - start} 字`
-})
-
-const cellRichTextPreviewSegments = computed(() => (
-  buildRichTextSegments(cellRichTextDraftText.value, { spans: cellRichTextDraftSpans.value })
-))
 
 const formulaBarAddress = computed(() => {
   const cell = formulaBarCell.value
@@ -3589,20 +3489,6 @@ const columnHashColorStyleMap = computed(() => {
   return styleMap
 })
 
-const columnNotePopoverStyle = computed(() => ({
-  left: `${columnNotePopover.value.x}px`,
-  top: `${columnNotePopover.value.y}px`,
-}))
-
-const sheetWorkspaceViewLinkMenuStyle = computed(() => ({
-  left: `${sheetWorkspaceViewLinkMenu.value.x}px`,
-  top: `${sheetWorkspaceViewLinkMenu.value.y}px`,
-}))
-
-const columnFilterPopoverStyle = computed(() => ({
-  left: `${columnFilterPopover.value.x}px`,
-  top: `${columnFilterPopover.value.y}px`,
-}))
 const columnFilterPopoverIsOptionMode = computed(() => {
   const columnIndex = columnFilterPopover.value.columnIndex
   return columnIndex != null && isColumnFilterOptionMode(columnIndex)
@@ -4682,9 +4568,6 @@ let sheetResourceSocketCloseRequested = false
 let sheetLayoutObserver: ResizeObserver | null = null
 let pendingSheetViewportHeightUpdate: Promise<void> | null = null
 let pendingSheetViewportHeightUpdateReasons = new Set<string>()
-let rowDetailDialogResizeObserver: ResizeObserver | null = null
-let rowDetailDialogResizeInitialized = false
-let rowDetailDialogResizeSaveTimer: ReturnType<typeof setTimeout> | null = null
 let editingHeaderInputEl: HTMLInputElement | null = null
 let formulaEngineImportPromise: Promise<FormulaEngineClass | null> | null = null
 let sheetFormulaPluginRegistered = false
@@ -4726,8 +4609,12 @@ let contextMenuRowInsertAmount = 1
 let contextMenuColumnInsertAmount = 1
 let suppressLocalHistory = false
 
-const localUndoStack = ref<SheetLocalHistoryEntry[]>([])
-const localRedoStack = ref<SheetLocalHistoryEntry[]>([])
+const localHistory = createSheetEditHistory({
+  limit: LOCAL_UNDO_STACK_LIMIT,
+  capture: buildLocalHistorySnapshot,
+  restore: restoreLocalHistorySnapshot,
+  getNativeHistory: getUndoRedoPlugin,
+})
 
 const ROW_INSERT_AMOUNT_MIN = 1
 const ROW_INSERT_AMOUNT_MAX = 1000
@@ -4752,124 +4639,6 @@ function normalizeColumnInsertAmount(value: unknown) {
 
 function canUseBrowserLocalStorage() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
-}
-
-function getRowDetailDialogViewportBounds() {
-  const viewportWidth = typeof window === 'undefined'
-    ? ROW_DETAIL_DIALOG_DEFAULT_WIDTH + ROW_DETAIL_DIALOG_VIEWPORT_MARGIN * 2
-    : window.innerWidth
-  const viewportHeight = typeof window === 'undefined'
-    ? ROW_DETAIL_DIALOG_DEFAULT_HEIGHT + ROW_DETAIL_DIALOG_VIEWPORT_MARGIN * 2
-    : window.innerHeight
-  const maxWidth = Math.max(320, viewportWidth - ROW_DETAIL_DIALOG_VIEWPORT_MARGIN)
-  const maxHeight = Math.max(220, viewportHeight - ROW_DETAIL_DIALOG_VIEWPORT_MARGIN)
-  return {
-    minWidth: Math.min(ROW_DETAIL_DIALOG_MIN_WIDTH, maxWidth),
-    minHeight: Math.min(ROW_DETAIL_DIALOG_MIN_HEIGHT, maxHeight),
-    maxWidth,
-    maxHeight,
-  }
-}
-
-function clampRowDetailDialogSize(size: Partial<RowDetailDialogSize> | null | undefined): RowDetailDialogSize | null {
-  const width = Number(size?.width)
-  const height = Number(size?.height)
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return null
-  }
-
-  const bounds = getRowDetailDialogViewportBounds()
-  return {
-    width: Math.round(Math.min(Math.max(width, bounds.minWidth), bounds.maxWidth)),
-    height: Math.round(Math.min(Math.max(height, bounds.minHeight), bounds.maxHeight)),
-  }
-}
-
-function loadRowDetailDialogSizePreference(): RowDetailDialogSize | null {
-  if (!canUseBrowserLocalStorage()) {
-    return null
-  }
-  try {
-    const raw = window.localStorage.getItem(ROW_DETAIL_DIALOG_SIZE_STORAGE_KEY)
-    if (!raw) {
-      return null
-    }
-    return clampRowDetailDialogSize(JSON.parse(raw) as Partial<RowDetailDialogSize>)
-  } catch {
-    window.localStorage.removeItem(ROW_DETAIL_DIALOG_SIZE_STORAGE_KEY)
-    return null
-  }
-}
-
-function saveRowDetailDialogSizePreference(size: RowDetailDialogSize) {
-  const nextSize = clampRowDetailDialogSize(size)
-  if (!nextSize) {
-    return
-  }
-  rowDetailDialogSize.value = nextSize
-  if (!canUseBrowserLocalStorage()) {
-    return
-  }
-  window.localStorage.setItem(ROW_DETAIL_DIALOG_SIZE_STORAGE_KEY, JSON.stringify(nextSize))
-}
-
-function getRowDetailDialogElement() {
-  return document.querySelector<HTMLElement>('.sheet-row-detail-dialog.el-dialog')
-}
-
-function clearRowDetailDialogResizeSaveTimer() {
-  if (rowDetailDialogResizeSaveTimer != null) {
-    window.clearTimeout(rowDetailDialogResizeSaveTimer)
-    rowDetailDialogResizeSaveTimer = null
-  }
-}
-
-function scheduleSaveRowDetailDialogSize(element: HTMLElement) {
-  clearRowDetailDialogResizeSaveTimer()
-  rowDetailDialogResizeSaveTimer = window.setTimeout(() => {
-    rowDetailDialogResizeSaveTimer = null
-    if (!element.isConnected) {
-      return
-    }
-    const rect = element.getBoundingClientRect()
-    saveRowDetailDialogSizePreference({ width: rect.width, height: rect.height })
-  }, 250)
-}
-
-async function bindRowDetailDialogSizeObserver() {
-  unbindRowDetailDialogSizeObserver()
-  await nextTick()
-  if (typeof ResizeObserver === 'undefined') {
-    return
-  }
-
-  const element = getRowDetailDialogElement()
-  if (!element) {
-    return
-  }
-
-  const savedSize = rowDetailDialogSize.value
-  if (savedSize) {
-    element.style.width = `${savedSize.width}px`
-    element.style.height = `${savedSize.height}px`
-  }
-
-  rowDetailDialogResizeInitialized = false
-  rowDetailDialogResizeObserver = new ResizeObserver(() => {
-    if (!rowDetailDialogResizeInitialized) {
-      rowDetailDialogResizeInitialized = true
-      return
-    }
-    scheduleSaveRowDetailDialogSize(element)
-  })
-  rowDetailDialogResizeObserver.observe(element)
-}
-
-function unbindRowDetailDialogSizeObserver() {
-  rowDetailDialogResizeObserver?.disconnect()
-  rowDetailDialogResizeObserver = null
-  rowDetailDialogResizeInitialized = false
-  clearRowDetailDialogResizeSaveTimer()
 }
 
 function stopInsertMenuEvent(event: Event) {
@@ -6294,19 +6063,34 @@ function notifyUserMatchRunTerminalStatus(run: NoteSheetRegistrationMatchRunResp
   }
 }
 
-async function refreshUserMatchRunStatus(runId?: string, options: { silent?: boolean } = {}) {
-  if (props.sheetId == null) {
-    return null
+function captureUserMatchContext() {
+  const sheetId = props.sheetId
+  const workbookId = props.workbookId
+  const account = userStore.getGeneration()
+  const generation = userMatchContextGeneration
+  if (sheetId == null || !canRunRegistrationMatchAction()) return null
+  return {
+    sheetId, workbookId,
+    current: () => props.sheetId === sheetId && props.workbookId === workbookId && userStore.getGeneration() === account
+      && userMatchContextGeneration === generation && canRunRegistrationMatchAction(),
   }
+}
+
+async function refreshUserMatchRunStatus(runId?: string, options: { silent?: boolean } = {}) {
+  const context = captureUserMatchContext()
+  if (!context || userMatchStartPending.value) return null
+  const { sheetId, workbookId, current } = context
+  const version = ++userMatchStatusRequestVersion
   try {
     const status = runId
-      ? await fetchNoteSheetRegistrationMatchRun(props.sheetId, runId, { workbookId: props.workbookId })
+      ? await fetchNoteSheetRegistrationMatchRun(sheetId, runId, { workbookId })
       : await fetchNoteSheetActiveRegistrationMatchRun(
-        props.sheetId,
+        sheetId,
         undefined,
-        { workbookId: props.workbookId },
+        { workbookId },
       )
 
+    if (!current() || version !== userMatchStatusRequestVersion) return null
     userMatchRunStatus.value = status.status === 'idle' ? null : status
     if (status.status !== 'idle') {
       userMatchUseBrowserFallback.value = status.use_browser_fallback
@@ -6323,6 +6107,7 @@ async function refreshUserMatchRunStatus(runId?: string, options: { silent?: boo
     }
     return status
   } catch (error) {
+    if (!current() || version !== userMatchStatusRequestVersion) return null
     clearUserMatchRunPollTimer()
     console.warn('Failed to refresh registration user match run', error)
     if (!options.silent) {
@@ -6414,25 +6199,22 @@ function openExcelImportDialog(actionCell: { documentRow: number; column: number
     return
   }
   excelImportActionCell.value = actionCell
-  excelImportFile.value = null
-  excelImportInstruction.value = ''
-  if (excelImportFileInputRef.value) {
-    excelImportFileInputRef.value.value = ''
-  }
-  excelImportDialogVisible.value = true
+  excelImportError.value = ''
 }
 
 function closeExcelImportDialog(force = false) {
-  if (excelImportRunning.value && !force) {
+  if (excelImportRequest && !force) {
     return
   }
-  excelImportDialogVisible.value = false
+  excelImportRequest?.abort()
+  excelImportRequest = null
+  excelImportRunningMode.value = null
   excelImportActionCell.value = null
-  excelImportFile.value = null
-  excelImportInstruction.value = ''
-  if (excelImportFileInputRef.value) {
-    excelImportFileInputRef.value.value = ''
-  }
+  excelImportError.value = ''
+}
+
+function clearExcelImportError() {
+  excelImportError.value = ''
 }
 
 function openUserMatchDialog() {
@@ -6443,54 +6225,65 @@ function openUserMatchDialog() {
   if (!activeUserMatchRun.value) {
     userMatchUseBrowserFallback.value = true
   }
+  userMatchError.value = ''
   userMatchDialogVisible.value = true
   void refreshUserMatchRunStatus(undefined, { silent: true })
 }
 
 function closeUserMatchDialog() {
   userMatchDialogVisible.value = false
+  userMatchError.value = ''
   if (!activeUserMatchRun.value) {
     userMatchUseBrowserFallback.value = true
   }
 }
 
-function handleExcelImportFileChange(event: Event) {
-  const input = event.target as HTMLInputElement | null
-  excelImportFile.value = input?.files?.[0] ?? null
+function resetUserMatchContext() {
+  userMatchContextGeneration += 1
+  clearUserMatchRunPollTimer()
+  userMatchRunStatus.value = null
+  userMatchStartPending.value = false
+  closeUserMatchDialog()
 }
 
-async function applyExcelImport(mode: NoteSheetExcelImportMode) {
-  if (excelImportRunning.value) {
+async function applyExcelImport(mode: NoteSheetExcelImportMode, file: File, instruction: string) {
+  const sheetId = props.sheetId
+  const workbookId = props.workbookId
+  const account = userStore.getGeneration()
+  const actionCell = excelImportActionCell.value
+  if (excelImportRequest || !actionCell || sheetId == null || !canOpenExcelImportDialog()) {
     return
   }
-  if (props.sheetId == null || !excelImportFile.value) {
-    ElMessage.warning('请选择 Excel 文件')
-    return
-  }
-  if (!canOpenExcelImportDialog()) {
-    warnReadOnlyAction()
-    return
-  }
+  const request = new AbortController()
+  const isCurrent = () => excelImportRequest === request && excelImportActionCell.value === actionCell
+    && props.sheetId === sheetId && props.workbookId === workbookId && userStore.getGeneration() === account
+    && canOpenExcelImportDialog()
 
+  excelImportRequest = request
+  excelImportError.value = ''
   excelImportRunningMode.value = mode
   try {
-    commitPendingSheetGridEdit()
-    await flushRemoteSave()
-    if (sheetRemoteConflictActive) return
-    clearSaveTimer()
+    await flush()
+    if (!isCurrent()) return
+    if (getCellActionAt(actionCell.documentRow, actionCell.column)?.type !== SHEET_CELL_ACTION_EXCEL_IMPORT_RESET) {
+      excelImportError.value = '导入入口已变化，请关闭后重新打开'
+      return
+    }
     const result = await importNoteSheetFromExcel(
-      props.sheetId,
+      sheetId,
       {
-        file: excelImportFile.value,
-        instruction: excelImportInstruction.value,
+        file,
+        instruction,
         mode,
-        actionCell: excelImportActionCell.value ?? undefined,
+        actionCell,
         baseVersion: Number(sheetVersion.value || 1),
       },
-      { workbookId: props.workbookId },
+      { workbookId, signal: request.signal },
     )
+    if (!isCurrent()) return
     clearSaveTimer()
     clearDraftStorage()
+    closeExcelImportDialog(true)
     applyRemoteSheetDetail(result.sheet)
     const extraColumnSuffix = result.extra_columns.length
       ? `，追加 ${result.extra_columns.length} 列`
@@ -6505,17 +6298,20 @@ async function applyExcelImport(mode: NoteSheetExcelImportMode) {
         ? `已按名单同步 ${result.imported_count} 名学员，移除 ${result.removed_existing_row_count} 名未列入名单人员`
         : `已清空原表数据并导入 ${result.imported_count} 行新表数据`
     ElMessage.success(`${modeText}${extraColumnSuffix}${skippedDuplicateSuffix}${warningSuffix}`)
-    closeExcelImportDialog(true)
   } catch (error) {
+    if (!isCurrent()) return
     console.warn('Failed to import note sheet from Excel', error)
     if (getNoteSheetApiErrorStatus(error) === 409) {
       sheetRemoteConflictActive = true
-      ElMessage.warning('工作表数据已由其他页面或系统任务更新，已保留本地状态，请刷新后合并')
+      excelImportError.value = '工作表数据已由其他页面或系统任务更新，已保留本地状态，请刷新后合并'
     } else {
-      ElMessage.error(getExcelImportErrorMessage(error))
+      excelImportError.value = getExcelImportErrorMessage(error)
     }
   } finally {
-    excelImportRunningMode.value = null
+    if (excelImportRequest === request) {
+      excelImportRequest = null
+      excelImportRunningMode.value = null
+    }
   }
 }
 
@@ -6728,10 +6524,9 @@ async function applyRegistrationMatchAction(
 }
 
 async function startUserMatchRun(forceRestart = false, useBrowserFallback = userMatchUseBrowserFallback.value) {
-  if (props.sheetId == null) {
-    return
-  }
-  if (!canRunRegistrationMatchAction()) {
+  const context = captureUserMatchContext()
+  if (!context) {
+    if (props.sheetId == null) return
     warnReadOnlyAction()
     return
   }
@@ -6739,23 +6534,29 @@ async function startUserMatchRun(forceRestart = false, useBrowserFallback = user
     return
   }
   if (activeRegistrationActionRun.value && !forceRestart) {
-    ElMessage.info(userMatchRunSummary.value || '已有报名表任务正在运行')
+    const message = userMatchRunSummary.value || '已有报名表任务正在运行'
+    if (userMatchDialogVisible.value) userMatchError.value = message
+    else ElMessage.info(message)
     return
   }
 
+  const { sheetId, workbookId, current } = context
+  userMatchError.value = ''
+  userMatchStatusRequestVersion += 1
   userMatchStartPending.value = true
   try {
-    commitPendingSheetGridEdit()
-    await flushRemoteSave()
+    await flush()
+    if (!current()) return
     const status = await startNoteSheetRegistrationMatchRun(
-      props.sheetId,
+      sheetId,
       {
         action: SHEET_CELL_ACTION_REGISTRATION_USER_MATCH,
         useBrowserFallback,
         forceRestart,
       },
-      { workbookId: props.workbookId },
+      { workbookId },
     )
+    if (!current()) return
     userMatchRunStatus.value = status
     userMatchUseBrowserFallback.value = status.use_browser_fallback
     applyRegistrationActionRunSheetDetail(status)
@@ -6768,10 +6569,14 @@ async function startUserMatchRun(forceRestart = false, useBrowserFallback = user
       notifyUserMatchRunTerminalStatus(status)
     }
   } catch (error) {
+    if (!current()) return
     console.warn('Failed to start registration user match run', error)
-    ElMessage.error(getSheetActionErrorMessage(error, '启动用户匹配失败'))
+    const message = getSheetActionErrorMessage(error, '启动用户匹配失败')
+    if (userMatchDialogVisible.value) userMatchError.value = message
+    else ElMessage.error(message)
+    scheduleUserMatchRunPolling()
   } finally {
-    userMatchStartPending.value = false
+    if (current()) userMatchStartPending.value = false
   }
 }
 
@@ -6800,12 +6605,13 @@ function runSheetCellAction(action: SheetCellAction, actionCell: { documentRow: 
     void updateAttendanceCourseData()
     return
   }
-  if (isRegistrationAsyncAction(action.type) && activeRegistrationActionRun.value) {
-    ElMessage.info(userMatchRunSummary.value || '已有报名表任务正在运行')
+  if (action.type === SHEET_CELL_ACTION_REGISTRATION_USER_MATCH
+    && (!activeRegistrationActionRun.value || activeUserMatchRun.value)) {
+    openUserMatchDialog()
     return
   }
-  if (action.type === SHEET_CELL_ACTION_REGISTRATION_USER_MATCH) {
-    openUserMatchDialog()
+  if (isRegistrationAsyncAction(action.type) && activeRegistrationActionRun.value) {
+    ElMessage.info(userMatchRunSummary.value || '已有报名表任务正在运行')
     return
   }
   void applyRegistrationMatchAction(action.type)
@@ -6868,26 +6674,13 @@ function closeColumnNotePopover() {
 }
 
 function bindColumnNotePopoverPosition(anchorRect: DOMRect) {
-  const margin = 12
   columnNotePopover.value.x = anchorRect.left
   columnNotePopover.value.y = anchorRect.bottom + 8
-
-  void nextTick(() => {
-    const popoverEl = columnNotePopoverRef.value
-    if (!popoverEl) {
-      return
-    }
-    const rect = popoverEl.getBoundingClientRect()
-    const maxX = Math.max(margin, window.innerWidth - rect.width - margin)
-    const maxY = Math.max(margin, window.innerHeight - rect.height - margin)
-    columnNotePopover.value.x = Math.min(Math.max(anchorRect.left, margin), maxX)
-    columnNotePopover.value.y = Math.min(Math.max(anchorRect.bottom + 8, margin), maxY)
-  })
 }
 
 function openColumnNotePopover(columnIndex: number, anchorRect: DOMRect) {
   const header = columnHeaders.value[columnIndex]
-  if (!header) {
+  if (!header || !canReadSheet.value) {
     closeColumnNotePopover()
     return
   }
@@ -6933,21 +6726,8 @@ function closeColumnFilterPopover() {
 }
 
 function bindColumnFilterPopoverPosition(anchorRect: DOMRect) {
-  const margin = 12
   columnFilterPopover.value.x = anchorRect.left
   columnFilterPopover.value.y = anchorRect.bottom + 8
-
-  void nextTick(() => {
-    const popoverEl = columnFilterPopoverRef.value
-    if (!popoverEl) {
-      return
-    }
-    const rect = popoverEl.getBoundingClientRect()
-    const maxX = Math.max(margin, window.innerWidth - rect.width - margin)
-    const maxY = Math.max(margin, window.innerHeight - rect.height - margin)
-    columnFilterPopover.value.x = Math.min(Math.max(anchorRect.left, margin), maxX)
-    columnFilterPopover.value.y = Math.min(Math.max(anchorRect.bottom + 8, margin), maxY)
-  })
 }
 
 function normalizeColumnFilterGlobalOptions(options: NoteSheetColumnOptionItem[]): ColumnFilterOptionStat[] {
@@ -6974,6 +6754,7 @@ function getColumnFilterGlobalOptionsCacheKey(columnIndex: number) {
     return ''
   }
   return [
+    userStore.getGeneration(),
     props.workbookId ?? 'sheet',
     props.sheetId,
     sheetVersion.value,
@@ -7170,11 +6951,17 @@ async function ensureColumnFilterStatsSourceClean() {
 }
 
 async function loadColumnFilterGlobalOptions(columnIndex: number, header: string) {
-  if (props.sheetId == null) {
+  const { sheetId, workbookId } = props
+  if (sheetId == null || !canReadSheet.value) {
     return
   }
 
+  const account = userStore.getGeneration()
   const requestSeq = ++columnFilterOptionRequestSeq
+  const current = () => props.sheetId === sheetId && props.workbookId === workbookId
+    && userStore.getGeneration() === account && canReadSheet.value && requestSeq === columnFilterOptionRequestSeq
+    && columnFilterPopover.value.visible && columnFilterPopover.value.columnIndex === columnIndex
+    && columnFilterPopover.value.header === header
   const cachedEntry = !isSheetDataDirtyForColumnFilterStats()
     ? getCachedColumnFilterGlobalOptions(columnIndex)
     : null
@@ -7191,68 +6978,41 @@ async function loadColumnFilterGlobalOptions(columnIndex: number, header: string
 
   try {
     const sourceClean = await ensureColumnFilterStatsSourceClean()
+    if (!current()) return
     if (!sourceClean) {
       throw new Error('dirty')
     }
     const freshCachedEntry = getCachedColumnFilterGlobalOptions(columnIndex)
     if (freshCachedEntry) {
-      if (
-        requestSeq !== columnFilterOptionRequestSeq
-        || !columnFilterPopover.value.visible
-        || columnFilterPopover.value.columnIndex !== columnIndex
-        || columnFilterPopover.value.header !== header
-      ) {
-        return
-      }
       applyColumnFilterGlobalOptionsEntry(freshCachedEntry)
       return
     }
 
-    const result = await fetchNoteSheetColumnOptions(props.sheetId, {
-      columnIndex,
-      workbookId: props.workbookId,
-    })
-    if (
-      requestSeq !== columnFilterOptionRequestSeq
-      || !columnFilterPopover.value.visible
-      || columnFilterPopover.value.columnIndex !== columnIndex
-      || columnFilterPopover.value.header !== header
-    ) {
+    const version = sheetVersion.value
+    const result = await fetchNoteSheetColumnOptions(sheetId, { columnIndex, workbookId })
+    if (!current()) return
+    if (sheetVersion.value !== version) {
+      columnFilterPopover.value.globalOptionsError = 'failed'
       return
     }
 
     const entry = {
       options: normalizeColumnFilterGlobalOptions(result.options),
       totalRows: Math.max(0, Number(result.total_rows) || 0),
-      sheetVersion: sheetVersion.value,
+      sheetVersion: version,
     }
     setCachedColumnFilterGlobalOptions(columnIndex, entry)
     applyColumnFilterGlobalOptionsEntry(entry)
   } catch {
-    if (
-      requestSeq !== columnFilterOptionRequestSeq
-      || !columnFilterPopover.value.visible
-      || columnFilterPopover.value.columnIndex !== columnIndex
-      || columnFilterPopover.value.header !== header
-    ) {
-      return
-    }
-    columnFilterPopover.value.globalOptionsError = 'failed'
+    if (current()) columnFilterPopover.value.globalOptionsError = 'failed'
   } finally {
-    if (
-      requestSeq === columnFilterOptionRequestSeq
-      && columnFilterPopover.value.visible
-      && columnFilterPopover.value.columnIndex === columnIndex
-      && columnFilterPopover.value.header === header
-    ) {
-      columnFilterPopover.value.globalOptionsLoading = false
-    }
+    if (current()) columnFilterPopover.value.globalOptionsLoading = false
   }
 }
 
 function openColumnFilterPopover(columnIndex: number, anchorRect: DOMRect) {
   const header = columnHeaders.value[columnIndex]
-  if (!header || !isColumnFilterEnabled(columnIndex)) {
+  if (!header || !canReadSheet.value || !isColumnFilterEnabled(columnIndex)) {
     closeColumnFilterPopover()
     return
   }
@@ -7289,13 +7049,12 @@ function openColumnFilterPopover(columnIndex: number, anchorRect: DOMRect) {
 }
 
 function applyColumnFilterPopover() {
-  const header = columnFilterPopover.value.header
-  if (!header) {
+  const { header, columnIndex } = columnFilterPopover.value
+  if (!header || !canReadSheet.value || columnIndex == null || columnHeaders.value[columnIndex] !== header) {
     closeColumnFilterPopover()
     return
   }
 
-  const columnIndex = columnFilterPopover.value.columnIndex
   const dateMode = columnIndex != null && isColumnFilterDateMode(columnIndex)
   const numberMode = columnIndex != null && isColumnFilterNumberMode(columnIndex)
   const query = dateMode || numberMode ? '' : normalizeColumnFilterQuery(columnFilterPopover.value.draftQuery)
@@ -7326,7 +7085,7 @@ function applyColumnFilterPopover() {
 
 function clearColumnFilterPopover() {
   const header = columnFilterPopover.value.header
-  if (header) {
+  if (header && canReadSheet.value) {
     const nextFilters = { ...columnFilters.value }
     delete nextFilters[header]
     columnFilters.value = nextFilters
@@ -7356,16 +7115,6 @@ function setColumnFilterPopoverOptionGroupSelected(group: ColumnFilterOptionGrou
     }
   })
   columnFilterPopover.value.draftExcludedValues = [...excludedSet]
-}
-
-function handleColumnFilterOptionChange(value: string, event: Event) {
-  const target = event.target as HTMLInputElement | null
-  setColumnFilterPopoverOptionSelected(value, target?.checked === true)
-}
-
-function handleColumnFilterOptionGroupChange(group: ColumnFilterOptionGroupView, event: Event) {
-  const target = event.target as HTMLInputElement | null
-  setColumnFilterPopoverOptionGroupSelected(group, target?.checked === true)
 }
 
 function toggleColumnFilterOptionGroup(groupKey: string) {
@@ -7449,21 +7198,8 @@ function handleGlobalMouseDown(event: MouseEvent) {
     hideRichTextInlineToolbar({ force: true })
   }
 
-  if (columnFilterPopover.value.visible) {
-    if (target && columnFilterPopoverRef.value?.contains(target)) {
-      return
-    }
-    closeColumnFilterPopover()
-  }
-
-  if (!columnNotePopover.value.visible) {
-    return
-  }
-
-  if (target && columnNotePopoverRef.value?.contains(target)) {
-    return
-  }
-  closeColumnNotePopover()
+  if (columnFilterPopover.value.visible && !targetElement?.closest('.sheet-column-filter-popover')) closeColumnFilterPopover()
+  if (columnNotePopover.value.visible && !targetElement?.closest('.sheet-column-note-popover')) closeColumnNotePopover()
 }
 
 function resetWorkspaceState() {
@@ -7513,13 +7249,10 @@ function resetWorkspaceState() {
   sheetSettingsColumnFilterDraft.value = {}
   columnFilters.value = {}
   closeColumnFilterPopover()
-  closeExcelImportDialog()
-  clearUserMatchRunPollTimer()
+  closeExcelImportDialog(true)
+  closeRowDetailDialog()
+  resetUserMatchContext()
   clearClockinLinkDetectionRunPollTimer()
-  userMatchDialogVisible.value = false
-  userMatchUseBrowserFallback.value = true
-  userMatchStartPending.value = false
-  userMatchRunStatus.value = null
   clockinLinkDetectionRunStatus.value = null
   sheetCellActionRunning.value = null
   attendanceWjxAiPrecheckRunning.value = false
@@ -7527,12 +7260,9 @@ function resetWorkspaceState() {
   columnSettingsDialogVisible.value = false
   columnSettingsColumnIndex.value = null
   columnSettingsSelectionBounds.value = null
-  cellLinkDialogVisible.value = false
-  cellLinkDialogTarget.value = null
-  cellLinkDraftUrl.value = ''
+  closeCellLinkDialog()
   cellStyleDialogVisible.value = false
   cellStyleDialogCells.value = []
-  activeCellStyleColorField.value = null
   cellStyleDraft.value = {
     cell_type: '',
     background_color: '',
@@ -7600,23 +7330,6 @@ function normalizeMultiTextValue(value: unknown) {
     .join(', ')
 }
 
-function normalizeTimestampMs(value: unknown): number {
-  const numeric = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(numeric) || numeric <= 0) {
-    return 0
-  }
-  return numeric < 10000000000 ? numeric * 1000 : numeric
-}
-
-function normalizePositivePageNumber(value: unknown, fallback: number) {
-  const numeric = Number(value)
-  return Number.isInteger(numeric) && numeric > 0 ? numeric : fallback
-}
-
-function normalizeNonNegativeInt(value: unknown, fallback = 0) {
-  const numeric = Number(value)
-  return Number.isInteger(numeric) && numeric >= 0 ? numeric : fallback
-}
 
 function normalizeCssColor(value: unknown) {
   if (typeof value !== 'string') {
@@ -9675,12 +9388,6 @@ function normalizeSheetViewSettings(
   }
 }
 
-function isDefinedNameValid(name: string) {
-  return DEFINED_NAME_RE.test(name)
-    && !DEFINED_NAME_A1_RE.test(name)
-    && !DEFINED_NAME_R1C1_RE.test(name)
-}
-
 function normalizeDefinedNameFormula(value: unknown) {
   const text = normalizeCellValue(value).trim()
   if (!text) {
@@ -9763,18 +9470,6 @@ function areDefinedNameWorksheetScopesEqual(
   })
 }
 
-function getDefinedNameWorksheetScopeKey(sheetId: number): DefinedNameScopeKey {
-  return `worksheet:${sheetId}`
-}
-
-function parseDefinedNameWorksheetScopeKey(scopeKey: DefinedNameScopeKey) {
-  if (!scopeKey.startsWith('worksheet:')) {
-    return null
-  }
-  const sheetId = Number(scopeKey.slice('worksheet:'.length))
-  return Number.isInteger(sheetId) && sheetId > 0 ? sheetId : null
-}
-
 function normalizeDefinedNameWorksheetScopes(source: unknown): NoteSheetDefinedNameWorksheetScope[] {
   if (!Array.isArray(source)) {
     return []
@@ -9806,7 +9501,7 @@ const definedNameScopeOptions = computed(() => [
   ...(props.workbookId != null
     ? [{ value: 'workbook' as DefinedNameScopeKey, label: '工作簿（全部工作表）' }]
     : []),
-  ...definedNameWorksheetScopes.value.map((item) => ({
+  ...definedNameDraftWorksheetScopes.value.map((item) => ({
     value: getDefinedNameWorksheetScopeKey(item.sheet_id),
     label: item.sheet_title || `工作表${item.sheet_id}`,
   })),
@@ -9829,13 +9524,18 @@ function getCurrentDefinedNameWorksheetScopeKey(): DefinedNameScopeKey {
 
 function serializeDefinedNameWorksheetScopes(
   worksheetNamesBySheetId: Map<number, NoteSheetDefinedNameItem[]>,
+  savedPage?: { id: number; before: number; after: number },
 ): NoteSheetDefinedNameWorksheetScope[] {
-  return definedNameWorksheetScopes.value.map((scope) => ({
-    sheet_id: scope.sheet_id,
-    sheet_title: scope.sheet_title,
-    sheet_version: scope.sheet_version,
-    names: serializeDefinedNameItems(worksheetNamesBySheetId.get(scope.sheet_id) ?? []),
-  }))
+  return definedNameDraftWorksheetScopes.value.flatMap(scope => {
+    const names = worksheetNamesBySheetId.get(scope.sheet_id) ?? []
+    if (areDefinedNameItemsEqual(scope.names, names)) return []
+    return [{
+      ...scope,
+      sheet_version: savedPage?.id === scope.sheet_id && savedPage.before === scope.sheet_version
+        ? savedPage.after : scope.sheet_version,
+      names: serializeDefinedNameItems(names),
+    }]
+  })
 }
 
 function syncDefinedNamesFromResponse(response: NoteSheetDefinedNamesResponse) {
@@ -13987,7 +13687,7 @@ function hasMeaningfulSheetDocumentContent(document: SheetDocument) {
 
 function buildCurrentPagePatchState(): SheetPagePatchState {
   return {
-    paginationEnabled: paginationEnabled.value,
+    paginationEnabled: paginationEnabled.value === true,
     page: currentPage.value,
     pageSize: pageSize.value,
     rowOffset: pageRowOffset.value,
@@ -14020,77 +13720,21 @@ function buildLocalHistorySnapshot(): SheetLocalHistorySnapshot {
   }
 }
 
-function getLocalHistorySnapshotKey(snapshot: SheetLocalHistorySnapshot) {
-  return JSON.stringify({
-    title: snapshot.title,
-    document: snapshot.document,
-    pageState: snapshot.pageState,
-  })
-}
-
-function buildLocalHistoryEntry(reason: string): SheetLocalHistoryEntry {
-  const snapshot = buildLocalHistorySnapshot()
-  return {
-    ...snapshot,
-    key: getLocalHistorySnapshotKey(snapshot),
-    reason,
-    createdAt: Date.now(),
-  }
-}
-
-function trimLocalHistoryStack(stack: SheetLocalHistoryEntry[]) {
-  while (stack.length > LOCAL_UNDO_STACK_LIMIT) {
-    stack.shift()
-  }
-}
-
-function clearNativeUndoRedoHistory() {
-  getUndoRedoPlugin()?.clear?.()
-}
-
 function resetLocalUndoHistory() {
-  localUndoStack.value = []
-  localRedoStack.value = []
-  clearNativeUndoRedoHistory()
+  localHistory.reset()
 }
 
-function createLocalUndoEntry(reason = 'edit') {
-  if (
-    suppressPersistence
-    || suppressLocalHistory
-    || !sheetContentReady.value
-    || !canPersistSheet.value
-  ) {
-    return null
-  }
-
-  return buildLocalHistoryEntry(reason)
+function createLocalUndoEntry() {
+  if (suppressPersistence || suppressLocalHistory || !sheetContentReady.value || !canPersistSheet.value) return null
+  return localHistory.capture()
 }
 
-function pushLocalUndoEntry(
-  entry: SheetLocalHistoryEntry | null | undefined,
-  options: { skipCurrentCompare?: boolean } = {},
-) {
-  if (!entry || suppressLocalHistory) {
-    return
-  }
-
-  const lastEntry = localUndoStack.value[localUndoStack.value.length - 1]
-  if (lastEntry?.key === entry.key) {
-    return
-  }
-  if (!options.skipCurrentCompare && getLocalHistorySnapshotKey(buildLocalHistorySnapshot()) === entry.key) {
-    return
-  }
-
-  localUndoStack.value.push(entry)
-  trimLocalHistoryStack(localUndoStack.value)
-  localRedoStack.value = []
-  clearNativeUndoRedoHistory()
+function pushLocalUndoEntry(entry: ReturnType<typeof createLocalUndoEntry>, skipCurrentCompare = false) {
+  if (entry && !suppressLocalHistory) localHistory.push(entry, skipCurrentCompare)
 }
 
-function pushLocalUndoSnapshot(reason = 'edit') {
-  pushLocalUndoEntry(createLocalUndoEntry(reason), { skipCurrentCompare: true })
+function pushLocalUndoSnapshot() {
+  pushLocalUndoEntry(createLocalUndoEntry(), true)
 }
 
 function restoreLocalHistorySnapshot(snapshot: SheetLocalHistorySnapshot) {
@@ -14122,7 +13766,6 @@ function restoreLocalHistorySnapshot(snapshot: SheetLocalHistorySnapshot) {
     scheduleSheetRenderEnhancement()
     void prepareSheetHotViewportBeforeMount('local-history-restore')
     invalidateColumnFilterGlobalOptionsCache()
-    clearNativeUndoRedoHistory()
   } finally {
     suppressPersistence = false
     suppressLocalHistory = false
@@ -14132,216 +13775,54 @@ function restoreLocalHistorySnapshot(snapshot: SheetLocalHistorySnapshot) {
   void refreshComputedRowHeights()
 }
 
-function undoLocalSheetChange() {
-  const entry = localUndoStack.value.pop()
-  if (!entry) {
-    return false
-  }
-
-  const currentEntry = buildLocalHistoryEntry('redo')
-  localRedoStack.value.push(currentEntry)
-  trimLocalHistoryStack(localRedoStack.value)
-  restoreLocalHistorySnapshot(entry)
-  return true
-}
-
-function redoLocalSheetChange() {
-  const entry = localRedoStack.value.pop()
-  if (!entry) {
-    return false
-  }
-
-  const currentEntry = buildLocalHistoryEntry('undo')
-  localUndoStack.value.push(currentEntry)
-  trimLocalHistoryStack(localUndoStack.value)
-  restoreLocalHistorySnapshot(entry)
-  return true
-}
-
 function undoSheetChange() {
-  if (undoLocalSheetChange()) {
-    return true
-  }
-
-  const undoRedoPlugin = getUndoRedoPlugin()
-  if (!undoRedoPlugin?.isUndoAvailable?.() || !undoRedoPlugin.undo) {
-    return false
-  }
-  undoRedoPlugin.undo()
-  return true
+  return canPersistSheet.value && localHistory.undo()
 }
 
 function redoSheetChange() {
-  if (redoLocalSheetChange()) {
-    return true
-  }
-
-  const undoRedoPlugin = getUndoRedoPlugin()
-  if (!undoRedoPlugin?.isRedoAvailable?.() || !undoRedoPlugin.redo) {
-    return false
-  }
-  undoRedoPlugin.redo()
-  return true
-}
-
-function canUndoSheetChange() {
-  return localUndoStack.value.length > 0 || !!getUndoRedoPlugin()?.isUndoAvailable?.()
-}
-
-function canRedoSheetChange() {
-  return localRedoStack.value.length > 0 || !!getUndoRedoPlugin()?.isRedoAvailable?.()
-}
-
-function normalizeDraftPageState(source: unknown): SheetPagePatchState | null {
-  if (!source || typeof source !== 'object') {
-    return null
-  }
-
-  const record = source as Record<string, unknown>
-  return {
-    paginationEnabled: record.paginationEnabled === true,
-    page: normalizePositivePageNumber(record.page, currentPage.value),
-    pageSize: normalizePositivePageNumber(record.pageSize, pageSize.value),
-    rowOffset: normalizeNonNegativeInt(record.rowOffset, pageRowOffset.value),
-    loadedRowCount: normalizeNonNegativeInt(record.loadedRowCount, pageLoadedRowCount.value),
-    rowIndexes: normalizePaginationRowIndexes(record.rowIndexes),
-    deletedRowIndexes: normalizePaginationDeletedRowIndexes(record.deletedRowIndexes),
-  }
-}
-
-function arePaginationRowIndexesEqual(left?: number[] | null, right?: number[] | null) {
-  const normalizedLeft = left ?? null
-  const normalizedRight = right ?? null
-  if (normalizedLeft === null || normalizedRight === null) {
-    return normalizedLeft === normalizedRight
-  }
-  return normalizedLeft.length === normalizedRight.length
-    && normalizedLeft.every((item, index) => item === normalizedRight[index])
-}
-
-function areDraftPaginationRowIndexesCompatible(pageState: SheetPagePatchState) {
-  if (arePaginationRowIndexesEqual(pageState.rowIndexes, pageRowIndexes.value)) {
-    return true
-  }
-  const deletedRowIndexes = pageState.deletedRowIndexes ?? []
-  if (!deletedRowIndexes.length || !pageState.rowIndexes || !pageRowIndexes.value) {
-    return false
-  }
-  const reconstructed = normalizePaginationDeletedRowIndexes([
-    ...pageState.rowIndexes,
-    ...deletedRowIndexes,
-  ])
-  return arePaginationRowIndexesEqual(reconstructed, pageRowIndexes.value)
-}
-
-function isDraftLoadedRowCountCompatible(pageState: SheetPagePatchState) {
-  if (pageState.loadedRowCount === pageLoadedRowCount.value) {
-    return true
-  }
-  const deletedCount = pageState.deletedRowIndexes?.length ?? 0
-  return deletedCount > 0 && pageState.loadedRowCount + deletedCount === pageLoadedRowCount.value
+  return canPersistSheet.value && localHistory.redo()
 }
 
 function isDraftDocumentRowCountCompatibleWithPage(document: SheetDocument, pageState: SheetPagePatchState | null) {
-  if (!pageState?.paginationEnabled) {
-    return true
-  }
-
+  if (!pageState?.paginationEnabled) return true
   const headers = normalizeHeaders(document.columns)
-  const rowCount = trimTrailingBlankRows(document.rows.map((row) => normalizeRow(row, headers))).length
-  if (rowCount <= pageState.loadedRowCount) {
-    return true
-  }
-
-  return pageState.page >= pageCount.value
-}
-
-function isSamePagePatchState(pageState: SheetPagePatchState | null) {
-  if (!pageState) {
-    return false
-  }
-
-  if (pageState.paginationEnabled !== paginationEnabled.value) {
-    return false
-  }
-  if (!paginationEnabled.value) {
-    return true
-  }
-
-  return (
-    pageState.page === currentPage.value
-    && pageState.pageSize === pageSize.value
-    && pageState.rowOffset === pageRowOffset.value
-    && isDraftLoadedRowCountCompatible(pageState)
-    && areDraftPaginationRowIndexesCompatible(pageState)
-  )
+  const rowCount = trimTrailingBlankRows(document.rows.map(row => normalizeRow(row, headers))).length
+  return rowCount <= pageState.loadedRowCount || pageState.page >= pageCount.value
 }
 
 function readDraftPayload(): SheetDraftPayload | null {
-  if (typeof window === 'undefined' || props.sheetId == null) {
-    return null
-  }
+  const keys = draftKeys.value
+  if (!keys) return null
   if (!canPersistSheet.value) {
     clearDraftStorage()
     return null
   }
-
-  try {
-    if (
-      window.localStorage.getItem(storageKey.value) == null
-      && window.localStorage.getItem(legacyStorageKey.value) != null
-    ) {
-      window.localStorage.setItem(storageKey.value, window.localStorage.getItem(legacyStorageKey.value) as string)
-      window.localStorage.removeItem(legacyStorageKey.value)
-    }
-    const raw = window.localStorage.getItem(storageKey.value)
-    if (!raw) {
-      return null
-    }
-    const payload = JSON.parse(raw) as Record<string, unknown>
-    const pageState = normalizeDraftPageState(payload.pageState)
-    return {
-      version: 1,
-      updatedAt: normalizeTimestampMs(payload.updatedAt),
-      sheetVersion: payload.sheetVersion == null ? null : Number(payload.sheetVersion),
-      title: String(payload.title ?? '').trim() || '未命名表格',
-      document: normalizeSheetDocument(payload.document, {
-        rowOffset: pageState?.paginationEnabled ? pageState.rowOffset : 0,
-      }, getDefaultSheetHeightMode()),
-      pageState,
-    }
-  } catch (error) {
-    console.warn('Failed to restore note sheet draft', error)
-    window.localStorage.removeItem(storageKey.value)
-    return null
-  }
+  return withSheetDraftStorage<SheetDraftPayload | null>(null, storage => readSheetDraft(
+    storage, keys, buildCurrentPagePatchState(),
+    (document, rowOffset) => normalizeSheetDocument(document, { rowOffset }, getDefaultSheetHeightMode()),
+  ))
 }
 
 function persistDraftDocument(document: SheetDocument) {
-  if (typeof window === 'undefined' || props.sheetId == null) {
-    return
-  }
+  const keys = draftKeys.value
+  if (!keys) return
   if (!canPersistSheet.value) {
     clearDraftStorage()
     return
   }
-
-  const payload: SheetDraftPayload = {
+  withSheetDraftStorage(undefined, storage => writeSheetDraft(storage, keys, {
     version: 1,
     updatedAt: Date.now(),
     sheetVersion: sheetVersion.value || null,
     title: sheetTitle.value.trim() || '未命名表格',
     document,
     pageState: buildCurrentPagePatchState(),
-  }
-  window.localStorage.setItem(storageKey.value, JSON.stringify(payload))
+  }))
 }
 
 function clearDraftStorage() {
-  if (typeof window === 'undefined' || props.sheetId == null) {
-    return
-  }
-  window.localStorage.removeItem(storageKey.value)
+  const keys = draftKeys.value
+  if (keys) withSheetDraftStorage(undefined, storage => storage.removeItem(keys.scoped))
 }
 
 function clearEditingColumnState() {
@@ -14351,7 +13832,7 @@ function clearEditingColumnState() {
 }
 
 function getHotInstance() {
-  return hotTableRef.value?.hotInstance ?? null
+  return hotTableRef.value
 }
 
 function getUndoRedoPlugin() {
@@ -15099,7 +14580,7 @@ function setColumnWidth(columnIndex: number, width: number, options: ColumnWidth
   const previousConfig = normalizeColumnConfigs(columnConfigs.value, columnHeaders.value)[columnHeaders.value[columnIndex]] ?? {}
   const currentWidth = normalizeColumnWidthValue(columnWidths.value[columnIndex] ?? getEffectiveColumnWidth(columnIndex))
   let changed = false
-  const undoEntry = options.save ? createLocalUndoEntry('column-width') : null
+  const undoEntry = options.save ? createLocalUndoEntry() : null
 
   if (nextWidth !== currentWidth) {
     const nextWidths = [...columnWidths.value]
@@ -15420,7 +14901,11 @@ function handleWindowResize() {
   void updateSheetViewportHeight('windowResize')
 }
 
-function handleWindowScroll() {
+function handleWindowScroll(event: Event) {
+  if (!(event.target instanceof Element && event.target.closest('.sheet-column-filter-popover, .sheet-column-note-popover'))) {
+    if (columnFilterPopover.value.visible) closeColumnFilterPopover()
+    if (columnNotePopover.value.visible) closeColumnNotePopover()
+  }
   updateRichTextContentEditorPosition()
   scheduleRichTextInlineToolbarSync()
 }
@@ -16262,7 +15747,7 @@ function moveMergedCellsRows(movedRows: number[], finalIndex: number) {
   }))
 }
 
-function moveDataRowsToFinalIndex(movedRows: number[], finalIndex: number, reason = 'row-move') {
+function moveDataRowsToFinalIndex(movedRows: number[], finalIndex: number) {
   const effectiveMovedRows = normalizeMovedRowIndexes(movedRows.map((row) => getGridRowIndex(row)))
   const effectiveFinalIndex = Math.min(Math.max(finalIndex, 0), rows.value.length - effectiveMovedRows.length)
   const effectiveMovePossible = (
@@ -16285,7 +15770,7 @@ function moveDataRowsToFinalIndex(movedRows: number[], finalIndex: number, reaso
 
   const nextRows = remapRowsWithFormulaReferenceMaps(rows.value, rowIndexMap)
 
-  pushLocalUndoSnapshot(reason)
+  pushLocalUndoSnapshot()
   clearEditingColumnState()
   moveDataEntityRows(effectiveMovedRows, effectiveFinalIndex)
   moveCellMetaRows(effectiveMovedRows, effectiveFinalIndex)
@@ -16362,7 +15847,7 @@ function handleBeforeColumnMove(
     return false
   }
 
-  pushLocalUndoSnapshot('column-move')
+  pushLocalUndoSnapshot()
   clearEditingColumnState()
   moveColumnEntityIds(effectiveMovedColumns, effectiveFinalIndex)
   moveCellMetaColumns(effectiveMovedColumns, effectiveFinalIndex)
@@ -16421,7 +15906,7 @@ function handleBeforeRowMove(
     return false
   }
 
-  moveDataRowsToFinalIndex(effectiveMovedRows, effectiveFinalIndex, 'row-move')
+  moveDataRowsToFinalIndex(effectiveMovedRows, effectiveFinalIndex)
 
   return false
 }
@@ -17094,11 +16579,8 @@ function handleBeforeCellMouseOver(
 function handleBeforeCellMouseUp(
   event: MouseEvent,
   coords: { row: number; col: number },
-  _td: HTMLTableCellElement,
-  controller: CellMouseSelectionController,
 ) {
   if (cellLinkOpenPointerGuardActive) {
-    disableNativeCellSelection(controller)
     event.preventDefault()
     return
   }
@@ -17589,7 +17071,8 @@ function createDefinedNameDraftRow(
 }
 
 function refreshDefinedNameDraftRows() {
-  const worksheetRows = definedNameWorksheetScopes.value.flatMap((scope) => (
+  definedNameDraftWorksheetScopes.value = [...definedNameWorksheetScopes.value]
+  const worksheetRows = definedNameDraftWorksheetScopes.value.flatMap((scope) => (
     normalizeDefinedNameItems(scope.names, 'worksheet')
       .map((item) => createDefinedNameDraftRow(item, getDefinedNameWorksheetScopeKey(scope.sheet_id)))
   ))
@@ -17600,151 +17083,119 @@ function refreshDefinedNameDraftRows() {
   ]
 }
 
-async function openDefinedNamesDialog() {
-  if (props.sheetId == null) {
-    return
+function captureDefinedNamesTarget() {
+  const { sheetId, workbookId } = props
+  const account = userStore.getGeneration()
+  const request = definedNamesRequestVersion
+  return {
+    sheetId,
+    workbookId,
+    isActive: () => request === definedNamesRequestVersion && definedNamesDialogVisible.value
+      && props.sheetId === sheetId && props.workbookId === workbookId
+      && account === userStore.getGeneration() && canEditConfig.value,
   }
-  if (!ensureCanEditConfig()) {
-    return
-  }
+}
 
+async function openDefinedNamesDialog() {
+  if (props.sheetId == null || definedNamesLoading.value || definedNamesSaving.value || !ensureCanEditConfig()) return
+  definedNamesRequestVersion += 1
   definedNamesDialogVisible.value = true
+  const target = captureDefinedNamesTarget()
   definedNamesError.value = ''
+  definedNamesLoadFailed.value = false
   definedNamesLoading.value = true
   try {
-    const response = props.workbookId != null
-      ? await fetchWorkbookDefinedNames(props.workbookId)
-      : await fetchSheetDefinedNames(props.sheetId, { workbookId: props.workbookId })
+    const response = target.workbookId != null
+      ? await fetchWorkbookDefinedNames(target.workbookId)
+      : await fetchSheetDefinedNames(props.sheetId)
+    if (!target.isActive()) return
     syncDefinedNamesFromResponse(response)
-  } catch (error) {
-    definedNamesError.value = '名称管理器加载失败'
-    console.warn('Failed to load defined names:', error)
-  } finally {
-    definedNamesLoading.value = false
     refreshDefinedNameDraftRows()
+  } catch (error) {
+    if (!target.isActive()) return
+    definedNamesLoadFailed.value = true
+    definedNamesError.value = getSheetActionErrorMessage(error, '名称管理器加载失败')
+  } finally {
+    if (target.isActive()) definedNamesLoading.value = false
   }
 }
 
 function closeDefinedNamesDialog() {
+  definedNamesRequestVersion += 1
   definedNamesDialogVisible.value = false
+  definedNamesLoading.value = false
+  definedNamesSaving.value = false
 }
 
-function addDefinedNameDraftRow(scope: 'workbook' | 'worksheet' = 'workbook') {
-  const scopeKey = scope === 'workbook' ? 'workbook' : getCurrentDefinedNameWorksheetScopeKey()
-  definedNameDraftRows.value = [
-    ...definedNameDraftRows.value,
-    createDefinedNameDraftRow({ scope }, scopeKey),
-  ]
+function addDefinedNameDraftRow() {
+  const scopeKey = props.workbookId == null ? getCurrentDefinedNameWorksheetScopeKey() : 'workbook'
+  const scope = scopeKey === 'workbook' ? 'workbook' : 'worksheet'
+  definedNameDraftRows.value = [...definedNameDraftRows.value, createDefinedNameDraftRow({ scope }, scopeKey)]
 }
 
-function removeDefinedNameDraftRow(index: number) {
-  definedNameDraftRows.value = definedNameDraftRows.value.filter((_, rowIndex) => rowIndex !== index)
+function updateDefinedNameDraftRow(key: string, update: Partial<Omit<DefinedNameDraftRow, 'key'>>) {
+  const row = definedNameDraftRows.value.find(item => item.key === key)
+  if (row) Object.assign(row, update)
 }
 
-function validateDefinedNameDraftRows() {
-  const scopedNames = new Map<string, Set<string>>()
-  const workbookNames: NoteSheetDefinedNameItem[] = []
-  const worksheetNamesBySheetId = new Map<number, NoteSheetDefinedNameItem[]>()
-  definedNameWorksheetScopes.value.forEach((scope) => {
-    worksheetNamesBySheetId.set(scope.sheet_id, [])
-  })
-  for (const row of definedNameDraftRows.value) {
-    const name = normalizeCellValue(row.name).trim()
-    const formula = normalizeDefinedNameFormula(row.formula)
-    const comment = normalizeCellValue(row.comment).trim()
-    const scopeKey = row.scopeKey === 'workbook' ? 'workbook' : row.scopeKey
-    const sheetId = parseDefinedNameWorksheetScopeKey(scopeKey)
-    if (!name && !formula && !comment) {
-      continue
-    }
-    if (scopeKey !== 'workbook' && sheetId == null) {
-      return { error: '请选择具体的工作表作用域' }
-    }
-    if (!name) {
-      return { error: '名称不能为空' }
-    }
-    if (!isDefinedNameValid(name)) {
-      return { error: `名称不合法：${name}` }
-    }
-    if (!formula) {
-      return { error: `公式不能为空：${name}` }
-    }
-    const key = name.toLowerCase()
-    const namesInScope = scopedNames.get(scopeKey) ?? new Set<string>()
-    if (namesInScope.has(key)) {
-      return { error: `同一作用域内名称重复：${name}` }
-    }
-    namesInScope.add(key)
-    scopedNames.set(scopeKey, namesInScope)
-    const item = {
-      name,
-      formula,
-      comment,
-      scope: scopeKey === 'workbook' ? 'workbook' : 'worksheet',
-    } satisfies NoteSheetDefinedNameItem
-    if (scopeKey === 'workbook') {
-      workbookNames.push(item)
-    } else if (sheetId != null) {
-      const names = worksheetNamesBySheetId.get(sheetId) ?? []
-      names.push(item)
-      worksheetNamesBySheetId.set(sheetId, names)
-    }
-  }
-  return { workbookNames, worksheetNamesBySheetId }
+function removeDefinedNameDraftRow(key: string) {
+  definedNameDraftRows.value = definedNameDraftRows.value.filter(row => row.key !== key)
 }
 
 async function applyDefinedNamesDialog() {
-  if (props.sheetId == null || !ensureCanEditConfig()) {
-    closeDefinedNamesDialog()
+  if (definedNamesLoading.value || definedNamesSaving.value || definedNamesLoadFailed.value) return
+  const target = captureDefinedNamesTarget()
+  if (target.sheetId == null || !target.isActive()) return
+
+  const validated = validateDefinedNameDraftRows(
+    definedNameDraftRows.value, definedNameDraftWorksheetScopes.value.map(scope => scope.sheet_id), normalizeDefinedNameFormula,
+  )
+  if ('error' in validated) {
+    definedNamesError.value = validated.error ?? ''
     return
   }
-  const validated = validateDefinedNameDraftRows()
-  if ('error' in validated && validated.error) {
-    definedNamesError.value = validated.error
-    return
-  }
-  const workbookNames = validated.workbookNames ?? []
-  const worksheetNamesBySheetId = validated.worksheetNamesBySheetId ?? new Map<number, NoteSheetDefinedNameItem[]>()
-  if (workbookNames.length && props.workbookId == null) {
+  const { workbookNames, worksheetNamesBySheetId } = validated
+  if (workbookNames.length && target.workbookId == null) {
     definedNamesError.value = '工作簿名称需要在工作簿内使用'
     return
   }
-
   definedNamesSaving.value = true
   definedNamesError.value = ''
+  const savedSerialBeforeFlush = savedChangeSerial
+  const sheetVersionBeforeFlush = Number(sheetVersion.value || 1)
+  const activeScopeVersion = definedNameDraftWorksheetScopes.value.find(scope => scope.sheet_id === target.sheetId)
+    ?.sheet_version ?? sheetVersionBeforeFlush
   try {
-    await flushRemoteSave()
-    if (props.workbookId != null) {
-      const workbookResponse = await updateWorkbookDefinedNames(
-        props.workbookId,
-        serializeDefinedNameItems(workbookNames),
-        { worksheets: serializeDefinedNameWorksheetScopes(worksheetNamesBySheetId) },
+    await flush()
+    if (!target.isActive()) return
+    const savedPage = savedChangeSerial > savedSerialBeforeFlush ? {
+      id: target.sheetId, before: sheetVersionBeforeFlush, after: Number(sheetVersion.value || 1),
+    } : undefined
+    const response = target.workbookId != null
+      ? await updateWorkbookDefinedNames(target.workbookId, serializeDefinedNameItems(workbookNames), {
+        worksheets: serializeDefinedNameWorksheetScopes(worksheetNamesBySheetId, savedPage),
+      })
+      : await updateSheetDefinedNames(
+        target.sheetId, serializeDefinedNameItems(worksheetNamesBySheetId.get(target.sheetId) ?? []),
+        { baseVersion: savedPage?.before === activeScopeVersion ? savedPage.after : activeScopeVersion },
       )
-      syncDefinedNamesFromResponse(workbookResponse)
-    } else {
-      const currentSheetId = Number(props.sheetId)
-      const sheetResponse = await updateSheetDefinedNames(
-        props.sheetId,
-        serializeDefinedNameItems(worksheetNamesBySheetId.get(currentSheetId) ?? []),
-        { workbookId: props.workbookId, baseVersion: Number(sheetVersion.value || 1) },
-      )
-      syncDefinedNamesFromResponse(sheetResponse)
-    }
+    if (!target.isActive()) return
+    syncDefinedNamesFromResponse(response)
     refreshFormulaDisplayState()
     renderCurrentHotWithReason('defined-names-save')
     closeDefinedNamesDialog()
     ElMessage.success('名称管理器已保存')
   } catch (error) {
-    console.warn('Failed to save defined names:', error)
+    if (!target.isActive()) return
     if (getNoteSheetApiErrorStatus(error) === 409) {
       sheetRemoteConflictActive = true
       persistDraftDocument(buildCurrentDocument())
       definedNamesError.value = '工作表数据已由其他页面或系统任务更新，已保留本地草稿，请刷新后合并'
     } else {
-      definedNamesError.value = '名称管理器保存失败'
+      definedNamesError.value = getSheetActionErrorMessage(error, '名称管理器保存失败')
     }
   } finally {
-    definedNamesSaving.value = false
+    if (target.isActive()) definedNamesSaving.value = false
   }
 }
 
@@ -17800,7 +17251,7 @@ async function applySheetSettings(draft: SheetViewSettings) {
   const previousEntityCells = entityCells.value
   const previousMergedCells = mergedCells.value
   const previousSheetHeaderPrefixRows = sheetHeaderPrefixRows.value
-  const undoEntry = createLocalUndoEntry('sheet-settings')
+  const undoEntry = createLocalUndoEntry()
 
   const paginationChanged = (
     sheetViewSettings.value.pagination.enabled !== nextSettings.pagination.enabled
@@ -17893,7 +17344,6 @@ function loadSheetDocument(document: SheetDocument, sourceDocument?: unknown) {
   columnSettingsSelectionBounds.value = null
   closeCellLinkDialog()
   closeCellStyleDialog()
-  closeCellRichTextDialog()
   cancelRichTextContentEditor()
   const normalizedHeaders = normalizeHeaders(document.columns)
   loadedDocumentDataRowCount.value = document.rows.length
@@ -18034,22 +17484,6 @@ function resetSheetFilterReloadState() {
   failedSheetFilterReloadKey = ''
 }
 
-function normalizePaginationRowIndexes(value: unknown) {
-  if (!Array.isArray(value)) {
-    return null
-  }
-  return value
-    .map((item) => Number(item))
-    .filter((item) => Number.isInteger(item) && item >= 0)
-}
-
-function normalizePaginationDeletedRowIndexes(value: unknown) {
-  const indexes = normalizePaginationRowIndexes(value)
-  if (!indexes) {
-    return null
-  }
-  return Array.from(new Set(indexes)).sort((left, right) => left - right)
-}
 
 function addPendingDeletedPageRowIndexes(indexes: number[]) {
   if (!indexes.length) {
@@ -18537,7 +17971,7 @@ function compareLocalSortValues(left: unknown, right: unknown) {
 }
 
 function sortColumnLocally(columnIndex: number, direction: SortDirection) {
-  const undoEntry = createLocalUndoEntry('column-sort')
+  const undoEntry = createLocalUndoEntry()
   const decoratedRows = rows.value.map((row, rowIndex) => ({
     row: normalizeRow(row, columnHeaders.value),
     rowIndex,
@@ -18585,7 +18019,7 @@ async function sortColumn(columnIndex: number, direction: SortDirection) {
     return
   }
 
-  const undoEntry = createLocalUndoEntry('column-sort')
+  const undoEntry = createLocalUndoEntry()
   workspaceLoading.value = true
   try {
     await flushRemoteSave()
@@ -19922,8 +19356,9 @@ async function restoreInitialDocument(options?: RestoreInitialDocumentOptions) {
     let activeSourceDocument: unknown = remote.document_json
     let shouldSyncLocalDraft = false
     if (
-      localDraft?.document
-      && isSamePagePatchState(localDraft.pageState)
+      canPersistSheet.value
+      && localDraft?.document
+      && isSheetDraftForPage(localDraft.pageState ?? null, buildCurrentPagePatchState())
       && isDraftDocumentRowCountCompatibleWithPage(localDraft.document, localDraft.pageState)
     ) {
       const remoteUpdatedAt = normalizeTimestampMs(remote.updated_at)
@@ -20154,7 +19589,7 @@ async function restoreInitialDocument(options?: RestoreInitialDocumentOptions) {
 }
 
 async function handlePageChange(nextPage: number) {
-  if (!effectivePaginationEnabled.value) {
+  if (!effectivePaginationEnabled.value || sheetPageChanging.value) {
     return
   }
 
@@ -20163,10 +19598,22 @@ async function handlePageChange(nextPage: number) {
     return
   }
 
-  await flushRemoteSave()
-  currentPage.value = normalizedPage
-  await restoreInitialDocument({ reason: 'page-change' })
-  void updateSheetViewportHeight()
+  const { sheetId, workbookId } = props
+  const account = userStore.getGeneration()
+  const isCurrent = () => sheetPageChanging.value && props.sheetId === sheetId && props.workbookId === workbookId
+    && userStore.getGeneration() === account && canReadSheet.value
+  sheetPageChanging.value = true
+  try {
+    await flush()
+    if (!isCurrent()) return
+    currentPage.value = normalizedPage
+    await restoreInitialDocument({ reason: 'page-change' })
+    if (isCurrent()) void updateSheetViewportHeight()
+  } catch (error) {
+    if (isCurrent()) ElMessage.warning(getSheetActionErrorMessage(error, '切换工作表分页失败'))
+  } finally {
+    sheetPageChanging.value = false
+  }
 }
 
 function normalizeSheetGridChanges(changes: unknown): SheetGridChangeRecord[] {
@@ -20634,7 +20081,7 @@ function clearSelectedEditableDataCellsFromKeyboard(event: KeyboardEvent) {
     return true
   }
 
-  pushLocalUndoSnapshot('cell-clear')
+  pushLocalUndoSnapshot()
   suppressNextRemoteSaveWatcher = true
   rows.value = nextRows
   refreshFormulaDisplayState()
@@ -20950,7 +20397,7 @@ function applyClipboardCellMetaToPasteTarget(clipboard: SheetInternalClipboard, 
   return results
 }
 
-function handleBeforeCopy(data: unknown[][], coords: unknown[], mode: SheetClipboardMode = 'copy') {
+function prepareSheetClipboard(data: unknown[][], coords: unknown[], mode: SheetClipboardMode) {
   const rejectCut = () => {
     sheetInternalClipboard = null
     return mode === 'cut' ? false : undefined
@@ -21073,7 +20520,7 @@ function handleBeforeCut(data: unknown[][], coords: unknown[]) {
     warnReadOnlyAction()
     return false
   }
-  return handleBeforeCopy(data, coords, 'cut')
+  return prepareSheetClipboard(data, coords, 'cut')
 }
 
 function getGridRowCountForExpansionGuard() {
@@ -21600,7 +21047,7 @@ function handleBeforeChange(changes: unknown, source?: string) {
 
     let changed = false
     if (hasEffectiveSheetGridChanges(headerChanges)) {
-      pushLocalUndoSnapshot('header-edit')
+      pushLocalUndoSnapshot()
     }
     headerChanges.forEach((change) => {
       const rowIndex = Number(change[0])
@@ -21660,7 +21107,7 @@ function handleBeforeChange(changes: unknown, source?: string) {
   }
 
   if (hasEffectiveSheetGridChanges(changes)) {
-    pushLocalUndoSnapshot('cell-edit')
+    pushLocalUndoSnapshot()
   }
 }
 
@@ -21727,7 +21174,7 @@ function handleBeforeCreateRow(index = 0, amount = 1, source?: string) {
   if (!ensurePagedRowExpansionAllowed(requiredEndRow, PAGED_AUTO_ROW_INSERT_MESSAGE)) {
     return false
   }
-  pushLocalUndoSnapshot('row-insert')
+  pushLocalUndoSnapshot()
 }
 
 function handleAfterCreateRow(index = 0, amount = 1) {
@@ -22036,7 +21483,7 @@ function setFrozenPaneCounts(rowCount: number, columnCount: number) {
     return
   }
 
-  const undoEntry = createLocalUndoEntry('freeze-pane')
+  const undoEntry = createLocalUndoEntry()
   sheetViewSettings.value = normalizeSheetViewSettings({
     ...sheetViewSettings.value,
     frozen_row_count: nextRowCount,
@@ -22157,11 +21604,11 @@ function joinSheetCellClassNames(...classes: Array<string | null | undefined | f
 
 function getCutRowClassName(row: number) {
   if (!cutRowBounds || isSheetHeaderGridRow(row)) {
-    return null
+    return undefined
   }
   const dataRow = getDataRowIndex(row)
   if (dataRow < cutRowBounds.start || dataRow > cutRowBounds.end) {
-    return null
+    return undefined
   }
   return joinSheetCellClassNames(
     'sheet-cut-row-cell',
@@ -22423,7 +21870,7 @@ function isCellInFormulaReferencePreview(rowIndex: number, columnIndex: number) 
 }
 
 function getFormulaBarNativeInput() {
-  return formulaBarInputRef.value?.input ?? null
+  return formulaBarInputRef.value
 }
 
 function getActiveOpenedEditor() {
@@ -23328,7 +22775,6 @@ function setFormulaReferenceTargetValue(
 
 function blurFormulaBarInput() {
   formulaBarFocused.value = false
-  formulaBarInputRef.value?.blur?.()
   getFormulaBarNativeInput()?.blur()
 }
 
@@ -23777,7 +23223,7 @@ function commitFormulaBarDraft() {
       return
     }
 
-    pushLocalUndoSnapshot('header-edit')
+    pushLocalUndoSnapshot()
     if (applySheetHeaderGridChange(cell.gridRow, cell.column, nextValue)) {
       clearEditingColumnState()
       refreshGridStructure()
@@ -23810,7 +23256,7 @@ function commitFormulaBarDraft() {
   if (hot) {
     hot.setDataAtCell(cell.gridRow, toHotColumnIndex(cell.column), nextValue, 'formula-bar')
   } else {
-    pushLocalUndoSnapshot('cell-edit')
+    pushLocalUndoSnapshot()
     const nextRows = rows.value.map((row) => normalizeRow(row, columnHeaders.value))
     if (!nextRows[cell.dataRow]) {
       nextRows[cell.dataRow] = createEmptyRow(columnHeaders.value.length)
@@ -24264,7 +23710,7 @@ function mergeSelectedCells() {
     rowspan: range.endRow - range.startRow + 1,
     colspan: range.endColumn - range.startColumn + 1,
   }
-  const undoEntry = createLocalUndoEntry('merge-cells')
+  const undoEntry = createLocalUndoEntry()
   const anchorSynced = syncMergedCellAnchorFromVisibleGrid(nextCell)
   if (!anchorSynced) {
     suppressNextRemoteSaveWatcher = true
@@ -24365,7 +23811,7 @@ function unmergeSelectedCells() {
   if (!selected.length) {
     return
   }
-  const undoEntry = createLocalUndoEntry('unmerge-cells')
+  const undoEntry = createLocalUndoEntry()
   let anchorSynced = false
   selected.forEach((cell) => {
     anchorSynced = syncMergedCellAnchorFromVisibleGrid(cell) || anchorSynced
@@ -24700,7 +24146,7 @@ function pasteCellFormatToSelectedCells() {
       }
     })
   }
-  const undoEntry = createLocalUndoEntry('cell-format')
+  const undoEntry = createLocalUndoEntry()
   const metaPatchResults = updateCellMetaEntries(cells, (entry, cell) => {
     const nextEntry = { ...entry }
     const key = createCellMetaKey(cell.documentRow, cell.column)
@@ -24814,7 +24260,7 @@ function getRichTextInlineEditorTarget() {
 }
 
 function getSelectedRichTextToolbarCellTarget() {
-  const cell = getSelectedCellRichTextDialogTarget()
+  const cell = getSelectedRichTextCellTarget()
   if (!cell || !canEditCellRichTextTarget(cell)) {
     return null
   }
@@ -24941,7 +24387,7 @@ function getRichTextInlineToolbarApplyTarget() {
   }
 
   const storedTarget = richTextInlineToolbar.value.target
-  if (!storedTarget || !getRichTextTargetRange(storedTarget)) {
+  if (!storedTarget || !canEditCellRichTextTarget(storedTarget.cell) || !getRichTextTargetRange(storedTarget)) {
     return null
   }
   return storedTarget
@@ -25022,7 +24468,7 @@ function applyRichTextInlineToolbarPatch(patch: SheetRichTextStyle) {
     return
   }
 
-  const undoEntry = createLocalUndoEntry('rich-text')
+  const undoEntry = createLocalUndoEntry()
   const previousText = getGridCellRawValue(target.cell.row, target.cell.column)
   const finalText = commitRichTextInlineToolbarText(target)
   if (finalText == null) {
@@ -25083,7 +24529,7 @@ function clearRichTextInlineToolbarSelectionStyle() {
     return
   }
 
-  const undoEntry = createLocalUndoEntry('rich-text')
+  const undoEntry = createLocalUndoEntry()
   const previousText = getGridCellRawValue(target.cell.row, target.cell.column)
   const finalText = commitRichTextInlineToolbarText(target)
   if (finalText == null) {
@@ -25144,122 +24590,17 @@ function applyRichTextInlineToolbarCurrentColor(field: SheetRichTextColorField) 
     : { background_color: color })
 }
 
-function toggleRichTextInlineToolbarColorPopover(field: SheetRichTextColorField) {
-  activeRichTextInlineToolbarColorField.value = activeRichTextInlineToolbarColorField.value === field ? null : field
-}
-
 function handleRichTextInlineToolbarColorPopoverVisibleChange(field: SheetRichTextColorField, visible: boolean) {
-  activeRichTextInlineToolbarColorField.value = visible ? field : null
-  if (!visible) {
+  if (visible) {
+    activeRichTextInlineToolbarColorField.value = field
+  } else if (activeRichTextInlineToolbarColorField.value === field) {
+    activeRichTextInlineToolbarColorField.value = null
     scheduleRichTextInlineToolbarSync()
   }
 }
 
-function getRichTextInlineToolbarSwatchStyle(field: SheetRichTextColorField) {
-  return { backgroundColor: richTextInlineToolbarColors.value[field] }
-}
-
-function handleRichTextInlineToolbarPointerDown(event: MouseEvent) {
-  if (event.target instanceof HTMLElement && event.target.closest('.standard-color-picker-surface')) {
-    return
-  }
-  event.preventDefault()
-  event.stopPropagation()
-}
-
 function handleRichTextInlineSelectionEvent() {
   scheduleRichTextInlineToolbarSync()
-}
-
-function getRichTextSelectionRange() {
-  const textLength = cellRichTextDraftText.value.length
-  const start = Math.max(0, Math.min(cellRichTextSelection.value.start, cellRichTextSelection.value.end, textLength))
-  const end = Math.max(0, Math.min(Math.max(cellRichTextSelection.value.start, cellRichTextSelection.value.end), textLength))
-  return start < end ? { start, end } : null
-}
-
-function updateCellRichTextSelectionFromTextarea() {
-  const textarea = cellRichTextTextareaRef.value
-  if (!textarea) {
-    return
-  }
-  cellRichTextSelection.value = {
-    start: textarea.selectionStart ?? 0,
-    end: textarea.selectionEnd ?? 0,
-  }
-}
-
-function focusCellRichTextTextarea() {
-  void nextTick(() => {
-    const textarea = cellRichTextTextareaRef.value
-    if (!textarea) {
-      return
-    }
-    textarea.focus()
-    updateCellRichTextSelectionFromTextarea()
-  })
-}
-
-function applyRichTextPatchToDraftSelection(patch: SheetRichTextStyle) {
-  const range = getRichTextSelectionRange()
-  if (!range) {
-    ElMessage.warning('请先选择需要设置的文字')
-    focusCellRichTextTextarea()
-    return
-  }
-  const slots = buildRichTextStyleSlots(cellRichTextDraftText.value.length, cellRichTextDraftSpans.value)
-  for (let index = range.start; index < range.end; index += 1) {
-    slots[index] = mergeRichTextStyles(slots[index], patch)
-  }
-  cellRichTextDraftSpans.value = compressRichTextStyleSlots(slots)
-  focusCellRichTextTextarea()
-}
-
-function clearRichTextDraftSelectionStyle() {
-  const range = getRichTextSelectionRange()
-  if (!range) {
-    ElMessage.warning('请先选择需要清除格式的文字')
-    focusCellRichTextTextarea()
-    return
-  }
-  const slots = buildRichTextStyleSlots(cellRichTextDraftText.value.length, cellRichTextDraftSpans.value)
-  for (let index = range.start; index < range.end; index += 1) {
-    slots[index] = null
-  }
-  cellRichTextDraftSpans.value = compressRichTextStyleSlots(slots)
-  focusCellRichTextTextarea()
-}
-
-function setCellRichTextDraftColor(field: SheetRichTextColorField, value: string) {
-  const color = normalizeCssColor(value)
-  cellRichTextDraftColors.value = {
-    ...cellRichTextDraftColors.value,
-    [field]: color || (field === 'text_color' ? DEFAULT_CELL_TEXT_COLOR : DEFAULT_CELL_BACKGROUND_COLOR),
-  }
-  if (!color) {
-    return
-  }
-  if (!getRichTextSelectionRange()) {
-    return
-  }
-  applyRichTextPatchToDraftSelection(field === 'text_color'
-    ? { text_color: color }
-    : { background_color: color })
-}
-
-function handleCellRichTextColorPopoverVisibleChange(field: SheetRichTextColorField, visible: boolean) {
-  activeCellRichTextColorField.value = visible ? field : null
-}
-
-function getCellRichTextDraftSwatchStyle(field: SheetRichTextColorField) {
-  return { backgroundColor: cellRichTextDraftColors.value[field] }
-}
-
-function handleCellRichTextDraftInput(event: Event) {
-  const textarea = event.target as HTMLTextAreaElement | null
-  cellRichTextDraftText.value = normalizeCellValue(textarea?.value ?? '')
-  cellRichTextDraftSpans.value = normalizeRichTextSpans(cellRichTextDraftSpans.value, cellRichTextDraftText.value.length)
-  updateCellRichTextSelectionFromTextarea()
 }
 
 function getCellRawTextForRichText(cell: SelectedSheetCell) {
@@ -25293,7 +24634,7 @@ function getFormulaBarSheetCell(): SelectedSheetCell | null {
   }
 }
 
-function getSelectedCellRichTextDialogTarget() {
+function getSelectedRichTextCellTarget() {
   const singleCell = getSingleSelectedSheetCell()
   if (canEditCellRichTextTarget(singleCell)) {
     return singleCell
@@ -25319,112 +24660,10 @@ function getSelectedCellRichTextDialogTarget() {
   return null
 }
 
-function canOpenSelectedCellRichTextDialog() {
-  return !!getSelectedCellRichTextDialogTarget()
-}
-
-function openSelectedCellRichTextDialog() {
-  const cell = getSelectedCellRichTextDialogTarget()
-  if (!cell || !canEditCellRichTextTarget(cell)) {
-    const selectedCell = getSingleSelectedSheetCell() ?? getFormulaBarSheetCell()
-    if (selectedCell && !isRichTextCellAt(selectedCell.documentRow, selectedCell.column)) {
-      ElMessage.warning('请先把单元格类型改为富文本')
-    } else if (selectedCell && isFormulaExpression(getCellRawTextForRichText(selectedCell))) {
-      ElMessage.warning('公式单元格不支持富文本')
-    } else {
-      ElMessage.warning('请选择一个富文本单元格')
-    }
-    return
-  }
-
-  const rawText = getCellRawTextForRichText(cell)
-  cellRichTextDialogCell.value = cell
-  cellRichTextDraftText.value = rawText
-  cellRichTextDraftSpans.value = getCellRichTextAt(cell.documentRow, cell.column, rawText)?.spans ?? []
-  cellRichTextSelection.value = { start: 0, end: 0 }
-  activeCellRichTextColorField.value = null
-  cellRichTextDialogVisible.value = true
-  focusCellRichTextTextarea()
-}
-
-function closeCellRichTextDialog() {
-  cellRichTextDialogVisible.value = false
-  cellRichTextDialogCell.value = null
-  cellRichTextDraftText.value = ''
-  cellRichTextDraftSpans.value = []
-  cellRichTextSelection.value = { start: 0, end: 0 }
-  activeCellRichTextColorField.value = null
-}
-
-function clearCellRichTextDialogStyles() {
-  cellRichTextDraftSpans.value = []
-  focusCellRichTextTextarea()
-}
-
-function applyCellRichTextDialog() {
-  const cell = cellRichTextDialogCell.value
-  if (!cell || !canEditCellRichTextTarget(cell)) {
-    closeCellRichTextDialog()
-    return
-  }
-
-  const nextText = normalizeCellValue(cellRichTextDraftText.value)
-  if (isFormulaExpression(nextText)) {
-    ElMessage.warning('公式单元格不支持富文本')
-    return
-  }
-
-  const undoEntry = createLocalUndoEntry('rich-text')
-  let finalText = nextText
-  const previousText = getGridCellRawValue(cell.row, cell.column)
-  if (cell.row < sheetHeaderRowCount.value) {
-    applySheetHeaderGridChange(cell.row, cell.column, finalText)
-  } else {
-    finalText = normalizeCellInputValueForColumn(nextText, cell.column)
-    const hot = getHotInstance()
-    if (hot) {
-      hot.setDataAtCell(cell.row, toHotColumnIndex(cell.column), finalText, 'rich-text-dialog')
-    } else {
-      const dataRow = getDataRowIndex(cell.row)
-      if (dataRow >= 0) {
-        const nextRows = rows.value.map((row) => normalizeRow(row, columnHeaders.value))
-        if (!nextRows[dataRow]) {
-          nextRows[dataRow] = createEmptyRow(columnHeaders.value.length)
-        }
-        nextRows[dataRow][cell.column] = finalText
-        rows.value = nextRows
-      }
-    }
-  }
-
-  const metaResult = setCellRichText(cell.documentRow, cell.column, { spans: cellRichTextDraftSpans.value }, finalText)
-  refreshFormulaDisplayState()
-  syncFormulaBarDraftFromSelectedCell(true)
-  refreshGridStructure()
-  pushLocalUndoEntry(undoEntry)
-  queueImmediateDataCellValueAndMetaPatchSave(
-    cell.documentRow,
-    cell.column,
-    finalText,
-    metaResult,
-    previousText !== finalText,
-    '富文本保存失败，已保留本地草稿',
-    previousText,
-  )
-  closeCellRichTextDialog()
-}
-
 function getCellStyleDraftModelValue(field: SheetCellColorField) {
   return cellStyleDraft.value[field] || (
     field === 'text_color' ? DEFAULT_CELL_TEXT_COLOR : DEFAULT_CELL_BACKGROUND_COLOR
   )
-}
-
-function getCellStyleDraftSwatchStyle(field: SheetCellColorField) {
-  const color = normalizeCssColor(cellStyleDraft.value[field])
-  return color
-    ? { backgroundColor: color }
-    : { backgroundImage: 'linear-gradient(135deg, transparent 0 46%, #dcdfe6 46% 54%, transparent 54% 100%)' }
 }
 
 function setCellStyleDraftColor(field: SheetCellColorField, value: string) {
@@ -25437,10 +24676,6 @@ function setCellStyleDraftColor(field: SheetCellColorField, value: string) {
 
 function clearCellStyleDraftColor(field: SheetCellColorField) {
   setCellStyleDraftColor(field, '')
-}
-
-function handleCellStyleColorPopoverVisibleChange(field: SheetCellColorField, visible: boolean) {
-  activeCellStyleColorField.value = visible ? field : null
 }
 
 function setCellStyleDraftFormatType(value: unknown) {
@@ -25580,7 +24815,7 @@ function applyCellStyleToSelectedCells(cells: SelectedSheetCell[]) {
     })
   }
 
-  const undoEntry = createLocalUndoEntry('cell-style')
+  const undoEntry = createLocalUndoEntry()
   const metaPatchResults = updateCellMetaEntries(cells, (entry, cell) => {
     const nextEntry = { ...entry }
     const nextStyle: SheetCellStyle = { ...(nextEntry.style ?? {}) }
@@ -25666,7 +24901,6 @@ function openSelectedCellStyleDialog() {
   }
 
   cellStyleDialogCells.value = cells
-  activeCellStyleColorField.value = null
   cellStyleDraft.value = {
     cell_type: getCommonSelectedCellFormatType(cells),
     background_color: getCommonSelectedCellStyle(cells, 'background_color'),
@@ -25691,7 +24925,6 @@ function openSelectedCellStyleDialog() {
 function closeCellStyleDialog() {
   cellStyleDialogVisible.value = false
   cellStyleDialogCells.value = []
-  activeCellStyleColorField.value = null
   cellStyleDraft.value = {
     cell_type: '',
     background_color: '',
@@ -25734,7 +24967,7 @@ function clearCellStyleDialog() {
   }
   const cells = [...cellStyleDialogCells.value]
   if (cells.length) {
-    const undoEntry = createLocalUndoEntry('cell-style')
+    const undoEntry = createLocalUndoEntry()
     const metaPatchResults = updateCellMetaEntries(cells, (entry) => {
       const nextEntry = { ...entry }
       delete nextEntry.style
@@ -25887,17 +25120,15 @@ function openSelectedCellLinkDialog() {
   }
 
   cellLinkDialogTarget.value = target
-  cellLinkDraftUrl.value = getLinkTargetLink(target)?.url ?? ''
-  cellLinkDialogVisible.value = true
+  cellLinkInitialUrl.value = getLinkTargetLink(target)?.url ?? ''
 }
 
 function closeCellLinkDialog() {
-  cellLinkDialogVisible.value = false
   cellLinkDialogTarget.value = null
-  cellLinkDraftUrl.value = ''
+  cellLinkInitialUrl.value = ''
 }
 
-function applyCellLinkDialog() {
+function applyCellLinkDialog(url: string) {
   if (!ensureCanEditConfig()) {
     closeCellLinkDialog()
     return
@@ -25908,37 +25139,13 @@ function applyCellLinkDialog() {
     return
   }
 
-  const rawUrl = normalizeCellValue(cellLinkDraftUrl.value).trim()
+  const rawUrl = normalizeCellValue(url).trim()
   const normalizedUrl = normalizeHyperlinkUrl(rawUrl)
-  if (!normalizedUrl) {
-    if (rawUrl) {
-      ElMessage.warning('请输入有效的链接地址')
-      return
-    }
-
-    const undoEntry = createLocalUndoEntry('cell-link')
-    let metaResult: SheetCellMetaPatchResult | null = null
-    let configOperation: NoteSheetPatchOperation | null = null
-    if (target.kind === 'cell') {
-      metaResult = setCellLink(target.row, target.column, '')
-    } else {
-      metaResult = setCellLink(getDocumentGridRowIndex(columnHeaderLevel.value), target.column, '')
-      setColumnHeaderLink(target.column, '')
-      configOperation = buildColumnConfigPatchOperation(target.column)
-    }
-    pushLocalUndoEntry(undoEntry)
-    const operations = [
-      ...buildCellMetaPatchOperations([metaResult]),
-      ...(configOperation ? [configOperation] : []),
-    ]
-    if (operations.length) {
-      queueImmediateSheetPatchSave(operations, '链接保存失败，已保留本地草稿')
-    }
-    closeCellLinkDialog()
-    return
+  if (rawUrl && !normalizedUrl) {
+    return '请输入有效的链接地址'
   }
 
-  const undoEntry = createLocalUndoEntry('cell-link')
+  const undoEntry = createLocalUndoEntry()
   let metaResult: SheetCellMetaPatchResult | null = null
   let configOperation: NoteSheetPatchOperation | null = null
   if (target.kind === 'cell') {
@@ -26465,6 +25672,127 @@ function closeColumnSettings() {
   columnSettingsDialogVisible.value = false
 }
 
+function formatChoice(
+  label: string, value: string, options: readonly SheetFormatOption[], change: (value: string) => void, mixed = false,
+): Extract<SheetFormatRow['fields'][number], { kind: 'select' }> {
+  return { kind: 'select', label, value, options, change, mixed }
+}
+
+function formatRow(field: SheetFormatRow['fields'][number], status?: string): SheetFormatRow {
+  return { label: field.label, fields: [field], status }
+}
+
+function columnFormatChoice(
+  key: ColumnSettingsDraftKey, label: string, options: readonly SheetFormatOption[], change: (value: string) => void,
+) {
+  return formatChoice(label, getColumnSettingSelectModel(key), options, change, isColumnSettingMixed(key))
+}
+
+function mixedStatus(...keys: ColumnSettingsDraftKey[]) {
+  return keys.some(isColumnSettingMixed) ? '多个值' : undefined
+}
+
+function getColumnSettingsDialogProps(): SheetFormatDialogProps {
+  const { value_type, hash_color_mode, width_mode } = columnSettingsDraft.value
+  const baseMixed = isColumnSettingsBaseTypeMixed()
+  const ruleRows = [
+    formatRow(formatChoice('主类型', getColumnSettingsBaseTypeSelectModel(), COLUMN_BASE_TYPE_OPTIONS, setColumnSettingsBaseType, baseMixed)),
+  ]
+  if (!baseMixed) {
+    ruleRows.push(formatRow(formatChoice('子类型', getColumnSettingsSubTypeSelectModel(), getColumnSettingsSubTypeOptions(),
+      setColumnSettingsSubType, isColumnSettingsSubTypeMixed())))
+  }
+  ruleRows.push(formatRow(columnFormatChoice('value_mode', '值模式', COLUMN_VALUE_MODE_OPTIONS, setColumnSettingsValueMode)))
+  if ((value_type === 'date' || value_type === 'percent') && !isColumnSettingMixed('value_type')) {
+    ruleRows.push(formatRow({
+      kind: 'text', label: '显示格式', value: getColumnSettingTextModel('display_format'), presets: value_type,
+      change: setColumnSettingsDisplayFormat,
+    }, mixedStatus('display_format')))
+  }
+
+  const hashFields: SheetFormatRow['fields'][number][] = [
+    columnFormatChoice('hash_color_mode', '哈希颜色', [
+      { label: '无', value: 'none' }, { label: '哈希前景', value: 'text' }, { label: '哈希背景', value: 'background' },
+    ], setColumnSettingsHashColorMode),
+  ]
+  if (hash_color_mode !== 'none' && !isColumnSettingMixed('hash_color_mode')) {
+    hashFields.push(columnFormatChoice('hash_color_tone', '哈希色调', [
+      { label: '浅色', value: 'light' }, { label: '深色', value: 'dark' },
+    ], setColumnSettingsHashColorTone))
+  }
+
+  const widthFields: SheetFormatRow['fields'][number][] = [
+    columnFormatChoice('width_mode', '列宽模式', [
+      { label: '自适应', value: 'adaptive' }, { label: '固定列宽', value: 'fixed' },
+    ], setColumnSettingsWidthMode),
+  ]
+  if (width_mode === 'fixed' && !isColumnSettingMixed('width_mode')) {
+    widthFields.push({
+      kind: 'number', label: '列宽', value: getColumnSettingNumberModel('width_value'), min: MIN_COLUMN_WIDTH, max: MAX_COLUMN_WIDTH,
+      change: value => setColumnSettingsNumberValue('width_value', value),
+    })
+  }
+
+  const flags = [
+    ['allow_empty', '允许空值'], ['trim_whitespace', '去除首尾空白'], ['duplicate_value_highlight', '重复值校验'],
+  ] as const
+
+  return {
+    title: getColumnSettingsTitle(),
+    batch: isColumnSettingsMultiSelection.value,
+    close: closeColumnSettings,
+    save: applyColumnSettings,
+    sections: [
+      { title: '基础规则', rows: ruleRows },
+      { title: '字段功能', rows: [
+        formatRow(formatChoice('筛选', getColumnSettingFilterEnabledModel(), COLUMN_FILTER_ENABLED_OPTIONS,
+          setColumnSettingsFilterEnabled, isColumnSettingMixed('filter_enabled'))),
+      ] },
+      { title: '内容格式', rows: [
+        formatRow(columnFormatChoice('display_mode', '内容显示', [
+          { label: '单行显示（超长省略）', value: 'single_line' }, { label: '自动换行', value: 'wrap' },
+        ], setColumnSettingsDisplayMode)),
+        formatRow(columnFormatChoice('align', '内容对齐', [
+          { label: '自动', value: 'auto' }, { label: '左对齐', value: 'left' }, { label: '居中', value: 'center' }, { label: '右对齐', value: 'right' },
+        ], setColumnSettingsAlign)),
+        formatRow(columnFormatChoice('font_family', '内容字体', COLUMN_FONT_FAMILY_OPTIONS, setColumnSettingsFontFamily)),
+        formatRow({ kind: 'number', label: '内容字号', value: getColumnSettingNumberModel('font_size'), max: MAX_COLUMN_FONT_SIZE,
+          change: value => setColumnSettingsNumberValue('font_size', value) }, mixedStatus('font_size')),
+        { label: '哈希颜色', fields: hashFields, status: mixedStatus('hash_color_mode', 'hash_color_tone') },
+      ] },
+      { title: '列布局', rows: [{ label: '列宽', fields: widthFields, status: mixedStatus('width_mode', 'width_value') }] },
+      { title: '数据处理', rows: [{ label: '', fields: flags.map(([key, label]) => ({
+        kind: 'checkbox', label, checked: getColumnSettingCheckboxModel(key), mixed: isColumnSettingMixed(key),
+        change: checked => setColumnSettingsBooleanValue(key, checked),
+      })) }] },
+    ],
+  }
+}
+
+function getCellStyleDialogProps(): SheetFormatDialogProps {
+  const draft = cellStyleDraft.value
+  const colors = [['text_color', '文字颜色'], ['background_color', '背景颜色']] as const
+  return {
+    title: cellStyleDialogTitle.value,
+    close: closeCellStyleDialog,
+    save: applyCellStyleDialog,
+    clear: clearCellStyleDialog,
+    sections: [{ rows: [
+      formatRow(formatChoice('类型', draft.cell_type, CELL_FORMAT_TYPE_OPTIONS, setCellStyleDraftFormatType)),
+      formatRow(formatChoice('字体', draft.font_family, CELL_FONT_FAMILY_OPTIONS, setCellStyleDraftFontFamily)),
+      formatRow({ kind: 'number', label: '字号', value: getCellStyleDraftFontSizeModelValue(), max: MAX_COLUMN_FONT_SIZE,
+        change: setCellStyleDraftFontSize, clear: clearCellStyleDraftFontSize }, getCellStyleFontSizeStateLabel()),
+      formatRow(formatChoice('水平对齐', draft.text_align, CELL_TEXT_ALIGN_OPTIONS, setCellStyleDraftTextAlign)),
+      formatRow(formatChoice('垂直对齐', draft.vertical_align, CELL_VERTICAL_ALIGN_OPTIONS, setCellStyleDraftVerticalAlign)),
+      ...colors.map(([field, label]) => formatRow({
+        kind: 'color', label, value: draft[field], pickerValue: getCellStyleDraftModelValue(field),
+        change: value => setCellStyleDraftColor(field, value),
+        clear: () => clearCellStyleDraftColor(field),
+      })),
+    ] }],
+  }
+}
+
 function handleColumnSettingsValueTypeChange(value: ColumnValueType) {
   markColumnSettingTouched('value_type')
   markColumnSettingTouched('display_format')
@@ -26516,7 +25844,7 @@ function applyColumnSettings() {
   let configChanged = false
   let widthChanged = false
   let normalizedValuesChanged = false
-  const undoEntry = createLocalUndoEntry('column-settings')
+  const undoEntry = createLocalUndoEntry()
 
   for (const columnIndex of indexes) {
     const header = columnHeaders.value[columnIndex]
@@ -26721,7 +26049,7 @@ function pasteCutRowsFromSelection(side: 'above' | 'below') {
   }
   const finalIndex = remainingBeforeTarget + (side === 'below' ? 1 : 0)
 
-  const moved = moveDataRowsToFinalIndex(movedRows, finalIndex, 'row-cut-paste')
+  const moved = moveDataRowsToFinalIndex(movedRows, finalIndex)
   if (!moved) {
     ElMessage.warning('当前行无法移动，可能是合并单元格选区不完整')
     return
@@ -26998,49 +26326,58 @@ function buildRowDetail(rowIndex: number): SheetRowDetail | null {
   return { rowIndex, rowLabel, items }
 }
 
-function updateRowDetailItemValue(item: SheetRowDetailItem, value: unknown) {
-  const detail = rowDetail.value
-  if (!detail || !item.editable || !canEditDataColumn(item.columnIndex)) {
+function getRowDetailIndex() {
+  const target = rowDetailTarget
+  if (!target) return -1
+  if (target.rowId) return dataRowEntityIds.value.indexOf(target.rowId)
+  return getLocalDataRowIndexFromDocumentDataIndex(target.documentIndex)
+}
+
+function updateRowDetailItemValue(detail: SheetRowDetail, columnIndex: number, columnId: string, value: string) {
+  if (rowDetail.value !== detail || workspaceLoading.value || !canReadSheet.value || !canEditDataColumn(columnIndex)
+    || !columnHeaders.value[columnIndex] || columnConfigs.value[columnHeaders.value[columnIndex]]?.hidden
+    || getColumnEntityId(columnIndex) !== columnId) {
     return
   }
 
-  const rowIndex = detail.rowIndex
-  if (rowIndex < 0 || rowIndex >= rows.value.length) {
-    return
-  }
-
-  const nextValue = normalizeCellInputValueForColumn(normalizeCellValue(value), item.columnIndex)
-  item.rawValue = nextValue
-  item.value = nextValue
-  item.empty = !nextValue.trim()
-
+  const nextValue = normalizeCellInputValueForColumn(value, columnIndex)
   if (detail.mode === 'new_registration_student') {
+    const item = detail.items.find(field => field.columnIndex === columnIndex)
+    if (item) {
+      item.rawValue = nextValue
+      item.value = nextValue
+      item.empty = !nextValue.trim()
+    }
+    return
+  }
+
+  const rowIndex = getRowDetailIndex()
+  const gridRow = getGridRowIndex(rowIndex)
+  if (rowIndex < 0 || rowIndex >= rows.value.length || getCellActionAt(getDocumentGridRowIndex(gridRow), columnIndex)) {
     return
   }
 
   const hot = getHotInstance()
-  const gridRow = getGridRowIndex(rowIndex)
   if (hot && gridRow >= sheetHeaderRowCount.value) {
-    hot.setDataAtCell(gridRow, toHotColumnIndex(item.columnIndex), nextValue, 'row-detail')
+    hot.setDataAtCell(gridRow, toHotColumnIndex(columnIndex), nextValue, 'row-detail')
     return
   }
 
   const nextRows = rows.value.map((row) => normalizeRow(row, columnHeaders.value))
   const previousValue = normalizeCellInputValueForColumn(
-    normalizeCellValue(nextRows[rowIndex]?.[item.columnIndex] ?? ''),
-    item.columnIndex,
+    normalizeCellValue(nextRows[rowIndex]?.[columnIndex] ?? ''),
+    columnIndex,
   )
-  nextRows[rowIndex][item.columnIndex] = nextValue
+  nextRows[rowIndex][columnIndex] = nextValue
   suppressNextRemoteSaveWatcher = true
   rows.value = nextRows
   const documentRowIndex = getDocumentRowIndex(rowIndex)
   const documentGridRow = sheetHeaderRowCount.value + documentRowIndex
   const rowId = ensureDocumentRowEntityId(documentGridRow)
-  const columnId = getColumnEntityId(item.columnIndex)
   queueImmediateCellPatchSave([{
     op: 'set-cell-value',
     row_index: documentRowIndex,
-    column_index: item.columnIndex,
+    column_index: columnIndex,
     ...(rowId ? { row_id: rowId } : {}),
     ...(columnId ? { column_id: columnId } : {}),
     expected_value: previousValue,
@@ -27071,8 +26408,16 @@ function openRowDetailDialog(rowIndex: number) {
   if (!detail) {
     return
   }
+  rowDetailTarget = {
+    rowId: dataRowEntityIds.value[rowIndex] ?? '',
+    documentIndex: getDocumentRowIndex(rowIndex),
+  }
   rowDetail.value = detail
-  rowDetailDialogVisible.value = true
+}
+
+function closeRowDetailDialog() {
+  rowDetailTarget = null
+  rowDetail.value = null
 }
 
 function buildNewRegistrationStudentRowDetail(targetDataIndex: number): SheetRowDetail {
@@ -27128,8 +26473,8 @@ function buildNewRegistrationStudentRowDetail(targetDataIndex: number): SheetRow
 }
 
 function openNewRegistrationStudentDialog(targetDataIndex: number) {
+  rowDetailTarget = null
   rowDetail.value = buildNewRegistrationStudentRowDetail(targetDataIndex)
-  rowDetailDialogVisible.value = true
 }
 
 function confirmNewRegistrationStudentRow() {
@@ -27154,7 +26499,7 @@ function confirmNewRegistrationStudentRow() {
   const templateDataIndex = targetDataIndex > 0
     ? targetDataIndex - 1
     : (rows.value.length > 0 ? 0 : -1)
-  pushLocalUndoSnapshot('registration-add-student')
+  pushLocalUndoSnapshot()
 
   if (hot) {
     pendingRowInsertionTemplate = createRowInsertionTemplate(templateDataIndex, targetDataIndex)
@@ -27175,8 +26520,7 @@ function confirmNewRegistrationStudentRow() {
     scheduleRemoteSave()
   }
 
-  rowDetailDialogVisible.value = false
-  rowDetail.value = null
+  closeRowDetailDialog()
   void nextTick(() => {
     selectRowFromMarker(getGridRowIndex(targetDataIndex))
   })
@@ -27197,6 +26541,7 @@ function openStudentLookupFeedbackDialog() {
   }
 
   studentLookupFeedbackCorrectionRequest.value = ''
+  studentLookupFeedbackError.value = ''
   studentLookupFeedbackLastSubmittedKey.value = ''
   studentLookupFeedbackSubmittedAt.value = ''
   studentLookupFeedbackDialogVisible.value = true
@@ -27251,52 +26596,59 @@ async function loadStudentLookupFeedbackHistory() {
 }
 
 async function submitStudentLookupFeedback() {
+  if (studentLookupFeedbackSubmitting.value || hasSubmittedStudentLookupFeedbackDraft.value) return
+  studentLookupFeedbackError.value = ''
   const option = selectedStudentLookupOption.value
+  const { workbookId, sheetId } = props
+  const generation = userStore.getGeneration()
+  const stillCurrent = () => props.sheetId === sheetId && props.workbookId === workbookId
+    && userStore.getGeneration() === generation && selectedStudentLookupOption.value?.key === option?.key
   const courseName = studentLookupFeedbackCourseName.value.trim()
   const studentId = studentLookupFeedbackStudentId.value
   const studentName = studentLookupFeedbackStudentName.value.trim()
   const correctionRequest = studentLookupFeedbackCorrectionRequest.value.trim()
 
   if (!option) {
-    ElMessage.warning('请先选择学员')
+    studentLookupFeedbackError.value = '请先选择学员'
     return
   }
   if (!courseName) {
-    ElMessage.warning('未识别所属课程')
+    studentLookupFeedbackError.value = '未识别所属课程'
     return
   }
   if (!studentId) {
-    ElMessage.warning('当前学员缺少学号')
+    studentLookupFeedbackError.value = '当前学员缺少学号'
     return
   }
   if (!studentName) {
-    ElMessage.warning('当前学员缺少姓名')
+    studentLookupFeedbackError.value = '当前学员缺少姓名'
     return
   }
   if (!correctionRequest) {
-    ElMessage.warning('请填写修正需求')
+    studentLookupFeedbackError.value = '请填写修正需求'
     return
   }
 
   studentLookupFeedbackSubmitting.value = true
   try {
     const { submitAttendanceFeedback } = await loadAttendanceApi()
+    if (!stillCurrent()) return
     const saved = await submitAttendanceFeedback({
       course_name: courseName,
       student_id_text: studentId,
       student_name: studentName,
       correction_request: correctionRequest,
       extra_note: '',
-      workbook_id: props.workbookId ?? null,
-      sheet_id: props.sheetId ?? null,
+      workbook_id: workbookId ?? null,
+      sheet_id: sheetId ?? null,
     })
+    if (!stillCurrent()) return
     studentLookupFeedbackCorrectionRequest.value = correctionRequest
     studentLookupFeedbackLastSubmittedKey.value = studentLookupFeedbackCurrentDraftKey.value
     studentLookupFeedbackSubmittedAt.value = saved.submitted_at_text || new Date().toLocaleString('zh-CN', { hour12: false })
-    ElMessage.success('已提交反馈')
     void loadStudentLookupFeedbackHistory()
   } catch (error) {
-    ElMessage.error(getSheetActionErrorMessage(error, '提交反馈失败'))
+    if (stillCurrent()) studentLookupFeedbackError.value = getSheetActionErrorMessage(error, '提交反馈失败')
   } finally {
     studentLookupFeedbackSubmitting.value = false
   }
@@ -27471,7 +26823,7 @@ function insertColumnFromSelection(side: 'left' | 'right', amount = 1) {
     ? (side === 'left' ? bounds.start : bounds.end)
     : columnHeaders.value.length - 1
 
-  pushLocalUndoSnapshot('column-insert')
+  pushLocalUndoSnapshot()
   pendingColumnInsertionTemplate = createColumnInsertionTemplate(templateColumnIndex, targetIndex)
   try {
     hot.alter('insert_col_start', toHotColumnIndex(targetIndex), columnAmount)
@@ -27499,7 +26851,7 @@ function insertRowFromSelection(side: 'above' | 'below', amount = 1) {
     ? (side === 'above' ? bounds.start : bounds.end)
     : rows.value.length - 1
 
-  pushLocalUndoSnapshot('row-insert')
+  pushLocalUndoSnapshot()
   pendingRowInsertionTemplate = createRowInsertionTemplate(templateDataIndex, targetDataIndex)
   try {
     hot.alter('insert_row_above', getGridRowIndex(targetDataIndex), rowAmount)
@@ -27785,7 +27137,7 @@ function removeSelectedColumns() {
     return
   }
 
-  pushLocalUndoSnapshot('column-remove')
+  pushLocalUndoSnapshot()
   hot.alter('remove_col', toHotColumnIndex(bounds.start), bounds.end - bounds.start + 1)
 }
 
@@ -27936,7 +27288,7 @@ function detectAndSetOptionFilters() {
     }
   })
 
-  const undoEntry = createLocalUndoEntry('column-settings')
+  const undoEntry = createLocalUndoEntry()
   closeColumnFilterPopover()
   closeColumnNotePopover()
   suppressNextRemoteSaveWatcher = true
@@ -27976,7 +27328,7 @@ function hideEmptyColumns() {
     delete nextConfigs[header].restore_index
   })
 
-  const undoEntry = createLocalUndoEntry('column-hide')
+  const undoEntry = createLocalUndoEntry()
   clearEditingColumnState()
   closeColumnNotePopover()
   suppressNextRemoteSaveWatcher = true
@@ -28015,7 +27367,7 @@ function showHiddenColumnsFromSelection() {
     }
   })
 
-  const undoEntry = createLocalUndoEntry('column-show')
+  const undoEntry = createLocalUndoEntry()
   clearEditingColumnState()
   closeColumnNotePopover()
   suppressNextRemoteSaveWatcher = true
@@ -28065,7 +27417,7 @@ function restoreHiddenColumn(header: string) {
     }
   }
 
-  const undoEntry = createLocalUndoEntry('column-show')
+  const undoEntry = createLocalUndoEntry()
   clearEditingColumnState()
   closeColumnNotePopover()
   if (restoreIndex >= 0 && currentIndex !== restoreIndex) {
@@ -28102,7 +27454,7 @@ function removeSelectedRows() {
     return
   }
 
-  pushLocalUndoSnapshot('row-remove')
+  pushLocalUndoSnapshot()
   hot.alter('remove_row', getGridRowIndex(bounds.start), bounds.end - bounds.start + 1)
 }
 
@@ -28776,6 +28128,7 @@ watch(
     if (!canPersistSheet.value) {
       clearSaveTimer()
       clearDraftStorage()
+      resetLocalUndoHistory()
     }
     const hot = getHotInstance()
     if (hot) {
@@ -29001,12 +28354,115 @@ watch(
   },
 )
 
+const hotTableOptions = computed(() => ({
+  colHeaders: sheetColumnHeaders.value,
+  colWidths: sheetHotColumnWidths.value,
+  fixedRowsTop: fixedRowsTop.value,
+  fixedColumnsStart: fixedHotColumnsStart.value,
+  hiddenColumns: sheetHotHiddenColumnsSettings.value,
+  hiddenRows: sheetHotHiddenRowsSettings.value,
+  viewportColumnRenderingOffset: sheetHotViewportColumnRenderingOffset.value,
+  height: sheetGridHeight.value,
+  ...getCurrentSheetHotRenderSettings(),
+}))
+
+const stopHotTableMount = watch(hotTableHost, async (host, _, onCleanup) => {
+  if (!host) return
+  let disposed = false
+  let table: Handsontable | undefined
+  onCleanup(() => {
+    disposed = true
+    if (hotTableRef.value === table) hotTableRef.value = null
+    table?.destroy()
+  })
+  hotTableFailure.value = false
+  try {
+    const { mountHandsontable } = await markBootPerfAsync('note-sheet-workspace.HotTable.import', () => (
+      import('@/components/data-grid/mountHandsontable')
+    ))
+    if (disposed) return
+    table = mountHandsontable(host, {
+      ...hotTableOptions.value,
+      data: sheetHotGridRows.value,
+      language: 'zh-CN',
+      rowHeaders: false,
+      copyPaste: true,
+      undo: true,
+      autoColumnSize: false,
+      autoRowSize: false,
+      autoWrapRow: false,
+      autoWrapCol: false,
+      renderAllColumns: false,
+      minSpareRows: 0,
+      renderAllRows: false,
+      viewportRowRenderingOffset: SHEET_HOT_ROW_RENDERING_OFFSET,
+      stretchH: 'none',
+      selectionMode: 'range',
+      outsideClickDeselects: false,
+      licenseKey: 'non-commercial-and-evaluation',
+      beforeChange: handleBeforeChange,
+      beforeAutofill: handleBeforeAutofill,
+      beforeCopy: (data, coords) => prepareSheetClipboard(data, coords, 'copy'),
+      beforeCut: handleBeforeCut,
+      beforePaste: handleBeforePaste,
+      afterChange: handleAfterChange,
+      beforeCreateRow: handleBeforeCreateRow,
+      afterCreateRow: handleAfterCreateRow,
+      afterRemoveRow: handleAfterRemoveRow,
+      afterCreateCol: handleAfterCreateCol,
+      beforeRemoveCol: handleBeforeRemoveCol,
+      afterRemoveCol: handleAfterRemoveCol,
+      afterColumnResize: handleAfterColumnResize,
+      afterRowResize: handleAfterRowResize,
+      beforeColumnMove: handleBeforeColumnMove,
+      beforeRowMove: handleBeforeRowMove,
+      beforeOnCellMouseDown: handleBeforeCellMouseDown,
+      beforeOnCellMouseOver: handleBeforeCellMouseOver,
+      beforeOnCellMouseUp: handleBeforeCellMouseUp,
+      afterContextMenuShow: handleAfterContextMenuShow,
+      afterOnCellMouseDown: handleHeaderMouseDown,
+      afterBeginEditing: handleAfterBeginEditing,
+      beforeKeyDown: handleBeforeKeyDown,
+      afterDocumentKeyDown: handleAfterDocumentKeyDown,
+      afterSelection: handleAfterSelection,
+      afterDeselect: handleAfterDeselect,
+      afterInit: handleAfterHotInit,
+      afterGetColHeader: handleAfterGetColHeader,
+      afterGetRowHeader: handleAfterGetRowHeader,
+      beforeRender: handleBeforeRender,
+      afterRender: handleAfterRender,
+      afterScrollHorizontally: handleAfterScrollHorizontally,
+      afterScrollVertically: handleAfterScrollVertically,
+    })
+    hotTableRef.value = table
+  } catch (error) {
+    if (!disposed) {
+      hotTableFailure.value = true
+      console.warn('Failed to mount the worksheet grid:', error)
+    }
+  }
+}, { flush: 'post' })
+
 watch(
-  [
-    () => hotTableRef.value?.hotInstance ?? null,
-    () => sheetContentReady.value,
-    () => sheetHotGridRows.value,
-  ],
+  [hotTableOptions, sheetHotGridRows],
+  ([options], [previousOptions]) => {
+    const table = getHotInstance()
+    if (!table) return
+    // Data replacement belongs to the worksheet controller. Reapplying data here
+    // could interrupt an edit or reset the active row and column mappings.
+    const current = table.getSettings()
+    const changes = Object.fromEntries(Object.entries(options).filter(([key, value]) => {
+      const option = key as keyof typeof options
+      return !Object.is(previousOptions[option], value) && !Object.is(current[option], value)
+    }))
+    if (Object.keys(changes).length) updateHotSettingsWithMergeReset(table, changes)
+    else renderHotWithReason(table, 'grid-options-unchanged')
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [hotTableRef, sheetContentReady, sheetHotGridRows],
   () => {
     requestHotInitialGridRowsLoaded('hot-instance-ready')
   },
@@ -29105,6 +28561,406 @@ watch(sheetFrameRef, () => {
   scheduleSheetFreezeMeasurement()
 }, { flush: 'post' })
 
+const setFormulaBarInput = (node: HTMLInputElement | null) => { formulaBarInputRef.value = node }
+const setTouchMenuButton = (node: HTMLButtonElement | null) => { contextMenuFallbackButtonRef.value = node }
+const formulaBarProps = computed<SheetFormulaBarProps>(() => {
+  const menuState = sheetWorkspaceViewLinkMenu.value
+  const menuVisible = shouldRenderSheetContent.value && props.showSheetMenu && canReadSheet.value
+  return {
+    title: menuVisible ? sheetTitle.value : null,
+    view: shouldShowSheetWorkspaceViewSelect.value ? {
+      value: sheetWorkspaceView.value,
+      options: sheetWorkspaceViewOptions.value,
+      change: handleSheetWorkspaceViewChange,
+    } : null,
+    formula: isOriginalSheetViewActive.value ? {
+      address: formulaBarAddress.value,
+      value: formulaBarDraft.value,
+      disabled: !formulaBarCell.value,
+      readOnly: !canEditFormulaBarCell() || !shouldUseEnhancedSheetRenderSettings.value,
+      inputRef: setFormulaBarInput,
+      onChange: updateFormulaBarDraft,
+      onFocus: handleFormulaBarFocus,
+      onBlur: handleFormulaBarBlur,
+      onKeyDown: handleFormulaBarKeyDown,
+      onCommit: commitFormulaBarDraftAndExit,
+      onReset: resetFormulaBarDraftAndExit,
+    } : null,
+    touchMenu: showContextMenuFallbackButton.value ? {
+      buttonRef: setTouchMenuButton,
+      open: openTouchContextMenuFallback,
+    } : null,
+    menu: menuVisible && menuState.visible ? {
+      x: menuState.x,
+      y: menuState.y,
+      actions: [
+        ...(canEditConfig.value ? [{ label: '重命名', run: renameSheetFromWorkspaceViewMenu }] : []),
+        { label: '导出.xlsx', run: downloadSheetExportFromWorkspaceViewMenu,
+          disabled: sheetCellActionRunning.value === SHEET_CELL_ACTION_SHEET_EXPORT },
+        ...(canEditConfig.value ? [{ label: '设置表格', run: openSheetSettingsFromWorkspaceViewMenu }] : []),
+        ...(canManageAccess.value ? [{ label: '设置权限', run: openSheetAccessFromWorkspaceViewMenu }] : []),
+        { label: `复制${getSheetWorkspaceViewLabel(sheetWorkspaceView.value)}链接`,
+          run: () => { void copySheetWorkspaceViewLink(sheetWorkspaceView.value) } },
+      ],
+    } : null,
+    openMenu: openSheetWorkspaceViewLinkMenu,
+    closeMenu: closeSheetWorkspaceViewLinkMenu,
+  }
+})
+let formulaBar: ReturnType<typeof mountSheetFormulaBar> | undefined
+let mountedFormulaBarHost: HTMLDivElement | null = null
+watch([formulaBarHost, formulaBarProps], ([host, nextProps]) => {
+  if (host !== mountedFormulaBarHost) {
+    formulaBar?.dispose()
+    formulaBar = host ? mountSheetFormulaBar(host) : undefined
+    mountedFormulaBarHost = host
+  }
+  formulaBar?.render(nextProps)
+}, { flush: 'post' })
+
+let workspaceDialogs: ReturnType<typeof mountSheetWorkspaceDialogs> | undefined
+const sheetPaginationHost = shallowRef<HTMLDivElement | null>(null)
+const sheetPaginationProps = computed(() => ({
+  page: currentPage.value,
+  pageSize: pageSize.value,
+  pageCount: pageCount.value,
+  total: totalRowCount.value,
+  disabled: workspaceLoading.value || sheetPageChanging.value || saveInFlight,
+  onPageChange: handlePageChange,
+}))
+let sheetPagination: ReturnType<typeof mountSheetPagination> | undefined
+watch(sheetPaginationHost, (host, _, onCleanup) => {
+  if (!host) return
+  sheetPagination = mountSheetPagination(host)
+  sheetPagination.render(sheetPaginationProps.value)
+  onCleanup(() => { sheetPagination?.dispose(); sheetPagination = undefined })
+}, { flush: 'post' })
+watch(sheetPaginationProps, next => sheetPagination?.render(next), { flush: 'post' })
+
+const studentLookupHost = shallowRef<HTMLElement | null>(null)
+const studentLookupPanelOptions = computed(() => filteredStudentLookupOptions.value.map(option => ({
+  key: option.key, label: option.label, secondaryLabel: option.secondaryLabel,
+  archived: isStudentLookupArchivedOption(option),
+})))
+const studentLookupPanelProps = computed<SheetLookupPanelProps | null>(() => {
+  if (!isStudentLookupViewActive.value) return null
+  const questionnaire = isStudentLookupQuestionnaireMode.value
+  const selected = !!selectedStudentLookupOption.value
+  return {
+    group: studentLookupGroup.value,
+    groups: studentLookupGroupOptions.value,
+    changeGroup: group => { studentLookupGroup.value = group },
+    selection: studentLookupStudentKey.value,
+    options: studentLookupPanelOptions.value,
+    changeSelection: selection => { studentLookupStudentKey.value = selection },
+    questionnaire,
+    placeholder: studentLookupStudentPlaceholder.value,
+    records: selectedStudentLookupDetailRecords.value,
+    canOpenFeedback: selected,
+    openFeedback: openStudentLookupFeedbackDialog,
+    history: selected && !questionnaire ? {
+      ready: canLoadStudentLookupFeedbackHistory.value,
+      loading: studentLookupFeedbackHistoryLoading.value,
+      error: studentLookupFeedbackHistoryError.value,
+      items: studentLookupFeedbackHistoryItems.value,
+      total: studentLookupFeedbackHistoryTotal.value,
+    } : null,
+    feedback: studentLookupFeedbackDialogVisible.value && selected && !questionnaire ? {
+      course: studentLookupFeedbackCourseName.value,
+      studentId: studentLookupFeedbackStudentId.value,
+      studentName: studentLookupFeedbackStudentName.value,
+      nickname: studentLookupFeedbackNickname.value,
+      example: studentLookupFeedbackCorrectionExample.value,
+      draft: studentLookupFeedbackCorrectionRequest.value,
+      submitting: studentLookupFeedbackSubmitting.value,
+      submittedDraft: hasSubmittedStudentLookupFeedbackDraft.value,
+      submittedAt: studentLookupFeedbackSubmittedAt.value,
+      error: studentLookupFeedbackError.value,
+      change: draft => {
+        studentLookupFeedbackCorrectionRequest.value = draft
+        studentLookupFeedbackError.value = ''
+      },
+      submit: submitStudentLookupFeedback,
+      close: () => { studentLookupFeedbackDialogVisible.value = false },
+    } : null,
+  }
+})
+let lookupPanel: ReturnType<typeof mountSheetLookupPanel> | undefined
+const stopLookupPanelMount = watch(studentLookupHost, async (host, _, onCleanup) => {
+  if (!host) {
+    studentLookupFeedbackDialogVisible.value = false
+    return
+  }
+  let active = true
+  onCleanup(() => {
+    active = false
+    lookupPanel?.dispose()
+    lookupPanel = undefined
+  })
+  try {
+    const { mountSheetLookupPanel } = await import('./SheetLookupPanel')
+    if (!active || !studentLookupPanelProps.value) return
+    lookupPanel = mountSheetLookupPanel(host)
+    lookupPanel.render(studentLookupPanelProps.value)
+  } catch (error) {
+    if (!active) return
+    console.warn('Failed to load the sheet lookup view:', error)
+    ElMessage.error('加载速查界面失败，请刷新页面重试')
+  }
+}, { flush: 'post' })
+watch(studentLookupPanelProps, next => { if (next) lookupPanel?.render(next) }, { flush: 'post' })
+
+const richTextToolbarHost = shallowRef<HTMLElement | null>(null)
+const richTextToolbarProps = computed<SheetRichTextToolbarProps>(() => ({
+  x: richTextInlineToolbar.value.x,
+  y: richTextInlineToolbar.value.y,
+  colors: richTextInlineToolbarColors.value,
+  activeColor: activeRichTextInlineToolbarColorField.value,
+  applyFormat: format => applyRichTextInlineToolbarPatch({ [format]: true }),
+  applyCurrentColor: applyRichTextInlineToolbarCurrentColor,
+  changeColor: setRichTextInlineToolbarColor,
+  changeColorPicker: handleRichTextInlineToolbarColorPopoverVisibleChange,
+  clear: clearRichTextInlineToolbarSelectionStyle,
+}))
+let richTextToolbar: ReturnType<typeof mountSheetRichTextToolbar> | undefined
+watch(richTextToolbarHost, async (host, _, onCleanup) => {
+  if (!host) return
+  let active = true
+  onCleanup(() => {
+    active = false
+    richTextToolbar?.dispose()
+    richTextToolbar = undefined
+  })
+  try {
+    const { mountSheetRichTextToolbar } = await import('./SheetRichTextToolbar')
+    if (!active) return
+    richTextToolbar = mountSheetRichTextToolbar(host)
+    richTextToolbar.render(richTextToolbarProps.value)
+  } catch (error) {
+    if (!active) return
+    console.warn('Failed to load the rich text toolbar:', error)
+    hideRichTextInlineToolbar({ force: true })
+    ElMessage.error('加载富文本格式工具栏失败，请重试')
+  }
+}, { flush: 'post' })
+watch(richTextToolbarProps, next => richTextToolbar?.render(next), { flush: 'post' })
+
+let workspaceColumnPopovers: ReturnType<typeof mountSheetColumnPopovers> | undefined
+const columnPopoversProps = computed<SheetColumnPopoversProps>(() => {
+  const filter = columnFilterPopover.value
+  const note = columnNotePopover.value
+  if (!canReadSheet.value) return { filter: null, note: null }
+  return {
+    filter: filter.visible && filter.columnIndex != null ? {
+      column: filter.columnIndex,
+      x: filter.x,
+      y: filter.y,
+      title: filter.header,
+      rule: columnFilterPopoverIsDateMode.value ? {
+        type: 'date',
+        start: filter.draftDateRange[0] ?? '',
+        end: filter.draftDateRange[1] ?? '',
+        change: (index, value) => { filter.draftDateRange[index] = value },
+        shortcut: setColumnFilterDateShortcut,
+      } : columnFilterPopoverIsNumberMode.value ? {
+        type: 'number',
+        operator: filter.draftNumberOperator,
+        operators: COLUMN_FILTER_NUMBER_OPERATOR_OPTIONS,
+        value: filter.draftNumberValue,
+        end: filter.draftNumberValueTo,
+        changeOperator: value => { filter.draftNumberOperator = normalizeColumnFilterNumberOperator(value) },
+        changeValue: value => { filter.draftNumberValue = value },
+        changeEnd: value => { filter.draftNumberValueTo = value },
+      } : {
+        type: 'text',
+        query: filter.draftQuery,
+        change: value => { filter.draftQuery = value },
+      },
+      options: columnFilterPopoverIsOptionMode.value ? {
+        entries: columnFilterPopoverOptionEntries.value,
+        emptyText: columnFilterPopoverOptionEmptyText.value,
+        scopeText: columnFilterPopoverOptionScopeText.value,
+        failed: !!filter.globalOptionsError,
+        select: setColumnFilterPopoverOptionSelected,
+        selectGroup: setColumnFilterPopoverOptionGroupSelected,
+        toggleGroup: toggleColumnFilterOptionGroup,
+        all: selectAllColumnFilterOptions,
+        invert: invertColumnFilterOptions,
+        duplicates: selectColumnFilterDuplicateOptions,
+        unique: selectColumnFilterUniqueOptions,
+      } : undefined,
+      close: closeColumnFilterPopover,
+      clear: clearColumnFilterPopover,
+      apply: applyColumnFilterPopover,
+    } : null,
+    note: note.visible ? { x: note.x, y: note.y, title: note.title, text: note.note } : null,
+  }
+})
+watch(columnPopoversProps, async (props, _, onCleanup) => {
+  if (!props.filter && !props.note) {
+    workspaceColumnPopovers?.render(props)
+    return
+  }
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    if (!workspaceColumnPopovers) {
+      const { mountSheetColumnPopovers } = await import('./SheetColumnPopovers')
+      if (!current) return
+      workspaceColumnPopovers = mountSheetColumnPopovers()
+    }
+    workspaceColumnPopovers.render(props)
+  } catch (error) {
+    if (!current) return
+    console.warn('Failed to load sheet column popovers:', error)
+    closeColumnFilterPopover()
+    closeColumnNotePopover()
+    ElMessage.error('加载筛选或备注失败，请重试')
+  }
+}, { flush: 'post' })
+
+watch([() => props.sheetId, () => props.workbookId, () => userStore.accountGeneration], () => {
+  closeColumnFilterPopover()
+  closeColumnNotePopover()
+  closeSheetSettings()
+  closeDefinedNamesDialog()
+  closeCellLinkDialog()
+  closeExcelImportDialog(true)
+  closeRowDetailDialog()
+  closeColumnSettings()
+  closeCellStyleDialog()
+  resetUserMatchContext()
+  hideRichTextInlineToolbar({ force: true })
+  sheetAccessDialog.value = null
+  studentLookupFeedbackDialogVisible.value = false
+})
+watch(canReadSheet, allowed => {
+  if (allowed) return
+  closeRowDetailDialog()
+  closeColumnFilterPopover()
+  closeColumnNotePopover()
+})
+watch(canOpenExcelImportDialog, allowed => { if (!allowed) closeExcelImportDialog(true) })
+watch(canRunRegistrationMatchAction, allowed => { if (!allowed) resetUserMatchContext() })
+watch(canManageAccess, allowed => { if (!allowed) sheetAccessDialog.value = null })
+watch(canEditConfig, allowed => {
+  if (!allowed) {
+    closeSheetSettings()
+    closeDefinedNamesDialog()
+    closeCellLinkDialog()
+    closeColumnSettings()
+    closeCellStyleDialog()
+    hideRichTextInlineToolbar({ force: true })
+  }
+})
+const rowDetailDialogProps = computed<SheetWorkspaceDialogs['rowDetail']>(() => {
+  const target = rowDetail.value
+  if (!target || !canReadSheet.value || workspaceLoading.value) return null
+  const creating = target.mode === 'new_registration_student'
+  const detail = creating ? target : buildRowDetail(getRowDetailIndex())
+  if (!detail || (creating && !canEditData.value)) return null
+  return {
+    title: creating ? '新增学员' : (detail.rowLabel ? `第 ${detail.rowLabel} 行` : '单独显示此条'),
+    fields: detail.items.map(item => {
+      const columnId = getColumnEntityId(item.columnIndex)
+      return {
+        ...item,
+        key: columnId || item.columnIndex,
+        editable: item.editable && canEditDataColumn(item.columnIndex),
+        update: value => updateRowDetailItemValue(target, item.columnIndex, columnId, value),
+      }
+    }),
+    close: closeRowDetailDialog,
+    confirm: creating ? confirmNewRegistrationStudentRow : undefined,
+  }
+})
+watch(
+  (): SheetWorkspaceDialogs => ({
+    settings: sheetSettingsInitialValue.value ? {
+      initialSettings: sheetSettingsInitialValue.value,
+      showMobileDefaultView: shouldShowStudentLookup.value,
+      columnFilterSummary: sheetSettingsColumnFilterSummary.value,
+      hiddenColumns: hiddenColumnsForSettings.value,
+      onSetAllColumnFilters: setSheetSettingsAllColumnFilters,
+      onRestoreColumn: restoreHiddenColumn,
+      onCancel: closeSheetSettings,
+      onSave: applySheetSettings,
+    } : null,
+    access: sheetAccessDialog.value,
+    names: definedNamesDialogVisible.value ? {
+      rows: definedNameDraftRows.value,
+      scopes: definedNameScopeOptions.value,
+      loading: definedNamesLoading.value,
+      saving: definedNamesSaving.value,
+      loadFailed: definedNamesLoadFailed.value,
+      error: definedNamesError.value,
+      add: addDefinedNameDraftRow,
+      change: updateDefinedNameDraftRow,
+      remove: removeDefinedNameDraftRow,
+      retry: openDefinedNamesDialog,
+      save: applyDefinedNamesDialog,
+      close: closeDefinedNamesDialog,
+    } : null,
+    link: cellLinkDialogTarget.value ? {
+      initialUrl: cellLinkInitialUrl.value,
+      save: applyCellLinkDialog,
+      close: closeCellLinkDialog,
+    } : null,
+    excelImport: excelImportActionCell.value && canOpenExcelImportDialog() ? {
+      canReset: shouldShowExcelImportResetButton.value,
+      canSync: shouldShowExcelImportSyncButton.value,
+      running: excelImportRunningMode.value,
+      error: excelImportError.value,
+      close: () => closeExcelImportDialog(),
+      clearError: clearExcelImportError,
+      submit: applyExcelImport,
+    } : null,
+    rowDetail: rowDetailDialogProps.value,
+    columnSettings: columnSettingsDialogVisible.value && canEditConfig.value ? getColumnSettingsDialogProps() : null,
+    cellStyle: cellStyleDialogVisible.value && canEditConfig.value ? getCellStyleDialogProps() : null,
+    userMatch: userMatchDialogVisible.value && canRunRegistrationMatchAction() ? {
+      browserFallback: userMatchUseBrowserFallback.value,
+      running: activeUserMatchRun.value,
+      starting: userMatchStartPending.value,
+      status: userMatchRunSummary.value,
+      error: userMatchError.value,
+      changeFallback: value => { userMatchUseBrowserFallback.value = value; userMatchError.value = '' },
+      start: startUserMatchRun,
+      close: closeUserMatchDialog,
+    } : null,
+  }),
+  async (dialogs, _, onCleanup) => {
+    if (!Object.values(dialogs).some(Boolean)) {
+      workspaceDialogs?.render(dialogs)
+      return
+    }
+    let current = true
+    onCleanup(() => { current = false })
+    try {
+      if (!workspaceDialogs) {
+        const { mountSheetWorkspaceDialogs } = await import('./mountSheetWorkspaceDialogs')
+        if (!current) return
+        workspaceDialogs = mountSheetWorkspaceDialogs()
+      }
+      workspaceDialogs.render(dialogs)
+    } catch (error) {
+      if (!current) return
+      console.warn('Failed to load sheet workspace dialogs:', error)
+      closeSheetSettings()
+      closeDefinedNamesDialog()
+      closeCellLinkDialog()
+      closeExcelImportDialog(true)
+      closeRowDetailDialog()
+      closeColumnSettings()
+      closeCellStyleDialog()
+      closeUserMatchDialog()
+      sheetAccessDialog.value = null
+      ElMessage.error('加载表格弹窗失败，请重试')
+    }
+  },
+  { flush: 'post' },
+)
+
 onMounted(() => {
   markBootPerf('note-sheet-workspace.mounted', {
     sheetId: props.sheetId ?? null,
@@ -29144,6 +29000,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  sheetPageChanging.value = false
+  closeDefinedNamesDialog()
+  closeExcelImportDialog(true)
+  closeRowDetailDialog()
+  resetUserMatchContext()
+  stopLookupPanelMount()
+  formulaBar?.dispose()
+  workspaceDialogs?.dispose()
+  workspaceColumnPopovers?.dispose()
   if (sheetFreezeMeasurementFrame != null) {
     window.cancelAnimationFrame(sheetFreezeMeasurementFrame)
     sheetFreezeMeasurementFrame = null
@@ -29168,7 +29033,6 @@ onBeforeUnmount(() => {
   clearScheduledInlineEditorFormulaBarSync()
   clearScheduledRowMarkerSelection()
   clearRowMarkerSelectionAnchor()
-  unbindRowDetailDialogSizeObserver()
   clearFormulaReferencePointerDownReset()
   studentLookupFeedbackHistoryRequestId += 1
   window.removeEventListener('resize', handleWindowResize)
@@ -29184,6 +29048,7 @@ onBeforeUnmount(() => {
   uninstallSheetPerfLogger()
   sheetLayoutObserver?.disconnect()
   sheetLayoutObserver = null
+  stopHotTableMount()
 })
 
 /** 工作区切换/关闭前提交编辑并等待远端确认；失败时由宿主保留标签。 */
@@ -29222,286 +29087,23 @@ defineExpose({
       v-if="shouldRenderSheetContent && (showBackButton || showUserIdentity)"
       class="sheet-topbar"
     >
-      <el-button v-if="showBackButton" @click="router.push(backTo)">{{ backLabel }}</el-button>
+      <button v-if="showBackButton" type="button" class="sheet-login-button" @click="router.push(backTo)">{{ backLabel }}</button>
       <div v-if="showUserIdentity" class="sheet-user-slot">
-        <span v-if="userIdentityLabel" class="sheet-user-identity">
-          <el-icon><User /></el-icon>
-          <span>{{ userIdentityLabel }}</span>
-        </span>
+        <span v-if="userIdentityLabel" class="sheet-user-identity">{{ userIdentityLabel }}</span>
         <button v-else type="button" class="sheet-login-button" @click="openLoginPage">
           登录
         </button>
       </div>
     </div>
 
-    <div v-if="shouldRenderSheetContent" class="sheet-formula-bar">
-      <button
-        v-if="showSheetMenu && canReadSheet"
-        type="button"
-        class="sheet-name-menu-button"
-        aria-label="打开工作表菜单"
-        :title="`${sheetTitle}（点击或右键打开工作表菜单）`"
-        @click="openSheetWorkspaceViewLinkMenu"
-        v-context-menu.prevent="openSheetWorkspaceViewLinkMenu"
-      >
-        <span>{{ sheetTitle }}</span>
-        <span class="sheet-name-menu-caret" aria-hidden="true"><ChevronIcon /></span>
-      </button>
-      <el-select
-        v-if="shouldShowSheetWorkspaceViewSelect"
-        :model-value="sheetWorkspaceView"
-        class="sheet-workspace-view-select"
-        size="small"
-        aria-label="切换视图"
-        title="切换视图"
-        @change="handleSheetWorkspaceViewChange"
-      >
-        <el-option
-          v-for="option in sheetWorkspaceViewOptions"
-          :key="option.value"
-          :label="option.label"
-          :value="option.value"
-        />
-      </el-select>
-      <div v-if="shouldShowSheetWorkspaceViewSelect && isOriginalSheetViewActive" class="sheet-formula-separator" />
-      <template v-if="isOriginalSheetViewActive">
-        <div class="sheet-formula-address">{{ formulaBarAddress || '--' }}</div>
-        <button
-          v-if="showContextMenuFallbackButton"
-          ref="contextMenuFallbackButtonRef"
-          type="button"
-          class="sheet-context-menu-fallback"
-          aria-label="打开右键菜单"
-          title="打开右键菜单"
-          @click="openTouchContextMenuFallback"
-          @mousedown.stop
-          @touchstart.stop
-        >
-          右键菜单
-        </button>
-        <div class="sheet-formula-separator" />
-        <div class="sheet-formula-prefix">fx</div>
-        <el-input
-          ref="formulaBarInputRef"
-          :model-value="formulaBarDraft"
-          class="sheet-formula-input"
-          :disabled="!formulaBarCell"
-          :readonly="!canEditFormulaBarCell() || !shouldUseEnhancedSheetRenderSettings"
-          clearable
-          @update:model-value="value => updateFormulaBarDraft(String(value))"
-          @focus="handleFormulaBarFocus"
-          @blur="handleFormulaBarBlur"
-          @keydown="handleFormulaBarKeyDown"
-          @keydown.enter.exact.prevent="commitFormulaBarDraftAndExit"
-          @keydown.esc.prevent="resetFormulaBarDraftAndExit"
-        />
-      </template>
-    </div>
+    <div v-if="shouldRenderSheetContent" ref="formulaBarHost" class="sheet-formula-bar" />
 
     <section
       v-if="isStudentLookupViewActive"
+      ref="studentLookupHost"
       class="sheet-student-lookup"
       :style="getStudentLookupLayoutStyle(selectedStudentLookupDetailRecords)"
-    >
-      <div class="sheet-student-lookup-controls">
-        <label v-if="shouldShowStudentLookupGroupSelect" class="sheet-student-lookup-field">
-          <span class="sheet-student-lookup-label">分组</span>
-          <el-select
-            v-model="studentLookupGroup"
-            class="sheet-student-lookup-group-select"
-            size="small"
-          >
-            <el-option label="全部分组" value="" />
-            <el-option
-              v-for="group in studentLookupGroupOptions"
-              :key="group"
-              :label="group"
-              :value="group"
-            />
-          </el-select>
-        </label>
-
-        <label class="sheet-student-lookup-field sheet-student-lookup-field-main">
-          <span class="sheet-student-lookup-label">{{ studentLookupPrimaryLabel }}</span>
-          <el-select
-            v-model="studentLookupStudentKey"
-            class="sheet-student-lookup-student-select"
-            size="small"
-            clearable
-            :filterable="isStudentLookupQuestionnaireMode"
-            :allow-create="isStudentLookupQuestionnaireMode"
-            :default-first-option="isStudentLookupQuestionnaireMode"
-            :placeholder="studentLookupStudentPlaceholder"
-            :disabled="filteredStudentLookupOptions.length === 0"
-          >
-            <el-option
-              v-for="option in filteredStudentLookupOptions"
-              :key="option.key"
-              :label="option.label"
-              :value="option.key"
-            >
-              <div
-                class="sheet-student-lookup-option"
-                :class="{ 'is-archived': isStudentLookupArchivedOption(option) }"
-              >
-                <span>{{ option.label }}</span>
-                <span v-if="option.secondaryLabel" class="sheet-student-lookup-option-group">{{ option.secondaryLabel }}</span>
-              </div>
-            </el-option>
-          </el-select>
-        </label>
-
-        <el-button
-          v-if="studentLookupMode === 'student'"
-          class="sheet-student-lookup-feedback-button"
-          size="small"
-          :disabled="!selectedStudentLookupOption"
-          @click="openStudentLookupFeedbackDialog"
-        >我要反馈问题</el-button>
-      </div>
-
-      <div
-        v-if="selectedStudentLookupDetailRecords.length"
-        class="sheet-student-lookup-detail"
-        :class="{ 'is-questionnaire': isStudentLookupQuestionnaireMode }"
-      >
-        <article
-          v-for="record in selectedStudentLookupDetailRecords"
-          :key="record.key"
-          class="sheet-student-lookup-record"
-          :class="{ 'is-current': record.current }"
-        >
-          <div v-if="record.title" class="sheet-student-lookup-record-title">
-            <span>{{ record.title }}</span>
-            <span v-if="record.current" class="sheet-student-lookup-record-current">当前</span>
-          </div>
-          <section
-            v-for="(section, sectionIndex) in record.sections"
-            :key="`${record.key}-${section.title || 'default'}-${sectionIndex}`"
-            class="sheet-student-lookup-section"
-          >
-            <div v-if="section.title" class="sheet-student-lookup-section-title">{{ section.title }}</div>
-            <div class="sheet-student-lookup-items">
-              <div
-                v-for="item in section.items"
-                :key="`${record.key}-${item.columnIndex}`"
-                class="sheet-student-lookup-item"
-                :class="{ 'is-empty': item.empty }"
-              >
-                <div class="sheet-student-lookup-key">
-                  <span class="sheet-student-lookup-marker">{{ item.marker }}</span>
-                  <span class="sheet-student-lookup-item-label">{{ item.label }}</span>
-                </div>
-                <div class="sheet-student-lookup-value" :style="item.valueStyle">
-                  <a
-                    v-if="item.link"
-                    :href="item.link.url"
-                    target="_blank"
-                    rel="noreferrer"
-                  >{{ item.value || item.link.url }}</a>
-                  <span v-else>{{ item.value || '--' }}</span>
-                </div>
-              </div>
-            </div>
-          </section>
-        </article>
-      </div>
-      <div v-else-if="studentLookupEmptyText" class="sheet-student-lookup-empty">{{ studentLookupEmptyText }}</div>
-      <AttendanceFeedbackHistoryList
-        v-if="studentLookupMode === 'student' && selectedStudentLookupOption"
-        class="sheet-student-feedback-history"
-        title="历史提问与回复"
-        :error-text="studentLookupFeedbackHistoryError"
-        :ready="canLoadStudentLookupFeedbackHistory"
-        :loading="studentLookupFeedbackHistoryLoading"
-        :items="studentLookupFeedbackHistoryItems"
-        :total="studentLookupFeedbackHistoryTotal"
-        :student-id="studentLookupFeedbackStudentId"
-        :student-name="studentLookupFeedbackStudentName"
-      />
-    </section>
-
-    <el-dialog
-      v-model="studentLookupFeedbackDialogVisible"
-      title="反馈问题"
-      width="min(640px, calc(100vw - 24px))"
-      class="sheet-student-feedback-dialog"
-      destroy-on-close
-      append-to-body
-      :close-on-click-modal="!studentLookupFeedbackSubmitting"
-      :close-on-press-escape="!studentLookupFeedbackSubmitting"
-    >
-      <div class="sheet-student-feedback-form">
-        <div class="sheet-student-feedback-context">
-          <div class="sheet-student-feedback-context-item">
-            <span>课程</span>
-            <strong>{{ studentLookupFeedbackCourseName || '--' }}</strong>
-          </div>
-          <div class="sheet-student-feedback-context-item">
-            <span>学员</span>
-            <strong class="sheet-student-feedback-student">
-              <span class="sheet-student-feedback-student-field">
-                <span class="sheet-student-feedback-student-label">学号</span>
-                <span>{{ studentLookupFeedbackStudentId || '--' }}</span>
-              </span>
-              <span class="sheet-student-feedback-student-field">
-                <span class="sheet-student-feedback-student-label">姓名</span>
-                <span>{{ studentLookupFeedbackStudentName || '--' }}</span>
-              </span>
-              <span class="sheet-student-feedback-student-field">
-                <span class="sheet-student-feedback-student-label">昵称</span>
-                <span>{{ studentLookupFeedbackNickname || '--' }}</span>
-              </span>
-            </strong>
-          </div>
-        </div>
-
-        <label class="sheet-student-feedback-field">
-          <span class="sheet-student-feedback-label">
-            <span>修正需求</span>
-            <span class="sheet-student-feedback-help">{{ studentLookupFeedbackCorrectionExample }}</span>
-          </span>
-          <el-input
-            v-model="studentLookupFeedbackCorrectionRequest"
-            type="textarea"
-            :rows="4"
-            resize="vertical"
-            placeholder="请直接写需要修正或核对的内容"
-            maxlength="400"
-            show-word-limit
-          />
-        </label>
-
-        <div class="sheet-student-feedback-actions">
-          <el-button :disabled="studentLookupFeedbackSubmitting" @click="studentLookupFeedbackDialogVisible = false">
-            取消
-          </el-button>
-          <el-button
-            type="primary"
-            :loading="studentLookupFeedbackSubmitting"
-            :disabled="hasSubmittedStudentLookupFeedbackDraft"
-            @click="submitStudentLookupFeedback"
-          >
-            提交反馈
-          </el-button>
-        </div>
-
-        <div v-if="studentLookupFeedbackSubmittedAt" class="sheet-student-feedback-submit-status">
-          {{ studentLookupFeedbackSubmittedAt }} 已提交{{ hasSubmittedStudentLookupFeedbackDraft ? '，修改内容后可再次提交' : '，当前内容已变更，可重新提交' }}
-        </div>
-
-        <AttendanceFeedbackHistoryList
-          v-if="studentLookupFeedbackHistoryItems.length"
-          class="sheet-student-feedback-history"
-          :ready="canLoadStudentLookupFeedbackHistory"
-          :loading="studentLookupFeedbackHistoryLoading"
-          :items="studentLookupFeedbackHistoryItems"
-          :total="studentLookupFeedbackHistoryTotal"
-          :student-id="studentLookupFeedbackStudentId"
-          :student-name="studentLookupFeedbackStudentName"
-        />
-      </div>
-    </el-dialog>
+    />
 
     <div
       v-if="shouldShowOriginalSheetArea"
@@ -29515,80 +29117,12 @@ defineExpose({
       }"
       v-context-menu.capture="openSheetContextMenuAt"
     >
-      <HotTable
-        v-if="shouldMountOriginalHotTable"
-        :key="hotTableInstanceKey"
-        ref="hotTableRef"
-        class="ht-theme-main"
-        :data="sheetHotGridRows"
-        :language="'zh-CN'"
-        :col-headers="sheetColumnHeaders"
-        :col-widths="sheetHotColumnWidths"
-        :row-headers="false"
-        :fixed-rows-top="fixedRowsTop"
-        :fixed-columns-start="fixedHotColumnsStart"
-        :merge-cells="sheetHotRenderMergeCells"
-        :hidden-columns="sheetHotHiddenColumnsSettings"
-        :hidden-rows="sheetHotHiddenRowsSettings"
-        :manual-column-resize="sheetHotRenderManualColumnResize"
-        :manual-column-move="sheetHotRenderManualColumnMove"
-        :manual-row-resize="sheetHotRenderManualRowResize"
-        :manual-row-move="sheetHotRenderManualRowMove"
-        :read-only="sheetHotRenderReadOnly"
-        :copy-paste="true"
-        :undo="true"
-        :context-menu="sheetHotRenderContextMenu"
-        :cells="sheetHotRenderCellMetaResolver"
-        :row-heights="sheetHotRenderRowHeightResolver"
-        :auto-column-size="false"
-        :auto-row-size="false"
-        :auto-wrap-row="false"
-        :auto-wrap-col="false"
-        :render-all-columns="false"
-        :viewport-column-rendering-offset="sheetHotViewportColumnRenderingOffset"
-        :min-spare-rows="0"
-        :render-all-rows="false"
-        :viewport-row-rendering-offset="SHEET_HOT_ROW_RENDERING_OFFSET"
-        :height="sheetGridHeight"
-        :stretch-h="'none'"
-        :selection-mode="'range'"
-        :outside-click-deselects="false"
-        :license-key="'non-commercial-and-evaluation'"
-        :before-change="handleBeforeChange"
-        :before-autofill="handleBeforeAutofill"
-        :before-copy="handleBeforeCopy"
-        :before-cut="handleBeforeCut"
-        :before-paste="handleBeforePaste"
-        :after-change="handleAfterChange"
-        :before-create-row="handleBeforeCreateRow"
-        :after-create-row="handleAfterCreateRow"
-        :after-remove-row="handleAfterRemoveRow"
-        :after-create-col="handleAfterCreateCol"
-        :before-remove-col="handleBeforeRemoveCol"
-        :after-remove-col="handleAfterRemoveCol"
-        :after-column-resize="handleAfterColumnResize"
-        :after-row-resize="handleAfterRowResize"
-        :before-column-move="handleBeforeColumnMove"
-        :before-row-move="handleBeforeRowMove"
-        :before-on-cell-mouse-down="handleBeforeCellMouseDown"
-        :before-on-cell-mouse-over="handleBeforeCellMouseOver"
-        :before-on-cell-mouse-up="handleBeforeCellMouseUp"
-        :after-context-menu-show="handleAfterContextMenuShow"
-        :after-on-cell-mouse-down="handleHeaderMouseDown"
-        :after-begin-editing="handleAfterBeginEditing"
-        :before-key-down="handleBeforeKeyDown"
-        :after-document-key-down="handleAfterDocumentKeyDown"
-        :after-selection="handleAfterSelection"
-        :after-deselect="handleAfterDeselect"
-        :after-init="handleAfterHotInit"
-        :after-get-col-header="handleAfterGetColHeader"
-        :after-get-row-header="handleAfterGetRowHeader"
-        :before-render="handleBeforeRender"
-        :after-render="handleAfterRender"
-        :after-scroll-horizontally="handleAfterScrollHorizontally"
-        :after-scroll-vertically="handleAfterScrollVertically"
-        :after-renderer="sheetHotRenderAfterRenderer"
-      />
+      <template v-if="shouldMountOriginalHotTable">
+        <div :key="hotTableInstanceKey" ref="hotTableHost" class="ht-theme-main" />
+        <div v-if="hotTableFailure" class="sheet-empty-state" role="alert">
+          表格网格加载失败，请刷新页面重试。
+        </div>
+      </template>
 
       <div v-else class="sheet-empty-state">{{ sheetEmptyStateText }}</div>
 
@@ -29629,1191 +29163,14 @@ defineExpose({
         </div>
       </Teleport>
 
-      <div
-        v-if="richTextInlineToolbar.visible"
-        class="sheet-rich-text-inline-toolbar"
-        :style="{
-          left: `${richTextInlineToolbar.x}px`,
-          top: `${richTextInlineToolbar.y}px`,
-        }"
-        @mousedown="handleRichTextInlineToolbarPointerDown"
-        @contextmenu.prevent.stop
-      >
-        <button
-          type="button"
-          class="sheet-rich-text-inline-button is-strong"
-          title="加粗"
-          aria-label="加粗"
-          @click="applyRichTextInlineToolbarPatch({ bold: true })"
-        >
-          B
-        </button>
-        <button
-          type="button"
-          class="sheet-rich-text-inline-button is-italic"
-          title="斜体"
-          aria-label="斜体"
-          @click="applyRichTextInlineToolbarPatch({ italic: true })"
-        >
-          I
-        </button>
-        <button
-          type="button"
-          class="sheet-rich-text-inline-button is-underline"
-          title="下划线"
-          aria-label="下划线"
-          @click="applyRichTextInlineToolbarPatch({ underline: true })"
-        >
-          U
-        </button>
-        <StandardColorPickerPopover
-          :model-value="richTextInlineToolbarColors.text_color"
-          :visible="activeRichTextInlineToolbarColorField === 'text_color'"
-          :reset-value="richTextInlineToolbarColors.text_color"
-          placement="bottom"
-          @update:model-value="value => setRichTextInlineToolbarColor('text_color', value)"
-          @update:visible="visible => handleRichTextInlineToolbarColorPopoverVisibleChange('text_color', visible)"
-        >
-          <template #reference>
-            <span
-              class="sheet-rich-text-inline-split"
-              :class="{ 'is-open': activeRichTextInlineToolbarColorField === 'text_color' }"
-            >
-              <button
-                type="button"
-                class="sheet-rich-text-inline-button sheet-rich-text-inline-color-main is-color"
-                title="应用文字颜色"
-                aria-label="应用文字颜色"
-                @click.stop="applyRichTextInlineToolbarCurrentColor('text_color')"
-              >
-                <span>A</span>
-                <span class="sheet-rich-text-inline-color-bar" :style="getRichTextInlineToolbarSwatchStyle('text_color')" />
-              </button>
-              <button
-                type="button"
-                class="sheet-rich-text-inline-button sheet-rich-text-inline-color-menu"
-                title="选择文字颜色"
-                aria-label="选择文字颜色"
-                @click.stop="toggleRichTextInlineToolbarColorPopover('text_color')"
-              >
-                <ChevronIcon />
-              </button>
-            </span>
-          </template>
-        </StandardColorPickerPopover>
-        <StandardColorPickerPopover
-          :model-value="richTextInlineToolbarColors.background_color"
-          :visible="activeRichTextInlineToolbarColorField === 'background_color'"
-          :reset-value="richTextInlineToolbarColors.background_color"
-          placement="bottom"
-          @update:model-value="value => setRichTextInlineToolbarColor('background_color', value)"
-          @update:visible="visible => handleRichTextInlineToolbarColorPopoverVisibleChange('background_color', visible)"
-        >
-          <template #reference>
-            <span
-              class="sheet-rich-text-inline-split"
-              :class="{ 'is-open': activeRichTextInlineToolbarColorField === 'background_color' }"
-            >
-              <button
-                type="button"
-                class="sheet-rich-text-inline-button sheet-rich-text-inline-color-main is-color"
-                title="应用背景高亮"
-                aria-label="应用背景高亮"
-                @click.stop="applyRichTextInlineToolbarCurrentColor('background_color')"
-              >
-                <span>▰</span>
-                <span class="sheet-rich-text-inline-color-bar" :style="getRichTextInlineToolbarSwatchStyle('background_color')" />
-              </button>
-              <button
-                type="button"
-                class="sheet-rich-text-inline-button sheet-rich-text-inline-color-menu"
-                title="选择背景高亮"
-                aria-label="选择背景高亮"
-                @click.stop="toggleRichTextInlineToolbarColorPopover('background_color')"
-              >
-                <ChevronIcon />
-              </button>
-            </span>
-          </template>
-        </StandardColorPickerPopover>
-        <button
-          type="button"
-          class="sheet-rich-text-inline-clear"
-          title="清除选区格式"
-          aria-label="清除选区格式"
-          @click="clearRichTextInlineToolbarSelectionStyle"
-        >
-          清除
-        </button>
-      </div>
+      <div v-if="richTextInlineToolbar.visible" ref="richTextToolbarHost" />
     </div>
 
     <div v-if="isOriginalSheetViewActive && shouldRenderSheetContent && pageStatusText" class="sheet-pagination-bar">
       <div class="sheet-pagination-status">{{ pageStatusText }}</div>
-      <StandardPagination
-        v-if="effectivePaginationEnabled"
-        :page="currentPage"
-        :page-size="pageSize"
-        :page-count="pageCount"
-        :show-page-size="false"
-        :disabled="workspaceLoading || saveInFlight"
-        @page-change="handlePageChange"
-      />
+      <div v-if="effectivePaginationEnabled" ref="sheetPaginationHost" />
     </div>
 
-    <el-dialog
-      v-model="rowDetailDialogVisible"
-      :title="rowDetailDialogTitle"
-      :width="rowDetailDialogWidth"
-      :style="rowDetailDialogStyle"
-      class="sheet-row-detail-dialog"
-      draggable
-      destroy-on-close
-      append-to-body
-      @opened="bindRowDetailDialogSizeObserver"
-      @closed="unbindRowDetailDialogSizeObserver"
-    >
-      <div v-if="rowDetail" class="sheet-row-detail-list">
-        <div
-          v-for="item in rowDetail.items"
-          :key="item.columnIndex"
-          class="sheet-row-detail-item"
-          :class="{ 'is-empty': item.empty }"
-        >
-          <div class="sheet-row-detail-key">
-            <span class="sheet-row-detail-marker">{{ item.marker }}</span>
-            <span class="sheet-row-detail-label">{{ item.label }}</span>
-          </div>
-          <div class="sheet-row-detail-value" :style="item.valueStyle">
-            <el-input
-              v-if="item.editable"
-              v-model="item.rawValue"
-              class="sheet-row-detail-editor"
-              type="textarea"
-              :autosize="{ minRows: 1, maxRows: 6 }"
-              @input="(value) => updateRowDetailItemValue(item, value)"
-            />
-            <a
-              v-else-if="item.link"
-              :href="item.link.url"
-              target="_blank"
-              rel="noreferrer"
-            >{{ item.value || item.link.url }}</a>
-            <span v-else>{{ item.value || '--' }}</span>
-          </div>
-        </div>
-      </div>
-      <template v-if="rowDetail?.mode === 'new_registration_student'" #footer>
-        <el-button @click="rowDetailDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="confirmNewRegistrationStudentRow">确认新增</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="excelImportDialogVisible"
-      title="导入 Excel"
-      width="min(620px, calc(100vw - 24px))"
-      class="sheet-excel-import-dialog"
-      destroy-on-close
-      align-center
-      append-to-body
-      :close-on-click-modal="!excelImportRunning"
-      :close-on-press-escape="!excelImportRunning"
-      :show-close="!excelImportRunning"
-    >
-      <div class="sheet-settings-form">
-        <div class="sheet-settings-field">
-          <input
-            ref="excelImportFileInputRef"
-            class="sheet-excel-file-input"
-            type="file"
-            accept=".xlsx,.xlsm,.xltx,.xltm"
-            :disabled="excelImportRunning"
-            @change="handleExcelImportFileChange"
-          >
-        </div>
-        <div class="sheet-settings-field">
-          <div class="sheet-settings-label">补充说明</div>
-          <el-input
-            v-model="excelImportInstruction"
-            type="textarea"
-            :rows="4"
-            :disabled="excelImportRunning"
-            placeholder="例如：只导入报名学员；日志批阅师资不要导入"
-          />
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer sheet-excel-import-footer">
-          <el-button :disabled="excelImportRunning" @click="() => closeExcelImportDialog()">取消</el-button>
-          <div class="sheet-excel-import-actions">
-            <el-button
-              v-if="shouldShowExcelImportResetButton"
-              type="danger"
-              plain
-              :loading="excelImportRunningMode === 'reset'"
-              :disabled="excelImportRunning || !excelImportFile"
-              @click="applyExcelImport('reset')"
-            >
-              {{ EXCEL_IMPORT_RESET_BUTTON_LABEL }}
-            </el-button>
-            <el-button
-              v-if="shouldShowExcelImportSyncButton"
-              type="warning"
-              plain
-              :loading="excelImportRunningMode === 'sync'"
-              :disabled="excelImportRunning || !excelImportFile"
-              @click="applyExcelImport('sync')"
-            >
-              {{ EXCEL_IMPORT_SYNC_BUTTON_LABEL }}
-            </el-button>
-            <el-button
-              type="primary"
-              :loading="excelImportRunningMode === 'append'"
-              :disabled="excelImportRunning || !excelImportFile"
-              @click="applyExcelImport('append')"
-            >
-              {{ EXCEL_IMPORT_APPEND_BUTTON_LABEL }}
-            </el-button>
-          </div>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="userMatchDialogVisible"
-      title="更新用户匹配"
-      width="420px"
-      destroy-on-close
-      append-to-body
-    >
-      <div class="sheet-settings-form">
-        <div class="sheet-settings-field">
-          <el-checkbox
-            v-model="userMatchUseBrowserFallback"
-            :disabled="userMatchStartPending || activeUserMatchRun"
-          >
-            未命中时回查小鹅通
-          </el-checkbox>
-          <div class="sheet-excel-import-hint">
-            先查本地用户库；保持勾选时，未命中会使用本机小鹅通登录态回查。
-          </div>
-        </div>
-        <div v-if="userMatchRunSummary" class="sheet-action-run-status">
-          {{ userMatchRunSummary }}
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button :disabled="userMatchStartPending" @click="() => closeUserMatchDialog()">
-            {{ activeUserMatchRun ? '关闭' : '取消' }}
-          </el-button>
-          <el-button
-            v-if="activeUserMatchRun"
-            type="danger"
-            plain
-            :loading="userMatchStartPending"
-            @click="() => startUserMatchRun(true)"
-          >
-            强制重启
-          </el-button>
-          <el-button
-            v-else
-            type="primary"
-            :loading="userMatchStartPending"
-            @click="() => startUserMatchRun(false)"
-          >
-            开始匹配
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="definedNamesDialogVisible"
-      title="名称管理器"
-      width="min(820px, calc(100vw - 24px))"
-      class="sheet-defined-names-dialog"
-      destroy-on-close
-      append-to-body
-      :close-on-click-modal="!definedNamesSaving"
-      :close-on-press-escape="!definedNamesSaving"
-    >
-      <div class="sheet-defined-names-toolbar">
-        <el-button
-          size="small"
-          title="新增名称"
-          aria-label="新增名称"
-          @click="addDefinedNameDraftRow('workbook')"
-        >+</el-button>
-      </div>
-      <div v-if="definedNamesError" class="sheet-defined-names-error">{{ definedNamesError }}</div>
-      <div v-loading="definedNamesLoading" class="sheet-defined-names-list">
-        <div class="sheet-defined-names-header">
-          <span>作用域</span>
-          <span>名称</span>
-          <span>公式</span>
-          <span>备注</span>
-          <span />
-        </div>
-        <div
-          v-for="(row, index) in definedNameDraftRows"
-          :key="row.key"
-          class="sheet-defined-names-row"
-        >
-          <el-select v-model="row.scopeKey" size="small">
-            <el-option
-              v-for="option in definedNameScopeOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-          <el-input v-model="row.name" size="small" placeholder="period_index" />
-          <el-input v-model="row.formula" size="small" placeholder="=1" />
-          <el-input v-model="row.comment" size="small" />
-          <button
-            type="button"
-            class="sheet-defined-names-remove"
-            title="删除"
-            aria-label="删除"
-            @click="removeDefinedNameDraftRow(index)"
-          >-</button>
-        </div>
-        <div v-if="!definedNameDraftRows.length && !definedNamesLoading" class="sheet-defined-names-empty">
-          暂无名称
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button :disabled="definedNamesSaving" @click="closeDefinedNamesDialog">取消</el-button>
-          <el-button type="primary" :loading="definedNamesSaving" @click="applyDefinedNamesDialog">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <SheetSettingsDialogHost
-      v-if="sheetSettingsInitialValue"
-      :initial-settings="sheetSettingsInitialValue"
-      :show-mobile-default-view="shouldShowStudentLookup"
-      :column-filter-summary="sheetSettingsColumnFilterSummary"
-      :hidden-columns="hiddenColumnsForSettings"
-      @set-all-column-filters="setSheetSettingsAllColumnFilters"
-      @restore-column="restoreHiddenColumn"
-      @cancel="closeSheetSettings"
-      @save="applySheetSettings"
-    />
-
-    <el-dialog
-      v-model="columnSettingsDialogVisible"
-      :title="getColumnSettingsTitle()"
-      width="360px"
-      destroy-on-close
-      append-to-body
-    >
-      <div class="sheet-settings-form">
-        <div v-if="isColumnSettingsMultiSelection" class="sheet-settings-multi-hint">
-          只批量覆盖本次修改的设置项，未修改项保持各字段原样。
-        </div>
-        <div class="sheet-settings-section">
-          <div class="sheet-settings-section-title">基础规则</div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">主类型</span>
-              <span v-if="isColumnSettingsBaseTypeMixed()" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingsBaseTypeSelectModel()"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsBaseType"
-            >
-              <el-option
-                v-for="option in COLUMN_BASE_TYPE_OPTIONS"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </div>
-          <div v-if="!isColumnSettingsBaseTypeMixed()" class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">子类型</span>
-              <span v-if="isColumnSettingsSubTypeMixed()" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingsSubTypeSelectModel()"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsSubType"
-            >
-              <el-option
-                v-for="option in getColumnSettingsSubTypeOptions()"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">值模式</span>
-              <span v-if="isColumnSettingMixed('value_mode')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('value_mode')"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsValueMode"
-            >
-              <el-option
-                v-for="option in COLUMN_VALUE_MODE_OPTIONS"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </div>
-          <div
-            v-if="columnSettingsDraft.value_type === 'date' && !isColumnSettingMixed('value_type')"
-            class="sheet-settings-inline-field"
-          >
-            <div
-              class="sheet-settings-label-with-state"
-              title="可选择预设，也可直接输入自定义格式，例如 case(is_current_year, &quot;mm/dd&quot;, &quot;yyyy/mm/dd&quot;) 或 yyyy/mm/dd hh:mm:ss 后回车"
-            >
-              <span class="sheet-settings-label">显示格式</span>
-              <span v-if="isColumnSettingMixed('display_format')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('display_format')"
-              class="sheet-settings-inline-select"
-              filterable
-              allow-create
-              default-first-option
-              placeholder="多个值，选择后批量覆盖"
-              title="可输入 case(...) 条件格式；带时间的日期会自动保留时间，也可显式写 hh:mm 或 hh:mm:ss"
-              @change="setColumnSettingsDisplayFormat"
-            >
-              <el-option label="年月日（2025/1/6）" value="yyyy/m/d" />
-              <el-option label="月日（1/6）" value="m/d" />
-              <el-option label="标准日期（2025-01-06）" value="yyyy-mm-dd" />
-              <el-option label="补零月日（01/06）" value="mm/dd" />
-              <el-option label="智能月日（今年01/06，否则2025/01/06；有时间则保留）" value="case(is_current_year, &quot;mm/dd&quot;, &quot;yyyy/mm/dd&quot;)" />
-              <el-option label="智能月日到分钟（今年01/06 07:51，否则2025/01/06 07:51）" value="case(is_current_year, &quot;mm/dd hh:mm&quot;, &quot;yyyy/mm/dd hh:mm&quot;)" />
-              <el-option label="中文月日（1月6日）" value="m月d日" />
-            </el-select>
-          </div>
-          <div
-            v-if="columnSettingsDraft.value_type === 'percent' && !isColumnSettingMixed('value_type')"
-            class="sheet-settings-inline-field"
-          >
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">显示格式</span>
-              <span v-if="isColumnSettingMixed('display_format')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('display_format')"
-              class="sheet-settings-inline-select"
-              filterable
-              allow-create
-              default-first-option
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsDisplayFormat"
-            >
-              <el-option label="整数百分比（30%）" value="0%" />
-              <el-option label="一位小数（29.6%）" value="0.0%" />
-              <el-option label="两位小数（29.58%）" value="0.00%" />
-            </el-select>
-          </div>
-        </div>
-        <div class="sheet-settings-section">
-          <div class="sheet-settings-section-title">字段功能</div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">筛选</span>
-              <span v-if="isColumnSettingMixed('filter_enabled')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingFilterEnabledModel()"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsFilterEnabled"
-            >
-              <el-option
-                v-for="option in COLUMN_FILTER_ENABLED_OPTIONS"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </div>
-        </div>
-        <div class="sheet-settings-section">
-          <div class="sheet-settings-section-title">内容格式</div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">内容显示</span>
-              <span v-if="isColumnSettingMixed('display_mode')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('display_mode')"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsDisplayMode"
-            >
-              <el-option label="单行显示（超长省略）" value="single_line" />
-              <el-option label="自动换行" value="wrap" />
-            </el-select>
-          </div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">内容对齐</span>
-              <span v-if="isColumnSettingMixed('align')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('align')"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsAlign"
-            >
-              <el-option label="自动" value="auto" />
-              <el-option label="左对齐" value="left" />
-              <el-option label="居中" value="center" />
-              <el-option label="右对齐" value="right" />
-            </el-select>
-          </div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">内容字体</span>
-              <span v-if="isColumnSettingMixed('font_family')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <el-select
-              :model-value="getColumnSettingSelectModel('font_family')"
-              class="sheet-settings-inline-select"
-              placeholder="多个值，选择后批量覆盖"
-              @change="setColumnSettingsFontFamily"
-            >
-              <el-option
-                v-for="option in COLUMN_FONT_FAMILY_OPTIONS"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">内容字号</span>
-              <span v-if="isColumnSettingMixed('font_size')" class="sheet-settings-mixed-badge">多个值</span>
-            </div>
-            <div class="sheet-settings-number-inline">
-              <el-input-number
-                :model-value="getColumnSettingNumberModel('font_size')"
-                class="sheet-settings-number-input"
-                :max="MAX_COLUMN_FONT_SIZE"
-                :step="1"
-                controls-position="right"
-                placeholder="多个值"
-                @change="value => setColumnSettingsNumberValue('font_size', value)"
-              />
-              <span class="sheet-settings-width-unit">px</span>
-            </div>
-          </div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">哈希颜色</span>
-              <span
-                v-if="isColumnSettingMixed('hash_color_mode') || isColumnSettingMixed('hash_color_tone')"
-                class="sheet-settings-mixed-badge"
-              >多个值</span>
-            </div>
-            <div class="sheet-settings-hash-color-inline">
-              <el-select
-                :model-value="getColumnSettingSelectModel('hash_color_mode')"
-                class="sheet-settings-hash-mode"
-                placeholder="多个值"
-                @change="setColumnSettingsHashColorMode"
-              >
-                <el-option label="无" value="none" />
-                <el-option label="哈希前景" value="text" />
-                <el-option label="哈希背景" value="background" />
-              </el-select>
-              <el-select
-                v-if="columnSettingsDraft.hash_color_mode !== 'none' && !isColumnSettingMixed('hash_color_mode')"
-                :model-value="getColumnSettingSelectModel('hash_color_tone')"
-                class="sheet-settings-hash-tone"
-                placeholder="多个值"
-                @change="setColumnSettingsHashColorTone"
-              >
-                <el-option label="浅色" value="light" />
-                <el-option label="深色" value="dark" />
-              </el-select>
-            </div>
-          </div>
-        </div>
-        <div class="sheet-settings-section">
-          <div class="sheet-settings-section-title">列布局</div>
-          <div class="sheet-settings-inline-field">
-            <div class="sheet-settings-label-with-state">
-              <span class="sheet-settings-label">列宽</span>
-              <span
-                v-if="isColumnSettingMixed('width_mode') || isColumnSettingMixed('width_value')"
-                class="sheet-settings-mixed-badge"
-              >多个值</span>
-            </div>
-            <div class="sheet-settings-width-inline">
-              <el-select
-                :model-value="getColumnSettingSelectModel('width_mode')"
-                class="sheet-settings-width-mode"
-                placeholder="多个值"
-                @change="setColumnSettingsWidthMode"
-              >
-                <el-option label="自适应" value="adaptive" />
-                <el-option label="固定列宽" value="fixed" />
-              </el-select>
-              <template v-if="columnSettingsDraft.width_mode === 'fixed' && !isColumnSettingMixed('width_mode')">
-                <el-input-number
-                  :model-value="getColumnSettingNumberModel('width_value')"
-                  class="sheet-settings-width-input"
-                  :min="MIN_COLUMN_WIDTH"
-                  :max="MAX_COLUMN_WIDTH"
-                  :step="1"
-                  controls-position="right"
-                  placeholder="多个值"
-                  @change="value => setColumnSettingsNumberValue('width_value', value)"
-                />
-                <span class="sheet-settings-width-unit">px</span>
-              </template>
-            </div>
-          </div>
-        </div>
-        <div class="sheet-settings-section">
-          <div class="sheet-settings-section-title">数据处理</div>
-          <el-checkbox
-            :model-value="getColumnSettingCheckboxModel('allow_empty')"
-            :indeterminate="isColumnSettingMixed('allow_empty')"
-            @change="value => setColumnSettingsBooleanValue('allow_empty', value)"
-          >
-            允许空值
-            <span v-if="isColumnSettingMixed('allow_empty')" class="sheet-settings-mixed-badge">多个值</span>
-          </el-checkbox>
-          <el-checkbox
-            :model-value="getColumnSettingCheckboxModel('trim_whitespace')"
-            :indeterminate="isColumnSettingMixed('trim_whitespace')"
-            @change="value => setColumnSettingsBooleanValue('trim_whitespace', value)"
-          >
-            去除首尾空白
-            <span v-if="isColumnSettingMixed('trim_whitespace')" class="sheet-settings-mixed-badge">多个值</span>
-          </el-checkbox>
-          <el-checkbox
-            :model-value="getColumnSettingCheckboxModel('duplicate_value_highlight')"
-            :indeterminate="isColumnSettingMixed('duplicate_value_highlight')"
-            @change="value => setColumnSettingsBooleanValue('duplicate_value_highlight', value)"
-          >
-            重复值校验
-            <span v-if="isColumnSettingMixed('duplicate_value_highlight')" class="sheet-settings-mixed-badge">多个值</span>
-          </el-checkbox>
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button @click="closeColumnSettings">取消</el-button>
-          <el-button type="primary" @click="applyColumnSettings">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="cellStyleDialogVisible"
-      :title="cellStyleDialogTitle"
-      width="420px"
-      destroy-on-close
-      append-to-body
-    >
-      <div class="sheet-settings-form">
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">类型</div>
-          <el-select
-            :model-value="cellStyleDraft.cell_type"
-            class="sheet-settings-inline-select"
-            placeholder="多个值"
-            @change="setCellStyleDraftFormatType"
-          >
-            <el-option
-              v-for="option in CELL_FORMAT_TYPE_OPTIONS"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">字体</div>
-          <el-select
-            :model-value="cellStyleDraft.font_family"
-            class="sheet-settings-inline-select"
-            @change="setCellStyleDraftFontFamily"
-          >
-            <el-option
-              v-for="option in CELL_FONT_FAMILY_OPTIONS"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label-with-state">
-            <span class="sheet-settings-label">字号</span>
-            <span v-if="getCellStyleFontSizeStateLabel()" class="sheet-settings-mixed-badge">
-              {{ getCellStyleFontSizeStateLabel() }}
-            </span>
-          </div>
-          <div class="sheet-settings-number-inline">
-            <el-input-number
-              :model-value="getCellStyleDraftFontSizeModelValue()"
-              class="sheet-settings-number-input sheet-settings-cell-font-size-input"
-              :max="MAX_COLUMN_FONT_SIZE"
-              :step="1"
-              controls-position="right"
-              placeholder="多个值"
-              @change="setCellStyleDraftFontSize"
-            />
-            <span class="sheet-settings-width-unit">px</span>
-            <el-button text size="small" @click="clearCellStyleDraftFontSize">清除</el-button>
-          </div>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">水平对齐</div>
-          <el-select
-            :model-value="cellStyleDraft.text_align"
-            class="sheet-settings-inline-select"
-            @change="setCellStyleDraftTextAlign"
-          >
-            <el-option
-              v-for="option in CELL_TEXT_ALIGN_OPTIONS"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">垂直对齐</div>
-          <el-select
-            :model-value="cellStyleDraft.vertical_align"
-            class="sheet-settings-inline-select"
-            @change="setCellStyleDraftVerticalAlign"
-          >
-            <el-option
-              v-for="option in CELL_VERTICAL_ALIGN_OPTIONS"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">文字颜色</div>
-          <div class="sheet-color-setting-control">
-            <StandardColorPickerPopover
-              :model-value="getCellStyleDraftModelValue('text_color')"
-              :visible="activeCellStyleColorField === 'text_color'"
-              :reset-value="getCellStyleDraftModelValue('text_color')"
-              placement="top-start"
-              @update:model-value="value => setCellStyleDraftColor('text_color', value)"
-              @update:visible="visible => handleCellStyleColorPopoverVisibleChange('text_color', visible)"
-            >
-              <template #reference>
-                <button
-                  type="button"
-                  class="sheet-color-picker-trigger"
-                  title="选择文字颜色"
-                  aria-label="选择文字颜色"
-                >
-                  <span class="sheet-color-picker-swatch" :style="getCellStyleDraftSwatchStyle('text_color')" />
-                </button>
-              </template>
-            </StandardColorPickerPopover>
-            <el-input
-              :model-value="cellStyleDraft.text_color"
-              class="sheet-color-setting-input"
-              placeholder="保持原值"
-              clearable
-              @update:model-value="value => setCellStyleDraftColor('text_color', String(value))"
-            />
-            <el-button text size="small" @click="clearCellStyleDraftColor('text_color')">清除</el-button>
-          </div>
-        </div>
-        <div class="sheet-settings-inline-field">
-          <div class="sheet-settings-label">背景颜色</div>
-          <div class="sheet-color-setting-control">
-            <StandardColorPickerPopover
-              :model-value="getCellStyleDraftModelValue('background_color')"
-              :visible="activeCellStyleColorField === 'background_color'"
-              :reset-value="getCellStyleDraftModelValue('background_color')"
-              placement="top-start"
-              @update:model-value="value => setCellStyleDraftColor('background_color', value)"
-              @update:visible="visible => handleCellStyleColorPopoverVisibleChange('background_color', visible)"
-            >
-              <template #reference>
-                <button
-                  type="button"
-                  class="sheet-color-picker-trigger"
-                  title="选择背景颜色"
-                  aria-label="选择背景颜色"
-                >
-                  <span class="sheet-color-picker-swatch" :style="getCellStyleDraftSwatchStyle('background_color')" />
-                </button>
-              </template>
-            </StandardColorPickerPopover>
-            <el-input
-              :model-value="cellStyleDraft.background_color"
-              class="sheet-color-setting-input"
-              placeholder="保持原值"
-              clearable
-              @update:model-value="value => setCellStyleDraftColor('background_color', String(value))"
-            />
-            <el-button text size="small" @click="clearCellStyleDraftColor('background_color')">清除</el-button>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button @click="clearCellStyleDialog">清除格式</el-button>
-          <el-button @click="closeCellStyleDialog">取消</el-button>
-          <el-button type="primary" @click="applyCellStyleDialog">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="cellRichTextDialogVisible"
-      title="富文本编辑"
-      width="520px"
-      destroy-on-close
-      append-to-body
-      @closed="closeCellRichTextDialog"
-    >
-      <div class="sheet-rich-text-dialog">
-        <textarea
-          ref="cellRichTextTextareaRef"
-          class="sheet-rich-text-editor"
-          :value="cellRichTextDraftText"
-          @input="handleCellRichTextDraftInput"
-          @select="updateCellRichTextSelectionFromTextarea"
-          @keyup="updateCellRichTextSelectionFromTextarea"
-          @mouseup="updateCellRichTextSelectionFromTextarea"
-          @focus="updateCellRichTextSelectionFromTextarea"
-        />
-        <div class="sheet-rich-text-toolbar">
-          <span class="sheet-rich-text-selection">{{ cellRichTextSelectionText }}</span>
-          <el-button size="small" @click="applyRichTextPatchToDraftSelection({ bold: true })">B</el-button>
-          <el-button size="small" @click="applyRichTextPatchToDraftSelection({ italic: true })">I</el-button>
-          <el-button size="small" @click="applyRichTextPatchToDraftSelection({ underline: true })">U</el-button>
-          <StandardColorPickerPopover
-            :model-value="cellRichTextDraftColors.text_color"
-            :visible="activeCellRichTextColorField === 'text_color'"
-            :reset-value="cellRichTextDraftColors.text_color"
-            placement="top-start"
-            @update:model-value="value => setCellRichTextDraftColor('text_color', value)"
-            @update:visible="visible => handleCellRichTextColorPopoverVisibleChange('text_color', visible)"
-          >
-            <template #reference>
-              <button
-                type="button"
-                class="sheet-color-picker-trigger"
-                title="文字颜色"
-                aria-label="文字颜色"
-              >
-                <span class="sheet-color-picker-swatch" :style="getCellRichTextDraftSwatchStyle('text_color')" />
-              </button>
-            </template>
-          </StandardColorPickerPopover>
-          <StandardColorPickerPopover
-            :model-value="cellRichTextDraftColors.background_color"
-            :visible="activeCellRichTextColorField === 'background_color'"
-            :reset-value="cellRichTextDraftColors.background_color"
-            placement="top-start"
-            @update:model-value="value => setCellRichTextDraftColor('background_color', value)"
-            @update:visible="visible => handleCellRichTextColorPopoverVisibleChange('background_color', visible)"
-          >
-            <template #reference>
-              <button
-                type="button"
-                class="sheet-color-picker-trigger"
-                title="背景颜色"
-                aria-label="背景颜色"
-              >
-                <span class="sheet-color-picker-swatch" :style="getCellRichTextDraftSwatchStyle('background_color')" />
-              </button>
-            </template>
-          </StandardColorPickerPopover>
-          <el-button text size="small" @click="clearRichTextDraftSelectionStyle">清除选区</el-button>
-          <el-button text size="small" @click="clearCellRichTextDialogStyles">清除全部</el-button>
-        </div>
-        <div class="sheet-rich-text-preview">
-          <span
-            v-for="(segment, index) in cellRichTextPreviewSegments"
-            :key="index"
-            :style="getRichTextSegmentStyle(segment.style)"
-          >{{ segment.text }}</span>
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button @click="closeCellRichTextDialog">取消</el-button>
-          <el-button type="primary" @click="applyCellRichTextDialog">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="cellLinkDialogVisible"
-      title="设置超链接"
-      width="420px"
-      destroy-on-close
-      append-to-body
-    >
-      <div class="sheet-settings-form">
-        <div class="sheet-settings-field">
-          <el-input
-            v-model="cellLinkDraftUrl"
-            placeholder="https://..."
-            clearable
-            @keyup.enter="applyCellLinkDialog"
-          />
-        </div>
-      </div>
-      <template #footer>
-        <div class="sheet-settings-footer">
-          <el-button @click="closeCellLinkDialog">取消</el-button>
-          <el-button type="primary" @click="applyCellLinkDialog">保存</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <NoteSheetAccessDialog
-      v-model="sheetAccessDialogVisible"
-      resource-type="sheet"
-      :resource-id="sheetId"
-      :title="sheetTitle"
-      @saved="handleSheetAccessSaved"
-    />
-
-    <Teleport to="body">
-      <div
-        v-if="sheetWorkspaceViewLinkMenu.visible"
-        class="sheet-workspace-view-link-menu"
-        :style="sheetWorkspaceViewLinkMenuStyle"
-        @mousedown.stop
-        @contextmenu.prevent
-      >
-        <button
-          v-if="canEditConfig"
-          type="button"
-          @click="renameSheetFromWorkspaceViewMenu"
-        >
-          重命名
-        </button>
-        <button
-          type="button"
-          :disabled="sheetCellActionRunning === SHEET_CELL_ACTION_SHEET_EXPORT"
-          @click="downloadSheetExportFromWorkspaceViewMenu"
-        >
-          导出.xlsx
-        </button>
-        <button
-          v-if="canEditConfig"
-          type="button"
-          @click="openSheetSettingsFromWorkspaceViewMenu"
-        >
-          设置表格
-        </button>
-        <button
-          v-if="canManageAccess"
-          type="button"
-          @click="openSheetAccessFromWorkspaceViewMenu"
-        >
-          设置权限
-        </button>
-        <button type="button" @click="copySheetWorkspaceViewLink(sheetWorkspaceView)">
-          复制{{ getSheetWorkspaceViewLabel(sheetWorkspaceView) }}链接
-        </button>
-      </div>
-      <div
-        v-if="columnFilterPopover.visible"
-        ref="columnFilterPopoverRef"
-        class="sheet-column-filter-popover"
-        :style="columnFilterPopoverStyle"
-        @mousedown.stop
-      >
-        <div class="sheet-column-filter-popover-title">{{ columnFilterPopover.header }}</div>
-        <template v-if="columnFilterPopoverIsDateMode">
-          <el-date-picker
-            v-model="columnFilterPopover.draftDateRange"
-            class="sheet-column-filter-date-range"
-            type="daterange"
-            unlink-panels
-            size="small"
-            clearable
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-          />
-          <div class="sheet-column-filter-date-toolbar">
-            <button type="button" @click="setColumnFilterDateShortcut('today')">今天</button>
-            <span>|</span>
-            <button type="button" @click="setColumnFilterDateShortcut('this_month')">本月</button>
-            <span>|</span>
-            <button type="button" @click="setColumnFilterDateShortcut('this_year')">今年</button>
-          </div>
-        </template>
-        <template v-else-if="columnFilterPopoverIsNumberMode">
-          <div class="sheet-column-filter-number-rule">
-            <el-select
-              v-model="columnFilterPopover.draftNumberOperator"
-              class="sheet-column-filter-number-operator"
-              size="small"
-            >
-              <el-option
-                v-for="option in COLUMN_FILTER_NUMBER_OPERATOR_OPTIONS"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-            <el-input
-              v-model="columnFilterPopover.draftNumberValue"
-              class="sheet-column-filter-number-input"
-              size="small"
-              clearable
-              inputmode="decimal"
-              placeholder="数值"
-              @keyup.enter="applyColumnFilterPopover"
-            />
-          </div>
-          <div
-            v-if="columnFilterPopover.draftNumberOperator === 'between'"
-            class="sheet-column-filter-number-between"
-          >
-            <span>至</span>
-            <el-input
-              v-model="columnFilterPopover.draftNumberValueTo"
-              class="sheet-column-filter-number-input"
-              size="small"
-              clearable
-              inputmode="decimal"
-              placeholder="数值"
-              @keyup.enter="applyColumnFilterPopover"
-            />
-          </div>
-        </template>
-        <el-input
-          v-else
-          v-model="columnFilterPopover.draftQuery"
-          size="small"
-          clearable
-          placeholder="包含关键字"
-          @keyup.enter="applyColumnFilterPopover"
-        />
-        <template v-if="columnFilterPopoverIsOptionMode">
-          <div class="sheet-column-filter-option-toolbar">
-            <span
-              v-if="columnFilterPopoverOptionScopeText"
-              class="sheet-column-filter-option-scope"
-              :class="{ 'is-error': columnFilterPopover.globalOptionsError }"
-            >
-              {{ columnFilterPopoverOptionScopeText }}
-            </span>
-            <span v-if="columnFilterPopoverOptionScopeText">|</span>
-            <button type="button" @click="selectAllColumnFilterOptions">全选</button>
-            <span>|</span>
-            <button type="button" @click="invertColumnFilterOptions">反选</button>
-            <span>|</span>
-            <button type="button" @click="selectColumnFilterDuplicateOptions">重复项</button>
-            <span>|</span>
-            <button type="button" @click="selectColumnFilterUniqueOptions">唯一项</button>
-          </div>
-          <div v-if="columnFilterPopoverOptionEntries.length" class="sheet-column-filter-option-list">
-            <template
-              v-for="entry in columnFilterPopoverOptionEntries"
-              :key="entry.kind === 'group' ? `group:${entry.group.key}` : `option:${entry.option.value}`"
-            >
-              <div
-                v-if="entry.kind === 'group'"
-                class="sheet-column-filter-option-group"
-              >
-                <div class="sheet-column-filter-option-group-row">
-                  <button
-                    type="button"
-                    class="sheet-column-filter-option-group-toggle"
-                    :aria-label="entry.group.expanded ? '收起分组' : '展开分组'"
-                    @click="toggleColumnFilterOptionGroup(entry.group.key)"
-                  >
-                    <ChevronIcon :direction="entry.group.expanded ? 'down' : 'right'" />
-                  </button>
-                  <label class="sheet-column-filter-option-row sheet-column-filter-option-row-group">
-                    <input
-                      type="checkbox"
-                      :checked="entry.group.selected"
-                      :indeterminate="entry.group.indeterminate"
-                      @change="event => handleColumnFilterOptionGroupChange(entry.group, event)"
-                    >
-                    <span class="sheet-column-filter-option-label" :title="entry.group.label">{{ entry.group.label }}</span>
-                    <span class="sheet-column-filter-option-count">({{ entry.group.count }})</span>
-                  </label>
-                </div>
-                <div v-if="entry.group.expanded" class="sheet-column-filter-option-children">
-                  <label
-                    v-for="option in entry.group.children"
-                    :key="`group:${entry.group.key}:option:${option.value}`"
-                    class="sheet-column-filter-option-row"
-                  >
-                    <input
-                      type="checkbox"
-                      :checked="option.selected"
-                      @change="event => handleColumnFilterOptionChange(option.value, event)"
-                    >
-                    <span class="sheet-column-filter-option-label" :title="option.label">{{ option.displayLabel }}</span>
-                    <span class="sheet-column-filter-option-count">({{ option.count }})</span>
-                  </label>
-                </div>
-              </div>
-              <label
-                v-else
-                class="sheet-column-filter-option-row"
-              >
-                <input
-                  type="checkbox"
-                  :checked="entry.option.selected"
-                  @change="event => handleColumnFilterOptionChange(entry.option.value, event)"
-                >
-                <span class="sheet-column-filter-option-label" :title="entry.option.label">{{ entry.option.label }}</span>
-                <span class="sheet-column-filter-option-count">({{ entry.option.count }})</span>
-              </label>
-            </template>
-          </div>
-          <div v-else class="sheet-column-filter-option-empty">{{ columnFilterPopoverOptionEmptyText }}</div>
-        </template>
-        <div class="sheet-column-filter-popover-actions">
-          <el-button size="small" @click="clearColumnFilterPopover">清除</el-button>
-          <el-button type="primary" size="small" @click="applyColumnFilterPopover">筛选</el-button>
-        </div>
-      </div>
-      <div
-        v-if="columnNotePopover.visible"
-        ref="columnNotePopoverRef"
-        class="sheet-column-note-popover"
-        :style="columnNotePopoverStyle"
-        @mousedown.stop
-      >
-        <div class="sheet-column-note-popover-title">{{ columnNotePopover.title }}</div>
-        <div class="sheet-column-note-popover-body">{{ columnNotePopover.note }}</div>
-      </div>
-    </Teleport>
   </div>
 </template>
 
@@ -30940,11 +29297,6 @@ defineExpose({
   white-space: nowrap;
 }
 
-.sheet-user-identity :deep(.el-icon) {
-  color: #64748b;
-  font-size: 14px;
-}
-
 .sheet-login-button {
   border: 0;
   padding: 0;
@@ -30974,304 +29326,6 @@ defineExpose({
   max-width: 100%;
 }
 
-.sheet-student-lookup-controls {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-}
-
-.sheet-student-lookup-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-}
-
-.sheet-student-lookup-field-main {
-  flex: 0 0 auto;
-}
-
-.sheet-student-lookup-label {
-  flex: 0 0 auto;
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.sheet-student-lookup-group-select {
-  width: 124px;
-}
-
-.sheet-student-lookup-student-select {
-  width: 100%;
-}
-
-.sheet-student-lookup-field-main .sheet-student-lookup-student-select {
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-student-lookup-student-select :deep(.el-select__placeholder) {
-  color: #dc2626;
-}
-
-.sheet-student-lookup-feedback-button {
-  width: 100%;
-  margin-left: 0;
-}
-
-.sheet-student-lookup-option {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-
-.sheet-student-lookup-option.is-archived {
-  color: #94a3b8;
-}
-
-.sheet-student-lookup-option span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sheet-student-lookup-option-group {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: #94a3b8;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sheet-student-lookup-option.is-archived .sheet-student-lookup-option-group {
-  color: #cbd5e1;
-}
-
-.sheet-student-lookup-detail {
-  border-top: 1px solid #e2e8f0;
-}
-
-.sheet-student-lookup-record + .sheet-student-lookup-record {
-  margin-top: 10px;
-}
-
-.sheet-student-lookup-record-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 8px 2px 6px;
-  color: #334155;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.sheet-student-lookup-record-current {
-  flex: 0 0 auto;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.sheet-student-lookup-section + .sheet-student-lookup-section {
-  margin-top: 6px;
-}
-
-.sheet-student-lookup-section-title {
-  padding: 8px 2px 6px;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.sheet-student-lookup-items {
-  display: grid;
-  grid-template-columns: 1fr;
-  border-top: 1px solid #e2e8f0;
-}
-
-.sheet-student-lookup-item {
-  display: grid;
-  grid-template-columns: minmax(0, min(var(--sheet-student-lookup-key-width, 144px), 42%)) minmax(0, 1fr);
-  min-height: 34px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #fff;
-}
-
-.sheet-student-lookup-key {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  padding: 8px 9px;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.sheet-student-lookup-marker {
-  flex: 0 0 28px;
-  color: #94a3b8;
-  font-weight: 700;
-  text-align: right;
-}
-
-.sheet-student-lookup-item-label {
-  min-width: 0;
-  line-break: strict;
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-
-.sheet-student-lookup-value {
-  min-width: 0;
-  padding: 8px 10px;
-  color: #1f2937;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: left;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.sheet-student-lookup-value a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.sheet-student-lookup-item.is-empty .sheet-student-lookup-value {
-  color: #9ca3af;
-}
-
-.sheet-student-lookup-empty {
-  padding-top: 2px;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-student-feedback-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.sheet-student-feedback-context {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #f8fafc;
-}
-
-.sheet-student-feedback-context-item {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-  min-width: 0;
-  color: #334155;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.sheet-student-feedback-context-item > span {
-  color: #64748b;
-  font-weight: 600;
-}
-
-.sheet-student-feedback-context-item strong {
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.sheet-student-feedback-student {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: baseline;
-}
-
-.sheet-student-feedback-student-field {
-  display: inline-flex;
-  gap: 4px;
-  min-width: 0;
-}
-
-.sheet-student-feedback-student-label {
-  flex: 0 0 auto;
-  color: #64748b;
-  font-weight: 600;
-}
-
-.sheet-student-feedback-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.sheet-student-feedback-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.sheet-student-feedback-help {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-}
-
-.sheet-student-feedback-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding-top: 2px;
-}
-
-.sheet-student-feedback-submit-status {
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1.5;
-  text-align: right;
-}
-
-.sheet-student-feedback-history {
-  --feedback-text: #334155;
-  --feedback-muted: #64748b;
-  padding-top: 10px;
-  border-top: 1px solid #e2e8f0;
-}
 
 .sheet-pagination-bar {
   display: flex;
@@ -31298,173 +29352,6 @@ defineExpose({
   overflow: hidden;
 }
 
-.sheet-name-menu-button {
-  flex: 0 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 88px;
-  max-width: 220px;
-  height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-right: 1px solid #e7dcc9;
-  background: transparent;
-  color: #1f2d3d;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sheet-name-menu-button > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sheet-name-menu-button:hover,
-.sheet-name-menu-button:focus-visible {
-  background: #fff8ed;
-  outline: none;
-}
-
-.sheet-name-menu-caret {
-  flex: 0 0 auto;
-  color: #8b7355;
-  font-size: 15px;
-  font-weight: 400;
-}
-
-.sheet-workspace-view-select {
-  flex: 0 0 92px;
-  width: 92px;
-}
-
-.sheet-workspace-view-select :deep(.el-select__wrapper) {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.sheet-workspace-view-select :deep(.el-select__wrapper.is-focused) {
-  box-shadow: inset 0 -1px 0 #409eff;
-}
-
-.sheet-workspace-view-select :deep(.el-select__selected-item),
-.sheet-workspace-view-select :deep(.el-select__placeholder) {
-  color: #1f2d3d;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.sheet-workspace-view-link-menu {
-  position: fixed;
-  z-index: 2600;
-  min-width: 140px;
-  padding: 4px;
-  border: 1px solid #d8e1ec;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
-}
-
-.sheet-workspace-view-link-menu button {
-  display: block;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #1f2d3d;
-  font-size: 13px;
-  line-height: 32px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sheet-workspace-view-link-menu button:hover,
-.sheet-workspace-view-link-menu button:focus-visible {
-  background: #eef5ff;
-  outline: none;
-}
-
-.sheet-workspace-view-link-menu button:disabled {
-  color: #9ca3af;
-  cursor: not-allowed;
-}
-
-.sheet-workspace-view-link-menu button:disabled:hover,
-.sheet-workspace-view-link-menu button:disabled:focus-visible {
-  background: transparent;
-}
-
-.sheet-formula-address {
-  flex: 0 0 92px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 100%;
-  padding: 0 10px;
-  color: #1f2d3d;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.sheet-formula-separator {
-  flex: 0 0 1px;
-  align-self: stretch;
-  margin: 6px 0;
-  background: #eadfce;
-}
-
-.sheet-formula-prefix {
-  flex: 0 0 42px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #1f2d3d;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 16px;
-  font-style: italic;
-  font-weight: 600;
-  line-height: 1;
-  border-right: 1px solid #e7dcc9;
-}
-
-.sheet-formula-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-formula-input :deep(.el-input__wrapper) {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.sheet-formula-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow: inset 0 -1px 0 #409eff;
-}
-
-.sheet-formula-input :deep(.el-input__inner) {
-  color: #1f2d3d;
-  font-size: 13px;
-}
-
-.sheet-settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
 
 .sheet-rich-text-cell-editor {
   position: fixed;
@@ -31483,591 +29370,6 @@ defineExpose({
 
 .sheet-rich-text-cell-editor:focus {
   outline: 0;
-}
-
-.sheet-rich-text-inline-toolbar {
-  position: fixed;
-  z-index: 4200;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid #d7dde7;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 8px 22px rgba(31, 45, 61, 0.18);
-}
-
-.sheet-rich-text-inline-button,
-.sheet-rich-text-inline-clear {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
-  color: #1f2d3d;
-  background: transparent;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sheet-rich-text-inline-button:hover,
-.sheet-rich-text-inline-clear:hover {
-  background: #eef3fb;
-}
-
-.sheet-rich-text-inline-button.is-strong {
-  font-weight: 700;
-}
-
-.sheet-rich-text-inline-button.is-italic {
-  font-family: Georgia, "Times New Roman", serif;
-  font-style: italic;
-}
-
-.sheet-rich-text-inline-button.is-underline {
-  text-decoration: underline;
-}
-
-.sheet-rich-text-inline-split {
-  display: inline-flex;
-  align-items: stretch;
-  overflow: hidden;
-  border-radius: 5px;
-}
-
-.sheet-rich-text-inline-split.is-open {
-  background: #e8eef8;
-}
-
-.sheet-rich-text-inline-split .sheet-rich-text-inline-button {
-  border-radius: 0;
-}
-
-.sheet-rich-text-inline-button.is-color {
-  flex-direction: column;
-  gap: 2px;
-  font-weight: 600;
-}
-
-.sheet-rich-text-inline-color-main {
-  min-width: 28px;
-  padding-right: 6px;
-  padding-left: 7px;
-}
-
-.sheet-rich-text-inline-color-menu {
-  min-width: 18px;
-  padding-right: 4px;
-  padding-left: 3px;
-  border-left: 1px solid #dde4ef;
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.sheet-rich-text-inline-color-bar {
-  width: 16px;
-  height: 3px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-}
-
-.sheet-rich-text-inline-clear {
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.sheet-rich-text-dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sheet-rich-text-editor {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 150px;
-  resize: vertical;
-  padding: 9px 10px;
-  border: 1px solid #dcdfe6;
-  border-radius: 6px;
-  color: #1f2d3d;
-  background: #fff;
-  font: 13px/1.55 Inter, "Segoe UI", sans-serif;
-  outline: none;
-}
-
-.sheet-rich-text-editor:focus {
-  border-color: #409eff;
-  box-shadow: 0 0 0 1px rgba(64, 158, 255, 0.12);
-}
-
-.sheet-rich-text-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.sheet-rich-text-toolbar :deep(.el-button) {
-  margin-left: 0;
-}
-
-.sheet-rich-text-selection {
-  color: #8b7355;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.sheet-rich-text-preview {
-  min-height: 38px;
-  max-height: 120px;
-  overflow: auto;
-  padding: 8px 10px;
-  border: 1px solid #ebe2d4;
-  border-radius: 6px;
-  color: #1f2d3d;
-  background: #fffdfa;
-  font: 13px/1.55 Inter, "Segoe UI", sans-serif;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.sheet-settings-multi-hint {
-  padding: 7px 10px;
-  border: 1px solid #eadfce;
-  border-radius: 6px;
-  background: #fffaf2;
-  color: #8b7355;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-settings-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.sheet-settings-section + .sheet-settings-section {
-  padding-top: 14px;
-  border-top: 1px solid #f0e6d8;
-}
-
-.sheet-settings-section-title {
-  color: #9a7b4f;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.sheet-settings-inline-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.sheet-settings-inline-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.sheet-settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sheet-excel-file-input {
-  width: 100%;
-  font-size: 13px;
-  color: #374151;
-}
-
-.sheet-excel-import-hint {
-  font-size: 12px;
-  line-height: 1.6;
-  color: #8b7355;
-}
-
-.sheet-action-run-status {
-  padding: 8px 10px;
-  border: 1px solid #d7e6fb;
-  border-radius: 6px;
-  background: #f4f8ff;
-  color: #24558f;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.sheet-defined-names-toolbar {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-start;
-  margin-bottom: 10px;
-}
-
-.sheet-defined-names-error {
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border: 1px solid #f3c6c6;
-  border-radius: 6px;
-  background: #fff5f5;
-  color: #b42318;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-defined-names-list {
-  min-height: 160px;
-  max-height: min(56vh, 520px);
-  overflow: auto;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-}
-
-.sheet-defined-names-header,
-.sheet-defined-names-row {
-  display: grid;
-  grid-template-columns: 180px minmax(130px, 0.8fr) minmax(220px, 1.4fr) minmax(140px, 1fr) 36px;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 10px;
-}
-
-.sheet-defined-names-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  border-bottom: 1px solid #e5e7eb;
-  background: #f8fafc;
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.sheet-defined-names-row + .sheet-defined-names-row {
-  border-top: 1px solid #f1f5f9;
-}
-
-.sheet-defined-names-remove {
-  width: 28px;
-  height: 28px;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  color: #b42318;
-  background: #fff;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sheet-defined-names-remove:hover {
-  background: #fff5f5;
-}
-
-.sheet-defined-names-empty {
-  padding: 28px 12px;
-  color: #94a3b8;
-  text-align: center;
-  font-size: 13px;
-}
-
-:global(.sheet-row-detail-dialog.el-dialog) {
-  display: flex;
-  flex-direction: column;
-  width: min(760px, calc(100vw - 48px));
-  height: var(--sheet-row-detail-dialog-height, min(78vh, 760px));
-  min-width: min(420px, calc(100vw - 32px));
-  min-height: 280px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
-  resize: both;
-  overflow: hidden;
-}
-
-:global(.sheet-row-detail-dialog.el-dialog .el-dialog__header) {
-  flex: 0 0 auto;
-}
-
-:global(.sheet-row-detail-dialog.el-dialog .el-dialog__body) {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.sheet-row-detail-list {
-  height: 100%;
-  overflow: auto;
-  border-top: 1px solid #ebe2d4;
-}
-
-.sheet-row-detail-item {
-  display: grid;
-  grid-template-columns: minmax(128px, 190px) minmax(0, 1fr);
-  min-height: 38px;
-  border-bottom: 1px solid #ebe2d4;
-}
-
-.sheet-row-detail-key {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 9px 10px;
-  background: #faf7f1;
-  color: #5f4b32;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.sheet-row-detail-marker {
-  flex: 0 0 auto;
-  color: #9a7b4f;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.sheet-row-detail-label {
-  min-width: 0;
-  line-break: strict;
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-
-.sheet-row-detail-value {
-  min-width: 0;
-  padding: 9px 12px;
-  color: #1f2937;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: left;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.sheet-row-detail-value a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.sheet-row-detail-editor {
-  width: 100%;
-}
-
-.sheet-row-detail-editor :deep(.el-textarea__inner) {
-  min-height: 24px !important;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
-  resize: vertical;
-}
-
-.sheet-row-detail-editor :deep(.el-textarea__inner:focus) {
-  box-shadow: inset 0 -1px 0 #409eff;
-}
-
-.sheet-row-detail-item.is-empty .sheet-row-detail-value {
-  color: #9ca3af;
-}
-
-.sheet-settings-inline-field {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.sheet-settings-inline-select {
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-settings-width-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.sheet-settings-width-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: nowrap;
-}
-
-.sheet-settings-number-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-settings-number-input {
-  width: 108px;
-  flex: 0 0 auto;
-}
-
-.sheet-settings-cell-font-size-input {
-  width: 136px;
-}
-
-.sheet-settings-hash-color-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: nowrap;
-}
-
-.sheet-settings-hash-mode {
-  width: 132px;
-  flex: 0 0 auto;
-}
-
-.sheet-settings-hash-tone {
-  width: 88px;
-  flex: 0 0 auto;
-}
-
-.sheet-color-setting-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-color-picker-trigger {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid #dcdfe6;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-}
-
-.sheet-color-picker-trigger:hover {
-  border-color: #c6d7ee;
-  background: #f8fbff;
-}
-
-.sheet-color-picker-swatch {
-  width: 16px;
-  height: 16px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  border-radius: 4px;
-  background-color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
-}
-
-.sheet-color-setting-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.sheet-settings-width-mode {
-  width: 132px;
-  flex: 0 0 auto;
-}
-
-.sheet-settings-width-input {
-  width: 92px;
-  flex: 0 0 auto;
-}
-
-.sheet-settings-width-unit {
-  flex: 0 0 auto;
-  color: #8b7355;
-  font-size: 12px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.sheet-settings-label {
-  color: #6d5a43;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.sheet-settings-label-with-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
-.sheet-settings-mixed-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: #f1ede6;
-  color: #8b7355;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.sheet-settings-radio-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sheet-settings-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.sheet-settings-footer :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-.sheet-excel-import-footer {
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
-.sheet-excel-import-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex: 1 1 380px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.sheet-excel-import-actions :deep(.el-button) {
-  margin-left: 0;
 }
 
 .sheet-frame {
@@ -32113,28 +29415,6 @@ defineExpose({
   resize: none !important;
 }
 
-.sheet-context-menu-fallback {
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  height: 30px;
-  margin: 0 6px 0 4px;
-  padding: 0 12px;
-  border: 1px solid #d6c7af;
-  border-radius: 6px;
-  background: #fff9ef;
-  color: #5f4b32;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 28px;
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sheet-context-menu-fallback:active {
-  background: #f7ead7;
-  transform: translateY(1px);
-}
 
 .sheet-frame :deep(.wtHolder) {
   overscroll-behavior: none;
@@ -32463,262 +29743,6 @@ defineExpose({
   line-height: 1.2;
 }
 
-.sheet-column-note-popover {
-  position: fixed;
-  z-index: 2400;
-  max-width: min(320px, calc(100vw - 24px));
-  padding: 10px 12px;
-  border: 1px solid #e7dcc9;
-  border-radius: 10px;
-  background: #fffdfa;
-  box-shadow: 0 10px 28px rgba(79, 56, 24, 0.14);
-}
-
-.sheet-column-note-popover-title {
-  color: #5d4c37;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.sheet-column-note-popover-body {
-  margin-top: 6px;
-  color: #6d5a43;
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.sheet-column-filter-popover {
-  position: fixed;
-  z-index: 2450;
-  width: min(300px, calc(100vw - 24px));
-  box-sizing: border-box;
-  padding: 10px;
-  border: 1px solid #d8e4f7;
-  border-radius: 8px;
-  background: #fffdfa;
-  box-shadow: 0 10px 28px rgba(30, 64, 175, 0.14);
-}
-
-.sheet-column-filter-popover-title {
-  margin-bottom: 8px;
-  color: #374151;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.sheet-column-filter-date-range {
-  --el-date-editor-width: 100%;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.sheet-column-filter-date-range.el-range-editor.el-input__wrapper {
-  padding: 0 8px;
-}
-
-.sheet-column-filter-date-range :deep(.el-range-input) {
-  min-width: 0;
-  font-size: 12px;
-}
-
-.sheet-column-filter-date-range :deep(.el-range-separator) {
-  flex: 0 0 auto;
-  padding: 0 4px;
-  font-size: 12px;
-}
-
-.sheet-column-filter-date-range :deep(.el-range__icon),
-.sheet-column-filter-date-range :deep(.el-range__close-icon) {
-  flex: 0 0 auto;
-}
-
-.sheet-column-filter-date-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-column-filter-date-toolbar button {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #334155;
-  font: inherit;
-  line-height: inherit;
-  cursor: pointer;
-}
-
-.sheet-column-filter-date-toolbar button:hover {
-  color: #1d4ed8;
-}
-
-.sheet-column-filter-number-rule {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-}
-
-.sheet-column-filter-number-operator,
-.sheet-column-filter-number-input {
-  width: 100%;
-}
-
-.sheet-column-filter-number-between {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-  color: #64748b;
-  font-size: 12px;
-}
-
-.sheet-column-filter-number-between span {
-  justify-self: end;
-}
-
-.sheet-column-filter-option-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: 9px;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-column-filter-option-toolbar button {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #334155;
-  font: inherit;
-  line-height: inherit;
-  cursor: pointer;
-}
-
-.sheet-column-filter-option-toolbar button:hover {
-  color: #1d4ed8;
-}
-
-.sheet-column-filter-option-scope {
-  color: #64748b;
-}
-
-.sheet-column-filter-option-scope.is-error {
-  color: #b45309;
-}
-
-.sheet-column-filter-option-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 180px;
-  margin-top: 7px;
-  padding: 2px 0;
-  overflow: auto;
-}
-
-.sheet-column-filter-option-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sheet-column-filter-option-group-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.sheet-column-filter-option-group-toggle {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 22px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: #64748b;
-  font-size: 13px;
-  line-height: 22px;
-  cursor: pointer;
-}
-
-.sheet-column-filter-option-group-toggle:hover {
-  color: #1d4ed8;
-}
-
-.sheet-column-filter-option-children {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 18px;
-}
-
-.sheet-column-filter-option-row {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-height: 24px;
-  min-width: 0;
-  gap: 6px;
-  color: #334155;
-  font-size: 13px;
-  line-height: 1.35;
-  cursor: pointer;
-}
-
-.sheet-column-filter-option-row-group {
-  font-weight: 650;
-}
-
-.sheet-column-filter-option-row input {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-
-.sheet-column-filter-option-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sheet-column-filter-option-count {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: #64748b;
-}
-
-.sheet-column-filter-option-empty {
-  margin-top: 8px;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sheet-column-filter-popover-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 10px;
-}
-
 @media (max-width: 900px) {
   .note-sheet-workspace {
     padding: 12px;
@@ -32742,131 +29766,7 @@ defineExpose({
     max-width: 100%;
   }
 
-  .note-sheet-workspace.is-lookup-view .sheet-student-lookup-controls {
-    position: sticky;
-    top: calc(var(--sheet-lookup-sticky-formula-height) - var(--sheet-lookup-sticky-scroll-padding));
-    z-index: 20;
-    isolation: isolate;
-    margin: -9px -9px 0;
-    padding: 9px 9px 8px;
-    border-bottom: 0;
-    background: #fbfdff;
-  }
 
-  .note-sheet-workspace.is-lookup-view .sheet-student-lookup-controls::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    top: calc(-1 * var(--sheet-lookup-sticky-formula-height));
-    right: calc(-1 * var(--sheet-lookup-sticky-side-bleed));
-    bottom: 0;
-    left: calc(-1 * var(--sheet-lookup-sticky-side-bleed));
-    border-bottom: 1px solid #e2e8f0;
-    background: #fbfdff;
-    pointer-events: none;
-  }
 
-  .note-sheet-workspace.is-lookup-view .sheet-student-lookup-detail {
-    border-top: 0;
-  }
-
-  .sheet-student-lookup-controls {
-    align-items: stretch;
-  }
-
-  .sheet-student-lookup-field,
-  .sheet-student-lookup-controls > .el-button {
-    width: 100%;
-  }
-
-  .sheet-student-lookup-field {
-    align-items: center;
-  }
-
-  .sheet-student-lookup-label {
-    width: 36px;
-  }
-
-  .sheet-student-lookup-group-select,
-  .sheet-student-lookup-student-select {
-    flex: 1;
-    width: auto;
-  }
-
-  .sheet-student-feedback-actions {
-    flex-direction: column-reverse;
-  }
-
-  .sheet-student-feedback-actions :deep(.el-button) {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .sheet-student-feedback-submit-status {
-    text-align: left;
-  }
-
-  .sheet-defined-names-header {
-    display: none;
-  }
-
-  .sheet-defined-names-row {
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-
-  .sheet-defined-names-remove {
-    justify-self: end;
-  }
-
-  .sheet-student-feedback-context {
-    padding: 8px 10px;
-  }
-
-  .sheet-student-feedback-context-item {
-    grid-template-columns: 36px minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .sheet-student-feedback-student {
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .sheet-student-feedback-student-field {
-    flex-wrap: wrap;
-  }
-
-  .sheet-student-feedback-help {
-    flex-basis: 100%;
-  }
-
-  :global(.sheet-student-feedback-dialog) {
-    box-sizing: border-box;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100dvh - 24px);
-    margin-top: 12px !important;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  :global(.sheet-student-feedback-dialog .el-dialog__header) {
-    flex: 0 0 auto;
-    padding: 18px 16px 12px;
-  }
-
-  :global(.sheet-student-feedback-dialog .el-dialog__body) {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 0 16px 16px;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-
-  :global(.sheet-student-feedback-dialog .sheet-student-feedback-actions .el-button) {
-    width: 100%;
-    margin-left: 0 !important;
-  }
 }
 </style>

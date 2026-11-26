@@ -1,0 +1,20 @@
+.workbook-dialog.sheet-format-dialog { box-sizing: border-box; width: min(450px, calc(100vw - 24px)); }
+.sheet-format-dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 64px); max-height: calc(100dvh - 64px); }
+.sheet-format-scroll { overflow: auto; min-height: 0; }
+.sheet-format-scroll .workbook-scroll-inner { width: 100%; }
+.sheet-format-section { display: grid; gap: 7px; }
+.sheet-format-section + .sheet-format-section { border-top: 1px solid #e9edf3; margin-top: 10px; padding-top: 9px; }
+.sheet-format-section h3 { margin: 0 0 1px; font-size: 13px; }
+.sheet-format-row { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 8px; align-items: center; }
+.sheet-format-row > .sheet-format-fields:only-child { grid-column: 1 / -1; }
+.sheet-format-label { display: flex; gap: 4px; flex-wrap: wrap; align-items: baseline; }
+.sheet-format-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.sheet-format-checkbox { display: inline-flex; align-items: center; gap: 4px; }
+.workbook-dialog .sheet-format-fields :is(select, input[type=text]) { min-width: 0; flex: 1; max-width: 100%; }
+.sheet-format-fields input[type=number] { width: 75px; }
+.sheet-format-hint { margin: 0 0 9px; color: #664c36; font-size: 13px; }
+.sheet-format-state, .sheet-format-unit { color: #6c5d4e; font-size: 11px; }
+.sheet-format-swatch { display: block; height: 16px; width: 16px; border: 1px solid #d7e0ed; border-radius: 3px; }
+.sheet-format-swatch.is-inherited { background: linear-gradient(135deg, transparent 45%, #d7e0ed 45% 55%, transparent 55%); }
+.workbook-dialog button.sheet-format-save,
+.workbook-dialog button.sheet-format-save:hover { background: #1465c0; color: #fff; }

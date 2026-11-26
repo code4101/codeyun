@@ -11,15 +11,16 @@ const randomId = () => {
 export const getSaveClientInstanceId = () => {
   if (pageClientInstanceId) return pageClientInstanceId
 
-  if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
-      const storedId = window.sessionStorage.getItem(PAGE_CLIENT_INSTANCE_STORAGE_KEY)
+      const storage = window.sessionStorage
+      const storedId = storage.getItem(PAGE_CLIENT_INSTANCE_STORAGE_KEY)
       if (storedId) {
         pageClientInstanceId = storedId
         return pageClientInstanceId
       }
       pageClientInstanceId = `page-${randomId()}`
-      window.sessionStorage.setItem(PAGE_CLIENT_INSTANCE_STORAGE_KEY, pageClientInstanceId)
+      storage.setItem(PAGE_CLIENT_INSTANCE_STORAGE_KEY, pageClientInstanceId)
       return pageClientInstanceId
     } catch {
       // Storage may be disabled; the in-memory identity still isolates this page lifecycle.

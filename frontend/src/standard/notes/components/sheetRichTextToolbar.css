@@ -1,0 +1,96 @@
+.sheet-rich-text-inline-toolbar {
+  position: fixed;
+  z-index: 4200;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid #d7dde7;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(31, 45, 61, 0.18);
+}
+
+.sheet-rich-text-inline-button,
+.sheet-rich-text-inline-clear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  color: #1f2d3d;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sheet-rich-text-inline-button:hover,
+.sheet-rich-text-inline-clear:hover {
+  background: #eef3fb;
+}
+
+.sheet-rich-text-inline-button.is-strong {
+  font-weight: 700;
+}
+
+.sheet-rich-text-inline-button.is-italic {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+}
+
+.sheet-rich-text-inline-button.is-underline {
+  text-decoration: underline;
+}
+
+.sheet-rich-text-inline-split {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: 5px;
+}
+
+.sheet-rich-text-inline-split.is-open {
+  background: #e8eef8;
+}
+
+.sheet-rich-text-inline-split .sheet-rich-text-inline-button {
+  border-radius: 0;
+}
+
+.sheet-rich-text-inline-button.is-color {
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.sheet-rich-text-inline-color-main {
+  min-width: 28px;
+  padding-right: 6px;
+  padding-left: 7px;
+}
+
+.sheet-rich-text-inline-color-menu {
+  min-width: 18px;
+  padding-right: 4px;
+  padding-left: 3px;
+  border-left: 1px solid #dde4ef;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.sheet-rich-text-inline-color-bar {
+  width: 16px;
+  height: 3px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.sheet-rich-text-inline-clear {
+  color: #6b7280;
+  font-size: 12px;
+}

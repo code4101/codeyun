@@ -139,6 +139,9 @@ const sheetEditor = 'src/standard/notes/sheet-editor/route.tsx'
 const sheetResource = 'src/standard/notes/resource-view/SheetResourceRoute.tsx'
 const workbookResource = 'src/standard/notes/resource-view/WorkbookResourceRoute.tsx'
 const sheetGrid = 'src/standard/notes/components/mountNoteSheetGrid.ts'
+const sheetWorkspaceDialogs = 'src/standard/notes/components/mountSheetWorkspaceDialogs.tsx'
+const handsontableMount = 'src/components/data-grid/mountHandsontable.ts'
+const sheetLookupPanel = 'src/standard/notes/components/SheetLookupPanel.tsx'
 const wardrobe = 'src/standard/fanxiu/wardrobe-hall/route.tsx'
 const treasureHall = 'src/standard/fanxiu/magic-treasure-hall/route.tsx'
 const soulCalculator = 'src/standard/fanxiu/calculator/route.tsx'
@@ -518,6 +521,35 @@ test('React routes with legacy tools load their Vue components separately', () =
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
   }
+})
+
+test('the sheet grid loads its React settings and access dialogs only when opened', () => {
+  const files = staticFiles([sheetGrid])
+  assert.ok(manifest[sheetWorkspaceDialogs]?.isDynamicEntry)
+  assert.ok(!files.has(manifest[sheetWorkspaceDialogs].file))
+  assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
+    && chunk.dynamicImports?.includes(sheetWorkspaceDialogs)))
+})
+
+test('the sheet grid loads Handsontable without its Vue wrapper', () => {
+  const workspace = staticFiles([sheetGrid])
+  assert.ok(manifest[handsontableMount]?.isDynamicEntry)
+  assert.ok(!workspace.has(manifest[handsontableMount].file))
+  const dependencies = Object.values(manifest).filter(chunk => workspace.has(chunk.file))
+    .flatMap(chunk => [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])])
+  assert.ok(dependencies.includes(handsontableMount))
+  assert.ok(!dependencies.some(key => key.includes('@handsontable/vue3')))
+  for (const file of staticFiles([handsontableMount])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|vue-handsontable|pinia/i)
+  }
+})
+
+test('the lookup view loads React only when selected', () => {
+  const files = staticFiles([sheetGrid])
+  assert.ok(manifest[sheetLookupPanel]?.isDynamicEntry)
+  assert.ok(!files.has(manifest[sheetLookupPanel].file))
+  assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file) && chunk.dynamicImports?.includes(sheetLookupPanel)))
+  for (const file of staticFiles([sheetLookupPanel])) assert.doesNotMatch(file, /vue-runtime|vue-router|pinia/i)
 })
 
 test('diary and chat calendar load their shared controller on demand, without Vue', () => {

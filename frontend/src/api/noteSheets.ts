@@ -642,7 +642,7 @@ export async function importNoteSheetFromExcel(
     actionCell?: { documentRow: number; column: number }
     baseVersion?: number
   },
-  options?: NoteSheetResourceRequestOptions,
+  options?: NoteSheetResourceRequestOptions & { signal?: AbortSignal },
 ) {
   const formData = new FormData()
   formData.append('file', payload.file)
@@ -665,6 +665,7 @@ export async function importNoteSheetFromExcel(
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      signal: options?.signal,
       timeout: NOTE_SHEET_EXCEL_IMPORT_TIMEOUT_MS,
     },
   )

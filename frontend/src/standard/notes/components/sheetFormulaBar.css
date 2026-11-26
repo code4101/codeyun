@@ -1,0 +1,199 @@
+.sheet-name-menu-button {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 88px;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid #e7dcc9;
+  background: transparent;
+  color: #1f2d3d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-name-menu-button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-name-menu-button:hover,
+.sheet-name-menu-button:focus-visible {
+  background: #fff8ed;
+  outline: none;
+}
+
+.sheet-name-menu-caret {
+  flex: 0 0 auto;
+  margin-top: -3px;
+  width: 7px;
+  height: 7px;
+  border: solid #8b7355;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+
+.sheet-workspace-view-select {
+  flex: 0 0 92px;
+  width: 92px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1f2d3d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sheet-workspace-view-select:focus-visible {
+  outline: 1px solid #409eff;
+  outline-offset: -1px;
+}
+
+.sheet-workspace-view-link-menu {
+  position: fixed;
+  z-index: 2600;
+  width: max-content;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid #d8e1ec;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
+}
+
+.sheet-workspace-view-link-menu button {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #1f2d3d;
+  font-size: 13px;
+  line-height: 32px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-workspace-view-link-menu button:hover,
+.sheet-workspace-view-link-menu button:focus-visible {
+  background: #eef5ff;
+  outline: none;
+}
+
+.sheet-workspace-view-link-menu button:disabled {
+  color: #9ca3af;
+  cursor: not-allowed;
+}
+
+.sheet-workspace-view-link-menu button:disabled:hover,
+.sheet-workspace-view-link-menu button:disabled:focus-visible {
+  background: transparent;
+}
+
+.sheet-formula-address {
+  flex: 0 0 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  color: #1f2d3d;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sheet-formula-separator {
+  flex: 0 0 1px;
+  align-self: stretch;
+  margin: 6px 0;
+  background: #eadfce;
+}
+
+.sheet-formula-prefix {
+  flex: 0 0 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1f2d3d;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  border-right: 1px solid #e7dcc9;
+}
+
+.sheet-formula-input {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.sheet-formula-input:focus-within {
+  box-shadow: inset 0 -1px 0 #409eff;
+}
+
+.sheet-formula-input input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1f2d3d;
+  font-size: 13px;
+}
+
+.sheet-formula-clear {
+  visibility: hidden;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #717985;
+  cursor: pointer;
+}
+
+.sheet-formula-input:hover .sheet-formula-clear,
+.sheet-formula-input:focus-within .sheet-formula-clear {
+  visibility: visible;
+}
+
+.sheet-context-menu-fallback {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 30px;
+  margin: 0 6px 0 4px;
+  padding: 0 12px;
+  border: 1px solid #d6c7af;
+  border-radius: 6px;
+  background: #fff9ef;
+  color: #5f4b32;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 28px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sheet-context-menu-fallback:active {
+  background: #f7ead7;
+  transform: translateY(1px);
+}

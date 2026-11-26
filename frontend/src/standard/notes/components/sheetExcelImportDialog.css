@@ -1,0 +1,20 @@
+.workbook-dialog.sheet-excel-import-dialog { width: min(620px, calc(100vw - 24px)); }
+.sheet-excel-import-fields, .sheet-excel-import-fields label { display: grid; gap: 8px; }
+.sheet-excel-import-fields { gap: 12px; }
+.sheet-excel-import-fields input { width: 100%; }
+.sheet-excel-import-fields textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #d7e0ed;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.workbook-dialog.sheet-excel-import-dialog footer { flex-wrap: wrap; }
+.sheet-excel-import-error { color: #b42318; margin: 8px 0 0; }
+.sheet-excel-import-status { margin: 8px 0 0; }
+.workbook-dialog .sheet-excel-import-reset { color: #a42017; }
+.workbook-dialog .sheet-excel-import-append,
+.workbook-dialog .sheet-excel-import-append:hover { background: #1465c0; color: #fff; }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import React, { useEffect, useRef, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 export type WorkbookCommand = { label: string; action: () => void; disabled?: boolean; danger?: boolean }
@@ -37,20 +37,35 @@ export function WorkbookMenu({ popup, dismiss }: { popup: WorkbookPopup; dismiss
   </div>, document.body)
 }
 
-export function WorkbookDialog({ title, close, busy, children, onSubmit }: {
+export function WorkbookDialog({
+  title, close, busy, children, onSubmit, className = '', dismissOnBackdrop = false, header, dialogRef, style,
+}: {
   title: string
   close: () => void
   busy: boolean
   children: ReactNode
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  className?: string
+  dismissOnBackdrop?: boolean
+  header?: ReactNode
+  dialogRef?: RefObject<HTMLDialogElement | null>
+  style?: CSSProperties
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog ref={dialog} className="workbook-dialog" aria-label={title} onCancel={event => {
-    event.preventDefault()
-    if (!busy) close()
-  }}>
-    <form onSubmit={onSubmit}><h2>{title}</h2>{children}</form>
+  const localDialog = useRef<HTMLDialogElement>(null)
+  const dialog = dialogRef ?? localDialog
+  const startedOutside = useRef(false)
+  useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal() }, [dialog])
+  function isBackdrop(event: React.MouseEvent<HTMLDialogElement>) {
+    if (event.target !== event.currentTarget) return false
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom
+  }
+  return <dialog ref={dialog} style={style} className={className ? `workbook-dialog ${className}` : 'workbook-dialog'} aria-label={title}
+    onCancel={event => { event.preventDefault(); if (!busy) close() }}
+    onPointerDown={event => { startedOutside.current = isBackdrop(event) }}
+    onClick={event => { if (dismissOnBackdrop && startedOutside.current && isBackdrop(event) && !busy) close() }}>
+    <form onSubmit={onSubmit}>{header ?? <h2>{title}</h2>}{children}</form>
   </dialog>
 }
 

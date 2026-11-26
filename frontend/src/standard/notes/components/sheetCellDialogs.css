@@ -1,0 +1,6 @@
+.workbook-dialog.sheet-link-dialog { width: min(420px, calc(100vw - 24px)); }
+.sheet-link-input { display: flex; align-items: center; gap: 8px; }
+.sheet-link-input > input { flex: 1; min-width: 0; }
+.sheet-cell-dialog-error { color: #b42318; margin: 8px 0 0; }
+.workbook-dialog button.sheet-cell-dialog-save,
+.workbook-dialog button.sheet-cell-dialog-save:hover { background: #1465c0; color: #fff; }

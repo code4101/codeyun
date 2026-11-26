@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -303,6 +303,93 @@ def test_retained_complete_shop_identity_does_not_block_initialization(monkeypat
     assert beast_abyss_active._validate_initialization_detail(
         detail, "current-occurrence"
     ) is detail
+
+
+@pytest.mark.parametrize("has_pending_batch", [False, True])
+def test_initialization_collects_missing_shop_without_overwriting_pending_batch(
+    monkeypatch, has_pending_batch,
+):
+    from backend.core.fanxiu.data_annotation.tasks import beast_abyss_native_auto
+
+    now = datetime(2026, 11, 26, 10).astimezone()
+    monkeypatch.setattr(beast_abyss_active, "datetime", SimpleNamespace(now=lambda: now))
+    monkeypatch.setattr(beast_abyss_active, "time", SimpleNamespace(time=now.timestamp))
+    state = {"pending_batch": {"action_id": "existing"}} if has_pending_batch else {}
+    activity = SimpleNamespace(id="current-occurrence", instance_data={
+        beast_abyss_active.BEAST_ABYSS_INITIALIZATION_KEY: state,
+    })
+    monkeypatch.setattr(beast_abyss_active, "_load_activity", lambda _: activity)
+
+    def load_detail(_):
+        raise beast_abyss_active.BeastAbyssShopSnapshotMissing()
+
+    def collect(_context, _occurrence, activity_id):
+        assert activity_id == activity.id
+        yield "collect exact shop"
+        return object()
+
+    def wait_scene(*_args, **_kwargs):
+        yield "probe explore page"
+        return SimpleNamespace(scene_id=34)
+
+    def enter_home(_context, _occurrence, **_kwargs):
+        yield "enter exact occurrence"
+
+    monkeypatch.setattr(beast_abyss_active, "_load_detail", load_detail)
+    monkeypatch.setattr(beast_abyss_active, "_collect_beast_abyss_occurrence_shop", collect)
+    monkeypatch.setattr(beast_abyss_active, "_enter_beast_abyss_occurrence_home", enter_home)
+    monkeypatch.setattr(beast_abyss_native_auto, "dismiss_beast_abyss_defeat", lambda _: iter(()))
+    context = SimpleNamespace(wait_scene=wait_scene)
+    runner = SimpleNamespace(_behavior_tree_context=lambda *_args, **_kwargs: context)
+    flow = beast_abyss_active.execute_beast_abyss_initialization_checkpoint(
+        runner, {}, {}, None, occurrence=SimpleNamespace(end_at=now + timedelta(hours=12)),
+    )
+    if has_pending_batch:
+        with pytest.raises(beast_abyss_active.BeastAbyssShopSnapshotMissing):
+            next(flow)
+    else:
+        assert next(flow) == "collect exact shop"
+        assert next(flow) == "probe explore page"
+        assert next(flow) == "enter exact occurrence"
+
+
+def test_confirmed_batch_drains_late_completion_notice_before_reading_ledger(monkeypatch):
+    assets = beast_abyss_active.DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS
+    observed = iter((assets.completed_notice_scene_id, 382, 657))
+    actions = []
+
+    def wait_scene_exact(scenes, **_kwargs):
+        scene_id = next(observed)
+        assert scene_id in scenes
+        yield None
+        return SimpleNamespace(scene_id=scene_id, frame_data_url="notice-frame")
+
+    def confirm(scene_id, button, *_scenes, **_kwargs):
+        actions.append((scene_id, button))
+        yield None
+
+    def close(_context, scene_id):
+        actions.append((scene_id, "close"))
+        yield None
+
+    monkeypatch.setattr(beast_abyss_active, "_close_auto_terminal", close)
+    context = SimpleNamespace(
+        wait_scene_exact=wait_scene_exact, wait_click_then_scene=confirm,
+        ocr_text_in_shapes=lambda *args, **kwargs: "已完成预设的自动探查次数 本次探查次数100",
+    )
+    list(beast_abyss_active._reach_beast_abyss_settlement(context, assets))
+    assert actions == [(assets.completed_notice_scene_id, assets.completed_notice_confirm), (382, "close")]
+
+
+def test_reward_task_variants_must_cover_each_sort_slot_once():
+    from backend.core.fanxiu.activity.beast_abyss_task_state import select_beast_task_variants
+
+    configs = ({"id": 1, "sort": 10}, {"id": 3, "sort": 10},
+               {"id": 2, "sort": 11}, {"id": 4, "sort": 11})
+    assert [row["id"] for row in select_beast_task_variants(configs, {3, 4, 99})] == [3, 4]
+    for invalid in ({3}, {1, 3, 4}):
+        with pytest.raises(RuntimeError, match="本期身份未能唯一确认"):
+            select_beast_task_variants(configs, invalid)
 
 
 def test_ledger_restore_migrates_legacy_rank_revision_field() -> None:

@@ -180,11 +180,17 @@ def claim_beast_abyss_task_rewards(
             tab.center_y,
         )
         yield from context.wait_action_settle(0.8)
+        selected_configs = None
         def native_progress(frame, subtype={'榜单': 1, '积分': 2, '修炼': 3}[tab.title]):
+            nonlocal selected_configs
             if activity_id is None:
                 return None
-            from backend.core.fanxiu.activity.beast_abyss_task_state import read_beast_task_head
-            head = read_beast_task_head(int(activity_id), subtype)
+            from backend.core.fanxiu.activity.beast_abyss_task_state import (
+                read_beast_task_head, resolve_beast_task_configs,
+            )
+            if selected_configs is None:
+                selected_configs = resolve_beast_task_configs(int(activity_id), subtype)
+            head = read_beast_task_head(int(activity_id), subtype, configs=selected_configs)
             lines = context.ocr_lines_in_shapes(
                 assets.task_scene_id, [assets.first_row_shape],
                 frame_data_url=frame, crop=True, padding=0,

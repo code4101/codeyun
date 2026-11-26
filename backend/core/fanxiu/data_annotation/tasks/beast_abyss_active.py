@@ -55,6 +55,10 @@ class BeastAbyssBatchResourceInsufficient(RuntimeError):
     """A full authorized batch cannot be funded; no smaller batch is started."""
 
 
+class BeastAbyssShopSnapshotMissing(RuntimeError):
+    """The exact occurrence is known but its shop has not been collected."""
+
+
 class BeastAbyssBatchReplan(RuntimeError):
     """An unstarted authorization was retired after an external layer change."""
 
@@ -128,7 +132,7 @@ def _validate_initialization_detail(detail: Any, activity_id: str) -> Any:
     # initialization entry. Here we only need an occurrence-bound, complete
     # shop identity; fresh wallet/ranking facts are sampled after navigation.
     if not detail.shop_items:
-        raise RuntimeError("兽渊本期兑换宝阁快照不完整")
+        raise BeastAbyssShopSnapshotMissing("兽渊本期兑换宝阁快照不完整")
     _shop_snapshot_key(detail)
     return detail
 
@@ -1043,6 +1047,54 @@ def _close_auto_terminal(context: Any, scene_id: int | None) -> Iterator[Any]:
     raise RuntimeError(f"兽渊完成页关闭后未到达探查页：实际场景#{observed}；保留已完成批次，禁止重放")
 
 
+def _reach_beast_abyss_settlement(context: Any, assets: Any) -> Iterator[Any]:
+    """Drain a confirmed batch's late notice and result before reading resources."""
+    processed = set()
+    scenes = [657, 742, assets.completed_notice_scene_id, *assets.terminal_scene_ids]
+    for _ in range(len(scenes)):
+        landing = yield from context.wait_scene_exact(
+            scenes, timeout=12.0, label="兽渊批次：在探查页读取结算资源",
+        )
+        scene_id = landing.scene_id
+        if scene_id == 657:
+            return
+        if scene_id in processed:
+            raise RuntimeError(f"兽渊结算场景 #{scene_id} 未推进，保留已完成批次")
+        processed.add(scene_id)
+        if scene_id == assets.completed_notice_scene_id:
+            text = context.ocr_text_in_shapes(
+                scene_id, ["自动探查完成标识", "本次探查次数"],
+                frame_data_url=landing.frame_data_url,
+            )
+            if classify_beast_abyss_auto_terminal(text) is not BeastAbyssAutoTerminal.COMPLETED:
+                raise RuntimeError("兽渊结算提示未证明自动探查完成，保留现场")
+            yield from context.wait_click_then_scene(
+                scene_id, assets.completed_notice_confirm, *assets.terminal_scene_ids,
+                657, 742, timeout=20.0, label="兽渊结算：确认延迟出现的完成提示",
+            )
+        elif scene_id in assets.terminal_scene_ids:
+            yield from _close_auto_terminal(context, scene_id)
+        elif scene_id == 742:
+            from .beast_abyss_native_auto import dismiss_beast_abyss_defeat
+            yield from dismiss_beast_abyss_defeat(context)
+    raise RuntimeError("兽渊结算未回到探查页，保留已完成批次")
+
+
+def _restore_confirmed_beast_abyss_settlement(context: Any, occurrence: Any, pending: Mapping) -> Iterator[Any]:
+    """Re-enter only to read resources when a sealed batch lost its result UI."""
+    if not pending.get("terminal_confirmed") or pending.get("after") is not None:
+        return
+    assets = DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS
+    scenes = [657, 742, assets.completed_notice_scene_id, *assets.terminal_scene_ids]
+    landing = yield from context.wait_scene(scenes, wait=5.0, required=False)
+    if landing is None or landing.scene_id not in scenes:
+        yield from _enter_beast_abyss_occurrence_home(
+            context, occurrence, label="兽渊已完成批次：恢复结算页面",
+            anchor=datetime.now().astimezone(),
+        )
+        yield from enter_beast_abyss_explore(context, assets)
+
+
 def stop_stalled_beast_abyss_batch(context: Any, activity_id: str, *, expected_batch_id: str) -> Iterator[Any]:
     """Stop a live formal batch without turning partial work into a yield sample.
 
@@ -1419,23 +1471,7 @@ def _execute_or_recover_auto_batch(
     sealed_after = marker.get("after")
     settlement_started = time.perf_counter()
     if sealed_after is None:
-        _wait_scene_match = yield from context.wait_scene((*assets.terminal_scene_ids, assets.explore_scene_id), wait=5.0, required=False)
-        (current_scene, _score, _frame) = (
-            (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-            if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-        )
-        if current_scene in assets.terminal_scene_ids:
-            yield from _close_auto_terminal(context, int(current_scene))
-        # A player can defeat us just after the completed-result dialog was
-        # closed. That independent #742 overlay must be consumed before the
-        # original batch ledger is read; it never authorizes another batch.
-        settlement_landing = yield from context.wait_scene_exact([657, 742], timeout=10.0,
-                                      label="兽渊批次：在探查页读取结算资源")
-        if settlement_landing.scene_id == 742:
-            from .beast_abyss_native_auto import dismiss_beast_abyss_defeat
-            yield from dismiss_beast_abyss_defeat(context)
-            yield from context.wait_scene_exact([657], timeout=10.0,
-                                          label="兽渊批次：被击败提示关闭后核对探查页")
+        yield from _reach_beast_abyss_settlement(context, assets)
         after, after_budget = _read_ledger(activity, detail)
         challenge_config = dict(after_budget["count_configs"][2])
         marker = _seal_auto_batch_after(
@@ -1613,7 +1649,6 @@ def execute_beast_abyss_initialization_checkpoint(
             "message": "兽渊本期初始化已完成",
             "initialization": initialization,
         }
-    detail = _load_detail(activity.id)
     context = runner._behavior_tree_context(
         ctx,
         ctx.get("asset_tree_path"),
@@ -1626,6 +1661,17 @@ def execute_beast_abyss_initialization_checkpoint(
         if time.time() >= cutoff - 90:
             return {"status": "unavailable", "outcome": "pass", "achieved": False,
                     "message": "兽渊首次100次快速运行窗口不足，本轮pass"}
+    try:
+        detail = _load_detail(activity.id)
+    except BeastAbyssShopSnapshotMissing:
+        formal = dict(dict(activity.instance_data or {}).get(BEAST_ABYSS_FORMAL_KEY) or {})
+        if isinstance(pending, Mapping) or initialization.get("measurements") or formal.get("pending_batch"):
+            # A prior batch binds its result to the existing snapshot and may
+            # still own the screen. Never replace that evidence by navigating.
+            raise
+        detail = yield from _collect_beast_abyss_occurrence_shop(
+            context, occurrence, str(activity.id),
+        )
     # A settled sample authorizes reward reconciliation, not a saved GUI
     # cursor. Another completed Job may have returned to the world meanwhile.
     # Keep a currently visible reward page; otherwise enter this occurrence
@@ -1649,7 +1695,7 @@ def execute_beast_abyss_initialization_checkpoint(
         # open. It is already a stable entry to the same full batch provider;
         # do not treat that dialog as an unknown world skin and click 日程.
         ready = yield from context.wait_scene([657, 658], wait=5.0, required=False)
-        if ready is None:
+        if ready is None or ready.scene_id not in (657, 658):
             yield from dismiss_beast_abyss_defeat(context)
             yield from _enter_beast_abyss_occurrence_home(
                 context,
@@ -1669,7 +1715,9 @@ def execute_beast_abyss_initialization_checkpoint(
     # recover the existing authorization before considering another run.
     first_rewards = initialization.get("first_reward_check")
     if isinstance(pending, Mapping) or not measurements:
-        if not isinstance(pending, Mapping):
+        if isinstance(pending, Mapping):
+            yield from _restore_confirmed_beast_abyss_settlement(context, occurrence, pending)
+        else:
             yield from replenish_authorized_beast_explore_batch(
                 context, activity, detail, occurrence, payload, explores=100)
         try:
@@ -1768,16 +1816,7 @@ def execute_beast_abyss_formal_checkpoint(
             raise InterruptedError()
         detail = _load_detail(activity.id)
         if pending:
-            if pending.get("terminal_confirmed") and pending.get("after") is None:
-                # A process/UI recovery can discard the result page after its
-                # native completion was durably sealed. Re-enter this exact
-                # occurrence to read its ledger; never configure/start again.
-                landing = yield from context.wait_scene([657, 382, 742], wait=5.0, required=False)
-                if landing is None or landing.scene_id not in {657, 382, 742}:
-                    yield from _enter_beast_abyss_occurrence_home(
-                        context, occurrence, label="兽渊已完成批次：恢复结算页面",
-                        anchor=datetime.now().astimezone())
-                    yield from enter_beast_abyss_explore(context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS)
+            yield from _restore_confirmed_beast_abyss_settlement(context, occurrence, pending)
             request = BeastAbyssNativeAutoRequest(auto_use_explore_items=True, measurement=False,
                 fast_auto=bool(dict(pending.get("settings") or {}).get("fast_auto", True)),
                 skip_animation=bool(dict(pending.get("settings") or {}).get("skip_animation", True)),
@@ -2411,6 +2450,29 @@ def _enter_beast_abyss_occurrence_home(
     return expected_home_scene_id
 
 
+def _collect_beast_abyss_occurrence_shop(
+    context: Any, occurrence: Any, activity_id: str,
+) -> Iterator[Any]:
+    """Persist the exact shop without exchanging; the caller owns navigation out."""
+    from backend.core.fanxiu.activity.beast_abyss import collect_and_store_beast_abyss_shop
+    from backend.db import engine
+
+    home_scene_id = yield from _enter_beast_abyss_occurrence_home(
+        context, occurrence, label="兽渊宝阁采集",
+    )
+    match = yield from context.wait_click_then_scene(
+        home_scene_id, "兑换宝阁", 536, timeout=20.0,
+        label="兽渊宝阁采集：进入兑换宝阁",
+    )
+    if match.id != 536:
+        raise RuntimeError("兽渊宝阁采集：未到达兑换宝阁，保留现场")
+    with Session(engine) as session:
+        detail = collect_and_store_beast_abyss_shop(session, activity_id=activity_id)
+        _validate_initialization_detail(detail, activity_id)
+        session.commit()
+    return detail
+
+
 def execute_beast_abyss_daily_reconcile_checkpoint(
     runner: Any,
     ctx: dict[str, Any],
@@ -2428,7 +2490,6 @@ def execute_beast_abyss_daily_reconcile_checkpoint(
     before recording the shared reconciliation observation. Never challenge,
     exchange, or overwrite initialization state in this maintenance phase.
     """
-    from backend.core.fanxiu.activity.beast_abyss import collect_and_store_beast_abyss_shop
     from backend.core.fanxiu.activity.exchange_event import list_exchange_activity_snapshot
     from backend.core.fanxiu.activity.ranking_reconcile import (
         reconcile_ranking_occurrence,
@@ -2462,20 +2523,7 @@ def execute_beast_abyss_daily_reconcile_checkpoint(
         context = runner._behavior_tree_context(
             ctx, ctx.get("asset_tree_path"), stop_event=stop_event,
         )
-        home_scene_id = yield from _enter_beast_abyss_occurrence_home(
-            context, occurrence, label="兽渊宝阁采集",
-        )
-        match = yield from context.wait_click_then_scene(
-            home_scene_id, "兑换宝阁", 536, timeout=20.0,
-            label="兽渊宝阁采集：进入兑换宝阁",
-        )
-        if match.id != 536:
-            raise RuntimeError("兽渊宝阁采集：未到达兑换宝阁，保留现场")
-        with Session(engine) as session:
-            detail = collect_and_store_beast_abyss_shop(session, activity_id=activity_id)
-            if str(detail.id) != activity_id or not detail.shop_items:
-                raise RuntimeError("兽渊宝阁采集：未保存完整目标实例数据")
-            session.commit()
+        yield from _collect_beast_abyss_occurrence_shop(context, occurrence, activity_id)
     with Session(engine) as session:
         result = reconcile_ranking_occurrence(
             session, occurrence,

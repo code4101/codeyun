@@ -6,6 +6,7 @@ interface Props {
   page: number
   pageSize: number
   total: number
+  pageCount?: number
   pageSizeOptions?: readonly number[]
   showPageSize?: boolean
   disabled?: boolean
@@ -14,14 +15,14 @@ interface Props {
 }
 
 export function StandardPagination({
-  page, pageSize, total, pageSizeOptions = DEFAULT_PAGE_SIZES, showPageSize = true,
+  page, pageSize, total, pageCount, pageSizeOptions = DEFAULT_PAGE_SIZES, showPageSize = true,
   disabled = false, onPageChange, onPageSizeChange,
 }: Props) {
   const [draft, setDraft] = useState<string | null>(null)
   const editing = draft !== null
   const input = useRef<HTMLInputElement>(null)
   const cancelled = useRef(false)
-  const count = paginationPageCount(total, pageSize)
+  const count = paginationPageCount(total, pageSize, pageCount)
   const current = clampPaginationPage(page, count)
 
   useLayoutEffect(() => {
