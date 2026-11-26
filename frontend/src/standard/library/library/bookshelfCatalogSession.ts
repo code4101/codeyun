@@ -98,17 +98,6 @@ export function createBookshelfCatalogSession(owner: () => number | null, genera
     }
   }
 
-  function releaseCover(id: number) {
-    coverRequests.get(id)?.abort()
-    coverRequests.delete(id)
-    const url = snapshot.coverUrls.get(id)
-    if (!url) return
-    URL.revokeObjectURL(url)
-    const coverUrls = new Map(snapshot.coverUrls)
-    coverUrls.delete(id)
-    update({ coverUrls })
-  }
-
   function updateFailure(key: FailureKey, failed: boolean) {
     if (Boolean(snapshot.failures[key]) === failed) return
     const failures = { ...snapshot.failures }
@@ -120,6 +109,19 @@ export function createBookshelfCatalogSession(owner: () => number | null, genera
   function updateLoading() {
     const loadingContents = [...requests.values()].some(request => request.visible)
     if (loadingContents !== snapshot.loadingContents) update({ loadingContents })
+  }
+
+  function commitResources(changes: Partial<BookshelfResources>) {
+    if (disposed) return
+    for (const kind of collections) {
+      if (!(kind in changes)) continue
+      requests.get(kind)?.controller.abort()
+      requests.delete(kind)
+      updateFailure(kind, false)
+    }
+    replaceResources(changes)
+    updateLoading()
+    if (changes.documents) scheduleTitleRefresh()
   }
 
   function stopContents() {
@@ -255,8 +257,17 @@ export function createBookshelfCatalogSession(owner: () => number | null, genera
   return {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    replaceResources, ensureCover, releaseCover,
+    replaceResources, commitResources, ensureCover,
     replaceShelves(shelves: PdfLibraryBookshelf[]) { if (!disposed) update({ shelves }) },
+    removeShelf(id: string) {
+      if (disposed) return
+      shelfRequest?.abort()
+      const shelves = snapshot.shelves.filter(shelf => shelf.id !== id)
+      const next = snapshot.selected === id ? shelves[0]?.id ?? '' : snapshot.selected
+      if (setSelection(next, { shelves, loadingShelves: false })) void refreshContents()
+      // The catalog can supply default shelves after the last owned shelf is deleted.
+      void reloadShelves().catch(error => console.warn('Failed to refresh bookshelves after removing a shelf:', error))
+    },
     reloadShelves, refresh,
     async refreshFailed() {
       if (snapshot.failures.mine || snapshot.failures.shared) await reloadShelves().catch(() => {})

@@ -310,7 +310,8 @@ def deploy(client, password: str, command: str) -> dict:
     revision, files = release_content(ROOT)
     probes = expected_responses(json.loads(files[GUIDE_FILE]), mystia=True, theater=True, theater_images=True, audio=True,
                                 exchange=True, music_instruments=True, open_scores=True, multitrack_library=True,
-                                mystia_assets=True, access_gateway=True, zaohua_furnaces=default_api)
+                                mystia_assets=True, access_gateway=True, zaohua_furnaces=default_api,
+                                open_score_details=default_api)
     if default_api:
         probes.update(default_api_baselines())
     default_runtime = 'nodejs' if default_api else 'python'

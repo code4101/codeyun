@@ -40,7 +40,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 8  # Includes furnace catalog configuration.
+RUNNER_PROTOCOL = 9  # Includes the open score projection cache.
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,7 @@ class SlotRelease:
     python_port: int | None = None
     default_api: bool | None = None
     zaohua_furnaces: dict[str, Any] | None = None
+    open_score_cache: dict[str, Any] | None = None
 
     @property
     def identity(self) -> str:
@@ -189,6 +190,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
                                 exchange=preflight and release.exchange is not None,
                                 music_instruments=preflight and release.music_instruments is not None,
                                 zaohua_furnaces=preflight and release.zaohua_furnaces is not None,
+                                open_score_details=preflight and release.open_score_cache is not None,
                                 mystia_assets=preflight and bool(release.mystia and release.mystia.get('assets')))
     env = {**os.environ, 'CODEYUN_WEB_CORS': json.dumps(release.cors),
            'CODEYUN_WEB_MYSTIA': json.dumps(release.mystia) if release.mystia else '',
@@ -197,6 +199,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_EXCHANGE': json.dumps(release.exchange) if release.exchange else '',
            'CODEYUN_WEB_MUSIC_INSTRUMENTS': json.dumps(release.music_instruments) if release.music_instruments else '',
            'CODEYUN_WEB_ZAOHUA_FURNACES': json.dumps(release.zaohua_furnaces) if release.zaohua_furnaces else '',
+           'CODEYUN_WEB_OPEN_SCORE_CACHE': json.dumps(release.open_score_cache) if release.open_score_cache else '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -369,7 +372,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           theater: dict[str, Any] | None = None, audio: dict[str, Any] | None = None,
           exchange: dict[str, Any] | None = None, music_instruments: dict[str, Any] | None = None,
           python_port: int | None = None, default_api: bool | None = None,
-          zaohua_furnaces: dict[str, Any] | None = None) -> dict:
+          zaohua_furnaces: dict[str, Any] | None = None, open_score_cache: dict[str, Any] | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -378,7 +381,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
         release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], cors,
                               mystia=mystia, theater=theater, audio=audio, exchange=exchange,
                               music_instruments=music_instruments, python_port=python_port, default_api=default_api,
-                              zaohua_furnaces=zaohua_furnaces)
+                              zaohua_furnaces=zaohua_furnaces, open_score_cache=open_score_cache)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -466,6 +469,7 @@ def main() -> int:
                 get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
             )
             from backend.core.zaohua.catalog import get_zaohua_catalog_path
+            from backend.core.freebill.open_score_library import OPEN_SCORE_PARSER_VERSION, open_score_cache_directory
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
@@ -479,8 +483,10 @@ def main() -> int:
             exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
             music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
             furnaces = {'path': str(get_zaohua_catalog_path().resolve())} if args.default_api else None
+            score_cache = {'path': str(open_score_cache_directory().resolve()),
+                           'parserVersion': OPEN_SCORE_PARSER_VERSION} if args.default_api else None
             result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                           music_instruments=music_instruments, zaohua_furnaces=furnaces,
+                           music_instruments=music_instruments, zaohua_furnaces=furnaces, open_score_cache=score_cache,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

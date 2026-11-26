@@ -1,12 +1,18 @@
-import type { NoteSheetAccessCapabilities, WorkbookRefItem } from '@/api/noteSheets'
+import type { NoteSheetAccessCapabilities, NoteSheetDetail, WorkbookRefItem } from '@/api/noteSheets'
 
 export interface NoteSheetGridProps {
   sheetId: number
   workbookId?: number
   workbookTitle?: string
   accessCapabilities?: NoteSheetAccessCapabilities
+  initialDetail?: NoteSheetDetail | null
   initialWorkspaceView?: 'sheet' | 'lookup' | null
   showSheetMenu?: boolean
+  independentAttendance?: boolean
+  showBackButton?: boolean
+  showUserIdentity?: boolean
+  backTo?: string
+  backLabel?: string
 }
 
 export interface NoteSheetGridSync {
@@ -14,6 +20,7 @@ export interface NoteSheetGridSync {
   title: string
   version: number
   updatedAt: number
+  parentWorkbookId?: number | null
   workbookItems: WorkbookRefItem[]
 }
 

@@ -5,7 +5,6 @@ import { BookshelfDialog } from './BookshelfDialog'
 import { OfflineBookDownload } from './OfflineBookDownload'
 import { BookshelfMetadataDialog, type MetadataDialogModel } from './BookshelfMetadataDialogs'
 import { BookshelfShareDialog, type ShareDialogModel } from './BookshelfShareDialog'
-import { BookshelfSiteDialog, type SiteDialogModel } from './BookshelfSiteDialog'
 
 export type ArticleReadingMode = 'scroll' | 'paginated'
 export type ArticleReadingModeOverride = ArticleReadingMode | 'inherit'
@@ -47,13 +46,17 @@ type ShelfSettingsModel = Saving & {
   kind: 'shelf-settings'; shelf: PdfLibraryBookshelf; save: (settings: ShelfSettings) => void
 }
 type CreateShelfModel = Saving & { kind: 'create-shelf'; save: (name: string) => void }
+type CreateFolderModel = Saving & { kind: 'create-folder'; save: (name: string) => void }
+type ConfirmCollectionModel = Saving & {
+  kind: 'confirm-collection'; title: string; description: string; caption: string; confirm: () => void
+}
 type ReadingSettingsModel = Saving & {
   kind: 'reading-settings'; title: string; mode: ArticleReadingModeOverride; save: (mode: ArticleReadingModeOverride) => void
 }
 
 export type BookshelfDialogModel = (Closable & { kind: 'offline'; target: OfflineDownloadTarget })
   | DeleteBookModel | CopyBookModel | FolderContentsModel | FolderSettingsModel | ShelfSettingsModel | ReadingSettingsModel | CreateShelfModel
-  | MetadataDialogModel | ShareDialogModel | SiteDialogModel
+  | CreateFolderModel | ConfirmCollectionModel | MetadataDialogModel | ShareDialogModel
 
 export function BookshelfDialogs({ dialogs }: { dialogs: BookshelfDialogModel[] }) {
   return <>{dialogs.map(model => {
@@ -64,10 +67,11 @@ export function BookshelfDialogs({ dialogs }: { dialogs: BookshelfDialogModel[] 
       case 'folder': return <FolderContents key={model.kind} {...model} />
       case 'folder-settings': return <EditFolder key={`folder-settings-${model.folder.id}`} {...model} />
       case 'shelf-settings': return <EditShelf key={`shelf-settings-${model.shelf.id}`} {...model} />
-      case 'create-shelf': return <CreateShelf key={model.kind} {...model} />
+      case 'create-shelf': return <CreateCollection key={model.kind} {...model} />
+      case 'create-folder': return <CreateCollection key={model.kind} {...model} />
+      case 'confirm-collection': return <ConfirmCollection key={model.title} {...model} />
       case 'reading-settings': return <EditReading key={model.kind} {...model} />
       case 'shelf-share': return <BookshelfShareDialog key={`share-${model.shelf.id}`} {...model} />
-      case 'site': return <BookshelfSiteDialog key={model.kind} {...model} />
       case 'pdf-metadata':
       case 'ebook-metadata':
       case 'skill-metadata': return <BookshelfMetadataDialog key={model.kind} model={model} />
@@ -136,8 +140,8 @@ function FolderContents({ name, items, remove, busy, error, onClose }: FolderCon
     </>}>
     {confirming ? <p>确定删除空资料夹“{name}”？</p> : items.length
       ? <div className="bookshelf-dialog-list">{items.map(item => <div className="bookshelf-dialog-book" key={item.id}>
-        <button type="button" onClick={event => item.open(event.nativeEvent)}>{item.title}</button>
-        {item.takeOut && <button type="button" onClick={item.takeOut}>取出到当前书层</button>}
+        <button type="button" disabled={busy} onClick={event => item.open(event.nativeEvent)}>{item.title}</button>
+        {item.takeOut && <button type="button" disabled={busy} onClick={item.takeOut}>取出到当前书层</button>}
       </div>)}</div> : <p>空资料夹</p>}
   </BookshelfDialog>
 }
@@ -199,17 +203,28 @@ function EditShelf({ shelf, busy, error, onClose, save }: ShelfSettingsModel) {
   </BookshelfDialog>
 }
 
-function CreateShelf({ busy, error, onClose, save }: CreateShelfModel) {
+function CreateCollection({ kind, busy, error, onClose, save }: CreateShelfModel | CreateFolderModel) {
   const id = useId()
-  const [name, setName] = useState('')
-  return <BookshelfDialog title="新建书柜" width={420} busy={busy} error={error} onClose={onClose}
+  const folder = kind === 'create-folder'
+  const [name, setName] = useState(folder ? '资料夹' : '')
+  return <BookshelfDialog title={folder ? '新建资料夹' : '新建书柜'} width={420} busy={busy} error={error} onClose={onClose}
     actions={<FormActions id={id} busy={busy} onClose={onClose} disabled={!name.trim()} caption="新建" />}>
     <form id={id} className="bookshelf-dialog-form" onSubmit={event => {
       event.preventDefault()
       if (!busy && name.trim()) save(name)
     }}>
+      {folder && <p>资料夹用于收纳较薄的一批文件。</p>}
       <label>名称<input value={name} maxLength={80} onChange={event => setName(event.currentTarget.value)} required /></label>
     </form>
+  </BookshelfDialog>
+}
+
+function ConfirmCollection({ title, description, caption, confirm, busy, error, onClose }: ConfirmCollectionModel) {
+  return <BookshelfDialog title={title} width={440} busy={busy} error={error} onClose={onClose} actions={<>
+    <button type="button" disabled={busy} onClick={onClose}>取消</button>
+    <button type="button" className="danger" disabled={busy} onClick={confirm}>{caption}</button>
+  </>}>
+    <p>{description}</p>
   </BookshelfDialog>
 }
 

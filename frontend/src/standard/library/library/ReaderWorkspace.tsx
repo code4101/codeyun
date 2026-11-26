@@ -15,7 +15,7 @@ import { ReaderContextMenu } from './ReaderContextMenu'
 import { ReaderTabs, readerViews, useReaderTabLimit } from './ReaderTabs'
 import { readerContextMenuRequest, type ReaderContextMenuActions, type ReaderContextMenuRequest } from './readerMenuRequest'
 import { ReaderStatus } from './ReaderStatus'
-import { LegacyReaderSurface, NativeDocumentSurface, ReaderDockPlaceholder, type NativeReaderSurface } from './ReaderSurfaces'
+import { BookshelfSurface, NativeDocumentSurface, ReaderDockPlaceholder, type NativeReaderSurface } from './ReaderSurfaces'
 import { readerLocationHref, type ReaderContent, type ReaderDockMount, type ReaderSnapshot } from './readerWorkspaceView'
 import type { ReaderDockTargets } from './ReaderDockLayout'
 import '@/directives/contextMenu.css'
@@ -237,7 +237,7 @@ function WorkspaceView({ workspace, services, immersion, view, theme }: {
         const key = readerTabKey(item)
         return <NativeDocumentSurface key={`${owner}:${key}`} tab={item} active={key === snapshot.active} owner={owner} surface={surface} />
       })}
-      {retainedShelf && <LegacyReaderSurface surface={surface} target={targets?.shelf ?? null} />}
+      {retainedShelf && <BookshelfSurface key={owner} surface={surface} target={targets?.shelf ?? null} />}
     </div>
   </>
 }

@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test, { afterEach, beforeEach } from 'node:test'
 import { build } from 'esbuild'
-import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'http://localhost/' })
@@ -15,7 +13,6 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.requestAnimationFrame = () => 0
 globalThis.cancelAnimationFrame = () => {}
 dom.window.HTMLElement.prototype.scrollIntoView = function () {}
-const { nextTick } = await import('vue')
 const { act: reactAct, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -27,13 +24,9 @@ const mocks = {
         if(url !== '/reader-workspace/resources') throw new Error('workspace POST must not be used');
         if(mock.waitForIdentity) await mock.waitForIdentity;
         return {data:{...tab,publicId:tab.kind==='pdf'?Number(tab.id):100}}}};`,
-  user: `import {inject,ref,onScopeDispose} from 'vue'; export const accountSessionKey=Symbol('account');
-    export function useUserStore(){const account=inject(accountSessionKey); const user=ref(account.getSnapshot().user);
-      onScopeDispose(account.subscribe(()=>{user.value=account.getSnapshot().user}));return {get user(){return user.value}}}`,
   trackedWorkspace: `import {mock} from 'api'; import {createReaderWorkspace as create} from './src/standard/library/library/createReaderWorkspace.ts';
     export function createReaderWorkspace(account){return mock.workspace=create(account)}`,
-  element: `import {defineComponent,h,ref} from 'vue'; export const ElDialog=defineComponent({props:['modelValue'],emits:['update:modelValue'],setup(p,{slots,emit}){const once=ref(false);return()=>{if(p.modelValue)once.value=true;return h('div',{style:{display:p.modelValue?'':'none'}},once.value?[slots.header?.(),slots.default?.(),h('button',{'data-close-dialog':'',onClick:()=>emit('update:modelValue',false)},'close')]:[])}}}); export const ElMenu=ElDialog, ElMenuItem=ElDialog, ElSubMenu=ElDialog;`,
-  shelf: `import {h} from 'vue'; export default {render:()=>h('input',{'data-shelf-search':'',placeholder:'搜索图书'})}`,
+  shelf: `import {createElement} from 'react'; export default function Shelf(){ return createElement('input',{'data-shelf-search':'',placeholder:'搜索图书'}) }`,
   pdf: `import {createElement,useLayoutEffect} from 'react';
     import {mock} from 'api';
     import {ReaderDockLayout} from './src/standard/library/library/ReaderDockLayout.tsx';
@@ -65,12 +58,11 @@ const compiled = await build({
   bundle: true, write: false, format: 'esm', platform: 'node',
   loader: { '.png': 'dataurl' },
   plugins: [{ name: 'workspace-test', setup(builder) {
-    builder.onResolve({ filter: /^(vue|pinia)$/ }, args => ({ path: pathToFileURL(path.join(frontend, args.path === 'vue' ? 'node_modules/vue/index.mjs' : 'node_modules/pinia/dist/pinia.mjs')).href, external: true }))
-    builder.onResolve({ filter: /^(react|react-dom(?:\/client)?|vue-router)$/ }, args => ({ path: pathToFileURL(resolvePackage(args.path)).href, external: true }))
-    builder.onResolve({ filter: /^(api|@\/api|@\/store\/userStore|element-plus)$/ }, args => ({ namespace: 'mock', path: ({ api:'api', '@/api':'api', '@/store/userStore':'user', 'element-plus':'element' })[args.path] }))
+    builder.onResolve({ filter: /^(react|react-dom(?:\/client)?)$/ }, args => ({ path: pathToFileURL(resolvePackage(args.path)).href, external: true }))
+    builder.onResolve({ filter: /^(api|@\/api)$/ }, () => ({ namespace: 'mock', path: 'api' }))
     builder.onResolve({ filter: /^\.\/createReaderWorkspace$/ }, args => args.importer.endsWith('ReaderWorkspace.tsx')
       ? { namespace: 'mock', path: 'trackedWorkspace' } : undefined)
-    builder.onResolve({ filter: /BookshelfView\.vue$/ }, () => ({ namespace: 'mock', path: 'shelf' }))
+    builder.onResolve({ filter: /^\.\/BookshelfPage$/ }, () => ({ namespace: 'mock', path: 'shelf' }))
     builder.onResolve({ filter: /\/resource-view\/PdfReader$/ }, () => ({ namespace: 'mock', path: 'pdf' }))
     builder.onResolve({ filter: /^\.\/SkillBookReader$/ }, () => ({ namespace: 'mock', path: 'skill' }))
     builder.onResolve({ filter: /^\.\/EbookReader$/ }, () => ({ namespace: 'mock', path: 'ebook' }))
@@ -82,14 +74,8 @@ const compiled = await build({
       return resolved ? { path: resolved } : undefined
     })
     builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', args.path.slice(9)) + (path.extname(args.path) ? '' : '.ts') }))
-    builder.onResolve({ filter: /^element-plus\/.*\/style\/css$/ }, args => ({ path: args.path, namespace: 'css' }))
     builder.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '' }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
-    builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
-      const { descriptor, errors } = parse(await readFile(filename, 'utf8'), { filename })
-      assert.deepEqual(errors, [])
-      return { contents: compileScript(descriptor, { id: filename, inlineTemplate: true }).content, loader: 'ts' }
-    })
   } }],
 })
 const { Workspace, createReaderWorkspace, mock } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
@@ -98,7 +84,7 @@ async function act(callback) {
   try { await reactAct(callback) }
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = false }
 }
-const settle = () => act(async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() })
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 
 let unmountWorkspace
 const controllers = []

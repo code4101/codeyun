@@ -19,7 +19,8 @@ export function NoteSheetGrid({ ref, services, onNavigate, onMissing, onLoadErro
   const [stage, setStage] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [failure, setFailure] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const { sheetId, workbookId, workbookTitle, accessCapabilities, initialWorkspaceView, showSheetMenu } = props
+  const { sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
+    independentAttendance, showBackButton, showUserIdentity, backTo, backLabel } = props
   const fullPath = services.route.fullPath
   useLayoutEffect(() => { latest.current = { props, services, onNavigate, onMissing, onLoadError, onSheetSync } })
   useEffect(() => {
@@ -59,8 +60,10 @@ export function NoteSheetGrid({ ref, services, onNavigate, onMissing, onLoadErro
     }
   }, [attempt])
   useLayoutEffect(() => {
-    grid.current?.update({ sheetId, workbookId, workbookTitle, accessCapabilities, initialWorkspaceView, showSheetMenu }, fullPath)
-  }, [sheetId, workbookId, workbookTitle, accessCapabilities, initialWorkspaceView, showSheetMenu, fullPath])
+    grid.current?.update({ sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
+      independentAttendance, showBackButton, showUserIdentity, backTo, backLabel }, fullPath)
+  }, [sheetId, workbookId, workbookTitle, accessCapabilities, initialDetail, initialWorkspaceView, showSheetMenu,
+    independentAttendance, showBackButton, showUserIdentity, backTo, backLabel, fullPath])
   useImperativeHandle(ref, () => ({
     async flush() { await grid.current?.flush() },
     async rename(title) {

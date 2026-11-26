@@ -4,9 +4,10 @@ import { updateLinuxDoBookMetadata, updateLinuxDoBookPlacement } from '@/api/lin
 import { updateLocalSkillBookMetadata } from '@/api/skillBooks'
 import type { BookshelfDialogModel } from './BookshelfDialogs'
 import type { createBookshelfCatalogSession } from './bookshelfCatalogSession'
+import { collectionDialog, type CollectionCommand, type CollectionView } from './bookshelfCollectionActions'
 
 type Command =
-  | { kind: 'create-shelf' }
+  | CollectionCommand | { kind: 'create-shelf' }
   | { kind: 'pdf-metadata'; id: number }
   | { kind: 'folder-settings' | 'shelf-settings' | 'ebook-metadata' | 'reading-settings' | 'skill-metadata'; id: string }
 
@@ -25,26 +26,31 @@ export function canEditPdfMetadata(book: PdfDocumentSummary) {
 
 /** Owns editor state and binds each request to the account and shelf that opened it. */
 export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelfCatalogSession>, {
-  owner, generation, settleLayout,
+  owner, generation, settleLayout, collection,
 }: {
   owner: () => number | null
   generation: () => number
   settleLayout: () => Promise<unknown>
+  collection: CollectionView
 }) {
   const listeners = new Set<() => void>()
   let snapshot = { dialog: null as BookshelfDialogModel | null, notice: '' }
   let editing: Ticket | null = null
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  let selected = catalog.getSnapshot().selected
+
+  function sameAccount(ticket: Ticket) {
+    return !disposed && owner() === ticket.account && generation() === ticket.generation
+  }
 
   function inScope(ticket: Ticket) {
-    return !disposed && catalog.getSnapshot().selected === ticket.shelf &&
-      owner() === ticket.account && generation() === ticket.generation
+    return sameAccount(ticket) && catalog.getSnapshot().selected === ticket.shelf
   }
 
   function publish(notice = snapshot.notice) {
     const dialog = editing ? currentDialog(editing) : null
-    if (!dialog) editing = null
+    if (!dialog && !editing?.busy) editing = null
     if (dialog === snapshot.dialog && notice === snapshot.notice) return
     snapshot = { dialog, notice }
     listeners.forEach(listener => listener())
@@ -56,9 +62,15 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
     publish('')
   }
 
-  const stopCatalog = catalog.subscribe(() => { if (editing) publish() })
+  const stopCatalog = catalog.subscribe(() => {
+    const next = catalog.getSnapshot().selected
+    if (selected !== next) {
+      selected = next
+      dismiss()
+    } else if (editing) publish()
+  })
 
-  async function save(ticket: Ticket, fallback: string, success: string, action: () => Promise<void>) {
+  async function save(ticket: Ticket, fallback: string, success: string, action: () => Promise<void>, keepOpen = false) {
     if (editing !== ticket || ticket.busy || !currentDialog(ticket)) return
     ticket.busy = true
     ticket.error = ''
@@ -66,14 +78,17 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
     try {
       await action()
       if (editing !== ticket || !inScope(ticket)) return
-      editing = null
+      if (keepOpen) ticket.busy = false
+      else editing = null
       publish(success)
       clearTimeout(noticeTimer)
       if (success) noticeTimer = setTimeout(() => publish(''), 3500)
     } catch (error) {
       if (editing !== ticket || !inScope(ticket)) return
       const status = (error as { response?: { status?: number } } | null)?.response?.status
-      ticket.error = status === 401 || status === 403 ? '没有权限保存此项' : fallback
+      const permission = ticket.command.kind === 'create-shelf' || ticket.command.kind.endsWith('-settings') ||
+        ticket.command.kind.endsWith('-metadata') ? '没有权限保存此项' : '没有权限执行此操作'
+      ticket.error = status === 401 || status === 403 ? permission : fallback
       ticket.busy = false
       publish()
       console.warn('Failed to update bookshelf:', error)
@@ -87,11 +102,19 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
     const owned = shelves.some(shelf => shelf.id === selected && shelf.is_owned)
     const fields = { busy, error, onClose: dismiss }
     const kind = command.kind
+    switch (kind) {
+      case 'delete-pdf': case 'copy-pdf': case 'delete-ebook': case 'delete-skill':
+      case 'delete-shelf': case 'leave-shelf': case 'folder': case 'create-folder':
+        return collectionDialog(command, { catalog, account: ticket.account, view: collection, controls: fields,
+          sameAccount: () => sameAccount(ticket), inScope: () => inScope(ticket),
+          submit: (fallback, success, action, keepOpen) => { void save(ticket, fallback, success, action, keepOpen) },
+        })
+    }
     if (kind === 'create-shelf') return { kind, ...fields, save: name => {
       name = name.trim()
       if (name) void save(ticket, '新建失败，请检查书柜名称是否重复', `已新建书柜“${name}”`, async () => {
         const shelf = await createPdfBookshelf(name)
-        if (!inScope(ticket)) return
+        if (!sameAccount(ticket)) return
         const current = catalog.getSnapshot().shelves.filter(item => item.id !== shelf.id)
         catalog.replaceShelves([...current.filter(item => item.is_owned), shelf, ...current.filter(item => !item.is_owned)])
       })
@@ -104,7 +127,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
         if (name) void save(ticket, '保存失败，请检查书柜名称是否重复', '书柜设置已保存', async () => {
           const updated = await updatePdfBookshelf(shelf.id, { name, logical_page_target_characters: settings.pageTarget,
             article_reading_mode: settings.readingMode })
-          if (inScope(ticket)) catalog.replaceShelves(catalog.getSnapshot().shelves.map(item =>
+          if (sameAccount(ticket)) catalog.replaceShelves(catalog.getSnapshot().shelves.map(item =>
             item.id === updated.id && item.is_owned ? updated : item))
         })
       } }
@@ -122,7 +145,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
             source_display_name: values.filename.trim() || null, description: values.description.trim(),
             tags: values.tags.split(/[，,]/).map(tag => tag.trim()).filter(Boolean), cover_color_override: values.color.trim() || null,
           })
-          if (inScope(ticket)) catalog.replaceResources({ documents: catalog.getSnapshot().resources.documents.map(item =>
+          if (inScope(ticket)) catalog.commitResources({ documents: catalog.getSnapshot().resources.documents.map(item =>
             item.id === updated.id && canEditPdfMetadata(item) ? { ...updated, access: item.access,
               bookshelf_placement: item.bookshelf_placement, my_state: item.my_state } : item) })
         })
@@ -136,7 +159,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
           const updated = await updateLocalSkillBookMetadata({ page_format: format, start_date: date.trim() })
           const current = catalog.getSnapshot().resources.skill
           if (!inScope(ticket) || !current?.is_owned || current.asset_id !== book.asset_id) return
-          catalog.replaceResources({ skill: { ...updated, bookshelf_placement: current.bookshelf_placement } })
+          catalog.commitResources({ skill: { ...updated, bookshelf_placement: current.bookshelf_placement } })
           void catalog.refresh('skill', false)
         })
       } }
@@ -152,7 +175,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
             name, color_override: settings.color.trim() || null, min_thickness_mm: settings.minThickness ?? null,
             fixed_thickness_mm: settings.fixedThickness ?? null,
           })
-          if (inScope(ticket)) catalog.replaceResources({ folders: catalog.getSnapshot().resources.folders.map(item =>
+          if (inScope(ticket)) catalog.commitResources({ folders: catalog.getSnapshot().resources.folders.map(item =>
             item.id === updated.id ? { ...item, name: updated.name, color_override: updated.color_override,
               min_thickness_mm: updated.min_thickness_mm, fixed_thickness_mm: updated.fixed_thickness_mm } : item) })
         })
@@ -166,7 +189,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
         const updated = await updateLinuxDoBookMetadata(book.id, {
           title, author: values.author.trim(), start_date: values.startDate.trim(), cover_color: values.color || '#294f6d',
         })
-        if (inScope(ticket)) catalog.replaceResources({ ebooks: catalog.getSnapshot().resources.ebooks.map(item =>
+        if (inScope(ticket)) catalog.commitResources({ ebooks: catalog.getSnapshot().resources.ebooks.map(item =>
           item.id === updated.id ? { ...updated, bookshelf_placement: item.bookshelf_placement, reading_state: item.reading_state } : item) })
       })
     } }
@@ -177,7 +200,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
         if (editing !== ticket || !current || !currentDialog(ticket)) return
         const placement = await updateLinuxDoBookPlacement(book.id, { ...current.bookshelf_placement,
           article_reading_mode: mode === 'inherit' ? null : mode })
-        if (inScope(ticket)) catalog.replaceResources({ ebooks: catalog.getSnapshot().resources.ebooks.map(item =>
+        if (inScope(ticket)) catalog.commitResources({ ebooks: catalog.getSnapshot().resources.ebooks.map(item =>
           item.id === book.id ? { ...item, bookshelf_placement: { ...item.bookshelf_placement,
             article_reading_mode: placement.article_reading_mode } } : item) })
       })
@@ -190,7 +213,7 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
     open(command: Command) {
       const account = owner()
       if (disposed || editing?.busy || account == null) return
-      cancelNotice()
+      clearTimeout(noticeTimer)
       editing = { command, account, generation: generation(), shelf: catalog.getSnapshot().selected, busy: false, error: '' }
       publish('')
     },
@@ -202,6 +225,4 @@ export function createBookshelfEditor(catalog: ReturnType<typeof createBookshelf
       listeners.clear()
     },
   }
-
-  function cancelNotice() { clearTimeout(noticeTimer) }
 }

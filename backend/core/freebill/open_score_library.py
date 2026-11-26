@@ -91,16 +91,12 @@ def _work_summary(work: OpenScoreWork) -> dict[str, Any]:
     }
 
 
-def _open_score_cache_root() -> Path:
-    root = get_settings().data_dir / "music-tools" / "open-score-cache"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+def open_score_cache_directory() -> Path:
+    """Directory of versioned MIDI projections shared with the website reader."""
+    return get_settings().data_dir / "music-tools" / "open-score-cache"
 
 
-def _load_parsed_work(work: OpenScoreWork) -> dict[str, Any]:
-    root = _open_score_cache_root()
-    midi_path = root / f"{work.id}.mid"
-    parsed_path = root / f"{work.id}.json"
+def _read_parsed_work(midi_path: Path, parsed_path: Path) -> dict[str, Any] | None:
     if midi_path.is_file() and parsed_path.is_file() and parsed_path.stat().st_mtime >= midi_path.stat().st_mtime:
         try:
             payload = json.loads(parsed_path.read_text(encoding="utf-8"))
@@ -108,6 +104,30 @@ def _load_parsed_work(work: OpenScoreWork) -> dict[str, Any]:
             payload = None
         if isinstance(payload, dict) and payload.get("parser_version") == OPEN_SCORE_PARSER_VERSION and isinstance(payload.get("parts"), list):
             return payload
+    return None
+
+
+def has_cached_open_score(work_id: str) -> bool:
+    """Check for an existing current projection without starting a download or parsing."""
+    work = _find_work(work_id)
+    root = open_score_cache_directory()
+    try:
+        parsed = _read_parsed_work(root / f"{work.id}.mid", root / f"{work.id}.json")
+    except (OSError, UnicodeError):
+        return False
+    return parsed is not None and all(field in parsed for field in (
+        "tempo_bpm", "duration", "ticks_per_beat", "parts", "cached_at", "midi_size",
+    ))
+
+
+def _load_parsed_work(work: OpenScoreWork) -> dict[str, Any]:
+    root = open_score_cache_directory()
+    root.mkdir(parents=True, exist_ok=True)
+    midi_path = root / f"{work.id}.mid"
+    parsed_path = root / f"{work.id}.json"
+    cached = _read_parsed_work(midi_path, parsed_path)
+    if cached is not None:
+        return cached
     if not midi_path.is_file():
         _download_file(work.midi_url, midi_path)
     parsed = parse_midi_score(midi_path.read_bytes(), work)

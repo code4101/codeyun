@@ -319,26 +319,27 @@ export async function leaveSharedPdfBookshelf(bookshelfId: string) {
   await api.delete(`/pdf-documents/bookshelves/${bookshelfId}/my-access`);
 }
 
-export async function movePdfToBookshelf(pdfId: number, bookshelfId: string) {
+export async function movePdfToBookshelf(pdfId: number, bookshelfId: string, signal?: AbortSignal) {
   const response = await api.put<PdfBookshelfPlacement>(`/pdf-documents/${pdfId}/bookshelf`, {
     bookshelf_id: bookshelfId,
-  });
+  }, { signal });
   return response.data;
 }
 
-export async function updatePdfBookshelfLayout(placements: PdfBookshelfPlacement[]) {
-  const response = await api.put<PdfBookshelfPlacement[]>('/pdf-documents/bookshelf-layout', { placements });
+export async function updatePdfBookshelfLayout(placements: PdfBookshelfPlacement[], signal?: AbortSignal) {
+  const response = await api.put<PdfBookshelfPlacement[]>('/pdf-documents/bookshelf-layout', { placements }, { signal });
   return response.data;
 }
 
 export async function updateLibraryBookshelfLayout(
   bookshelfId: string,
   items: LibraryBookshelfLayoutItem[],
+  signal?: AbortSignal,
 ) {
   const response = await api.put<LibraryBookshelfLayoutItem[]>('/pdf-documents/library-layout', {
     bookshelf_id: bookshelfId,
     items,
-  });
+  }, { signal });
   return response.data;
 }
 
@@ -377,11 +378,11 @@ export async function deleteLibraryFolder(folderId: string) {
   await api.delete(`/pdf-documents/folders/${folderId}`);
 }
 
-export async function movePdfToLibraryFolder(pdfId: number, folderId: string | null, shelfIndex = 0) {
+export async function movePdfToLibraryFolder(pdfId: number, folderId: string | null, shelfIndex = 0, signal?: AbortSignal) {
   const response = await api.put<PdfBookshelfPlacement>(`/pdf-documents/${pdfId}/folder`, {
     folder_id: folderId,
     shelf_index: shelfIndex,
-  });
+  }, { signal });
   return response.data;
 }
 
@@ -395,36 +396,48 @@ export async function importPdfDocumentFromLocalPath(payload: PdfDocumentLocalIm
   return response.data;
 }
 
-export async function uploadPdfDocument(file: File) {
+export async function uploadPdfDocument(file: File, { signal, sameAccount = () => true }: {
+  signal?: AbortSignal; sameAccount?: () => boolean;
+} = {}) {
+  function checkSession() {
+    signal?.throwIfAborted();
+    if (!sameAccount()) throw new DOMException('The upload account changed', 'AbortError');
+  }
+  checkSession();
   const sessionResponse = await api.post<PdfUploadSession>('/pdf-documents/upload-sessions', {
     filename: file.name,
     size_bytes: file.size,
-  });
+  }, { signal });
   const uploadSession = sessionResponse.data;
   let offset = uploadSession.received_bytes;
   try {
     while (offset < file.size) {
+      checkSession();
       const chunk = file.slice(offset, Math.min(file.size, offset + uploadSession.chunk_size));
       const chunkResponse = await api.put<PdfUploadSession>(
         `/pdf-documents/upload-sessions/${uploadSession.upload_id}/chunk`,
         chunk,
         {
+          signal,
           params: { offset },
           headers: { 'Content-Type': 'application/octet-stream' },
           timeout: 2 * 60 * 1000,
         },
       );
-      offset = chunkResponse.data.received_bytes;
+      const nextOffset = chunkResponse.data.received_bytes;
+      if (!Number.isInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) throw new Error('Invalid PDF upload offset');
+      offset = nextOffset;
     }
+    checkSession();
     const completeResponse = await api.post<PdfDocumentDetail>(
       `/pdf-documents/upload-sessions/${uploadSession.upload_id}/complete`,
       undefined,
-      { timeout: 10 * 60 * 1000 },
+      { timeout: 10 * 60 * 1000, signal },
     );
     return completeResponse.data;
   } catch (error) {
     try {
-      await api.delete(`/pdf-documents/upload-sessions/${uploadSession.upload_id}`);
+      if (sameAccount()) await api.delete(`/pdf-documents/upload-sessions/${uploadSession.upload_id}`);
     } catch {
       // The server also removes stale upload sessions automatically.
     }

@@ -1,7 +1,7 @@
-import React, { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { Component, lazy, Suspense, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import type { LegacyReaderContent } from './mountReaderContent'
+import { createPortal } from 'react-dom'
 import type { ReaderWorkspaceController } from './createReaderWorkspace'
 import type { ReaderImmersion } from './readerImmersion'
 import { readerChapterTarget, readerTarget } from './bookReaderRoute'
@@ -13,6 +13,7 @@ import type { ReaderContextMenuActions } from './readerMenuRequest'
 import { dockSides, type DockLayout } from '@/components/docking/dockLayout'
 import { bookDockTools, skillDockTools } from './readerDockTools'
 
+const BookshelfPage = lazy(() => import('./BookshelfPage'))
 const PdfReader = lazy(() => import('../resource-view/PdfReader').then(({ PdfReader }) => ({ default: PdfReader })))
 const SkillBookReader = lazy(() => import('./SkillBookReader').then(({ SkillBookReader }) => ({ default: SkillBookReader })))
 const EbookReader = lazy(() => import('./EbookReader').then(({ EbookReader }) => ({ default: EbookReader })))
@@ -145,45 +146,30 @@ export function NativeDocumentSurface({ tab, active, owner, surface }: { tab: Re
   </div>
 }
 
-export function LegacyReaderSurface({ surface, target }: {
+export function BookshelfSurface({ surface, target }: {
   surface: NativeReaderSurface
   target: HTMLElement | null
 }) {
-  const host = useRef<HTMLDivElement>(null)
-  const latest = useRef({ services: surface.services, target })
-  latest.current = { services: surface.services, target }
-  const bridge = useRef<LegacyReaderContent | null>(null)
-  const { workspace } = surface
-  const [failure, setFailure] = useState<ReturnType<typeof readerLoadFailure> | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    let mounted: LegacyReaderContent | undefined
-    void import('./mountReaderContent').then(async ({ mountReaderContent }) => {
-      if (!host.current || controller.signal.aborted) return
-      mounted = await mountReaderContent(host.current, latest.current.services, workspace, controller.signal)
-      if (controller.signal.aborted) { mounted.dispose(); return }
-      bridge.current = mounted
-      void mounted.syncRoute(latest.current.services.route.fullPath)
-      mounted.setTarget(latest.current.target)
-    }).catch(error => {
-      if (!controller.signal.aborted && !recoverReaderModuleLoad(error)) setFailure(readerLoadFailure(error))
-    })
-    return () => {
-      controller.abort()
-      if (bridge.current === mounted) bridge.current = null
-      mounted?.dispose()
-    }
-  }, [workspace, attempt])
+  const [container] = useState(() => {
+    const element = document.createElement('div')
+    element.className = 'workspace-shelf'
+    return element
+  })
+  useLayoutEffect(() => {
+    target?.appendChild(container)
+    return () => container.remove()
+  }, [target, container])
+  useLayoutEffect(() => {
+    container.style.display = surface.shelfActive ? '' : 'none'
+  }, [surface.shelfActive, container])
 
-  useLayoutEffect(() => { void bridge.current?.syncRoute(surface.services.route.fullPath) }, [bridge, surface.services.route.fullPath])
-  useLayoutEffect(() => { bridge.current?.setTarget(target) }, [target])
-  return <>
-    <div ref={host} className="legacy-reader-surface" hidden />
-    {failure && surface.shelfActive && <div className="reader-tab-error" role="alert">{failure.message} <button type="button" onClick={() => {
-      if (failure.reload) window.location.reload()
-      else { setFailure(null); setAttempt(value => value + 1) }
-    }}>重试</button></div>}
-  </>
+  return createPortal(<div className="workspace-shelf-content">
+    <ReaderErrorBoundary fallback={(message, retry) => <div className="reader-tab-error" role="alert">
+      {message} <button type="button" onClick={retry}>重试</button>
+    </div>}>
+      <Suspense fallback={<ReaderStatus message="正在读取书架…" />}>
+        <BookshelfPage workspace={surface.workspace} services={surface.services} notify={surface.notify} themeClass={surface.themeClass} />
+      </Suspense>
+    </ReaderErrorBoundary>
+  </div>, container)
 }
-

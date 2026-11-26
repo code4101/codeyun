@@ -9,7 +9,8 @@ import { createTheaterCatalogReader } from '../volcano_princess/catalog.mts'
 import { createVolcanoAudioHandler, isVolcanoAudioPath } from '../volcano_princess/http.mts'
 import { createExchangeRatesHandler, exchangeRatesPath } from '../reference_data/http.mts'
 import { createMusicInstrumentRegistryHandler, musicInstrumentRegistryPath } from '../music_tools/http.mts'
-import { readOpenScoreCatalog } from '../music_tools/open_scores.mts'
+import { createOpenScoreDetailHandler, isOpenScoreDetail, openScoresPath, readOpenScoreCatalog,
+  type OpenScoreCacheConfig } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
 import { createPythonForwarder } from './forward-python.mts'
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
@@ -25,9 +26,10 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 // Load the same snapshot as the existing guide API before announcing readiness.
 const guideBytes = readFileSync(new URL('../../core/guigubahuang/guide.json', import.meta.url))
 const guide = JSON.parse(guideBytes.toString('utf8'))
+const openScoreCatalog = readOpenScoreCatalog()
 const publicCatalogs = new Map<string, unknown>([
   [guidePath, guide],
-  ['/api/music-tools/open-scores', readOpenScoreCatalog()],
+  [openScoresPath, openScoreCatalog],
   ['/api/music-tools/multitrack-library', {
     sources: JSON.parse(readFileSync(new URL('../../core/music/multitrack_catalog.json', import.meta.url), 'utf8')),
   }],
@@ -48,6 +50,8 @@ const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
+const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
+const openScoreDetail = defaultApi && openScoreCache ? createOpenScoreDetailHandler(openScoreCache, openScoreCatalog) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -163,6 +167,7 @@ function isDefaultApiPath(path: string, selected = protectedRoute(path)) {
   // Match the original Nginx location /api prefix, apart from pre-existing Node routes.
   return defaultApi && path.startsWith('/api') && !nativePaths.has(path) && !selected
     && !(mystiaAssets && path.startsWith(mystiaAssetPrefix)) && !(furnaces && isFurnacePath(path))
+    && !(openScoreDetail && isOpenScoreDetail(path))
 }
 
 const server = createServer((request, response) => {
@@ -177,6 +182,14 @@ const server = createServer((request, response) => {
   // and parser edge cases, and disabling the default gateway restores the Python routes.
   if (gateway && furnaces && isFurnacePath(path)) {
     if (!furnaces(request, response, path, sendJson)) return gateway.relayHttp(request, response, true)
+    return
+  }
+  if (gateway && openScoreDetail && isOpenScoreDetail(path)) {
+    void openScoreDetail(request, response, path, sendJson).then(handled => {
+      if (!handled && !response.destroyed) gateway.relayHttp(request, response, true)
+    }).catch(() => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    })
     return
   }
   if (mystiaAssets?.(request, response, path, sendJson)) return

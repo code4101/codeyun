@@ -1,0 +1,20 @@
+.react-sheet-resource {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #fff;
+}
+
+.sheet-resource-empty { margin: auto; padding: 24px; color: #5e6470; }
+.sheet-resource-access { margin: 24px auto; padding: 24px; max-width: min(480px, 100%); width: 100%; box-sizing: border-box; }
+.sheet-resource-access h2 { font-size: 18px; margin: 0 0 12px; }
+.sheet-resource-access form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sheet-resource-access label { display: flex; align-items: center; gap: 8px; }
+.sheet-resource-access :where(input, button) { font: inherit; }
+.sheet-resource-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.react-workbook-resource .workbook-resource-identity { margin: 0 12px; align-self: center; white-space: nowrap; }

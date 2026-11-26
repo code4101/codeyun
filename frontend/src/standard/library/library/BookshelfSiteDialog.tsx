@@ -2,13 +2,12 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { BookshelfDialog } from './BookshelfDialog'
 import { loadCommonSiteLogoBlob, type CommonSite } from './commonSites'
 
-export interface SiteDialogModel {
-  kind: 'site'
+interface SiteDialogModel {
   site: Pick<CommonSite, 'title' | 'url' | 'description' | 'logo_size'>
   editing: boolean
   icon?: string
   onClose: () => void
-  save: (site: Omit<CommonSite, 'id'>, logo?: Blob) => void
+  save: (site: Omit<CommonSite, 'id'>, logo?: Blob) => string | undefined
 }
 function parseUrl(value: string) {
   const candidate = value.trim()
@@ -57,7 +56,8 @@ export function BookshelfSiteDialog({ site, editing, icon, onClose, save }: Site
     <form id={id} className="bookshelf-dialog-form" onSubmit={event => {
       event.preventDefault()
       if (!parsed) { setError('网址格式不正确'); return }
-      save({ title: title.trim(), url: parsed.href, description: description.trim(), logo_size: size }, currentPreview?.blob)
+      const failure = save({ title: title.trim(), url: parsed.href, description: description.trim(), logo_size: size }, currentPreview?.blob)
+      if (failure) setError(failure)
     }}>
       <div className="bookshelf-dialog-field">
         <span>Logo</span><span className="bookshelf-logo-preview">{logo ? <img src={logo} alt="" /> : '站'}</span>

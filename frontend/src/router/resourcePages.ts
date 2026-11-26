@@ -10,7 +10,9 @@ export const resourcePages: AppPageDefinition[] = [
   ] as const).map(([canonicalPath, routeName, defaultUi]) => ({
     canonicalPath, routeName, defaultUi, pageLayout: 'workspace' as const, supportsContentOnly: true,
     skipFeatureAccess: true, menuPath: null,
-    react: () => import('@/standard/notes/resource-view/route'),
+    react: canonicalPath.endsWith('/:sheetId')
+      ? () => import('@/standard/notes/resource-view/SheetResourceRoute')
+      : () => import('@/standard/notes/resource-view/WorkbookResourceRoute'),
   })),
   {
     canonicalPath: '/doc/:noteId', routeName: 'NoteDocResource', defaultUi: 1, pageLayout: 'workspace',

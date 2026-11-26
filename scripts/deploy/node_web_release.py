@@ -37,6 +37,8 @@ AUDIO_ENTRY_PATTERN = f'^{AUDIO_URL}/[^/]+$'
 EXCHANGE_URL = '/api/exchange-rates'
 MUSIC_INSTRUMENTS_URL = '/api/music-tools/instrument-registry'
 OPEN_SCORES_URL = '/api/music-tools/open-scores'
+OPEN_SCORE_HEADER = 'X-CodeYun-Open-Score'
+OPEN_SCORE_MISSING = f'{OPEN_SCORES_URL}/__codeyun_node_web_missing__'
 MULTITRACK_LIBRARY_URL = '/api/music-tools/multitrack-library'
 ZAOHUA_FURNACES_URL = '/api/zaohua/furnaces'
 ZAOHUA_FURNACES_HEADER = 'X-CodeYun-Zaohua-Furnaces'
@@ -225,11 +227,25 @@ def zaohua_furnace_baselines() -> dict[str, HttpProbe]:
             for url, probe in baseline.items()}
 
 
+def open_score_detail_baselines() -> dict[str, HttpProbe]:
+    from backend.core.freebill.open_score_library import has_cached_open_score, list_open_score_works
+
+    samples = {OPEN_SCORE_MISSING: 404}
+    # Exercise a real projection when the parser has already produced one. Staging
+    # must not warm a cold catalog or depend on the external MIDI download sites.
+    for work in list_open_score_works():
+        if has_cached_open_score(work['id']):
+            samples[f"{OPEN_SCORES_URL}/{quote(work['id'], safe='')}"] = 200
+            break
+    probes = {path: local_http_baseline(path, {status}) for path, status in samples.items()}
+    return {path: HttpProbe(probe.body, probe.status, native_header=OPEN_SCORE_HEADER) for path, probe in probes.items()}
+
+
 def expected_responses(guide: object, *, mystia: bool, theater: bool = False, theater_images: bool = False,
                        audio: bool = False, exchange: bool = False,
                        music_instruments: bool = False, open_scores: bool = False, multitrack_library: bool = False,
                        mystia_assets: bool = False, access_gateway: bool = False,
-                       zaohua_furnaces: bool = False) -> dict[str, HttpProbe]:
+                       zaohua_furnaces: bool = False, open_score_details: bool = False) -> dict[str, HttpProbe]:
     responses = {'/health': HttpProbe(HEALTH), GUIDE_URL: HttpProbe(guide)}
     if mystia:
         try:
@@ -263,6 +279,8 @@ def expected_responses(guide: object, *, mystia: bool, theater: bool = False, th
         responses[MUSIC_INSTRUMENTS_URL] = local_http_baseline(MUSIC_INSTRUMENTS_URL, {200, 404})
     if open_scores:
         responses[OPEN_SCORES_URL] = local_http_baseline(OPEN_SCORES_URL, {200})
+    if open_score_details:
+        responses.update(open_score_detail_baselines())
     if multitrack_library:
         responses[MULTITRACK_LIBRARY_URL] = local_http_baseline(MULTITRACK_LIBRARY_URL, {200})
     if zaohua_furnaces:

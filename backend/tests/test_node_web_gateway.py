@@ -1,10 +1,12 @@
 from contextlib import contextmanager
 from http.client import HTTPConnection
 import json
+import os
 import secrets
 import socket
 from threading import Thread
 import time
+from types import SimpleNamespace
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import StreamingResponse
@@ -17,15 +19,18 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from backend.api.routes.access import access as access_api
+from backend.api.routes.music.music_tools import router as music_router
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
+from backend.core.freebill import open_score_library
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, User
 from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import (
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
-    HttpProbe, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL, release_content,
+    HttpProbe, OPEN_SCORES_URL, OPEN_SCORE_HEADER, OPEN_SCORE_MISSING, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL,
+    release_content,
 )
 
 
@@ -57,6 +62,67 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_open_score_details_use_current_projection_and_relay_cache_misses(monkeypatch, tmp_path):
+    monkeypatch.setattr(open_score_library, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+
+    def unavailable(*_args):
+        raise OSError('fixture download unavailable')
+
+    monkeypatch.setattr(open_score_library, '_download_file', unavailable)
+    work, cold_work = open_score_library.list_open_score_works()[:2]
+    route = f"{OPEN_SCORES_URL}/{work['id']}"
+    cache = open_score_library.open_score_cache_directory()
+    cache.mkdir(parents=True)
+    midi = cache / f"{work['id']}.mid"
+    artifact = cache / f"{work['id']}.json"
+    midi.write_bytes(b'fixture MIDI')
+    projection = {'parser_version': open_score_library.OPEN_SCORE_PARSER_VERSION, 'tempo_bpm': 120, 'duration': 1.25,
+                  'ticks_per_beat': 480, 'parts': [{'name': '独奏', 'notes': []}], 'cached_at': 987.25, 'midi_size': 12}
+    artifact.write_text(json.dumps(projection, ensure_ascii=False), encoding='utf-8')
+    assert open_score_library.has_cached_open_score(work['id'])
+    assert not open_score_library.has_cached_open_score(cold_work['id'])
+    app = FastAPI()
+    app.include_router(music_router, prefix='/api/music-tools')
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+
+    with serve(app) as upstream, socket.socket() as address:
+        address.bind(('127.0.0.1', 0))
+        port = address.getsockname()[1]
+        address.close()
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        open_score_cache={'path': str(cache), 'parserVersion': projection['parser_version']})
+        process = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(method, path, native=True, **kwargs):
+                expect_status, expect_headers, expect_body = http(upstream, method, path, **kwargs)
+                status, headers, body = http(port, method, path, **kwargs)
+                assert status == expect_status
+                assert headers.get('Allow') == expect_headers.get('Allow')
+                assert headers.get(OPEN_SCORE_HEADER) == ('typescript' if native else None)
+                assert json.loads(body) == json.loads(expect_body)
+                return status, json.loads(body)
+
+            assert compare('GET', route)[1]['parts'] == projection['parts']
+            assert compare('GET', route + '?other=value', headers={'Authorization': 'Bearer invalid-token'})[0] == 200
+            assert compare('GET', OPEN_SCORE_MISSING)[0] == 404
+            assert compare('POST', route, native=False)[0] == 405
+            assert compare('GET', f"{OPEN_SCORES_URL}/{cold_work['id']}", native=False)[0] == 502
+
+            projection['duration'] = 2.75
+            artifact.write_text(json.dumps(projection), encoding='utf-8')
+            assert compare('GET', route)[1]['duration'] == 2.75
+            projection['tempo_bpm'] = 9007199254740993
+            artifact.write_text(json.dumps(projection), encoding='utf-8')
+            assert compare('GET', route, native=False)[1]['tempo_bpm'] == projection['tempo_bpm']
+            newer = time.time() + 5
+            os.utime(midi, (newer, newer))
+            assert not open_score_library.has_cached_open_score(work['id'])
+            assert compare('GET', route, native=False)[0] == 502
+        finally:
+            candidate.stop_worker(process)
 
 
 def test_furnace_reads_match_python_and_reload_the_catalog(monkeypatch, tmp_path):

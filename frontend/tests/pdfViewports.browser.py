@@ -188,8 +188,8 @@ async def main():
             first = page.locator('.continuous-page[data-page="1"]')
             canvas = first.locator('canvas.continuous-canvas')
             await expect(canvas).to_be_visible()
-            legacy_scripts = [path for path in script_paths if 'mountReaderContent' in path]
-            assert not legacy_scripts, legacy_scripts
+            shelf_scripts = [path for path in script_paths if 'BookshelfPage' in path or 'mountReaderContent' in path]
+            assert not shelf_scripts, shelf_scripts
             rgb = await canvas.evaluate('node => [...node.getContext("2d").getImageData(node.width / 2, node.height / 2, 1, 1).data]')
             assert rgb[2] > rgb[1] > rgb[0] and rgb[3] == 255, rgb
             assert (991501, ('ocr-text-stats',)) not in reads
@@ -483,15 +483,19 @@ async def main():
             pdf_tab = page.locator('.editor-tab-strip [role="tab"][aria-selected="true"]').first
             label = (await pdf_tab.inner_text()).strip()
             before = reads.count((991505, ()))
-            async with page.expect_request(lambda request: 'mountReaderContent' in request.url):
+            async with page.expect_request(lambda request: 'BookshelfPage' in request.url):
                 await page.get_by_role('menuitem', name='文件', exact=True).click()
                 await page.get_by_role('menuitem', name='打开书架', exact=True).click()
             await expect(page.locator('.workspace-shelf:visible .pdf-library-page')).to_be_visible()
             await expect(page.locator('.pdf-stage:visible')).to_have_count(0)
+            search = page.get_by_role('searchbox', name='搜索图书')
+            await search.fill('retained shelf query')
             await page.get_by_role('tab', name=label, exact=True).click()
             await expect(page.locator('.pdf-stage:visible')).to_be_visible()
             assert reads.count((991505, ())) == before
-            print('PASS native PDF workspace loads the legacy shelf on demand and retains the document')
+            await page.get_by_role('tab', name='书架', exact=True).click()
+            await expect(search).to_have_value('retained shelf query')
+            print('PASS native PDF workspace loads the React shelf on demand and retains the document')
         finally:
             await browser.close()
 

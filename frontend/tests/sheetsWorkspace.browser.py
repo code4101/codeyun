@@ -45,20 +45,24 @@ class Fixture:
         return {"id": id, "title": self.title if id == 301 else "只读单",
                 "engine": "handsontable", "scope": "test", "version": self.version if id == 301 else 1,
                 "created_at": 1700000000, "updated_at": 1700000000, "parent_workbook_id": 201 if id != 303 else 202,
-                "workbook_items": [{"id": 201, "title": TITLE}], "owner_type": "user", "owner_key": "14", "sheet_key": str(id),
+                "workbook_items": [{"id": 201, "title": TITLE}] if id != 303 else [{"id": 202, "title": "共享工作簿"}],
+                "owner_type": "user", "owner_key": "14", "sheet_key": str(id),
                 "access": access("manager" if id == 301 else "viewer"),
                 "document_json": {"columns": ["名称", "值"], "rows": [[self.cell if id == 301 else "只读数据", "=20+2"]]}}
 
-    async def attach(self, page, allowed=True):
+    async def attach(self, page, allowed=True, signed_in=True):
         items = dict(self.context["flat_items"])
         for key, enabled in [("note-tools", True), ("notes.sheets", allowed)]:
             items[key] = {**items[key], "effective_value": enabled, "visible": enabled}
         subject = {**self.context["subject"], "kind": "user", "is_authenticated": True, "is_superuser": False, "user_id": 14}
-        await page.add_init_script("localStorage.setItem('token', 'sheet-fixture')")
+        if signed_in:
+            await page.add_init_script("localStorage.setItem('token', 'sheet-fixture')")
         await page.route_web_socket("**/api/access/context/events", lambda _: None)
         await page.route_web_socket("**/api/note-sheets/ws/resources/sheet/*", lambda _: None)
         await page.route(re.compile(re.escape(BASE + "/api/") + ".*"), lambda route: route.fulfill(status=404, json={"detail": "Unexpected fixture request"}))
-        await page.route("**/api/access/context", lambda route: route.fulfill(json={**self.context, "flat_items": items, "subject": subject}))
+        await page.route("**/api/access/context", lambda route: route.fulfill(json={
+            **self.context, "flat_items": items, "subject": subject if route.request.headers.get("authorization") else self.context["subject"],
+        }))
         await page.route("**/api/access/context/revision", lambda route: route.fulfill(json={"revision": self.context["navigation_revision"], "user_id": 14}))
         await page.route("**/api/auth/me", lambda route: route.fulfill(json=USER))
         await page.route("**/api/auth/me/navigation-preferences", lambda route: route.fulfill(json={}))
@@ -214,6 +218,98 @@ async def verify_leave(browser, context, legacy):
     await page.close()
 
 
+async def verify_public_sheet(browser, context):
+    page = await browser.new_page(viewport={"width": 1340, "height": 870}, reduced_motion="reduce")
+    fixture = Fixture(context)
+    await fixture.attach(page, allowed=False, signed_in=False)
+    scripts = []
+    page.on("request", lambda request: scripts.append(request.url) if request.resource_type == "script" else None)
+
+    async def require_login(route):
+        if route.request.headers.get("authorization") != "Bearer sheet-fixture":
+            return await route.fulfill(status=403, json={"detail": "Login required"})
+        return await fixture.respond(route)
+
+    await page.route(re.compile(r"/api/note-sheets/sheets/301(?:\?|$)"), require_login)
+    await page.route("**/api/auth/login/json", lambda route: route.fulfill(json={"access_token": "sheet-fixture"}))
+    await page.route("**/api/attendance/independent/sheets/309", lambda route: route.fulfill(json={
+        "id": 309, "title": "考勤分享表", "engine": "handsontable", "version": 1, "updated_at": 1700000000,
+        "workbook_id": 219, "workbook_title": "考勤工作簿",
+        "document_json": {"columns": ["名称"], "rows": [["考勤只读数据"]]},
+    }))
+    async def independent_book(route):
+        if route.request.url.endswith("/sheets/309"):
+            return await route.fulfill(json={
+                "id": 309, "title": "考勤分享表", "engine": "handsontable", "version": 1, "updated_at": 1700000000,
+                "workbook_id": 219, "workbook_title": "考勤工作簿",
+                "document_json": {"columns": ["名称"], "rows": [["考勤只读数据"]]},
+            })
+        return await route.fulfill(json={
+            "id": 219, "title": "考勤工作簿", "created_at": 1700000000, "updated_at": 1700000000,
+            "sheet_count": 1, "sheets": [{"id": 309, "title": "考勤分享表", "created_at": 1700000000,
+                "updated_at": 1700000000, "scope": "attendance", "engine": "handsontable", "version": 1}],
+        })
+    await page.route(re.compile(r"/api/attendance/independent/workbooks/219(?:$|/sheets/309$)"), independent_book)
+    await page.route("**/api/note-sheets/workbooks/211", lambda route: route.fulfill(status=403, json={"detail": "Denied workbook"}))
+    try:
+        await page.goto(BASE + "/sheet/303?ui=1", wait_until="commit")
+        readonly = page.locator(".ht_master td").get_by_text("只读数据", exact=True).first
+        await expect(readonly).to_be_visible(timeout=30000)
+        await readonly.dblclick()
+        await expect(page.locator(".handsontableInput:visible")).to_have_count(0)
+        assert not fixture.writes
+        assert not any(re.search(r"/(?:mountResourceContent|mountLegacyApp)[-./]", script) for script in scripts), scripts
+        await page.get_by_role("button", name="回到工作簿", exact=True).click()
+        await expect(page).to_have_url(re.compile(r"/workbook/202\?sheet=303&ui=1$"))
+        await expect(page.get_by_role("tab", name="只读单")).to_be_visible()
+        await page.get_by_role("button", name="共享工作簿 工作簿操作").click()
+        await expect(page.get_by_role("menuitem", name="重命名")).to_have_count(0)
+        await page.get_by_role("menuitem", name="导出.xlsx").click()
+        export = page.get_by_role("dialog", name="登录后导出")
+        await expect(export).to_be_visible()
+        await export.get_by_role("button", name="取消").click()
+
+        await page.goto(BASE + "/kq5034/sheet/309?ui=1", wait_until="commit")
+        await expect(page.locator(".ht_master td").get_by_text("考勤只读数据", exact=True).first).to_be_visible(timeout=30000)
+        await page.get_by_role("button", name="回到工作簿", exact=True).click()
+        await expect(page).to_have_url(re.compile(r"/kq5034/workbook/219\?sheet=309&ui=1$"))
+        await expect(page.get_by_role("tab", name="考勤分享表")).to_be_visible()
+        await expect(page.locator(".ht_master td").get_by_text("考勤只读数据", exact=True).first).to_be_visible()
+
+        await page.goto(BASE + "/workbook/999?sheet=303&ui=1", wait_until="commit")
+        await expect(page).to_have_url(re.compile(r"/workbook/202\?sheet=303&ui=1$"))
+        await expect(readonly).to_be_visible()
+
+        await page.goto(BASE + "/workbook/211?sheet=303&ui=1", wait_until="commit")
+        await expect(page).to_have_url(BASE + "/sheet/303?ui=1")
+        await expect(readonly).to_be_visible()
+
+        await page.goto(BASE + "/sheet/301?ui=0", wait_until="commit")
+        access_panel = page.get_by_role("region", name="没有权限访问该工作表")
+        await expect(access_panel).to_be_visible(timeout=30000)
+        await expect(page.locator(".ht_master td")).to_have_count(0)
+        await access_panel.get_by_label("用户名", exact=True).fill(USER["username"])
+        await access_panel.get_by_label("密码", exact=True).fill("fixture-password")
+        await access_panel.get_by_role("button", name="登录后重试").click()
+        await expect(access_panel).to_have_count(0)
+        await expect(page.locator(".ht_master td").get_by_text("格子内容", exact=True).first).to_be_visible(timeout=30000)
+        await expect(page).to_have_url(BASE + "/sheet/301?ui=0")
+
+        await page.goto(BASE + "/workbook/201?sheet=301", wait_until="commit")
+        await expect(page.locator(".ht_master td").get_by_text("格子内容", exact=True).first).to_be_visible(timeout=30000)
+        fixture.fail_saves = True
+        await edit_cell(page, "分享页未保存")
+        await page.get_by_role("tab", name="只读单").click()
+        await expect(page.get_by_role("alert").filter(has_text="本地草稿已保留")).to_be_visible()
+        await expect(page).to_have_url(BASE + "/workbook/201?sheet=301")
+        fixture.fail_saves = False
+        await page.get_by_role("tab", name="只读单").click()
+        await expect(page).to_have_url(BASE + "/workbook/201?sheet=302")
+        await expect(readonly).to_be_visible()
+    finally:
+        await page.close()
+
+
 async def main():
     backend = os.environ.get("CODEYUN_BROWSER_TEST_API_BASE", BASE).rstrip("/")
     async with async_playwright() as playwright:
@@ -235,6 +331,7 @@ async def main():
                 await expect(denied.locator("[data-page-access=denied]")).to_be_visible(timeout=25000)
             assert not fixture.calls, fixture.calls
             await denied.close()
+            await verify_public_sheet(browser, context)
             await verify_leave(browser, context, legacy=False)
             await verify_leave(browser, context, legacy=True)
         finally:

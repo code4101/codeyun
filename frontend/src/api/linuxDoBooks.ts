@@ -97,13 +97,14 @@ export async function importLinuxDoBook(url: string, bookshelfId?: string) {
   return response.data
 }
 
-export async function uploadElectronicBook(file: File, bookshelfId: string, shelfIndex = 0) {
+export async function uploadElectronicBook(file: File, bookshelfId: string, shelfIndex = 0, signal?: AbortSignal) {
   const payload = new FormData()
   payload.append('file', file, file.name)
   payload.append('bookshelf_id', bookshelfId)
   payload.append('shelf_index', String(shelfIndex))
   const response = await api.post<LinuxDoBookSummary>('/linux-do-books/upload', payload, {
     timeout: 10 * 60 * 1000,
+    signal,
   })
   return response.data
 }
@@ -164,10 +165,11 @@ export async function updateEditableEbookSource(
   return response.data
 }
 
-export async function updateLinuxDoBookPlacement(bookId: string, payload: LinuxDoBookPlacement) {
+export async function updateLinuxDoBookPlacement(bookId: string, payload: LinuxDoBookPlacement, signal?: AbortSignal) {
   const response = await api.put<LinuxDoBookPlacement>(
     `/linux-do-books/${encodeURIComponent(bookId)}/placement`,
     payload,
+    { signal },
   )
   return response.data
 }

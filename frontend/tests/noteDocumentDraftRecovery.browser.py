@@ -62,7 +62,7 @@ INIT = '''(() => {
 
 
 async def main():
-    bridge = '/src/router/mountResourceContent.ts'
+    bridge = '/src/standard/notes/components/mountNoteSheetGrid.ts'
     html = (PAGE.replace('VUE', dependency(bridge, 'vue')).replace('PINIA', dependency(bridge, 'pinia'))
             .replace('ROUTER', dependency(bridge, 'vue-router')).replace('DOC', DOC))
     now = 1_800_000_000

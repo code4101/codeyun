@@ -150,8 +150,8 @@ export async function updateLocalSkillBookMetadata(payload: {
   return response.data
 }
 
-export async function updateLocalSkillBookPlacement(payload: Omit<SkillBookPlacement, 'book_id'>) {
-  const response = await api.put<SkillBookPlacement>('/skill-books/local/placement', payload)
+export async function updateLocalSkillBookPlacement(payload: Omit<SkillBookPlacement, 'book_id'>, signal?: AbortSignal) {
+  const response = await api.put<SkillBookPlacement>('/skill-books/local/placement', payload, { signal })
   return response.data
 }
 

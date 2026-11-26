@@ -89,9 +89,7 @@ const mystiaWiki = 'src/standard/mystia/wiki/route.tsx'
 const guigubahuangGuide = 'src/standard/guigubahuang/guide/route.tsx'
 const readerWorkspace = 'src/standard/library/workspace/route.tsx'
 const privateLibrary = 'src/standard/library/library/route.tsx'
-// Rollup may merge the reader bridge and shared legacy helpers into an unnamed chunk.
-const readerContent = Object.keys(manifest).find(key => /^_mountReaderContent-.*\.js$/.test(key))
-  ?? 'src/standard/library/library/mountReaderContent.ts'
+const readerContent = 'src/standard/library/library/BookshelfPage.tsx'
 const diaryCalendar = 'src/standard/notes/center/calendarController.ts'
 const diaryCalendarView = 'src/standard/notes/center/DiaryCalendarView.tsx'
 const diaryReactViews = ['DiaryCalendarView', 'DiaryGraphView', 'DiaryListView', 'DiaryTimelineView']
@@ -138,6 +136,8 @@ const aiConfig = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(configSettings)) ?? 'src/standard/ai/ai-config/route.tsx'
 const workbookManager = 'src/standard/notes/sheets-manager/route.tsx'
 const sheetEditor = 'src/standard/notes/sheet-editor/route.tsx'
+const sheetResource = 'src/standard/notes/resource-view/SheetResourceRoute.tsx'
+const workbookResource = 'src/standard/notes/resource-view/WorkbookResourceRoute.tsx'
 const sheetGrid = 'src/standard/notes/components/mountNoteSheetGrid.ts'
 const wardrobe = 'src/standard/fanxiu/wardrobe-hall/route.tsx'
 const treasureHall = 'src/standard/fanxiu/magic-treasure-hall/route.tsx'
@@ -240,7 +240,6 @@ for (const page of [home, auth]) {
       drawCalculator,
       lotteryModel,
       cuijianTrial,
-      'src/standard/notes/components/NoteSheetWorkspace.vue',
       'src/standard/tools/software-downloads/route.ts',
       'src/standard/tools/web-outline/route.ts',
       'src/standard/tools/units/route.ts',
@@ -307,6 +306,8 @@ for (const page of [home, auth]) {
       aiConfig,
       workbookManager,
       sheetEditor,
+      sheetResource,
+      workbookResource,
       sheetGrid,
       eastmoneyHistory,
       eastmoneyCalculator,
@@ -435,6 +436,8 @@ test('React pages load independently of the Vue route renderer', () => {
     aiConfig,
     workbookManager,
     sheetEditor,
+    sheetResource,
+    workbookResource,
     eastmoneyHistory,
     eastmoneyCalculator,
     eastmoneyTrade,
@@ -452,8 +455,11 @@ test('React pages load independently of the Vue route renderer', () => {
   }
 })
 
-test('reader chrome leaves the Vue bookshelf in an asynchronous chunk', () => {
-  assert.ok(manifest[readerContent])
+test('reader chrome loads the React bookshelf on demand without Vue', () => {
+  assert.ok(manifest[readerContent]?.isDynamicEntry)
+  for (const file of staticFiles([readerContent])) {
+    assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia/i)
+  }
   for (const entry of [readerWorkspace, privateLibrary]) {
     const files = staticFiles([entry])
     assert.ok(!files.has(manifest[readerContent].file), entry)
@@ -504,7 +510,7 @@ test('React routes with legacy tools load their Vue components separately', () =
     [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
     [clusterLabelme, labelmeEditor], [fanxiuLabelme, labelmeEditor],
     [projectGraph, graphWorkspace], [lingnet, lingnetPanels],
-    [workbookManager, sheetGrid], [sheetEditor, sheetGrid],
+    [workbookManager, sheetGrid], [sheetEditor, sheetGrid], [sheetResource, sheetGrid], [workbookResource, sheetGrid],
   ]) {
     assert.ok(manifest[widget]?.isDynamicEntry, widget)
     const files = staticFiles([page])

@@ -1,0 +1,37 @@
+.pdf-library-page {
+  --el-color-primary: var(--reader-active-text);
+  --el-color-primary-light-3: color-mix(in srgb, var(--reader-active-text) 70%, var(--reader-content));
+  --el-color-primary-light-5: color-mix(in srgb, var(--reader-active-text) 50%, var(--reader-content));
+  --el-color-primary-light-7: var(--reader-active);
+  --el-color-primary-light-8: var(--reader-hover);
+  --el-color-primary-light-9: var(--reader-panel);
+  --el-fill-color-blank: var(--reader-content);
+  --el-fill-color-light: var(--reader-panel);
+  --el-text-color-placeholder: var(--reader-muted);
+  --el-text-color-secondary: var(--reader-muted);
+  --el-mask-color: color-mix(in srgb, var(--reader-surface) 85%, transparent);
+}
+
+.pdf-library-page {
+  /* 墙面与层板从同一阅读主题派生，保留层次而不再固定为木色。 */
+  --shelf-wall: color-mix(in srgb, var(--reader-content) 65%, var(--reader-panel));
+  --shelf-board: color-mix(in srgb, var(--reader-border) 75%, var(--reader-muted));
+  color: var(--reader-text);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 16px 18px;
+  background: var(--reader-surface);
+  overflow: hidden;
+  gap: 14px;
+}
+
+@media (max-width: 760px) {
+  .pdf-library-page {
+    padding: 12px;
+  }
+
+
+}

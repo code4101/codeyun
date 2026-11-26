@@ -11,9 +11,10 @@ import type { ReactRouteServices } from '@/router/reactRoute'
 import type { NoteSheetGridHandle } from '../components/noteSheetGridContract'
 import { useSheetFlushGuard } from '../components/useSheetFlushGuard'
 import { WorkbookAccessDialog, type WorkbookAccessTarget } from './WorkbookAccessDialog'
-import { WorkbookDialog, WorkbookMenu, WorkbookTabs, type WorkbookCommand, type WorkbookPopup } from './WorkbookControls'
+import { WorkbookMenu, WorkbookTabs, type WorkbookCommand, type WorkbookPopup } from './WorkbookControls'
 import { WorkbookDock, WorkbookScroll, workbookDockTools } from './WorkbookDock'
 import { downloadWorkbook, WorkbookEditor, type WorkbookPrompt } from './WorkbookEditor'
+import { WorkbookOperation } from './WorkbookOperation'
 import {
   accessRoleLabel, canManageWorkbook, formatWorkbookDate, matchesWorkbook, positiveId,
   readPreference, workbookFilters, workbookHref, writePreference, type WorkbookFilter, type WorkbookSelection,
@@ -459,33 +460,4 @@ function WorkbookCatalog({ items, loading, empty, busy, resolve, create, open, m
       {loading ? '正在加载…' : empty ? '暂无工作簿' : '没有匹配的工作簿'}
     </p>}
   </section>
-}
-
-function WorkbookOperation({ prompt, close, execute, busy, failure }: {
-  prompt: WorkbookPrompt
-  close: () => void
-  execute: (operation: () => Promise<void>) => Promise<boolean>
-  busy: boolean
-  failure: string
-}) {
-  const [value, setValue] = useState(prompt.defaultValue ?? '')
-  const [validation, setValidation] = useState('')
-  return <WorkbookDialog title={prompt.title} close={close} busy={busy} onSubmit={event => {
-    event.preventDefault()
-    const title = value.trim()
-    if (prompt.defaultValue !== undefined && !title) { setValidation('名称不能为空'); return }
-    void execute(() => prompt.submit(title)).then(success => { if (success) close() })
-  }}>
-    {prompt.description && <p>{prompt.description}</p>}
-    {prompt.defaultValue !== undefined && <label>名称
-      <input autoFocus aria-label="名称" disabled={busy} value={value} onChange={event => {
-        setValue(event.currentTarget.value)
-        setValidation('')
-      }} />
-    </label>}
-    {(validation || failure) && <p role="alert">{validation || failure}</p>}
-    <footer><button type="button" disabled={busy} onClick={close}>取消</button>
-      <button type="submit" disabled={busy}>{prompt.submitLabel}</button>
-    </footer>
-  </WorkbookDialog>
 }

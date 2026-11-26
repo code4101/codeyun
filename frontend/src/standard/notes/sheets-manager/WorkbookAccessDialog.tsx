@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { fetchAccountUserOptions, type AccountUserOption } from '@/api/accountUsers'
 import {
   fetchSheetAccess, fetchWorkbookAccess, updateSheetAccess, updateWorkbookAccess,
-  type NoteSheetAccessCapabilities, type NoteSheetResourceAccessGrantUpdate,
+  type NoteSheetAccessCapabilities, type NoteSheetResourceAccess, type NoteSheetResourceAccessGrantUpdate,
   type NoteSheetResourceRole, type NoteSheetResourceType,
 } from '@/api/noteSheets'
 import { errorMessage } from '@/api/httpErrors'
@@ -46,7 +46,7 @@ function GrantUser({ grant, update, omitted }: {
 export function WorkbookAccessDialog({ target, close, saved, current, beforeSave }: {
   target: WorkbookAccessTarget
   close: () => void
-  saved: () => void
+  saved: (access: NoteSheetResourceAccess) => void
   current: () => boolean
   beforeSave: () => Promise<void>
 }) {
@@ -94,8 +94,8 @@ export function WorkbookAccessDialog({ target, close, saved, current, beforeSave
         updates.push({ subject_type: 'user', username, subject_user_id: grant.userId, role: grant.role })
       }
       const update = type === 'workbook' ? updateWorkbookAccess : updateSheetAccess
-      await update(id, updates)
-      if (active.current && current()) { saved(); close() }
+      const response = await update(id, updates)
+      if (active.current && current()) { saved(response.access); close() }
     } catch (error) {
       if (active.current && current()) setError(errorMessage(error))
     } finally {
