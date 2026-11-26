@@ -61,8 +61,10 @@ const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
 const notesPreparation = 'src/standard/notes/preparation/route.tsx'
 const researchAuthors = 'src/standard/research/authors/route.tsx'
 const paperReading = 'src/standard/research/papers/mountPaperReading.ts'
+const paperReadingWorkspace = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
+  && manifest[key].name === 'PaperReadingWorkspace') ?? 'src/standard/research/papers/PaperReadingWorkspace.tsx'
 const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(paperReading)) ?? 'src/standard/research/papers/route.tsx'
+  && manifest[key].dynamicImports?.includes(paperReadingWorkspace)) ?? 'src/standard/research/papers/route.tsx'
 const musicAnalysis = 'src/standard/music/music-tools/mountMusicAnalysis.ts'
 const musicTools = 'src/standard/music/music-tools/route.tsx'
 const recharge = 'src/standard/fanxiu/recharge/route.tsx'
@@ -155,9 +157,9 @@ const imageBrowser = 'src/standard/tools/image-browser/route.tsx'
 const chatCalendar = 'src/standard/messaging/chat-data/ChatCalendarView.tsx'
 const chatData = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatCalendar)) ?? 'src/standard/messaging/chat-data/route.tsx'
-const videoStudyDock = 'src/standard/video/video-study/mountVideoStudyDock.ts'
+const videoStudyResources = 'src/standard/video/video-study/VideoResourcesTool.tsx'
 const videoStudy = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(videoStudyDock)) ?? 'src/standard/video/video-study/route.tsx'
+  && manifest[key].dynamicImports?.includes(videoStudyResources)) ?? 'src/standard/video/video-study/route.tsx'
 const gongfaAtlas = 'src/standard/fanxiu/gongfa-atlas/route.tsx'
 const sharedGame = 'src/standard/fanxiu/shared-game/route.tsx'
 const rankingActivityHost = 'src/standard/fanxiu/schedule/mountRankingActivity.ts'
@@ -504,8 +506,8 @@ test('schedule ranking pages load legacy activity details only on demand', () =>
 
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
-    [researchPapers, paperReading], [musicTools, musicAnalysis],
-    [videoStudy, videoStudyDock], [chanCourse, chanFileBrowser],
+    [paperReadingWorkspace, paperReading], [musicTools, musicAnalysis],
+    [chanCourse, chanFileBrowser],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
     [codexWorkbench, codexWorkbenchFrame],
     [codexHistory, codexHistoryPanels],
@@ -554,12 +556,33 @@ test('the Freebill route and its lazy workspace have no Vue runtime or Element P
   }
 })
 
-test('the video study dock loads its React transcript without a Vue runtime dependency', () => {
-  const host = Object.values(manifest).find(chunk => chunk.name === 'VueTranscriptToolHost')
-  const entry = host?.dynamicImports?.find(key => manifest[key]?.name === 'TranscriptTool')
-  assert.ok(entry && manifest[entry].isDynamicEntry)
-  for (const file of staticFiles([entry], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i, entry)
+test('video study and its lazy tool panels have no Vue runtime or Element Plus dependencies', () => {
+  const transcript = 'src/standard/video/video-study/TranscriptTool.tsx'
+  const initial = staticFiles([videoStudy])
+  for (const panel of [transcript, videoStudyResources]) {
+    assert.ok(manifest[videoStudy]?.dynamicImports?.includes(panel) && manifest[panel]?.isDynamicEntry)
+    assert.ok(!initial.has(manifest[panel].file))
+    assert.ok(!staticFiles([panel]).has(manifest[videoStudy].file))
+  }
+  for (const file of staticFiles([videoStudy], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('the installed job intelligence plugin loads a Vue-free React route', async context => {
+  const plugin = 'src/plugins/modules/job-intel'
+  const route = `${plugin}/route.tsx`
+  assert.ok(!manifest[`${plugin}/page.vue`], 'the old job intelligence page must stay out of the build')
+  if (!manifest[route]) {
+    const installed = await stat(new URL(`../${plugin}/index.ts`, import.meta.url)).then(() => true, error => {
+      if (error.code !== 'ENOENT') throw error
+      return false
+    })
+    if (!installed) return context.skip('optional local plugin is absent')
+  }
+  assert.ok(manifest[route]?.isDynamicEntry, 'the installed plugin must register its React route')
+  for (const file of staticFiles([route], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
 })
 
@@ -678,6 +701,44 @@ test('paper reference PDF is a lazy React view', () => {
   for (const file of staticFiles([paperPdf])) {
     assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)/i)
   }
+})
+
+test('the PDF reading workbench stays Vue-free with the article and side tools on demand', () => {
+  assert.ok(manifest[paperReadingWorkspace]?.isDynamicEntry)
+  assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperPdf))
+  const catalog = staticFiles([researchPapers])
+  const workspace = staticFiles([paperReadingWorkspace, paperPdf])
+  assert.ok(!catalog.has(manifest[paperReadingWorkspace].file))
+  assert.ok(!workspace.has(manifest[paperReading].file))
+  assert.ok(!workspace.has(manifest[researchPapers].file))
+  assert.ok(!staticFiles([paperReading]).has(manifest[paperReadingWorkspace].file))
+  const knowledgePanels = ['PaperFaq', 'PaperTenQuestions'].map(name => {
+    const entry = manifest[paperReadingWorkspace]?.dynamicImports?.find(key => manifest[key].name === name)
+    assert.ok(entry && manifest[entry]?.isDynamicEntry, name)
+    assert.ok(!workspace.has(manifest[entry].file), name)
+    return entry
+  })
+  for (const file of [...workspace, ...staticFiles(knowledgePanels)]) {
+    assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('the paper article and its reading tools do not import the Vue chat bridge', () => {
+  const workspace = manifest[paperReadingWorkspace]
+  const entry = workspace.dynamicImports.find(key => manifest[key].name === 'PaperArticle')
+  assert.ok(entry && manifest[entry]?.isDynamicEntry)
+  assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[entry].file))
+  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(manifest[entry].file))
+  for (const file of staticFiles([entry], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i, file)
+  }
+})
+
+test('paper chat loads only the shared Lingnet Vue components after opening', () => {
+  assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperReading))
+  const chat = staticFiles([paperReading], { includeDynamic: true })
+  assert.ok(![...chat].some(file => /(?:^|\/)PaperChat[-.]/.test(file)))
+  assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
 })
 
 test('storage routes load duplicate analysis on demand without Vue', () => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { errorMessage, http } from '@/api/httpErrors'
-import type { PaperMeta } from '@/features/research/paper/PaperHead.vue'
+import type { PaperMeta } from '@/features/research/paper/paperMeta'
 import { RouteLink } from '@/router/RouteLink'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { PaperDiscovery } from './PaperDiscovery'

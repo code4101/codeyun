@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
@@ -15,7 +16,9 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5173").rstrip("/
 PAPERS = "/paper-research/papers"
 DISCOVERY = "/api/paper-research/discovery"
 TOKEN = "paper-discovery-fixture-only"
+SOURCE_SESSION = "aabab87b-da01-4ec1-90ee-3fa6dc52dc51"
 VUE = re.compile(r"/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]")
+TOOLS = re.compile(r"/(?:mountPaperReading|PaperHtml|PaperChat)[-./]")
 
 
 def sample_pdf():
@@ -33,25 +36,47 @@ def sample_pdf():
     return pdf + b"xref\n0 5\n" + table + f"trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{len(pdf)}\n%%EOF".encode()
 
 
+async def wait_for_pdf_canvas(page):
+    await page.wait_for_function("""() => {
+        const canvas = document.querySelector('.paper-pdf canvas');
+        return canvas?.getContext('2d')?.getImageData(5, canvas.height - 5, 1, 1).data[3] === 255;
+    }""")
+
+
+async def select_text(locator):
+    await locator.evaluate("""element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        element.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    }""")
+
+
 async def main():
     api_base = os.environ.get("CODEYUN_BROWSER_TEST_API_BASE", BASE).rstrip("/")
     with urlopen(api_base + "/api/access/context", timeout=15) as response:
         access = json.load(response)
 
-    async def intercept(page, *, allowed=True):
+    async def intercept(page, *, allowed=True, chat_allowed=False, edit_faq=False, article_tools=False, retry_image=False, article_nav=False):
         calls, loaded_readers = [], []
         mine = True
+        entries = []
+        article_entries = [{"id": "body-explanation", "version": "e1", "question": "概念解读", "answer": "图和**正文**可以一起阅读。",
+            "evidence": "引言", "in_faq": False, "anchors": [{"block": "body", "excerpt": "论文合成正文"}],
+            "source": {"ai": "claude-code", "session": SOURCE_SESSION, "message_id": "a1", "question_message_id": "q1"}}]
         await page.add_init_script(f"localStorage.setItem('token', {json.dumps(TOKEN)})")
-        await page.route_web_socket("**/api/access/context/events", lambda _: None)
+        await page.route_web_socket(re.compile(r"/api/(?:access/context/events|lingnet/)"), lambda _: None)
         page.on("request", lambda request: loaded_readers.append(request.url)
-                if re.search(r"/(?:mountPaperReading|PaperWorkbench|RefPaper)[-./]", request.url) else None)
+                if re.search(r"/(?:mountPaperReading|PaperReadingWorkspace|PaperArticle|PaperWorkbench|RefPaper)[-./]", request.url) else None)
 
         async def serve(route):
             nonlocal mine
             url = urlsplit(route.request.url)
             path = url.path
             if path == "/api/access/context":
-                subject = {**access["subject"], "kind": "user", "user_id": 17, "is_authenticated": True}
+                subject = {**access["subject"], "kind": "user", "user_id": 17, "is_authenticated": True, "is_superuser": chat_allowed}
                 flat = dict(access["flat_items"])
                 key = "paper-research.papers"
                 flat[key] = {**flat[key], "effective_value": allowed, "visible": allowed}
@@ -59,9 +84,23 @@ async def main():
             if path == "/api/access/context/revision":
                 return await route.fulfill(json={"revision": access["navigation_revision"], "user_id": 17})
             if path == "/api/auth/me":
-                return await route.fulfill(json={"id": 17, "username": "papers-fixture", "is_superuser": False})
+                return await route.fulfill(json={"id": 17, "username": "papers-fixture", "is_superuser": chat_allowed})
             if path == "/api/auth/me/navigation-preferences":
                 return await route.fulfill(json={})
+            if chat_allowed and path == "/api/lingnet/admin/chat":
+                return await route.fulfill(json=[{"id": "claude-code", "label": "测试助手", "available": True,
+                    "cwd": "C:/fixture/paper", "permission_modes": {"default": "默认"}, "default_mode": "default",
+                    "models": [], "default_model": ""}])
+            if chat_allowed and path == "/api/lingnet/admin/sessions":
+                session = {"id": SOURCE_SESSION, "name": "阅读问答", "cwd": "C:/fixture/paper", "ai": "claude-code", "group": "web",
+                    "status": "idle", "updated_at": 1767225600000, "run_id": None, "pid": None, "control": False}
+                return await route.fulfill(json={"web": [session] if article_tools else [], "terminal": []})
+            if chat_allowed and path == "/api/lingnet/admin/sessions/history":
+                return await route.fulfill(json={"items": [], "has_more": False})
+            if article_tools and path.endswith(f"/chat/claude-code/sessions/{SOURCE_SESSION}/messages"):
+                return await route.fulfill(json={"start": 0, "total": 2, "items": [
+                    {"kind": "user", "text": "> 论文合成正文\n> —— 引言\n\n这一段讲了什么？", "mid": "q1", "ts": 1767225600},
+                    {"kind": "text", "text": "这是**引用回答**。", "mid": "a1", "ts": 1767225601}]})
             if not path.startswith((DISCOVERY, "/api" + PAPERS)):
                 return await route.fulfill(status=404, json={})
 
@@ -82,12 +121,107 @@ async def main():
                 mine = route.request.post_data_json["mine"]
                 return await route.fulfill(json={"mine": mine})
             if path == "/api" + PAPERS + "/sample":
-                return await route.fulfill(json={"id": "sample", "has_pdf": True, "has_html": True, "meta": None,
+                meta = {"arxiv": "2601.00001", "version": 2, "published": "2026-01-01", "updated": "2026-01-03",
+                    "authors": ["Fixture Author"], "people": {"authors": {"Fixture Author": {"zh": "示例作者", "id": "fixture-author"}},
+                    "affiliations": {"Fixture University": "示例大学"}}, "venue": {"name": "ACL", "source": "fixture"},
+                    "metrics": {"citations": 20, "checked": "2026-01-04"}} if article_nav else None
+                return await route.fulfill(json={"id": "sample", "has_pdf": True, "has_html": True, "meta": meta,
                                                  "collection": {"id": "fixture", "name": "测试合集"}})
+            if path == "/api" + PAPERS + "/pdf-sample":
+                return await route.fulfill(json={"id": "pdf-sample", "has_pdf": True, "has_html": False,
+                    "meta": {"arxiv": "2601.00001", "title": "PDF 版示例论文", "version": 2, "published": "2026-01-01",
+                             "updated": "2026-01-03", "authors": ["Fixture Author"],
+                             "people": {"authors": {"Fixture Author": {"zh": "示例作者", "id": "fixture-author"}}},
+                             "venue": {"name": "ACL", "source": "fixture"}, "metrics": {"citations": 20, "checked": "2026-01-04"}},
+                    "collection": {"id": "fixture", "name": "测试合集"}})
+            if path == "/api" + PAPERS + "/pdf-sample/pdf":
+                return await route.fulfill(body=sample_pdf(), content_type="application/pdf")
+            if path == "/api" + PAPERS + "/pdf-sample/zh":
+                return await route.fulfill(json={"pages": [{"blocks": [{"b": [4, 4, 36, 8], "en": "Test", "zh": "PDF 中文对照内容"}]}]})
             if path == "/api" + PAPERS + "/sample/html":
-                return await route.fulfill(json={"blocks": [{"t": "p", "en": "Fixture body", "zh": "论文合成正文"}]})
+                blocks = [
+                    {"id": "intro", "t": "h", "level": 2, "en": "Introduction", "zh": "引言"},
+                    {"id": "body", "t": "p", "en": "Fixture body", "zh": "论文合成正文"},
+                ]
+                if article_tools:
+                    blocks.append({"id": "figure", "t": "fig", "tag": "图 1", "en": "Test figure", "zh": "合成示意图",
+                        "imgs": ["figure.svg"], "ocr": {"figure.svg": {"v": 2, "r": 0.5, "lines": [
+                            {"b": [0.12, 0.25, 0.45, 0.20], "lh": 0.12, "zh": "图内译文", "bg": "#f1f5f9"}]}}})
+                if article_nav:
+                    blocks.insert(0, {"id": "paper-title", "t": "title", "en": "Example paper", "zh": "示例论文"})
+                    blocks[2]["zh"] += '，<a href="#conclusion">跳到结论</a>，参考 <a href="#bib-fixture">[2]</a>。'
+                    for section in ("正文", "附录"):
+                        if section == "附录":
+                            blocks.append({"id": "conclusion", "t": "h", "level": 2, "en": "Conclusion", "zh": "结论"})
+                        blocks.extend({"id": f"{section}-{i}", "t": "p", "en": f"{section} paragraph {i + 1}.",
+                            "zh": f"{section}第 {i + 1} 段。" + "这里用来核对章节与高亮在阅读滚动条上的位置。" * 5}
+                            for i in range(20))
+                    blocks.extend([{"id": "bib", "t": "h", "level": 2, "en": "References", "zh": "参考文献"},
+                                   {"id": "bib-fixture", "t": "ref", "en": "Fixture reference"}])
+                    return await route.fulfill(json={"blocks": blocks, "affiliations": ["Fixture University"], "author_groups": ["研究组"]})
+                return await route.fulfill(json={"blocks": blocks})
+            if article_nav and path.endswith("/sample/highlights"):
+                return await route.fulfill(json={"editable": True, "items": [{"id": "nav-highlight", "block": "附录-3", "lang": "zh",
+                    "text": "附录第 4 段", "n": 0, "note": "滚动条高亮测试", "created_at": 1767225600}]})
+            if article_nav and path.endswith("/sample/highlights/nav-highlight") and route.request.method == "PUT":
+                assert route.request.post_data_json["note"] == "切页前最后一笔笔记"
+                return await route.fulfill(json={"ok": True})
+            if article_tools and path.endswith("/html/assets/figure.svg"):
+                if retry_image and sum(url.endswith("/html/assets/figure.svg") for _, url, _ in calls) == 1:
+                    return await route.fulfill(status=404, json={"detail": "图片暂时不可用"})
+                return await route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="260" height="130">'
+                    '<rect width="260" height="130" fill="#f1f5f9"/><text x="31" y="52" font-size="16">Labels</text>'
+                    '<rect width="65" height="24" x="31" y="78" fill="#60a5fa"/><rect width="110" height="24" x="113" y="78" fill="#34d399"/></svg>')
+            if article_tools and path.endswith("/sample/faq"):
+                return await route.fulfill(json={"items": article_entries, "editable": True})
+            if article_tools and path.endswith("/sample/faq/body-explanation") and route.request.method == "PUT":
+                payload = route.request.post_data_json
+                assert payload["base_version"] == article_entries[0]["version"]
+                article_entries[0] = {**article_entries[0], **payload, "version": "e3" if payload["in_faq"] else "e2"}
+                return await route.fulfill(json=article_entries[0])
+            if article_tools and path.endswith("/sample/attachments/body-explanation/body"):
+                assert route.request.method == "DELETE" and parse_qs(url.query)["base_version"] == ["e3"]
+                article_entries[0]["anchors"] = []
+                return await route.fulfill(json=article_entries[0])
+            if path.endswith("/pdf-sample/faq") and os.environ.get("PAPER_TOOLS_CAPTURE"):
+                return await route.fulfill(json={"items": [{"id": "faq-1", "question": "论文为什么采用双栏？",
+                    "answer": "原文和**译文**可以逐段核对。", "evidence": "引言", "source": {}, "in_faq": True}], "editable": False})
+            if edit_faq and "/pdf-sample/faq" in path:
+                method = route.request.method
+                if method == "GET":
+                    return await route.fulfill(json={"items": entries, "editable": True})
+                if method == "DELETE":
+                    assert parse_qs(url.query)["base_version"] == ["v2"]
+                    entries.clear()
+                    return await route.fulfill(json={"ok": True})
+                payload = route.request.post_data_json
+                if method == "PUT":
+                    assert payload["base_version"] == "v1"
+                else:
+                    assert payload.get("base_version") is None
+                entry = {**payload, "id": "fixture-entry", "version": "v2" if method == "PUT" else "v1"}
+                entries[:] = [entry]
+                return await route.fulfill(json=entry)
+            if chat_allowed and path.endswith("/pdf-sample/faq"):
+                return await route.fulfill(json={"items": [{"id": "source-faq", "question": "带来源的问答",
+                    "answer": "示例回答", "evidence": "", "source": {"ai": "claude-code", "session": SOURCE_SESSION},
+                    "in_faq": True}], "editable": False})
+            if any(path.endswith("/" + kind) for kind in ("faq", "highlights")):
+                return await route.fulfill(json={"items": [], "editable": False})
+            if path.endswith("/analysis"):
+                generated = route.request.method == "POST"
+                if generated and sum(method == "POST" and url.endswith("/analysis") for method, url, _ in calls) == 1:
+                    return await route.fulfill(status=409, json={"detail": "分析暂时不可用"})
+                return await route.fulfill(json={"available": True, "basis": ["论文原文"], "template": {"groups": [
+                    {"id": "problem", "title": "问题与方法", "questions": ["problem"]}]}, "questions": [{"id": "problem",
+                    "number": 1, "question": "论文解决什么问题？", "evidence": ["引言"],
+                    "answer": "这是重新生成的回答。" if generated else "支持**原文与译文**对照阅读。"}]})
+            if path.endswith("/chat/workdir"):
+                if chat_allowed:
+                    return await route.fulfill(json={"cwd": "C:/fixture/paper"})
+                return await route.fulfill(status=403, json={"detail": "需要管理员权限"})
             if path == "/api" + PAPERS + "/sample/refs":
-                return await route.fulfill(json={"fixture": {"n": 2, "title": "Fixture reference",
+                return await route.fulfill(json={"bib-fixture": {"n": 2, "title": "Fixture reference",
                     "title_zh": "参考文献测试（Fixture reference）", "pdf": "fixture.pdf"}})
             if path == "/api" + PAPERS + "/sample/refs/2.pdf":
                 return await route.fulfill(body=sample_pdf(), content_type="application/pdf")
@@ -99,6 +233,84 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
+            if phase := os.environ.get("PAPER_NAV_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-navigation"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1000, 390):
+                    capture = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    await intercept(capture, article_nav=True)
+                    await capture.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    await expect(capture.get_by_role("heading", name="示例论文", exact=True)).to_be_visible(timeout=30000)
+                    await expect(capture.get_by_title("结论", exact=True)).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-heading-{width}.png")
+                    await capture.get_by_role("link", name="跳到结论", exact=True).click()
+                    await expect(capture.get_by_role("button", name="↩ 返回", exact=True)).to_be_visible()
+                    await expect(capture.locator("#conclusion")).to_be_in_viewport()
+                    await capture.screenshot(path=folder / f"{phase}-trail-{width}.png")
+                    await capture.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_ARTICLE_TOOLS_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-article-tools"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1000, 390):
+                    capture = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    await intercept(capture, chat_allowed=True, article_tools=True)
+                    await capture.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    await capture.get_by_text("概念解读", exact=True).click(timeout=30000)
+                    await expect(capture.get_by_text("图内译文", exact=True)).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-article-{width}.png")
+                    await capture.get_by_role("button", name="AI 对话", exact=True).click()
+                    await expect(capture.get_by_placeholder(re.compile("给 测试助手 发消息"))).to_be_visible(timeout=30000)
+                    await expect(capture.locator('[data-dock-tool="chat"]').get_by_text("引用回答", exact=True)).to_be_visible(timeout=30000)
+                    await capture.screenshot(path=folder / f"{phase}-chat-{width}.png")
+                    if width == 390:
+                        await capture.get_by_role("button", name="关闭工具").click()
+                    else:
+                        await capture.get_by_role("button", name="AI 对话", exact=True).click()
+                    await capture.locator("#body .qa-pin").click(timeout=30000)
+                    await expect(capture.locator(".qa-pop").get_by_text("引用回答", exact=True)).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-quotes-{width}.png")
+                    await capture.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_TOOLS_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-knowledge-tools"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1000, 390):
+                    capture = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    await intercept(capture)
+                    await capture.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+                    await expect(capture.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible(timeout=30000)
+                    await capture.get_by_role("button", name="FAQ", exact=True).click()
+                    await capture.get_by_role("button", name="论文为什么采用双栏？").click()
+                    await expect(capture.get_by_text("译文", exact=True)).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-faq-{width}.png")
+                    if width == 390:
+                        await capture.get_by_role("button", name="关闭工具").click()
+                    await capture.get_by_role("button", name="论文十问", exact=True).click()
+                    await expect(capture.get_by_text("原文与译文", exact=True)).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-questions-{width}.png")
+                    await capture.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_READING_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-reading-workspace"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1000, 390):
+                    for paper, body in (("pdf-sample", "PDF 中文对照内容"), ("sample", "论文合成正文")):
+                        capture = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce", service_workers="block")
+                        await intercept(capture)
+                        await capture.goto(BASE + PAPERS + "/" + paper, wait_until="commit")
+                        await expect(capture.get_by_text(body, exact=True)).to_be_visible(timeout=30000)
+                        if expect_workspace := os.environ.get("PAPER_READING_EXPECT_WORKSPACE"):
+                            await expect(capture.locator("[data-react-workbench-dock]")).to_have_count(int(expect_workspace))
+                        if paper == "pdf-sample":
+                            await wait_for_pdf_canvas(capture)
+                        await capture.screenshot(path=folder / f"{phase}-{paper}-{width}.png")
+                        await capture.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
             page = await browser.new_page(viewport={"width": 1000, "height": 720})
             calls, readers = await intercept(page)
             await page.goto(BASE + PAPERS + "?c=fixture", wait_until="commit")
@@ -125,8 +337,211 @@ async def main():
             await title.click()
             await expect(page.get_by_text("论文合成正文")).to_be_visible(timeout=30000)
             assert readers, "opening an article should load the separate reader"
+            await page.get_by_role("button", name="目录", exact=True).click()
+            await expect(page.get_by_role("link", name="引言", exact=True)).to_be_visible()
+            assert not any(path.endswith("/pdf") for _, path, _ in calls), calls
             await page.get_by_role("link", name="← 论文库 · 测试合集").click()
             await expect(page).to_have_url(BASE + PAPERS + "?c=fixture")
+
+            pdf_page = await browser.new_page(viewport={"width": 1000, "height": 720})
+            pdf_calls, _ = await intercept(pdf_page)
+            incompatible_chunks = []
+            pdf_page.on("request", lambda request: incompatible_chunks.append(request.url)
+                        if VUE.search(request.url) or TOOLS.search(request.url) else None)
+            await pdf_page.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+            await expect(pdf_page.locator("[data-react-workbench-dock]")).to_be_visible(timeout=30000)
+            await expect(pdf_page.get_by_role("heading", name="PDF 版示例论文")).to_be_visible()
+            await expect(pdf_page.get_by_role("link", name="示例作者")).to_have_attribute("href", "/paper-research/authors/fixture-author")
+            await expect(pdf_page.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible()
+            await expect(pdf_page.get_by_role("link", name="原版 PDF")).to_have_attribute("href", re.compile("^blob:"))
+            await wait_for_pdf_canvas(pdf_page)
+            assert not incompatible_chunks, incompatible_chunks
+            assert not any(path.endswith(("/html", "/chat/workdir", "/faq")) for _, path, _ in pdf_calls), pdf_calls
+            await pdf_page.set_viewport_size({"width": 1000, "height": 380})
+            await pdf_page.wait_for_function("""() => {
+                const scroller = document.querySelector('.paper-src');
+                return scroller?.scrollHeight > scroller?.clientHeight
+                    && Math.abs(parseFloat(getComputedStyle(scroller, '::after').height) - scroller.clientHeight * 0.2) < 1;
+            }""")
+            await pdf_page.set_viewport_size({"width": 1000, "height": 720})
+            await pdf_page.get_by_role("button", name="FAQ", exact=True).click()
+            await expect(pdf_page.get_by_text("还没有精选问答。", exact=True)).to_be_visible()
+            await expect(pdf_page.get_by_role("button", name="新增问答")).to_have_count(0)
+            assert ("GET", "/api" + PAPERS + "/pdf-sample/faq", "") in pdf_calls
+            await pdf_page.get_by_role("button", name="论文十问", exact=True).click()
+            await expect(pdf_page.get_by_text("原文与译文", exact=True)).to_be_visible()
+            await pdf_page.get_by_role("button", name="重新生成").click()
+            await expect(pdf_page.get_by_text("重新生成失败：分析暂时不可用。当前内容已保留。", exact=True)).to_be_visible()
+            await expect(pdf_page.get_by_text("原文与译文", exact=True)).to_be_visible()
+            await pdf_page.get_by_role("button", name="重新生成").click()
+            await expect(pdf_page.get_by_text("这是重新生成的回答。", exact=True)).to_be_visible()
+            assert not incompatible_chunks, incompatible_chunks
+            async with pdf_page.expect_response(lambda response: urlsplit(response.url).path.endswith("/chat/workdir")) as response:
+                await pdf_page.get_by_role("button", name="AI 对话", exact=True).click()
+            assert (await response.value).status == 403
+            assert not await pdf_page.locator(".paper-src .ask-sel").count()
+            await pdf_page.close()
+
+            faq = await browser.new_page(viewport={"width": 1000, "height": 720})
+            faq_calls, _ = await intercept(faq, edit_faq=True)
+            await faq.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+            await expect(faq.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible(timeout=30000)
+            await faq.get_by_role("button", name="FAQ", exact=True).click()
+            await faq.get_by_role("button", name="新增问答", exact=True).click()
+            await faq.get_by_label("问题", exact=True).fill("怎样核对论文？")
+            editor = faq.frame_locator('iframe[title="Plate 正文编辑器"]').locator('[data-slate-editor][contenteditable="true"]')
+            await editor.fill("逐段核对译文。")
+            await faq.get_by_role("button", name="保存", exact=True).click()
+            await expect(faq.get_by_role("button", name="怎样核对论文？")).to_be_visible()
+            await expect(faq.get_by_text("逐段核对译文。", exact=True)).to_be_visible()
+            await faq.get_by_role("button", name="编辑", exact=True).click()
+            await faq.get_by_label("问题", exact=True).fill("如何核对论文？")
+            await faq.get_by_role("button", name="保存修改", exact=True).click()
+            await expect(faq.get_by_role("button", name="如何核对论文？")).to_be_visible()
+            await faq.get_by_role("button", name="删除", exact=True).click()
+            dialog = faq.get_by_role("dialog", name="删除 FAQ")
+            await dialog.get_by_role("button", name="删除", exact=True).click()
+            await expect(faq.get_by_role("button", name="如何核对论文？")).to_have_count(0)
+            assert [method for method, path, _ in faq_calls if "/faq" in path and method != "GET"] == ["POST", "PUT", "DELETE"], faq_calls
+            await faq.close()
+
+            chat = await browser.new_page(viewport={"width": 1000, "height": 720})
+            await intercept(chat, chat_allowed=True)
+            await chat.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+            await expect(chat.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible(timeout=30000)
+            chat_button = chat.get_by_role("button", name="AI 对话", exact=True)
+            await chat_button.click()
+            composer = chat.get_by_placeholder(re.compile("给 测试助手 发消息"))
+            await expect(composer).to_be_visible(timeout=30000)
+            await composer.fill("未发送的草稿")
+            await chat_button.click()
+            await expect(composer).to_be_hidden()
+            await chat_button.click()
+            await expect(composer).to_have_value("未发送的草稿")
+            await chat_button.click()
+            await select_text(chat.get_by_text("PDF 中文对照内容", exact=True))
+            await chat.get_by_role("button", name="引用", exact=True).click()
+            pdf_quote = chat.locator(".quote-item").filter(has_text="PDF 中文对照内容")
+            await expect(pdf_quote.get_by_text("第 1 页", exact=True)).to_be_visible()
+            await expect(composer).to_have_value("未发送的草稿")
+            await chat.get_by_role("button", name="FAQ", exact=True).click()
+            await chat.get_by_role("button", name="带来源的问答", exact=True).click()
+            await chat.get_by_role("button", name="查看来源对话", exact=True).click()
+            await expect(chat_button).to_have_attribute("aria-pressed", "true")
+            await chat.wait_for_function("id => localStorage.getItem('codeyun.paperChat.session.pdf-sample') === 'claude-code/' + id",
+                arg=SOURCE_SESSION)
+            await chat.close()
+
+            article = await browser.new_page(viewport={"width": 1000, "height": 780})
+            article_legacy = []
+            article.on("request", lambda request: article_legacy.append(request.url)
+                       if VUE.search(request.url) or TOOLS.search(request.url) else None)
+            article_calls, _ = await intercept(article, chat_allowed=True, article_tools=True, retry_image=True)
+            await article.goto(BASE + PAPERS + "/sample", wait_until="commit")
+            await article.get_by_role("button", name="加载失败，重试").click(timeout=30000)
+            ocr = article.locator("#figure").get_by_text("图内译文", exact=True)
+            await expect(ocr).to_be_visible()
+            # The lazy explanation sits above the figure and moves it when it first renders.
+            await expect(article.locator(".paper-explanation summary")).to_be_visible(timeout=30000)
+            await ocr.hover()
+            await expect(ocr).to_have_css("opacity", "0")
+            await article.get_by_role("button", name="查看大图", exact=True).press("Enter")
+            await expect(article.locator(".paper-zoom img")).to_have_attribute("src", re.compile("^blob:"))
+            assert ("GET", "/api" + PAPERS + "/sample/html/assets/figure.svg", "full=1") in article_calls
+            await article.locator(".paper-zoom img").click()
+
+            explanation = article.locator(".paper-explanation")
+            await explanation.get_by_text("概念解读", exact=True).click()
+            await expect(explanation.get_by_text("正文", exact=True)).to_be_visible()
+            await explanation.get_by_role("button", name="编辑", exact=True).click()
+            await explanation.get_by_label("标题", exact=True).fill("更新后的解读")
+            editor = article.frame_locator('iframe[title="Plate 正文编辑器"]').locator('[data-slate-editor][contenteditable="true"]')
+            await editor.fill("更新后的解释。")
+            await explanation.get_by_role("button", name="保存", exact=True).click()
+            await expect(explanation.get_by_text("更新后的解读", exact=True)).to_be_visible()
+            await expect(explanation.get_by_text("更新后的解释。", exact=True)).to_be_visible()
+            await explanation.get_by_role("button", name="存入 FAQ", exact=True).click()
+            await expect(explanation.get_by_role("button", name="存入 FAQ", exact=True)).to_have_count(0)
+            await explanation.get_by_role("button", name="移除关联", exact=True).click()
+            await expect(explanation).to_have_count(0)
+            await article.get_by_role("button", name="FAQ", exact=True).click()
+            await expect(article.get_by_role("button", name="更新后的解读", exact=True)).to_be_visible()
+            assert not article_legacy, article_legacy
+
+            await article.get_by_role("button", name="AI 对话", exact=True).click()
+            await expect(article.get_by_placeholder(re.compile("给 测试助手 发消息"))).to_be_visible(timeout=30000)
+            await article.get_by_role("button", name="AI 对话", exact=True).click()
+            await select_text(article.locator('#body [data-lang="zh"]'))
+            await article.get_by_role("button", name="引用", exact=True).click()
+            article_quote = article.locator(".quote-item").filter(has_text="论文合成正文")
+            await expect(article_quote.get_by_text("引言", exact=True)).to_be_visible()
+            await article.get_by_role("button", name="AI 对话", exact=True).click()
+            await article.locator("#body .qa-pin").click()
+            quote = article.locator(".qa-pop")
+            await expect(quote.get_by_text("引用回答", exact=True)).to_be_visible()
+            await quote.get_by_role("button", name="在对话中打开").click()
+            await expect(quote).to_have_count(0)
+            await expect(article.get_by_role("button", name="AI 对话", exact=True)).to_have_attribute("aria-pressed", "true")
+            await article.close()
+
+            reading = await browser.new_page(viewport={"width": 1000, "height": 780})
+            reading_errors = []
+            reading.on("pageerror", lambda error: reading_errors.append(str(error)))
+            reading.on("console", lambda message: reading_errors.append(message.text) if "synchronously unmount" in message.text else None)
+            await intercept(reading, article_nav=True)
+            await reading.goto(BASE + PAPERS + "/sample", wait_until="commit")
+            await expect(reading.get_by_role("heading", name="示例论文", exact=True)).to_be_visible(timeout=30000)
+            await expect(reading.get_by_text("示例大学", exact=True)).to_be_visible()
+            author = reading.get_by_role("link", name="示例作者", exact=True)
+            await expect(author).to_have_attribute("href", "/paper-research/authors/fixture-author")
+            await expect(reading.get_by_text("被引 20", exact=True)).to_be_visible()
+            await reading.get_by_role("link", name="[2]", exact=True).hover()
+            card = reading.locator(".paper .tip.card")
+            await expect(card.get_by_text("[2] 参考文献测试", exact=True)).to_be_visible()
+            await expect(card.get_by_role("link", name="读原文")).to_have_attribute("href", PAPERS + "/sample/ref/2")
+            await reading.keyboard.press("Escape")
+            jump = reading.get_by_role("link", name="跳到结论", exact=True)
+            before_y = (await jump.bounding_box())["y"]
+            await jump.click()
+            await expect(reading.locator("#conclusion")).to_be_in_viewport()
+            await expect(reading.get_by_role("button", name=re.compile("第 1 步出发"))).to_be_visible()
+            await reading.get_by_role("button", name="↩ 返回", exact=True).click()
+            await expect(jump).to_be_in_viewport()
+            assert abs((await jump.bounding_box())["y"] - before_y) < 2
+
+            scroller = reading.locator(".paper-src")
+            top = await scroller.evaluate("el => el.scrollTop")
+            ruler = reading.locator(".paper-scroll-ruler")
+            await ruler.get_by_role("button", name="跳到结论", exact=True).dispatch_event("wheel", {"deltaY": 80, "cancelable": True})
+            assert await scroller.evaluate("el => el.scrollTop") == top + 80
+            await ruler.get_by_role("button", name="跳到高亮", exact=True).click()
+            await expect(reading.locator('mark[data-hl="nav-highlight"]')).to_be_in_viewport()
+            await reading.wait_for_function("""() => {
+                const scroller = document.querySelector('.paper-src');
+                const top = scroller.getBoundingClientRect().top;
+                const block = [...scroller.querySelectorAll('article > [id]')].find(node => node.getBoundingClientRect().bottom > top + 8);
+                const saved = JSON.parse(localStorage.getItem('codehub.paperPos.sample'));
+                return scroller.scrollTop > 100 && saved?.id === block?.id
+                    && Math.abs(saved.off - (top - block.getBoundingClientRect().top)) < 2;
+            }""")
+            await reading.reload(wait_until="commit")
+            await expect(reading.locator('mark[data-hl="nav-highlight"]')).to_be_in_viewport(timeout=15000)
+            await scroller.evaluate("el => el.scrollTo(0, 0)")
+            await reading.locator("#body").click(button="right")
+            await reading.get_by_role("menuitemcheckbox", name="英文").click()
+            await expect(reading.get_by_role("link", name="示例作者 Fixture Author")).to_be_visible()
+            await expect(reading.get_by_text("Fixture University", exact=True)).to_be_visible()
+            await ruler.get_by_role("button", name="跳到高亮", exact=True).click()
+            await reading.locator('mark[data-hl="nav-highlight"]').click()
+            note = reading.get_by_placeholder("写笔记（自动保存）")
+            await note.fill("切页前最后一笔笔记")
+            async with reading.expect_response(lambda response: response.request.method == "PUT" and urlsplit(response.url).path.endswith("/highlights/nav-highlight")) as saved:
+                await reading.get_by_role("link", name="示例作者 Fixture Author").click()
+            assert (await saved.value).ok
+            await expect(reading).to_have_url(BASE + "/paper-research/authors/fixture-author")
+            await expect(reading.locator(".paper-scroll-ruler, .jt-rail, .jt-back")).to_have_count(0)
+            assert not reading_errors, reading_errors
+            await reading.close()
 
             reference = await browser.new_page()
             reference_calls, reference_readers = await intercept(reference)
@@ -135,10 +550,7 @@ async def main():
             await reference.goto(BASE + PAPERS + "/sample/ref/2", wait_until="commit")
             await expect(reference.get_by_role("heading", name="[2] 参考文献测试")).to_be_visible(timeout=30000)
             await expect(reference.get_by_role("link", name="原版 PDF")).to_have_attribute("href", re.compile("^blob:"))
-            await reference.wait_for_function("""() => {
-                const canvas = document.querySelector('.paper-pdf canvas');
-                return canvas?.getContext('2d')?.getImageData(5, canvas.height - 5, 1, 1).data[3] === 255;
-            }""")
+            await wait_for_pdf_canvas(reference)
             assert not reference_readers and not legacy, (reference_readers, legacy)
             assert not any(path.endswith("/zh") for _, path, _ in reference_calls), reference_calls
             await reference.get_by_role("link", name="← 返回论文").click()
@@ -147,6 +559,12 @@ async def main():
             denied = await browser.new_page()
             denied_calls, denied_readers = await intercept(denied, allowed=False)
             await denied.goto(BASE + PAPERS + "/sample/ref/2", wait_until="commit")
+            await expect(denied.locator("[data-page-access=denied]")).to_be_visible(timeout=30000)
+            assert not denied_calls and not denied_readers, (denied_calls, denied_readers)
+            await denied.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+            await expect(denied.locator("[data-page-access=denied]")).to_be_visible(timeout=30000)
+            assert not denied_calls and not denied_readers, (denied_calls, denied_readers)
+            await denied.goto(BASE + PAPERS + "/sample", wait_until="commit")
             await expect(denied.locator("[data-page-access=denied]")).to_be_visible(timeout=30000)
             assert not denied_calls and not denied_readers, (denied_calls, denied_readers)
         finally:

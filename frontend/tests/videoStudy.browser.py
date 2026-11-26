@@ -73,13 +73,18 @@ class Fixture:
         self.cue_attempts = 0
         self.waiting_refresh = asyncio.Event()
         self.release_refresh = asyncio.Event()
+        self.resource_items = [{"id": identity, "title": study(identity)["title"], "duration": 23, "parent": None}
+                               for identity in (FIRST, SECOND)]
+        self.resource_folders = []
+        self.resource_writes = []
+        self.import_polls = 0
 
     async def attach(self, page, *, allowed=True):
         await page.add_init_script(f"localStorage.setItem('token', {json.dumps(TOKEN)})")
         await page.route_web_socket("**/api/access/context/events", lambda _: None)
         page.on("pageerror", lambda error: self.pages_errors.append(str(error)))
         page.on("request", lambda request: self.legacy_requests.append(request.url)
-                if re.search(r"/(?:startMainApp|mountLegacyApp|vue-route-registry|mountVideoStudyDock)[-./]", request.url)
+                if re.search(r"/(?:startMainApp|mountLegacyApp|vue-route-registry|vue-runtime|mountVideoStudyDock|VueTranscriptToolHost|VueVideoResourcesPanel|DockWorkspace)[-./]", request.url)
                 else None)
 
         async def serve(route):
@@ -104,6 +109,8 @@ class Fixture:
             self.calls.append((request.method, path.removeprefix(API), params))
             assert allowed and request.headers.get("authorization") == "Bearer " + TOKEN
             if request.method == "POST":
+                if path.removeprefix(API) in {"groups/bilibili", "imports"}:
+                    return await self.mutate_resource(route, path.removeprefix(API))
                 identity, _, endpoint = path.removeprefix(API).partition("/")
                 assert identity == FIRST and endpoint == "my-subtitles/commands", request.url
                 payload = request.post_data_json
@@ -138,11 +145,37 @@ class Fixture:
         await page.route(re.compile(r"^https?://[^/]+/api/"), serve)
         await page.route(re.compile(r"/DPlayer\.min(?:-[\w-]+)?\.js(?:\?.*)?$"), player)
 
+    def resource_render(self):
+        return {"items": self.resource_items, "folders": self.resource_folders}
+
+    async def mutate_resource(self, route, endpoint):
+        payload = route.request.post_data_json
+        self.resource_writes.append(payload)
+        if endpoint == "imports":
+            assert payload == {"url": "BV1xx411c7mD", "parent": "folder"}
+            return await route.fulfill(json={"id": "resource-import-fixture"})
+        action = payload["action"]
+        if action == "create":
+            self.resource_folders.append({"id": "folder", "name": payload["name"], "parent": payload["parent"]})
+        elif action == "rename":
+            assert payload["item_id"] == "folder"
+            self.resource_folders[0]["name"] = payload["name"]
+        elif action == "set-series":
+            assert payload["item_id"] == FIRST
+            self.resource_items[0]["manual_series"] = payload["name"]
+        else:
+            assert action == "move" and payload["item_id"] == FIRST, payload
+            self.resource_items[0]["parent"] = payload["parent"]
+        return await route.fulfill(json=self.resource_render())
+
     async def respond_video(self, route, path, params):
         if path == "groups/bilibili":
-            items = [{"id": identity, "title": study(identity)["title"], "duration": 23, "parent": None}
-                     for identity in (FIRST, SECOND)]
-            return await route.fulfill(json={"items": items, "folders": []})
+            return await route.fulfill(json=self.resource_render())
+        if path == "imports/resource-import-fixture":
+            self.import_polls += 1
+            if self.import_polls == 1:
+                return await route.fulfill(json={"status": "running", "stage": "waiting-resource"})
+            return await route.fulfill(json={"status": "succeeded"})
         if path == "groups/chan/transcription-progress":
             return await route.fulfill(json={"total": 0, "folders": []})
         if path.startswith("groups/"):
@@ -204,6 +237,12 @@ async def verify_video(browser, context):
     await page.goto(BASE + PATH + "?ui=1", wait_until="commit")
     await expect(page.get_by_role("heading", name="研读测试一")).to_be_visible(timeout=40_000)
     await expect(page.get_by_text("第一段视频字幕", exact=True)).to_be_visible(timeout=30_000)
+    dock = page.locator("[data-react-workbench-dock]")
+    await expect(dock).to_be_visible()
+    right_edge = dock.get_by_role("separator", name="调整右侧区域大小", exact=True)
+    await expect(right_edge).to_have_attribute("aria-valuenow", "420")
+    await right_edge.press("ArrowLeft")
+    await expect(right_edge).to_have_attribute("aria-valuenow", "440")
     await expect(page.get_by_role("button", name="新视频")).to_be_enabled()
     resource = page.get_by_role("treeitem").filter(has_text="研读测试一")
     await resource.click(button="right")
@@ -317,8 +356,25 @@ async def verify_video(browser, context):
         const tail = parseFloat(getComputedStyle(rows, '::after').height);
         return rows.scrollHeight > rows.clientHeight && Math.abs(tail - rows.clientHeight * .2) < 1;
     }""")
-    assert not any(re.search(r"/(?:startMainApp|mountLegacyApp|vue-route-registry)[-./]", url)
-                   for url in fixture.legacy_requests), fixture.legacy_requests
+
+    await subtitle_search.evaluate("(input) => input.dataset.fixtureIdentity = 'moved'")
+    subtitle_tool = dock.get_by_role("navigation", name="右侧工具栏").get_by_role("button", name="字幕", exact=True)
+    await subtitle_tool.click(button="right")
+    await page.get_by_role("menuitem", name="移动", exact=True).hover()
+    await page.get_by_role("menu", name="移动到", exact=True).get_by_role("menuitem", name="底部").click()
+    await expect(dock.locator('[data-side="bottom"] [data-dock-tool="subtitles"]').get_by_role("searchbox")).to_have_attribute("data-fixture-identity", "moved")
+    assert await page.evaluate("JSON.parse(localStorage.getItem('codeyun.video-study.dock:17')).regions.bottom.tools.includes('subtitles')")
+
+    await page.set_viewport_size({"width": 390, "height": 840})
+    mobile = dock.locator('[data-mobile-tool="subtitles"]')
+    await mobile.click()
+    await expect(mobile).to_have_attribute("aria-expanded", "true")
+    await expect(subtitle_search).to_be_visible()
+    await expect(subtitle_search).to_have_attribute("data-fixture-identity", "moved")
+    await dock.get_by_role("button", name="关闭工具", exact=True).click()
+    await expect(mobile).to_be_focused()
+    await expect(subtitle_search).to_be_hidden()
+    assert not fixture.legacy_requests, fixture.legacy_requests
     assert not fixture.pages_errors, fixture.pages_errors
     await page.close()
 
@@ -333,6 +389,91 @@ async def verify_denied(browser, context):
     await page.close()
 
 
+async def verify_resources(browser, context):
+    page = await browser.new_page(viewport={"width": 1280, "height": 840}, service_workers="block")
+    fixture = Fixture(context)
+    fixture.resource_items.extend({"id": f"fixture-{index:02d}", "title": f"列表视频 {index:02d}", "duration": 80, "parent": None}
+                                  for index in range(28))
+    await fixture.attach(page)
+    await page.goto(BASE + PATH + "?ui=1", wait_until="commit")
+    tree = page.get_by_role("tree", name="B 站视频", exact=True)
+    panel = page.locator('[data-dock-tool="resources"]')
+    first_video = tree.get_by_role("treeitem").filter(has_text="研读测试一")
+    await expect(first_video).to_be_visible(timeout=40_000)
+    await first_video.click(button="right")
+    await page.get_by_role("menuitem", name="自订系列…", exact=True).click()
+    series = page.get_by_role("dialog", name="自订系列", exact=True)
+    series_name = series.get_by_role("textbox")
+    await expect(series_name).to_be_focused()
+    await series_name.fill("字" * 121)
+    await series_name.press("Enter")
+    await expect(series.get_by_role("alert")).to_contain_text("系列名称过长")
+    assert not fixture.resource_writes
+    await series_name.fill("测试系列")
+    async with page.expect_response(lambda response: response.url.endswith("/groups/bilibili") and response.request.method == "POST") as saved:
+        await series_name.press("Enter")
+    assert (await saved.value).ok
+    await expect(series).to_be_hidden()
+    assert fixture.resource_items[0]["manual_series"] == "测试系列"
+
+    rows = panel.locator(".resource-list")
+    await expect(rows).to_be_visible()
+    await page.wait_for_function("""() => {
+        const rows = document.querySelector('[data-dock-tool=resources] .resource-list');
+        const tail = parseFloat(getComputedStyle(rows, '::after').height);
+        return rows.scrollHeight > rows.clientHeight && Math.abs(tail - rows.clientHeight * .2) < 1;
+    }""")
+    await rows.evaluate("(node) => { node.scrollTop = node.scrollHeight }")
+    bounds = await rows.bounding_box()
+    await page.mouse.click(bounds["x"] + 18, bounds["y"] + bounds["height"] - 8, button="right")
+    await page.get_by_role("menuitem", name="新建目录", exact=True).click()
+    draft = panel.get_by_role("textbox", name="新建目录名称", exact=True)
+    await expect(draft).to_be_focused()
+    await draft.fill("测试目录")
+    await draft.press("Enter")
+    folder = tree.get_by_role("treeitem").filter(has_text="测试目录")
+    await expect(folder).to_have_count(1)
+    await folder.get_by_text("测试目录", exact=True).dblclick()
+    rename = page.get_by_role("dialog", name="重命名", exact=True).get_by_role("textbox")
+    await expect(rename).to_have_value("测试目录")
+    await rename.fill("研读整理目录")
+    await rename.press("Enter")
+    folder = tree.get_by_role("treeitem").filter(has_text="研读整理目录")
+    await expect(folder).to_have_count(1)
+
+    await folder.click(button="right")
+    await page.get_by_role("menuitem", name="排序", exact=True).press("ArrowRight")
+    await page.get_by_role("menuitemradio", name="降序", exact=True).click()
+    assert "desc" in await page.evaluate("localStorage.getItem('codeyun.resource-order:video-study:bilibili:17')")
+    await folder.click(button="right")
+    await page.get_by_role("menuitem", name="分组视图", exact=True).hover()
+    await page.get_by_role("menuitemradio", name="按系列", exact=True).click()
+    assert "series" in await page.evaluate("localStorage.getItem('codeyun.resource-grouping:video-study:bilibili:17')")
+
+    await folder.click()
+    await page.get_by_role("button", name="新视频", exact=True).click()
+    add = page.get_by_role("dialog", name="新视频", exact=True)
+    await add.get_by_role("textbox").fill("BV1xx411c7mD")
+    await add.get_by_role("button", name="导入", exact=True).click()
+    await expect(panel.get_by_role("status")).to_have_text("正在等待导入…")
+    assert await page.evaluate("localStorage.getItem('codeyun.video-study.import:17')") == "resource-import-fixture"
+    await expect(panel.get_by_role("status")).to_have_count(0)
+    assert fixture.import_polls == 2
+    assert await page.evaluate("localStorage.getItem('codeyun.video-study.import:17')") is None
+
+    await folder.press("Control+f")
+    search = panel.get_by_role("searchbox", name="搜索视频资源")
+    await expect(search).to_be_focused()
+    await search.fill("研读")
+    await expect(tree.locator("mark")).to_have_count(3)
+    async with page.expect_response(lambda response: response.url.endswith("/groups/bilibili") and response.request.method == "POST") as moved:
+        await first_video.drag_to(folder)
+    assert (await moved.value).ok and fixture.resource_items[0]["parent"] == "folder"
+    await expect(first_video).to_be_visible()
+    assert not fixture.legacy_requests and not fixture.pages_errors, (fixture.legacy_requests, fixture.pages_errors)
+    await page.close()
+
+
 async def main():
     api_base = os.environ.get("CODEYUN_BROWSER_TEST_API_BASE", BASE).rstrip("/")
     with urlopen(api_base + "/api/access/context", timeout=15) as response:
@@ -341,10 +482,11 @@ async def main():
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
             await verify_video(browser, context)
+            await verify_resources(browser, context)
             await verify_denied(browser, context)
         finally:
             await browser.close()
-    print("Video Study player, subtitle search/edit/retry/scroll, Markdown notes, comments, source switching and route access passed")
+    print("Video Study dock, resources, grouping, imports, drag and drop, subtitles, Markdown, comments, mobile and access passed")
 
 
 if __name__ == "__main__":

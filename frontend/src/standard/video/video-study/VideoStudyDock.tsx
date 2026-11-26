@@ -5,9 +5,9 @@ import { createWorkbenchDockState } from '@/components/docking/workbenchDockStat
 import { dockWindowLayoutItems, executeDockWindowCommand, type WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuView'
 import { isLocalStudy, type Keyframe, type VideoStudy } from './studyVideoTypes'
-import type { StudyResourceHandle } from './VueVideoResourcesPanel'
+import type { StudyResourceHandle } from './VideoResourcesTool'
 
-const VideoResources = lazy(() => import('./VueVideoResourcesPanel'))
+const VideoResources = lazy(() => import('./VideoResourcesTool'))
 const Transcript = lazy(() => import('./TranscriptTool'))
 
 export interface StudyDockModel {
@@ -102,20 +102,21 @@ export function VideoStudyDock({ owner, model, onPlayer, onComments }: {
     { id: 'window', label: '窗口', children: dockWindowLayoutItems(layout) },
   ]
 
+  const current = model
   function tool(toolId: string, active: boolean) {
     const resource = resources.find(item => item.id === toolId)
     if (resource) return <Suspense fallback={null}>
-      <VideoResources id={resource.id} group={resource.group} ownerId={owner} selectedId={model!.id}
-        positions={model!.positions} onOpen={model!.openResource} onPanel={bindResource}
+      <VideoResources id={resource.id} group={resource.group} ownerId={owner} selectedId={current.id}
+        positions={current.positions} onOpen={current.openResource} onPanel={bindResource}
         onImporting={resource.id === 'resources' ? setImporting : undefined} />
     </Suspense>
     if (toolId === 'comments') return <div ref={onComments} className="study-comments-surface" />
-    if (model?.study?.subtitle_status === 'unavailable') return <p className="study-hint">暂无独立字幕</p>
-    return model?.study && <Suspense fallback={null}>
-      <Transcript key={model.id} editable videoId={model.id} segments={model.study.segments}
-        subtitleStatus={model.study.subtitle_status} subtitleStage={model.study.subtitle_stage}
-        currentSentence={model.activeSentence} currentFragment={model.activeFragment} active={active}
-        frames={model.frames} onSeek={model.seek} onDeleteFrame={model.deleteFrame} />
+    if (current.study?.subtitle_status === 'unavailable') return <p className="study-hint">暂无独立字幕</p>
+    return current.study && <Suspense fallback={null}>
+      <Transcript key={current.id} editable videoId={current.id} segments={current.study.segments}
+        subtitleStatus={current.study.subtitle_status} subtitleStage={current.study.subtitle_stage}
+        currentSentence={current.activeSentence} currentFragment={current.activeFragment} active={active}
+        frames={current.frames} onSeek={current.seek} onDeleteFrame={current.deleteFrame} />
     </Suspense>
   }
 
@@ -125,7 +126,7 @@ export function VideoStudyDock({ owner, model, onPlayer, onComments }: {
       if (command.startsWith('tool:')) dock.open(command.slice(5))
       else model.onCommand(command)
     }} />
-    <WorkbenchDock layout={layout} request={request} tools={tools} actions={dock} contentScroll="auto"
+    <WorkbenchDock layout={layout} request={request} tools={tools} actions={dock} contentScroll="auto" nestedMoveMenu
       renderTool={tool} renderActions={() => null} renderTitle={id => id === 'resources' && <span className="video-resources-heading">
         B 站 <button type="button" className="video-resource-add" aria-label="新视频" title="新视频"
           disabled={!bilibili || importing} onClick={() => { void bilibili?.add() }}>+</button>

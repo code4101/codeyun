@@ -19,6 +19,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from backend.api.routes.access import access as access_api
+from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.music.music_tools import router as music_router
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
@@ -27,6 +28,7 @@ from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_RO
 from backend.core.access.feature_access import save_feature_access_policy_overrides
 from backend.core.freebill import dataset
 from backend.core.freebill import open_score_library
+from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, User
 from scripts.deploy import node_web_candidate as candidate
@@ -34,6 +36,7 @@ from scripts.deploy.node_web_release import (
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
     HttpProbe, OPEN_SCORES_URL, OPEN_SCORE_HEADER, OPEN_SCORE_MISSING, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL,
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
+    ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
     release_content,
 )
 
@@ -66,6 +69,109 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_admin_download_catalog_is_native_but_checks_current_python_permissions(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(bundles, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    package = tmp_path / '工具.zip'
+    package.write_bytes(b'0123456789')
+    bundles.publish_download_bundle('app', title='工具', files=[package], category='software')
+    bundles.publish_download_bundle('migration', title='迁移文件', files=[package])
+    staging = bundles.download_root() / '.staging-fixture'
+    staging.mkdir()
+    (staging / 'manifest.json').write_text('{"id":"staged","category":"software"}', encoding='utf-8')
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        admin = User(username='admin-fixture', hashed_password='unused', is_active=True, is_superuser=True)
+        member = User(username='member-fixture', hashed_password='unused', is_active=True)
+        session.add_all([admin, member])
+        session.commit()
+        admin_id = admin.id
+        admin_header = {'Authorization': f'Bearer {auth.create_user_access_token(admin)}'}
+        member_header = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(downloads_api.router, prefix='/api/admin-downloads')
+    app.dependency_overrides[downloads_api.get_session] = sessions
+    requests = []
+    legacy_upstream = False
+
+    @app.middleware('http')
+    async def observe(request, call_next):
+        requests.append((request.url.path, request.headers.get('accept')))
+        if legacy_upstream:
+            request.scope['headers'] = [(key, val) for key, val in request.scope['headers'] if key != b'accept']
+        return await call_next(Request(request.scope, request.receive))
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        admin_download_root=str(bundles.download_root()))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            candidate.verify_http(port, revision, admin_download_baselines(upstream))
+            catalog = ADMIN_DOWNLOAD_CATALOG_URL
+            metadata = '/api/admin-downloads/app/metadata'
+            missing = ADMIN_DOWNLOAD_METADATA_URL
+
+            def compare(path, headers, status, native=True):
+                original = http(upstream, 'GET', path, headers=headers)
+                requests.clear()
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == original[0] == status
+                assert json.loads(actual[2]) == json.loads(original[2])
+                for name in ('WWW-Authenticate', 'Cache-Control', 'Referrer-Policy', 'X-Content-Type-Options'):
+                    assert actual[1].get(name) == original[1].get(name)
+                assert actual[1].get(ADMIN_DOWNLOAD_HEADER) == ('typescript' if native else None)
+                assert requests[0] == (catalog, downloads_api.CATALOG_ACCESS_MEDIA_TYPE)
+                if native:
+                    assert len(requests) == 1
+                return json.loads(actual[2])
+
+            assert [item['id'] for item in compare(catalog, admin_header, 200)['items']] == ['app']
+            compare(metadata, {}, 401)
+            compare(catalog, member_header, 403)
+            compare(missing, admin_header, 404)
+            status, headers, _ = http(port, 'POST', '/api/admin-downloads/session', headers=admin_header)
+            assert status == 200
+            cookie = {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
+            compare(metadata, cookie, 200)
+            compare(metadata, {**cookie, **member_header}, 403)
+            status, headers, body = http(port, 'GET', '/api/admin-downloads/app/files/%E5%B7%A5%E5%85%B7.zip',
+                                         headers={**cookie, 'Range': 'bytes=3-6'})
+            assert status == 206 and headers['Content-Range'] == 'bytes 3-6/10' and body == b'3456'
+            assert headers.get(ADMIN_DOWNLOAD_HEADER) is None
+
+            bundles.publish_download_bundle('updated', title='新增工具', files=[package], category='software')
+            assert [item['id'] for item in compare(catalog, cookie, 200)['items']] == ['updated', 'app']
+            manifest = bundles.download_root() / 'updated' / 'manifest.json'
+            wide_payload = json.loads(manifest.read_text(encoding='utf-8'))
+            wide_payload['files'][0]['bytes'] = 2**53 + 1
+            manifest.write_text(json.dumps(wide_payload), encoding='utf-8')
+            legacy_metadata = compare('/api/admin-downloads/updated/metadata', cookie, 200, native=False)
+            assert legacy_metadata['files'][0]['bytes'] == 2**53 + 1
+            legacy_upstream = True
+            compare(metadata, cookie, 200, native=False)
+            legacy_upstream = False
+            with Session(engine) as session:
+                owner = session.get(User, admin_id)
+                owner.is_superuser = False
+                session.add(owner)
+                session.commit()
+            compare(metadata, cookie, 403)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
 
 
 def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch, tmp_path):

@@ -1,0 +1,36 @@
+.paper-scroll-ruler {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+}
+.paper-scroll-ruler button {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  width: 100%;
+}
+.paper-scroll-ruler .hl {
+  background: #facc15;
+  border-radius: 1px;
+}
+.paper-scroll-ruler .hl:hover {
+  background: #eab308;
+}
+.paper-scroll-ruler .sec {
+  height: 2px;
+  margin-top: -1px;
+  background: #9ca3af;
+}
+.paper-scroll-ruler .sec::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+}
+/* 线细，点击范围放宽 */
+.paper-scroll-ruler .sec:hover {
+  background: #2563eb;
+}

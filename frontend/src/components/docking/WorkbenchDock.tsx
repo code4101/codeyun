@@ -20,7 +20,7 @@ type ToolPair = [first: string, second: string]
 const dragType = 'text/x-codeyun-dock'
 
 export function WorkbenchDock({ layout, tools, actions, request, header, children, renderTool, renderTitle, renderActions,
-  contentOnly = false, contentScroll = 'hidden', onContextMenu, onResized }: {
+  contentOnly = false, contentScroll = 'hidden', nestedMoveMenu = false, onContextMenu, onResized }: {
   layout: DockLayout
   tools: readonly DockTool[]
   actions: WorkbenchDockActions
@@ -32,6 +32,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
   renderActions(id: string): ReactNode
   contentOnly?: boolean
   contentScroll?: 'auto' | 'hidden'
+  nestedMoveMenu?: boolean
   onContextMenu?: (event: MouseEvent) => void
   onResized?: () => void
 }) {
@@ -70,7 +71,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
   }, [])
 
   useEffect(() => {
-    if (onContextMenu && root.current) return registerContextMenuSurface(root.current)
+    if (root.current) return registerContextMenuSurface(root.current, onContextMenu ? undefined : { selector: '[data-dock-rail] button' })
   }, [onContextMenu])
 
   useLayoutEffect(() => {
@@ -174,13 +175,14 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
       const maximum = dockPanelLimit(layout, side, size.width, size.height)
       let offset = 0
       return <section key={side} hidden={!shown} className={`${styles.region} dock-region ${side}`} data-side={side} aria-label={`${dockSideLabels[side]}工具区`}>
-        <nav className={styles.rail} aria-label={`${dockSideLabels[side]}工具栏`} onDragOver={allowDrop} onDrop={event => drop(event, side)}>
+        <nav className={styles.rail} data-dock-rail aria-label={`${dockSideLabels[side]}工具栏`} onDragOver={allowDrop} onDrop={event => drop(event, side)}>
           {region.tools.map(id => {
             const tool = toolFor(id)
             return tool && <button type="button" key={id} draggable aria-label={tool.title} aria-pressed={visible.includes(id)}
               title={`${tool.title}（Ctrl＋单击添加或收起）`} onClick={event => actions.toggle(id, event.ctrlKey || event.metaKey)}
               onContextMenu={event => {
                 event.preventDefault()
+                event.stopPropagation()
                 const bounds = event.currentTarget.getBoundingClientRect()
                 setMenu({ id, x: event.clientX || bounds.x, y: event.clientY || bounds.bottom, trigger: event.currentTarget })
               }} onDragStart={event => {
@@ -252,7 +254,7 @@ export function WorkbenchDock({ layout, tools, actions, request, header, childre
         {renderTool(tool.id, visible.includes(tool.id))}
       </ToolPane>
     })}
-    {menu && <ToolMoveMenu {...menu} side={dockSides.find(side => layout.regions[side].tools.includes(menu.id)) ?? 'left'}
+    {menu && <ToolMoveMenu {...menu} nested={nestedMoveMenu} side={dockSides.find(side => layout.regions[side].tools.includes(menu.id)) ?? 'left'}
       title={tools.find(tool => tool.id === menu.id)?.title ?? ''} close={closeMenu} move={side => actions.move(menu.id, side)} />}
   </div>
 }

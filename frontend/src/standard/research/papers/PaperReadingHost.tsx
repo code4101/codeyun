@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import type { PaperDetail } from './route'
-import styles from './papers.module.css'
 
 interface Props {
   paper: PaperDetail
@@ -10,35 +9,20 @@ interface Props {
 }
 
 export function PaperReadingHost({ paper, services }: Props) {
-  const host = useRef<HTMLDivElement>(null)
-  const latestServices = useRef(services)
-  latestServices.current = services
+  const [Workspace, setWorkspace] = useState<React.ComponentType<Props>>()
   const [error, setError] = useState('')
-  const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const element = host.current
-    if (!element) return
-    const request = new AbortController()
-    let unmount: (() => void) | undefined
+    let active = true
     setError('')
-    setReady(false)
-    void import('./mountPaperReading').then(async ({ mountPaperReading }) => {
-      request.signal.throwIfAborted()
-      unmount = await mountPaperReading(element, paper, latestServices.current, request.signal)
-      if (request.signal.aborted) unmount()
-      else setReady(true)
-    }).catch(error => { if (!request.signal.aborted) setError(errorMessage(error)) })
-    return () => {
-      request.abort()
-      unmount?.()
-    }
-  }, [paper, services.route.fullPath, attempt])
+    void import('./PaperReadingWorkspace').then(module => {
+      if (active) setWorkspace(() => module.default)
+    }).catch(cause => { if (active) setError(errorMessage(cause)) })
+    return () => { active = false }
+  }, [attempt])
 
-  return <>
-    {error ? <p role="alert">加载阅读器失败：{error} <button onClick={() => setAttempt(value => value + 1)}>重试</button></p>
-      : !ready && <p role="status">正在加载阅读器…</p>}
-    <div className={styles.reading} ref={host} hidden={Boolean(error)} />
-  </>
+  if (error) return <p role="alert">加载阅读器失败：{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
+  if (!Workspace) return <p role="status">正在加载阅读器…</p>
+  return <Workspace paper={paper} services={services} />
 }

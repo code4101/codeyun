@@ -137,7 +137,7 @@ function PdfPage({ document, page, index, scale, firstColumn, showTranslation }:
   }, [page, scale])
 
   const focus = (block: number) => ({ onMouseEnter: () => setHover(block), onMouseLeave: () => setHover(undefined) })
-  return <div className="paper-pdf-row" style={{ '--translated-height': `${height}px` } as React.CSSProperties}>
+  return <div className="paper-pdf-row" data-n={index} style={{ '--translated-height': `${height}px` } as React.CSSProperties}>
     <div ref={firstColumn} className="paper-pdf-page" style={{ height: page.height * scale }}>
       <canvas ref={canvas} aria-label={`第 ${index + 1} 页`} />
       {error && <p className="paper-pdf-page-error" role="alert">此页加载失败：{error}</p>}

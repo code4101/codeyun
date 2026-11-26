@@ -1,5 +1,5 @@
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
-import type { PaperVenue } from './PaperHead.vue'
+import type { PaperVenue } from './paperMeta'
 
 /** 论文质量指标（scripts/computer_use/boards/paper_metrics.py 生成）：引用量、引用百分位、正式发表位置、获奖。 */
 export interface PaperMetrics {
@@ -38,7 +38,7 @@ export const citeTip = (m?: PaperMetrics | null) => m?.citations == null ? '' :
   `Semantic Scholar 统计的被引次数${m.influential ? `，其中 ${formatChineseCompactNumber(m.influential)} 次是有影响力的引用（引用方在方法或结果上实际用到了这篇）` : ''}，${m.checked} 查`
 
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-/** 引用悬停卡内的指标不再嵌套原生 title 提示；样式在 PaperBadges.vue。 */
+/** 引用悬停卡内的指标不再嵌套原生 title 提示；标记共用 paperBadges.css。 */
 export function badgesHtml(m?: PaperMetrics | null): string {
   const c = citeText(m), bs = paperBadges(m)
   if (!c && !bs.length) return ''

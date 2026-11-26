@@ -1,0 +1,9 @@
+.pb-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0; font-size: 12px; line-height: 18px; }
+.pb-badges.small { display: inline-flex; margin: 0 0 0 6px; font-size: 11px; line-height: 16px; vertical-align: 1px; }
+.pb-cite, a.pb-cite { color: #374151; font-weight: 600; text-decoration: none; }
+a.pb-cite[href]:hover { color: #1d4ed8; text-decoration: underline; }
+.pb-badge { padding: 0 6px; border: 1px solid; border-radius: 9px; white-space: nowrap; cursor: help; }
+.pb-badge.award { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; font-weight: 600; }
+.pb-badge.tier { color: #6b21a8; background: #f3e8ff; border-color: #c084fc; }
+.pb-badge.cited { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
+.pb-badge.top { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }

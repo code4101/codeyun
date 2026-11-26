@@ -1,0 +1,16 @@
+.paper-metadata { margin: 6px 0 0; font-size: 13.5px; line-height: 1.6; }
+.paper-metadata p { margin: 0 0 2px; }
+.paper-metadata .authors { color: #1f2937; }
+.paper-metadata .authors .en { color: #6b7280; font-size: 12.5px; }
+.paper-metadata .author-link { color: inherit; text-decoration: none; }
+.paper-metadata .author-link:hover { text-decoration: underline; }
+.paper-metadata .affs { color: #6b7280; }
+.paper-metadata .pub { display: flex; flex-wrap: wrap; gap: 0 12px; color: #6b7280; }
+.paper-metadata .pub a { color: #2563eb; }
+.paper-metadata .venue { color: #374151; font-weight: 500; }
+.paper-metadata .publication { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.paper-metadata a.venue { text-decoration: none; }
+.paper-metadata a.venue:hover { text-decoration: underline; }
+.paper-metadata .publication .pb-badges { margin: 0; }
+.paper-metadata .venue .tag { margin-left: 6px; padding: 0 5px; border: 1px solid #d1d5db; border-radius: 3px; font-size: 11.5px; font-weight: 400; color: #6b7280; }
+.paper-metadata .venue.none { color: #9ca3af; font-weight: 400; }

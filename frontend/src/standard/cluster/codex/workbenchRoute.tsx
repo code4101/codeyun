@@ -1,18 +1,24 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { compatibilityHref } from '@/router/resolveCompatibility'
-import type { ReactRouteServices } from '@/router/reactRoute'
+import type { DockTool } from '@/components/docking/dockLayout'
+import { WorkbenchDock } from '@/components/docking/WorkbenchDock'
+import { createWorkbenchDockState } from '@/components/docking/workbenchDockState'
+import { EditorTabsView, type EditorTab } from '@/components/editor-workspace/EditorTabsView'
+import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuView'
+import { dockWindowLayoutItems, executeDockWindowCommand } from '@/components/editor-workspace/workspaceMenu'
 import { ResourceExplorerView } from '@/components/resource-explorer/ResourceExplorerView'
 import type { ResourceNode } from '@/components/resource-explorer/resourceTree'
+import type { ReactRouteServices } from '@/router/reactRoute'
+import { compatibilityHref } from '@/router/resolveCompatibility'
 import { DesktopConversation, DesktopExecution } from './DesktopConversation'
 import { workbenchProjects } from './desktopWorkbenchModel'
-import type { mountWorkbenchFrame } from './mountWorkbenchFrame'
 import { useDesktopWorkbench } from './useDesktopWorkbench'
-import type { WorkbenchFrameModel, WorkbenchSurfaces } from './workbenchFrame'
 import '@/features/reader/readerTheme.css'
 import './desktopWorkbench.css'
 
-type MountedFrame = ReturnType<typeof mountWorkbenchFrame>
+const tools: readonly DockTool[] = [
+  { id: 'chats', title: '项目与聊天', icon: 'library', position: 'left', open: true },
+  { id: 'execution', title: '执行详情', icon: 'document', position: 'right' },
+]
 
 export default function CodexWorkbenchRoute(services: ReactRouteServices) {
   const { account } = services
@@ -24,7 +30,9 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
   const selected = typeof route.query.thread === 'string' ? route.query.thread : ''
   const desktop = useDesktopWorkbench(account, selected)
   const current = desktop.details.get(selected)
-  const [tabs, setTabs] = useState<WorkbenchFrameModel['tabs']>([])
+  const [dock] = useState(() => createWorkbenchDockState('codeyun.codex.workbench.dock.v1', tools))
+  const { layout, request } = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
+  const [tabs, setTabs] = useState<EditorTab[]>([])
   const [projectId, setProjectId] = useState('')
   const [drafts, setDrafts] = useState(new Map<string, string>())
   const [feedback, setFeedback] = useState<{ key: string; error?: string; notice?: string }>()
@@ -38,15 +46,10 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
   const group = useMemo(() => workbenchProjects(desktop.chats, desktop.projects, search, collapsed), [desktop.chats, desktop.projects, search, collapsed])
   const running = useMemo(() => new Set(desktop.chats.filter(chat => chat.status === 'active').map(chat => chat.id)), [desktop.chats])
   const title = desktop.chats.find(chat => chat.id === selected)?.title ?? current?.thread.title
-  const frameHost = useRef<HTMLDivElement>(null)
-  const frame = useRef<MountedFrame | null>(null)
   const feed = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const focusComposer = useRef(false)
   const followLatest = useRef(true)
-  const [surfaces, setSurfaces] = useState<WorkbenchSurfaces>()
-  const [frameError, setFrameError] = useState(false)
-  const [frameAttempt, setFrameAttempt] = useState(0)
 
   useEffect(() => {
     if (!selected || !title) return
@@ -109,39 +112,21 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
   }
 
   function command(name: string) {
+    if (executeDockWindowCommand(dock, name)) return
     if (name === 'new') newChat()
     if (name === 'refresh') void desktop.refresh()
     if (name === 'history') navigation.push('/cluster/codex')
   }
 
-  const frameModel = { tabs, selected, open, close, move, newChat, command }
-  const latestFrame = useRef<WorkbenchFrameModel>(frameModel)
-  latestFrame.current = frameModel
-  useEffect(() => {
-    const host = frameHost.current
-    if (!host) return
-    let disposed = false
-    void import('./mountWorkbenchFrame').then(({ mountWorkbenchFrame }) => {
-      if (disposed) return
-      frame.current = mountWorkbenchFrame(host, setSurfaces)
-      frame.current.update(latestFrame.current)
-    }).catch(() => { if (!disposed) setFrameError(true) })
-    return () => {
-      disposed = true
-      frame.current?.dispose()
-      frame.current = null
-    }
-  }, [frameAttempt])
-  useLayoutEffect(() => frame.current?.update(frameModel))
   useLayoutEffect(() => {
     if (!selected && focusComposer.current && composer.current) {
       composer.current.focus()
       focusComposer.current = false
     }
-  }, [selected, surfaces?.conversation])
+  }, [selected])
   useLayoutEffect(() => {
     if (followLatest.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight
-  }, [selected, current, surfaces?.conversation])
+  }, [selected, current])
 
   function older() {
     const cursor = current?.page?.nextCursor
@@ -190,12 +175,20 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
         <button type="button" disabled={desktop.refreshing} onClick={() => void desktop.refresh()}>{desktop.refreshing ? '同步中…' : '刷新'}</button>
       </div>
     </header>
-    {frameError && <p role="alert" className="alert">工作台布局加载失败 <button type="button" onClick={() => {
-      setFrameError(false)
-      setFrameAttempt(attempt => attempt + 1)
-    }}>重试</button></p>}
-    <div className="codex-workbench-frame" ref={frameHost} />
-    {surfaces?.navigation && createPortal(<>
+    <div className="codex-workbench-frame">
+      <WorkspaceMenuView items={[
+        { id: 'chat', label: '聊天', children: [
+          { id: 'new', label: '新建 CodeYun 聊天' },
+          { id: 'refresh', label: '刷新会话' },
+          { id: 'history', label: '历史与工时' },
+        ] },
+        { id: 'window', label: '窗口', children: dockWindowLayoutItems(layout) },
+      ]} onSelect={command} />
+      <WorkbenchDock layout={layout} tools={tools} actions={dock} request={request}
+        renderTitle={() => null} renderActions={() => null}
+        renderTool={id => id === 'execution'
+          ? <DesktopExecution current={current} showProcess={showProcess} setShowProcess={setShowProcess} />
+          : <>
       <div className="navigation">
         <button type="button" className="new-chat" onClick={() => newChat()}>＋ 新建聊天</button>
         <input aria-label="搜索聊天" value={search} placeholder="搜索项目与聊天…" onChange={event => setSearch(event.target.value)} />
@@ -212,11 +205,15 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
             onClick={event => { event.stopPropagation(); newChat(projectId) }}
             onKeyDown={event => event.stopPropagation()}>＋</button>
         }} />
-    </>, surfaces.navigation)}
-    {surfaces?.execution && createPortal(<DesktopExecution current={current} showProcess={showProcess} setShowProcess={setShowProcess} />, surfaces.execution)}
-    {surfaces?.conversation && createPortal(<>
+          </>}>
+        <div className="editor-tab-strip">
+          <EditorTabsView tabs={tabs} active={selected} evict={close} label="打开的聊天"
+            onActivate={open} onClose={close} onMove={move} />
+          <button type="button" className="tab-new" aria-label="新建聊天" onClick={() => newChat()}>＋</button>
+        </div>
+        <div className="codex-workbench-conversation">
       {current && <div className="chat-heading">
-        <span>{current.thread.title}</span><button type="button" aria-label="查看执行详情" onClick={() => frame.current?.toggleExecution()}>⋯</button>
+        <span>{current.thread.title}</span><button type="button" aria-label="查看执行详情" onClick={() => dock.toggle('execution')}>⋯</button>
       </div>}
       <div ref={feed} className="feed" aria-busy={desktop.loading} onScroll={event => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
@@ -248,7 +245,9 @@ function CodexWorkbench({ account, route, navigation }: ReactRouteServices) {
           <span>{desktop.syncedAt ? `更新于 ${desktop.syncedAt}` : '等待连接'}</span><span>Enter 发送 · Shift+Enter 换行</span>
         </footer>
       </div>
-    </>, surfaces.conversation)}
+        </div>
+      </WorkbenchDock>
+    </div>
   </div>
 }
 

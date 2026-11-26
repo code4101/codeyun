@@ -16,6 +16,7 @@ import { createPythonForwarder } from './forward-python.mts'
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
 import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
+import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -44,12 +45,15 @@ for (const file of JSON.parse(manifest.toString('utf8')) as string[]) {
 }
 const revision = digest.digest('hex')
 const runtimeHeaders = { 'X-CodeYun-Web-Runtime': 'nodejs', 'X-CodeYun-Web-Revision': revision }
+const pythonPort = Number(process.env.CODEYUN_WEB_PYTHON_PORT || 0)
 const gateway = process.env.CODEYUN_WEB_PYTHON_PORT
-  ? createPythonForwarder(Number(process.env.CODEYUN_WEB_PYTHON_PORT), runtimeHeaders)
+  ? createPythonForwarder(pythonPort, runtimeHeaders)
   : null
 const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
 const freebillInterpretRules = defaultApi ? createFreebillInterpretRuleProjection() : undefined
+const downloadsRoot = process.env.CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT
+const adminDownloads = defaultApi && downloadsRoot ? createAdminDownloadHandler(downloadsRoot, pythonPort) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -177,6 +181,13 @@ const server = createServer((request, response) => {
   const rawPath = target.split('?', 1)[0]
   const path = decodePath(rawPath)
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
+  if (gateway && adminDownloads && isAdminDownloadRead(path, request.method)) {
+    applyCors(request, response)
+    void adminDownloads(request, response, path, sendJson).catch(() => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    })
+    return
+  }
   const protectedCatalog = protectedRoute(path)
   if (gateway && isDefaultApiPath(path, protectedCatalog)) {
     const projection = path === freebillInterpretRulesPath && request.method === 'GET' ? freebillInterpretRules : undefined

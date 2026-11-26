@@ -9,7 +9,7 @@ current account's active/superuser flags through the shared auth implementation.
 from datetime import timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlmodel import Session
 
@@ -26,6 +26,7 @@ COOKIE_NAME = "codeyun_admin_download"
 COOKIE_PATH = "/api/admin-downloads"
 PRIVATE_HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
                    "Referrer-Policy": "no-referrer"}
+CATALOG_ACCESS_MEDIA_TYPE = "application/vnd.codeyun.admin-download-access+json"
 
 
 def download_user(token: str | None = Depends(oauth2_scheme_optional),
@@ -49,7 +50,12 @@ def create_download_session(response: Response, user: User = Depends(get_current
 
 
 @router.get("/catalog")
-def software_catalog(response: Response, user: User = Depends(download_user)):
+def software_catalog(response: Response, user: User = Depends(download_user),
+                     accept: str | None = Header(None)):
+    if accept == CATALOG_ACCESS_MEDIA_TYPE:
+        # The gateway reads published manifests after this live account check.
+        # Older gateways and the Python fallback still get the ordinary catalog.
+        return Response(status_code=204, headers=PRIVATE_HEADERS)
     response.headers.update(PRIVATE_HEADERS)
     return {"items": list_download_bundles(category="software")}
 

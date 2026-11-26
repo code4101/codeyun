@@ -4,6 +4,7 @@
   "backend/services/web/forward-python.mts",
   "backend/services/web/file-stream.mts",
   "backend/services/web/pydantic-integer.mts",
+  "backend/services/admin_downloads/catalog.mts",
   "backend/services/freebill/interpret-rules.mts",
   "backend/services/mystia/catalog.mts",
   "backend/services/mystia/http.mts",

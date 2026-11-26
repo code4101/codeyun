@@ -1,0 +1,105 @@
+.paper-explanation {
+  margin: 8px 0 14px;
+  border-left: 3px solid #93c5fd;
+  border-radius: 0 6px 6px 0;
+  background: #f0f7ff;
+  color: #26384d;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.paper-explanation {
+  summary {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: '▸';
+    color: #64748b;
+  }
+  &[open]>summary::before {
+    content: '▾';
+  }
+  .kind {
+    flex: none;
+    color: #64748b;
+    font-size: 12px;
+  }
+  .explanation-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .explanation-body {
+    padding: 0 12px 10px;
+  }
+  .explanation-body .x-md-renderer {
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 16px;
+    background: #fff;
+  }
+  .explanation-body table,.explanation-body pre {
+    display: block;
+    max-width: 100%;
+    overflow: auto;
+  }
+  .evidence {
+    font-size: 12px;
+    color: #64748b;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  button {
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    color: #2563eb;
+    padding: 3px;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+  label {
+    display: block;
+    margin-bottom: 8px;
+  }
+  input,textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 6px;
+    font: inherit;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+  }
+  textarea {
+    resize: vertical;
+  }
+  button:focus-visible,summary:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+  .explanation-body .x-md-renderer .lingnet-markdown-part > p:first-child {
+    margin-block-start: 1em;
+  }
+  .explanation-body .x-md-renderer .lingnet-markdown-part > p:last-child {
+    margin-block-end: 1em;
+  }
+}

@@ -7,7 +7,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
-from backend.api.routes.admin.admin_downloads import COOKIE_NAME, router
+from backend.api.routes.admin.admin_downloads import CATALOG_ACCESS_MEDIA_TYPE, COOKIE_NAME, router
 from backend.core.access.auth import create_user_access_token
 from backend.core.resources import admin_downloads as bundles
 from backend.db import get_session
@@ -107,3 +107,14 @@ def test_software_catalog_is_private_and_excludes_migration(downloads):
     result = client.get(url, headers={"Authorization": "Bearer " + tokens["admin"]})
     assert result.headers["cache-control"] == "private, no-store"
     assert [item["id"] for item in result.json()["items"]] == ["clash"]
+
+
+def test_catalog_permission_check_has_no_manifest_body(downloads):
+    client, tokens, _ = downloads
+    path = "/api/admin-downloads/catalog"
+    headers = {"Accept": CATALOG_ACCESS_MEDIA_TYPE}
+    assert client.get(path, headers=headers).status_code == 401
+    assert client.get(path, headers={**headers, "Authorization": "Bearer " + tokens["member"]}).status_code == 403
+    response = client.get(path, headers={**headers, "Authorization": "Bearer " + tokens["admin"]})
+    assert response.status_code == 204 and not response.content
+    assert response.headers["cache-control"] == "private, no-store"

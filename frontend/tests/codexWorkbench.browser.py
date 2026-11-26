@@ -1,8 +1,11 @@
 """Check Codex Workbench controls and owner gating without a live desktop connection."""
 
 import asyncio
+import os
 import re
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright, expect
@@ -97,6 +100,30 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
+            if phase := os.environ.get("CODEX_WORKBENCH_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "codex-workbench"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1280, 390):
+                    capture = await browser.new_page(viewport={"width": width, "height": 840}, service_workers="block", reduced_motion="reduce")
+                    await capture.clock.set_fixed_time(datetime(2026, 11, 27, 4, 0, tzinfo=timezone.utc))
+                    await attach(capture, admin=True)
+                    await capture.goto(BASE + PAGE_PATH + "?ui=1&thread=alpha", wait_until="commit")
+                    await expect(capture.locator(".feed strong")).to_have_text("最新回复", timeout=30000)
+                    await capture.get_by_role("checkbox", name="自动同步").uncheck()
+                    await capture.screenshot(path=folder / f"{phase}-{width}.png")
+                    if width == 390:
+                        await capture.locator('[data-mobile-tool="chats"]').click()
+                        await expect(capture.get_by_role("treeitem", name="甲聊天")).to_be_visible()
+                        await capture.screenshot(path=folder / f"{phase}-navigation-{width}.png")
+                        await capture.get_by_role("button", name="关闭工具").click()
+                        await capture.locator('[data-mobile-tool="execution"]').click()
+                    else:
+                        await capture.get_by_role("button", name="查看执行详情").click()
+                    await expect(capture.get_by_role("checkbox", name="在对话中展示过程消息")).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-execution-{width}.png")
+                    await capture.close()
+                if os.environ.get("CODEX_WORKBENCH_CAPTURE_ONLY"):
+                    return
             page = await browser.new_page(service_workers="block")
             calls, posts = await attach(page, admin=True)
             await page.goto(BASE + PAGE_PATH + "?ui=1&thread=alpha", wait_until="commit")

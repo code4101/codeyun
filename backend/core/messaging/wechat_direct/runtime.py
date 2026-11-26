@@ -35,7 +35,7 @@ def native_text_sender(service):
     def send(account_id: str, chat_id: str, text: str):
         sender = service.sender
         if sender is None:
-            from pyxllib.autogui.weixin4_instrumentation import send_text
+            from backend.core.messaging.wechat_text_transport import send_text
             sender = send_text
         return sender(chat_id, text, sender_account_id=account_id)
     return send

@@ -1,0 +1,13 @@
+.paper-knowledge-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--el-bg-color);
+}
+.paper-knowledge-scroll::after {
+  content: "";
+  display: block;
+  block-size: var(--scroll-tail,0px);
+}

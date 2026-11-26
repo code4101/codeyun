@@ -1,0 +1,57 @@
+.paper-figure-img {
+  position: relative;
+  display: inline-block;
+  min-width: 120px;
+  min-height: 80px;
+  max-width: 100%;
+}
+.paper-figure-img.pending {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8fafc;
+}
+.paper-figure-img .loading, .paper-figure-img .retry {
+  margin: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+.paper-figure-img .retry {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.paper-figure-img img {
+  display: block;
+  max-width: 100%;
+  max-height: 640px;
+}
+.paper-figure-img.big img {
+  max-width: calc(100vw - 64px);
+  max-height: calc(100dvh - 64px);
+  background: #fff;
+}
+.paper-figure-img .zh {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 1px;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-family: system-ui, -apple-system, 'PingFang SC', sans-serif;
+  transition: opacity .12s;
+}
+.paper-figure-img .zh:not(.multi) {
+  line-height: 1;
+}
+.paper-figure-img .zh.multi {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.paper-figure-img .zh:hover {
+  opacity: 0;
+}

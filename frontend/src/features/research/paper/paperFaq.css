@@ -1,0 +1,121 @@
+.paper-faq {
+  box-sizing: border-box;
+  padding: 14px;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.paper-faq {
+  header,.actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  header {
+    margin-bottom: 12px;
+  }
+  header strong {
+    font-size: 15px;
+  }
+  button,input,textarea {
+    font: inherit;
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--el-border-color);
+    border-radius: 5px;
+    background: var(--el-bg-color);
+    color: var(--el-text-color-primary);
+    padding: 3px 8px;
+  }
+  button:hover {
+    color: var(--el-color-primary);
+    border-color: var(--el-color-primary);
+  }
+  button:disabled {
+    opacity: .6;
+    cursor: default;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 2px;
+  }
+  input,textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 1px solid var(--el-border-color);
+    border-radius: 5px;
+    background: var(--el-bg-color);
+    color: inherit;
+  }
+  textarea {
+    resize: vertical;
+  }
+  label {
+    display: block;
+    margin: 10px 0;
+  }
+  label input,label textarea {
+    display: block;
+    margin-top: 4px;
+  }
+  .search {
+    margin-bottom: 10px;
+  }
+  article {
+    border-top: 1px solid var(--el-border-color-lighter);
+    padding: 9px 0;
+  }
+  h3 {
+    margin: 0;
+    font-size: 13px;
+  }
+  h3 button {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    text-align: left;
+    border: 0;
+    padding: 0;
+    width: 100%;
+    background: transparent;
+    font-weight: 600;
+  }
+  .detail {
+    padding: 8px 0 2px;
+  }
+  .detail .x-md-renderer {
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 16px;
+  }
+  .detail .lingnet-markdown-part > p:first-child {
+    margin-block-start: 1em;
+  }
+  .detail .lingnet-markdown-part > p:last-child {
+    margin-block-end: 1em;
+  }
+  .detail table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .detail pre {
+    max-width: 100%;
+    overflow: auto;
+  }
+  .evidence,.empty {
+    color: var(--el-text-color-secondary);
+  }
+  .error {
+    color: var(--el-color-danger);
+  }
+  .actions {
+    margin-top: 8px;
+  }
+}

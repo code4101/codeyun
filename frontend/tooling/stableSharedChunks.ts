@@ -121,10 +121,22 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'reader-dock')
           continue
         }
-        // Playback and the lazy transcript share timing helpers. Keep the
-        // transcript's import from leading back to the route and its Vue dock.
+        // Paper readers share route, appearance and tool metadata without importing their parent entry.
+        if (['src/standard/research/papers/paperDiscoveryData.ts', 'src/features/research/paper/paperToolDefinitions.ts',
+          'src/features/research/paper/paperAppearance.ts', 'src/features/research/paper/paperBadges.ts',
+          'src/features/research/paper/paperThreads.ts',
+          'src/features/research/paper/PaperMetaHeader.tsx', 'src/features/research/paper/PaperBadgesView.tsx']
+          .some(file => module === root + file)) {
+          assignments.set(module, 'paper-reader-shared')
+          continue
+        }
+        // Playback and the lazy transcript share fragment timing helpers.
         if (module === root + 'src/standard/video/video-study/seekFragments.ts') {
           assignments.set(module, 'video-seek-fragments')
+          continue
+        }
+        if (['videoTimeline.ts', 'subtitleStage.ts'].some(file => module === root + 'src/standard/video/video-study/' + file)) {
+          assignments.set(module, 'video-study-metadata')
           continue
         }
         // The toolbar and filter panels share icons. Keep their lazy entries

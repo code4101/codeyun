@@ -48,6 +48,9 @@ ACCESS_EVENTS_URL = f'{ACCESS_CONTEXT_URL}/events'
 ACCESS_ROUTES = (ACCESS_CONTEXT_URL, ACCESS_REVISION_URL, ACCESS_EVENTS_URL)
 FREEBILL_RULES_URL = '/api/freebill/interpret-rules'
 FREEBILL_RULES_HEADER = 'X-CodeYun-Freebill-Interpret-Rules'
+ADMIN_DOWNLOAD_CATALOG_URL = '/api/admin-downloads/catalog'
+ADMIN_DOWNLOAD_METADATA_URL = '/api/admin-downloads/codeyun-node-probe/metadata'
+ADMIN_DOWNLOAD_HEADER = 'X-CodeYun-Admin-Downloads'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -163,6 +166,14 @@ def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str
 
 def default_api_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     return {path: local_http_baseline(path, {status}, port=port) for path, status in DEFAULT_API_PROBES}
+
+
+def admin_download_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
+    results = {}
+    for path in (ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_METADATA_URL):
+        sample = local_http_baseline(path, {401}, port=port)
+        results[path] = HttpProbe(sample.body, sample.status, native_header=ADMIN_DOWNLOAD_HEADER)
+    return results
 
 
 def mystia_asset_baselines() -> dict[str, HttpProbe]:
