@@ -71,11 +71,11 @@ const adjustExpandedSelectionIndent = (editor: IDomEditor, deltaEm: number): boo
     )
 
     if (nextIndentEm <= MIN_INDENT_EM) {
-      SlateTransforms.setNodes(editor, { indent: null }, { at: path })
+      SlateTransforms.setNodes<IndentableBlock>(editor, { indent: null }, { at: path })
       continue
     }
 
-    SlateTransforms.setNodes(editor, { indent: `${nextIndentEm}em` }, { at: path })
+    SlateTransforms.setNodes<IndentableBlock>(editor, { indent: `${nextIndentEm}em` }, { at: path })
   }
 
   return true

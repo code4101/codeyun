@@ -1,7 +1,6 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
-import 'element-plus/theme-chalk/base.css'
 import { AppGate } from './layout/AppGate'
 import { createMainFrameRenderer } from './layout/renderMainFrame'
 import { startMainSessions } from './layout/mainSessions'

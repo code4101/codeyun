@@ -4,7 +4,10 @@ import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContr
 type SearchActions = Pick<WikiCatalogActions, 'setQuery' | 'search' | 'clearQuery' | 'clearHistory'>
   & Partial<Pick<WikiCatalogActions, 'nextSort' | 'selectStage'>>
 
-export function WikiSearch({ snapshot, actions }: { snapshot: WikiCatalogSnapshot; actions: SearchActions }) {
+type SearchSnapshot = Pick<WikiCatalogSnapshot,
+  'tab' | 'query' | 'history' | 'placeholder' | 'loading' | 'stages' | 'sort' | 'total' | 'resultUnit'>
+
+export function WikiSearch({ snapshot, actions }: { snapshot: SearchSnapshot; actions: SearchActions }) {
   const [draft, setDraft] = useState(snapshot.query)
   const [historyOpen, setHistoryOpen] = useState(false)
   useEffect(() => setDraft(snapshot.query), [snapshot.query, snapshot.tab])

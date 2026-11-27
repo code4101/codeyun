@@ -71,7 +71,7 @@ export function appendReaderHeadings(items: ReaderTreeItem[], chapter: string, h
   const children = headings.map(heading => {
     while (stack.length && stack[stack.length - 1]!.level >= heading.level) stack.pop()
     const id = `heading:${heading.id}`
-    const item = { id, title: heading.title, parentId: stack.at(-1)?.id ?? chapter }
+    const item = { id, title: heading.title, parentId: stack[stack.length - 1]?.id ?? chapter }
     stack.push({ id, level: heading.level })
     return item
   })

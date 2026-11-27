@@ -368,7 +368,7 @@ def _manifest_cache_path() -> Path:
 
 
 def _sync_plugin_products() -> int:
-    """Mirror frontend/public/plugins into dist/plugins exactly as vite would copy it."""
+    """Mirror plugin assets and apply the iframe transformation from Vite."""
     import shutil
     source, target = _frontend_dir() / "public" / "plugins", _dist_dir() / "plugins"
     wanted = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file()} if source.is_dir() else set()
@@ -385,6 +385,9 @@ def _sync_plugin_products() -> int:
             # Precompressed siblings are kept here and pruned with their source by precompress().
             if path.is_file() and path.suffix not in (".gz", ".br") and path.relative_to(target).as_posix() not in wanted:
                 path.unlink()
+    if "project-graph/embed.html" in wanted:
+        command = node_script_command(_frontend_dir() / "tooling/syncPublicViewportFallback.mts", str(_dist_dir()))
+        run_quiet(command, cwd=str(_frontend_dir()), check=True, timeout=30)
     return copied
 
 
@@ -992,7 +995,12 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
         source = str(compute_frontend_fingerprint(exclude_plugins=True)["fingerprint"])
         if source == state.get("built_source_fingerprint") and (_dist_dir() / "index.html").is_file():
             with _step(timings, "sync_plugins"):
-                timings["plugin_files"] = _sync_plugin_products()
+                try:
+                    timings["plugin_files"] = _sync_plugin_products()
+                    _validate_frontend_build()
+                except Exception:
+                    state.pop("built_source_fingerprint", None)
+                    raise
         else:
             # Vite overwrites dist. A failed or mixed build must not remain reusable.
             state.pop("built_source_fingerprint", None)

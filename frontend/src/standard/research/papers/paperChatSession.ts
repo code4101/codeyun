@@ -1,4 +1,5 @@
-import type { ChatInfo, LingnetApi, Session } from '@lingnet/api'
+import type { ChatInfo, ChatItem, Session, SessionsView } from '@lingnet/api'
+import { LINGNET_ADMIN, type LingnetHostBinding } from '@lingnet/workspaceApi'
 import { http } from '@/api/httpErrors'
 import { threadsOf, type QuoteThread } from '@/features/research/paper/paperThreads'
 
@@ -34,7 +35,20 @@ export async function readPaperChatWorkdir(paper: string, signal: AbortSignal) {
   return data.cwd
 }
 
-export function createPaperChatSession(paper: string, api: LingnetApi, signal: AbortSignal) {
+/** The paper index only uses text messages. The legacy renderer owns attachments and tool payload hydration. */
+export function createPaperChatDirectory({ http }: LingnetHostBinding) {
+  const read = <T>(path: string, params?: Record<string, unknown>) =>
+    http.get<T>(LINGNET_ADMIN + path, { params, timeout: 30_000 }).then(response => response.data)
+  return {
+    chatBackends: () => read<ChatInfo[]>('/chat'),
+    sessions: () => read<SessionsView>('/sessions', { spans: 'turn' }),
+    history: (cwd: string) => read<{ items: Session[] }>('/sessions/history', { offset: 0, limit: 50, q: cwd, ai: '' }),
+    chatItems: (ai: string, id: string, before?: number) => read<{ items: ChatItem[]; start: number }>(
+      `/chat/${ai}/sessions/${id}/messages`, before === undefined ? {} : { before }),
+  }
+}
+
+export function createPaperChatSession(paper: string, api: ReturnType<typeof createPaperChatDirectory>, signal: AbortSignal) {
   const selectionKey = `codeyun.paperChat.session.${paper}`
   const listeners = new Set<() => void>()
   let snapshot: PaperChatSnapshot = {
@@ -88,7 +102,7 @@ export function createPaperChatSession(paper: string, api: LingnetApi, signal: A
 
   async function readSessions(cwd: string) {
     const read = ++sessionRead
-    const [live, old] = await Promise.all([api.sessions().catch(() => null), api.sessionHistory(0, 50, cwd).catch(() => null)])
+    const [live, old] = await Promise.all([api.sessions().catch(() => null), api.history(cwd).catch(() => null)])
     if (signal.aborted || read !== sessionRead) return
     const inPaper = (items: Session[] = []) => items.filter(item => item.cwd === cwd).sort(newestFirst)
     active = inPaper([...(live?.web ?? []), ...(live?.terminal ?? [])])

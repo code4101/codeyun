@@ -2073,6 +2073,8 @@ def _find_codex_diary_category_key_by_domain_marker(
 ) -> str | None:
     normalized_markers = [_normalize_project_palette_token(marker) for marker in markers]
     for item in _iter_unique_codex_diary_palette_items(palette_lookup):
+        if _is_codex_diary_hidden_ai_category_item(item):
+            continue
         identity = _normalize_project_palette_token(
             " ".join(
                 _collect_project_palette_candidates(
@@ -2300,6 +2302,9 @@ def _build_codex_diary_category_scores(
         " ".join([cleaned_user_request, cleaned_assistant_result])
     )
     category_design_hits = _count_codex_diary_term_hits(body_text, CODEX_DIARY_CATEGORY_DESIGN_CONTEXT_TERMS)
+    diary_design = category_design_hits and _count_codex_diary_term_hits(
+        f"{cleaned_thread_title} {cleaned_user_request}", ("星图笔记", "星图日记", "Codex 日记", "CodeYun/笔记"),
+    )
     if attendance_key:
         if (
             category_design_hits < 1
@@ -2329,25 +2334,32 @@ def _build_codex_diary_category_scores(
             _add_codex_diary_category_score(combined_scores, attendance_key, 10_000)
 
     fanxiu_key = _find_codex_diary_category_key_by_domain_marker(palette_lookup, ("凡修", "fanxiu"))
+    # Examples in a diary design answer do not establish Fanxiu task ownership.
+    fanxiu_job_terms = _fanxiu_registered_job_identity_terms()
+    fanxiu_rule_key = fanxiu_key
+    if diary_design and not _count_codex_diary_term_hits(
+        cleaned_user_request, ("凡修", "Fanxiu", *CODEX_DIARY_FANXIU_ABSOLUTE_TERMS, *fanxiu_job_terms),
+    ):
+        fanxiu_rule_key = None
     thread_has_fanxiu_context = bool(fanxiu_key and _normalize_project_palette_token("凡修") in _normalize_project_palette_token(cleaned_thread_title))
     fanxiu_hits = _count_codex_diary_term_hits(body_text, CODEX_DIARY_FANXIU_FORCE_TERMS)
-    if fanxiu_key and fanxiu_hits:
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 300 + fanxiu_hits * 36)
+    if fanxiu_rule_key and fanxiu_hits:
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 300 + fanxiu_hits * 36)
     fanxiu_absolute_hits = _count_codex_diary_term_hits(content_text, CODEX_DIARY_FANXIU_ABSOLUTE_TERMS)
-    if fanxiu_key and fanxiu_absolute_hits:
+    if fanxiu_rule_key and fanxiu_absolute_hits:
         # MuMu and the current weekly-job identifiers are exclusive Fanxiu
         # infrastructure.  UI, scheduler, resource, or CodeYun implementation
         # details in the same record must not steal the business ownership.
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 10_000)
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 10_000)
     fanxiu_job_identity_hits = _count_codex_diary_term_hits(
         content_text,
-        _fanxiu_registered_job_identity_terms(),
+        fanxiu_job_terms,
     )
-    if fanxiu_key and fanxiu_job_identity_hits:
+    if fanxiu_rule_key and fanxiu_job_identity_hits:
         # The formal Fanxiu Job registry is the ownership source of truth.
         # New Scheduler-supported jobs must classify correctly without adding
         # another one-off diary keyword.
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 10_000)
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 10_000)
     fanxiu_job_model_hits = _count_codex_diary_term_hits(
         content_text,
         CODEX_DIARY_FANXIU_JOB_MODEL_TERMS,
@@ -2356,14 +2368,14 @@ def _build_codex_diary_category_scores(
         content_text,
         CODEX_DIARY_FANXIU_JOB_MODEL_SUPPORT_TERMS,
     )
-    if fanxiu_key and fanxiu_job_model_hits and fanxiu_job_model_support_hits:
+    if fanxiu_rule_key and fanxiu_job_model_hits and fanxiu_job_model_support_hits:
         # The project defines this vocabulary as the Fanxiu behavior-tree Job
         # model.  Requiring both a model term and a scheduling term avoids
         # treating every generic mention of “作业” as Fanxiu.
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 10_000)
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 10_000)
     fanxiu_context_hits = _count_codex_diary_term_hits(content_text, CODEX_DIARY_FANXIU_CONTEXT_FORCE_TERMS)
-    if fanxiu_key and (fanxiu_context_hits >= 2 or (thread_has_fanxiu_context and fanxiu_context_hits >= 1)):
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 420 + min(fanxiu_context_hits, 8) * 48)
+    if fanxiu_rule_key and (fanxiu_context_hits >= 2 or (thread_has_fanxiu_context and fanxiu_context_hits >= 1)):
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 420 + min(fanxiu_context_hits, 8) * 48)
 
     zaohua_key = _find_codex_diary_category_key_by_domain_marker(
         palette_lookup,
@@ -2474,12 +2486,12 @@ def _build_codex_diary_category_scores(
         _normalize_project_palette_token(cleaned_user_request),
         CODEX_DIARY_CODEYUN_GOVERNANCE_REQUEST_TERMS,
     )
-    if fanxiu_key and fanxiu_body_absolute_hits and not codeyun_general_request_absolute_hits:
+    if fanxiu_rule_key and fanxiu_body_absolute_hits and not codeyun_general_request_absolute_hits:
         # Concrete Fanxiu business beats generic CodeYun engineering/UI words.
         # Git/auto-commit remains CodeYun governance when that is the user's
         # actual request; a commit message merely mentioning Yunmeng must not
         # reclassify the automation transaction as Fanxiu.
-        _add_codex_diary_category_score(combined_scores, fanxiu_key, 20_000)
+        _add_codex_diary_category_score(combined_scores, fanxiu_rule_key, 20_000)
 
     engineering_hits = _count_codex_diary_term_hits(body_text, CODEX_DIARY_ENGINEERING_VALUE_FORCE_TERMS)
     has_explicit_domain_hit = any(

@@ -2,7 +2,10 @@ import type { Plugin } from 'vite'
 import postcss, { type Container } from 'postcss'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { staticViewportValue } from './viewportUnitFallback'
+import { staticViewportValue } from './viewportUnitFallback.ts'
+
+const iframeEntries = ['plugins/project-graph/embed.html', 'plugins/project-graph/plate.html']
+const fallbackStyle = /<style data-codeyun-viewport-fallback>[\s\S]*?<\/style>/g
 
 /** public 中的预编译 iframe 不走 PostCSS，补充仅旧内核启用的尺寸覆盖。
  * 保留原哈希资源的字节内容；HTML 注入不需要监听窗口或新增网络请求。
@@ -29,38 +32,45 @@ export function publicViewportStyle(sources: string[]): string {
   return `@supports not (height:100dvh){${[...new Set(result)].join('\n')}}`
 }
 
+async function compatibilityStyle(root: string) {
+  const directory = path.join(root, 'plugins/project-graph/assets')
+  const files = (await readdir(directory)).filter(file => file.endsWith('.css')).sort()
+  return publicViewportStyle(await Promise.all(files.map(file => readFile(path.join(directory, file), 'utf8'))))
+}
+
+function inject(html: string, style: string) {
+  return html.replace(fallbackStyle, '').replace('</head>', () => `<style data-codeyun-viewport-fallback>${style}</style></head>`)
+}
+
+/** Apply the same transformation after a Vite build or a plugin-only mirror. */
+export async function writePublicViewportFallback(root: string) {
+  const style = await compatibilityStyle(root)
+  for (const entry of iframeEntries) {
+    const file = path.join(root, entry)
+    const html = await readFile(file, 'utf8')
+    const patched = inject(html, style)
+    if (patched !== html) await writeFile(file, patched, 'utf8')
+  }
+}
+
 export function publicViewportFallback(): Plugin {
   let publicDir = '', outDir = ''
   let style: Promise<string> | undefined
-  const entries = ['plugins/project-graph/embed.html', 'plugins/project-graph/plate.html']
-  async function compatibilityStyle() {
-    const directory = path.join(publicDir, 'plugins/project-graph/assets')
-    const files = (await readdir(directory)).filter(file => file.endsWith('.css')).sort()
-    return publicViewportStyle(await Promise.all(files.map(file => readFile(path.join(directory, file), 'utf8'))))
-  }
-  async function inject(html: string) {
-    style ??= compatibilityStyle()
-    return html.replace('</head>', `<style data-codeyun-viewport-fallback>${await style}</style></head>`)
-  }
   return {
     name: 'codeyun-public-viewport-fallback',
     configResolved(config) { publicDir = config.publicDir; outDir = path.resolve(config.root, config.build.outDir) },
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const entry = (request.url || '').split('?')[0]?.replace(/^\//, '')
-        if (!entry || !entries.includes(entry)) return next()
+        if (!entry || !iframeEntries.includes(entry)) return next()
         try {
           response.setHeader('Content-Type', 'text/html; charset=utf-8')
           response.setHeader('Cache-Control', 'no-cache')
-          response.end(await inject(await readFile(path.join(publicDir, entry), 'utf8')))
+          style ??= compatibilityStyle(publicDir)
+          response.end(inject(await readFile(path.join(publicDir, entry), 'utf8'), await style))
         } catch (error) { next(error as Error) }
       })
     },
-    async writeBundle() {
-      for (const entry of entries) {
-        const file = path.join(outDir, entry)
-        await writeFile(file, await inject(await readFile(file, 'utf8')), 'utf8')
-      }
-    },
+    writeBundle() { return writePublicViewportFallback(outDir) },
   }
 }

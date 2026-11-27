@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
+from PIL import Image
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
@@ -39,6 +40,7 @@ from backend.core.music import service as music_service
 from backend.core.notes import guest as notes_guest
 from backend.core.notes.semantics import build_note_category_palette_setting_key, build_note_type_palette_setting_key
 from backend.core.paper_research import discovery as papers_api
+from backend.core.paper_research import papers as paper_files_api
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, PdfDocument, ResourceAccessGrant, User
@@ -1062,6 +1064,164 @@ def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch
             assert json.loads(body) == json.loads(http(upstream, 'GET', route, headers=second)[2])
         finally:
             candidate.stop_worker(process)
+            engine.dispose()
+
+
+def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch, tmp_path):
+    root = tmp_path / 'paper-research'
+    source = root / 'paper-library' / 'demo' / 'sources'
+    (source / 'refs').mkdir(parents=True)
+    figures = source / 'paper_html' / 'figures'
+    figures.mkdir(parents=True)
+    original_figure = figures / 'figure.png'
+    with Image.effect_noise((1024, 768), 64) as figure:
+        figure.save(original_figure)
+    assert original_figure.stat().st_size > paper_files_api.DISPLAY_BYTES
+    for file, data in {
+        'paper.pdf': b'%PDF-1.4\npaper\n%%EOF\n',
+        'paper.zh.json': b'{"pages":[]}',
+        'refs/1.pdf': b'%PDF-1.4\nreference\n%%EOF\n',
+    }.items():
+        (source / file).write_bytes(data)
+    references = source / 'paper_html' / 'refs.json'
+    citations = {
+        'r1': {'n': 1, 'pdf': True, 'arxiv': '1000.1001', 'url': 'https://arxiv.org/abs/1000.1001'},
+        'r2': {'n': 2, 'pdf': True, 'arxiv': '1000.1002'},
+        '__proto__': {'n': 3, 'pdf': False, 'arxiv': 'toString', 'paper': 'legacy-link'},
+        'r4': {'n': 4, 'pdf': []},
+        'r5': {'n': 5, 'pdf': 'legacy-truthy-value'},
+    }
+    references.write_text(json.dumps(citations), encoding='utf-8')
+    (source / 'paper_metrics.json').write_text(json.dumps({'refs': {'r1': {'citations': 42}}}), encoding='utf-8')
+    monkeypatch.setattr(paper_files_api, 'get_settings', lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(paper_files_api, 'sources', lambda _key: source)
+    monkeypatch.setattr(paper_files_api, 'key_by_arxiv', lambda: {'1000.1001': 'related-paper', '1000.1002': 'demo'})
+    app = FastAPI()
+    app.include_router(paper_files_api.router, prefix='/api/paper-research')
+    legacy = False
+    media_type = paper_files_api.PAPER_FILE_MEDIA_TYPE
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine(f'sqlite:///{(tmp_path / "paper-media.sqlite").as_posix()}')
+    for model in (User, AppSetting, FeatureAccessPolicy):
+        model.__table__.create(engine)
+    with Session(engine) as session:
+        user = User(username='paper-media-fixture', hashed_password='unused', is_active=True, is_superuser=True)
+        session.add(user)
+        session.flush()
+        user_id = user.id
+        auth_headers = {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[auth.get_session] = sessions
+
+    @app.middleware('http')
+    async def simulate_previous_adapter(request, call_next):
+        if legacy:
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+        return await call_next(Request(request.scope, request.receive))
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    url = '/api/paper-research/papers/demo/'
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        paper_discovery_root=str(root))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, expected, *, native=False, headers=auth_headers):
+                status, original, payload = http(upstream, 'GET', url + path, headers=headers)
+                actual, result, body = http(port, 'GET', url + path, headers=headers)
+                assert actual == status == expected
+                assert body == payload
+                assert result.get('X-CodeYun-Paper-Media') == ('nodejs' if native else None)
+                for key in ('Content-Type', 'Content-Length', 'Content-Disposition', 'ETag',
+                            'Last-Modified', 'Accept-Ranges', 'Content-Range', 'WWW-Authenticate',
+                            'Cache-Control'):
+                    assert result.get(key) == original.get(key), key
+                return result, body
+
+            def compare_references(expected=200, *, projected=False, headers=auth_headers):
+                status, original, payload = http(upstream, 'GET', url + 'refs', headers=headers)
+                actual, result, body = http(port, 'GET', url + 'refs', headers=headers)
+                assert actual == status == expected
+                assert result.get('X-CodeYun-Paper-References') == ('typescript' if projected else None)
+                for key in ('Content-Type', 'Cache-Control', 'WWW-Authenticate'):
+                    assert result.get(key) == original.get(key), key
+                assert json.loads(body) == json.loads(payload)
+                return json.loads(body)
+
+            for path in ('pdf', 'zh', 'refs/1.pdf'):
+                compare(path, 200, native=True)
+                compare(path, 206, native=True, headers={**auth_headers, 'Range': 'bytes=1-5'})
+                compare(path, 206, headers={**auth_headers, 'Range': 'bytes=-5'})
+            compare('refs/2.pdf', 404)
+            compare('refs/not-an-integer.pdf', 422)
+            compare('pdf', 403, headers={})
+            figure_path = 'html/assets/figures/figure.png'
+            status, headers, cold_image = http(port, 'GET', url + figure_path, headers=auth_headers)
+            assert status == 200 and headers['X-CodeYun-Paper-Media'] == 'nodejs'
+            cached, compressed = compare(figure_path, 200, native=True)
+            assert compressed == cold_image
+            original, full = compare(figure_path + '?full=1', 200, native=True)
+            assert cached['Content-Type'] == 'image/webp'
+            assert original['Content-Type'] == 'image/png'
+            assert cached['Cache-Control'] == original['Cache-Control'] == 'private, max-age=86400'
+            assert full == original_figure.read_bytes() and len(compressed) < len(full)
+            compare(figure_path, 206, native=True, headers={**auth_headers, 'Range': 'bytes=4-9', 'If-Range': cached['ETag']})
+            compare(figure_path + '?full=1', 206, native=True, headers={**auth_headers, 'Range': 'bytes=4-9'})
+            compare(figure_path + '?full=invalid', 422)
+            compare('html/assets/missing.png', 404)
+            compare(figure_path, 403, headers={})
+
+            data = compare_references(projected=True)
+            assert data['r1'] == {**citations['r1'], 'metrics': {'citations': 42}, 'paper': 'related-paper'}
+            assert data['r2'] == {**citations['r2'], 'metrics': None, 'pdf': False}
+            assert data['__proto__'] == {**citations['__proto__'], 'metrics': None}
+            assert data['r4']['pdf'] == [] and data['r5']['pdf'] is False
+            (source / 'refs' / '1.pdf').unlink()
+            assert compare_references(projected=True)['r1']['pdf'] is False
+            compare_references(403, headers={})
+            reference_type = paper_files_api.PAPER_REFERENCES_MEDIA_TYPE
+            headers = {**auth_headers, 'Accept': reference_type, 'X-Forwarded-Proto': 'https'}
+            assert compare_references(projected=True, headers=headers)['r1']['metrics'] == {'citations': 42}
+            references.write_text(json.dumps({'r1': {**citations['r1'], 'legacy': 2**53 + 1}}), encoding='utf-8')
+            assert compare_references()['r1']['legacy'] == 2**53 + 1
+            references.write_text(json.dumps({'r1': {'summary': 'x' * paper_files_api.PAPER_REFERENCES_MAX_BYTES}}),
+                                  encoding='utf-8')
+            assert len(compare_references()['r1']['summary']) == paper_files_api.PAPER_REFERENCES_MAX_BYTES
+            references.unlink()
+            assert compare_references(projected=True) == {}
+            references.write_text(json.dumps(citations), encoding='utf-8')
+
+            status, headers, _ = http(port, 'GET', url + 'pdf', headers={**auth_headers, 'Accept': media_type})
+            assert status == 200 and headers['Content-Type'] == 'application/pdf'
+            status, headers, _ = http(upstream, 'GET', url + 'pdf',
+                                      headers={**auth_headers, 'Accept': media_type, 'X-Forwarded-Proto': 'https'})
+            assert status == 200 and headers['Content-Type'] == 'application/pdf'
+            status, headers, _ = http(port, 'GET', url + figure_path, headers={**auth_headers, 'Accept': media_type})
+            assert status == 200 and headers['Content-Type'] == 'image/webp'
+            legacy = True
+            compare('pdf', 200)
+            compare(figure_path + '?full=1', 200)
+            compare_references()
+            legacy = False
+            with Session(engine) as session:
+                session.get(User, user_id).is_superuser = False
+                save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=user_id,
+                                                     overrides={'paper-research.papers': 'deny'})
+                session.commit()
+            compare('pdf', 403)
+            compare(figure_path + '?full=1', 403)
+            compare_references(403)
+        finally:
+            candidate.stop_worker(worker)
             engine.dispose()
 
 

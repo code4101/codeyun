@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:800px"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';

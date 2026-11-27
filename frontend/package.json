@@ -64,8 +64,6 @@
     "turndown": "^7.2.4",
     "unified": "^11.0.5",
     "vue": "3.5.39",
-    "vue-element-plus-x": "^2.0.3",
-    "x-markdown-vue": "^0.0.204",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

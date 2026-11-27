@@ -47,6 +47,7 @@ export type JsonBodyProjection = {
   nativeHeader: string
   maxBytes: number
   loopbackOnly?: boolean
+  preserveCacheControl?: boolean
   transform(body: unknown): unknown
 }
 
@@ -55,11 +56,12 @@ export type JsonProjection = JsonObjectProjection | JsonBodyProjection
 function publicProjectionHeaders(headers: OutgoingHttpHeaders, projection: JsonProjection): OutgoingHttpHeaders {
   // Node receives lower-case names. Drop replaced fields before writeHead so
   // the private media type and the public content type cannot both be sent.
-  for (const name of ['content-type', 'cache-control', 'content-length', 'content-encoding', 'etag', 'last-modified']) {
+  for (const name of ['content-type', 'content-length', 'content-encoding', 'etag', 'last-modified']) {
     delete headers[name]
   }
+  if (!('transform' in projection && projection.preserveCacheControl)) headers['cache-control'] = 'private, no-store'
   return {
-    ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
+    ...headers, 'Content-Type': 'application/json',
     [projection.nativeHeader]: 'typescript',
   }
 }

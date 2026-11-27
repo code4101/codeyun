@@ -20,7 +20,7 @@ def fixture():
 <div id="app"></div><script type="module">
 import {{ createApp, h }} from '{vue_url}';
 import Panel from '{PANEL_URL}';
-import Editor from '/src/components/VuePlateEditorHost.ts';
+import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
 import {{ API_KEY }} from '{api_url}';
 import {{ MARKDOWN_EDITOR }} from '{editor_key_url}';
 window.writes = [];

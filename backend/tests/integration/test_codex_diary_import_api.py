@@ -872,6 +872,8 @@ def test_codex_diary_import_creates_notes_from_all_active_devices(
 
     monkeypatch.setattr("backend.core.notes.diary_management.collect_multi_codex_daily_summary_source", fake_collect_source)
     monkeypatch.setattr("backend.core.notes.diary_management._draft_codex_diary_blocks_with_ai", _fake_codex_diary_ai_draft)
+    monkeypatch.setattr("backend.core.notes.diary_management.resolve_ai_app_runtime_config",
+                        lambda **kwargs: {"provider": "codex-cli", "model": "fixture-diary-model"})
 
     run, entry_specs, root_identity, should_run = _create_codex_diary_import_run_record(
         session,
@@ -899,7 +901,7 @@ def test_codex_diary_import_creates_notes_from_all_active_devices(
     assert all(str(note_id).isdigit() for note_id in completed.created_note_ids)
     assert completed.result_json["draft_generator"] == "category-evidence-json-v2"
     assert completed.result_json["draft_provider"] == "codex-cli"
-    assert completed.result_json["draft_model"] == "gpt-5.3-codex-spark"
+    assert completed.result_json["draft_model"] == "fixture-diary-model"
     assert len(captured_entry_specs[0]) == 2
 
     notes = _notes_by_public_ids(session, completed.created_note_ids)
@@ -1321,7 +1323,7 @@ def test_codex_diary_replace_existing_preserves_accounting_and_note_identity(
 
     assert new_notes[0].weight == 8
     assert new_notes[0].private_level == 2
-    assert "约 20 分钟" in new_notes[0].content
+    assert "约 20分钟" in new_notes[0].content
     assert completed["result"]["blocks"][0]["duration_seconds"] == 1200
     assert new_notes[0].title == "凡修任务闭环整理"
     assert new_notes[0].primary_category == "legacy_color_67c23a"
@@ -1934,6 +1936,7 @@ def test_codex_diary_blocks_split_short_mixed_topics_without_import_category(
                 "items": [
                     {"key": "general", "label": "综合", "color": "#909399", "order": 0},
                     {"key": "custom_ai", "label": "AI", "color": "#6a0dad", "order": 10},
+                    {"key": "custom_programming", "label": "编程", "color": "#409eff", "order": 11},
                     {"key": "custom_fanxiu", "label": "凡修", "color": "#67c23a", "order": 20},
                 ]
             },
@@ -1979,7 +1982,7 @@ def test_codex_diary_blocks_split_short_mixed_topics_without_import_category(
     blocks = _build_codex_diary_blocks(source, user_id=auth_user.id, session=session)
 
     assert len(blocks) == 2
-    assert {block["category_key"] for block in blocks} == {"custom_ai", "custom_fanxiu"}
+    assert {block["category_key"] for block in blocks} == {"custom_programming", "custom_fanxiu"}
     assert all(not str(block["category_key"]).startswith("import_") for block in blocks)
     requests = " ".join(record["user_request"] for block in blocks for record in block["records"])
     assert "小狼毫" in requests
@@ -2309,7 +2312,7 @@ def test_codex_diary_report_reconstruction_palette_context_is_codeyun_note(
     assert blocks[0]["note_categories"] == [{"key": "custom_codeyun_note", "weight": 100}]
 
 
-def test_codex_diary_category_design_examples_do_not_force_attendance(
+def test_codex_diary_category_design_examples_do_not_force_business_ownership(
     session: Session,
     auth_user,
 ):
@@ -2353,6 +2356,11 @@ def test_codex_diary_category_design_examples_do_not_force_attendance(
 
     assert len(blocks) == 1
     assert blocks[0]["category_key"] == "custom_codeyun_note"
+
+    for request in ("修复凡修 MuMu Runtime 作业的启动失败", "修复 activity_quiz 作业的启动失败"):
+        source["turn_records"][0]["user_request"] = request
+        blocks = _build_codex_diary_blocks(source, user_id=auth_user.id, session=session)
+        assert [block["category_key"] for block in blocks] == ["legacy_color_67c23a"], request
 
 
 def test_codex_diary_category_description_ai_classification_is_codeyun_note_not_cluster(
@@ -2744,7 +2752,7 @@ def test_codex_diary_marks_stale_running_run_failed(
     assert updated.finished_at == now_ts
 
 
-def test_codex_diary_hides_project_but_uses_other_user_preset_builtin_categories(
+def test_codex_diary_ignores_hidden_categories_even_with_a_matching_title_hint(
     session: Session,
     auth_user,
 ):
@@ -2792,8 +2800,8 @@ def test_codex_diary_hides_project_but_uses_other_user_preset_builtin_categories
 
     blocks = _build_codex_diary_blocks(source, user_id=auth_user.id, session=session)
 
-    assert [block["category_key"] for block in blocks] == ["focus"]
-    assert blocks[0]["category_label"] == "重点"
+    assert [block["category_key"] for block in blocks] == ["general"]
+    assert blocks[0]["category_label"] == "综合"
 
 
 def test_codex_diary_general_fallback_does_not_merge_unrelated_threads(

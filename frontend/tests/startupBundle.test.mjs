@@ -40,6 +40,15 @@ function staticFiles(entries, { includeDynamic = false } = {}) {
   return files
 }
 
+test('React startup supplies its own theme without Element Plus base styles', async () => {
+  const css = await Promise.all([...staticFiles([mainApp])].filter(file => file.endsWith('.css'))
+    .map(file => readFile(new URL(file, dist), 'utf8')))
+  const stylesheet = css.join('\n')
+  assert.match(stylesheet, /--el-color-primary:\s*#409eff/i)
+  assert.match(stylesheet, /--el-border-color:\s*#dcdfe6/i)
+  assert.doesNotMatch(stylesheet, /\.el-fade-in-linear-enter-active|\.el-zoom-in-center-enter-active/)
+})
+
 const graphWorkspace = 'src/plugins/modules/project-graph/GraphWorkspace.tsx'
 const projectGraph = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(graphWorkspace)) ?? 'src/plugins/modules/project-graph/route.tsx'
@@ -588,9 +597,19 @@ test('annotation scene graph loads React Flow only when the panel opens', () => 
   assert.ok(!Object.keys(manifest).some(key => /vue-flow|ElkEdge\.vue|VueSceneRelationGraphHost/i.test(key)))
 })
 
+test('the entire annotation route is Vue-free and the controller loads after access checks', () => {
+  const shellAndRoute = staticFiles([dataAnnotation])
+  for (const file of staticFiles([dataAnnotation], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /vue-runtime|element-plus|\/el-[^/]+\.js$/i)
+  }
+  assert.ok(!Object.keys(manifest).some(key => /(?:^|\/)AnnotationWorkspace\.vue(?:$|\?)/.test(key)))
+  assert.ok(!shellAndRoute.has(manifest[annotationWorkspace].file))
+})
+
 test('annotation dialogs, viewports, inspector and trees load React on demand', () => {
   const immediate = staticFiles([dataAnnotation, annotationWorkspace])
-  for (const name of ['BurstManagementPanel', 'GameMacroSettings', 'ImageCompareDialog', 'ShapeToleranceDialog', 'ShapeMaskDialog',
+  for (const file of immediate) assert.doesNotMatch(file, /element-plus|\/el-[^/]+\.js$/i)
+  for (const name of ['AnnotationFeedbackView', 'BurstManagementPanel', 'GameMacroSettings', 'ImageCompareDialog', 'ShapeToleranceDialog', 'ShapeMaskDialog',
     'ShapeRecognitionDialogs', 'LiveAnnotationViewport', 'ScreenshotAnnotationViewport',
     'AnnotationWorkbenchDetails', 'AnnotationAssetToolbar', 'AnnotationAssetTree', 'AnnotationDetailTrees', 'AnnotationShapeInspector']) {
     const panel = `src/standard/fanxiu/data-annotation/${name}.tsx`
@@ -766,7 +785,10 @@ test('production entries and dependencies do not include Vue Router or Pinia', a
 })
 
 test('the production route graph loads Vue only through the remaining lazy tools', () => {
-  const tools = new Set([annotationWorkspace, lingnetPanels, paperReading])
+  const tools = new Set([lingnetPanels, paperReading])
+  for (const [key, chunk] of Object.entries(manifest)) {
+    assert.doesNotMatch(`${key} ${chunk.file}`, /VuePlateEditor(?:Host|Harness)/)
+  }
   const visited = new Set()
   function visit(key, dynamic, from) {
     if (tools.has(key)) {
@@ -992,14 +1014,30 @@ test('paper chat shares the Lingnet React transcript tools with the Vue conversa
   assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
 })
 
+test('the shared conversation hosts omit the retired bubble and standalone Markdown runtimes', async () => {
+  const conversationAssets = staticFiles([lingnetPanels, paperReading], { includeDynamic: true })
+  const styles = await Promise.all([...conversationAssets].filter(file => file.endsWith('.css')).map(async file => {
+    const css = await readFile(new URL(file, dist), 'utf8')
+    assert.doesNotMatch(css, /\.elx-bubble\b/, file)
+    return css
+  }))
+  assert.ok(styles.some(css => /\.user-bubble\b/.test(css)), 'Missing user message styles')
+  const { runtime_dependencies } = JSON.parse(await readFile(new URL('lingnet-version.json', dist), 'utf8'))
+  assert.ok(!Object.hasOwn(runtime_dependencies, 'vue-element-plus-x'))
+  assert.ok(!Object.hasOwn(runtime_dependencies, 'x-sender'))
+  assert.ok(!Object.hasOwn(runtime_dependencies, 'x-markdown-vue'))
+  assert.ok(!Object.keys(manifest).some(key => /(?:StandaloneMarkdown|MermaidBlock)\.vue$/.test(key)))
+})
+
 test('the paper conversation picker loads separately from the shared Vue conversation', () => {
   assert.ok(manifest[paperSessionPicker]?.isDynamicEntry)
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperSessionPicker))
   assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[paperSessionPicker].file))
   const selectorChunk = manifest[paperSessionPicker].file
   assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(selectorChunk))
-  for (const file of staticFiles([paperSessionPicker], { includeDynamic: true })) {
+  for (const file of [...staticFiles([paperReadingWorkspace]), ...staticFiles([paperSessionPicker], { includeDynamic: true })]) {
     assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+    assert.notEqual(file, manifest[paperReading].file)
   }
 })
 

@@ -3,8 +3,8 @@ from pathlib import Path
 
 from backend.core.notes.diary_management import (
     _annotate_codex_diary_record_category,
+    _build_codex_diary_body_html,
     _fanxiu_registered_job_identity_terms,
-    _ensure_codex_diary_business_summary_coverage,
     _inherit_codex_diary_thread_domain_categories,
     _is_codex_diary_hidden_ai_category_item,
     _normalize_project_palette_token,
@@ -229,22 +229,24 @@ def test_codex_diary_classifies_yunmeng_trial_business_as_fanxiu():
     assert category["key"] == "legacy_color_67c23a"
 
 
-def test_codex_diary_fanxiu_summary_keeps_yunmeng_business_theme():
+def test_codex_diary_record_summary_retains_yunmeng_business_theme():
     block = {
-        "category_label": "凡修",
+        "start_at": 1767240000,
+        "end_at": 1767240120,
+        "duration_seconds": 120,
         "records": [
             {
-                "user_request": "修正云梦试剑累计兑币和还需挑战。",
-                "assistant_result": "完成榜单、丹均积分与目标预测复算。",
+                "thread_id": "yunmeng",
+                "user_request": "修正累计兑币和还需挑战。",
+                "assistant_result": "完成云梦试剑的榜单、丹均积分与目标预测复算。",
             }
         ],
-        "summary_items": [f"其它凡修主线 {index}" for index in range(1, 7)],
     }
 
-    _ensure_codex_diary_business_summary_coverage(block)
+    body = _build_codex_diary_body_html(block)
 
-    assert len(block["summary_items"]) == 6
-    assert "云梦试剑" in block["summary_items"][-1]
+    assert body.count("<li>") == 1
+    assert "云梦试剑" in body and "目标预测复算" in body
 
 
 def test_codex_diary_uses_codeyun_general_instead_of_builtin_general_for_unknown_work():

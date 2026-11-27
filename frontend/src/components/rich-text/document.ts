@@ -38,11 +38,11 @@ export interface RichTextSelection {
 
 function escapeHtml(value: string) {
   return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
 }
 
 interface MathToken {
@@ -109,7 +109,7 @@ function renderMarkdown(source: string) {
     if (token.displayMode) {
       html = html.replace(`<p>${token.placeholder}</p>`, rendered)
     }
-    html = html.replaceAll(token.placeholder, rendered)
+    html = html.replace(new RegExp(token.placeholder, 'g'), rendered)
   }
   return html
 }

@@ -4,7 +4,6 @@ import pytest
 
 from backend.core.fanxiu.data_annotation.tasks import storage_bag_random_box
 from backend.core.fanxiu.data_annotation.tasks.storage_bag_random_box import (
-    StorageBagFixedBoxGuiAdapter,
     StorageBagRandomBoxBlocked,
     StorageBagRandomBoxGuiAdapter,
     StorageBagRandomBoxRequest,
@@ -17,6 +16,18 @@ from backend.core.fanxiu.runtime_gui.storage_bag_alignment import (
     StorageBagItemClickPlan,
     StorageBagQuantityObservation,
 )
+from backend.core.fanxiu.storage_bag_usage import derive_storage_bag_open_delta
+
+
+@pytest.fixture(autouse=True)
+def forbid_live_item_detail(monkeypatch):
+    def read_item_detail(**kwargs):
+        pytest.fail("Offline storage-bag tests must stop before reading live item details")
+
+    monkeypatch.setattr(
+        "backend.core.fanxiu.instrumentation.item_reward_preview.read_item_detail_identity",
+        read_item_detail,
+    )
 
 
 def _snapshot(nums: list[tuple[str, int, int]], fingerprint: str) -> dict:
@@ -39,15 +50,7 @@ def _snapshot(nums: list[tuple[str, int, int]], fingerprint: str) -> dict:
 
 
 class _Runtime:
-    def __init__(
-        self,
-        *,
-        quantity_text: str = "10",
-        transient: bool = True,
-        detail_title: str = "随机宝匣",
-    ) -> None:
-        self.quantity_text = quantity_text
-        self.transient = transient
+    def __init__(self, *, detail_title: str = "随机宝匣") -> None:
         self.detail_title = detail_title
         self.events: list[tuple] = []
 
@@ -67,8 +70,6 @@ class _Runtime:
         self.events.append(("view", scenes))
         if False:
             yield None
-        if scenes == (525, 578):
-            return 578 if self.transient else 525
         return scenes[0]
 
     def wait_scene_exact(self, scenes, **_options):
@@ -85,39 +86,11 @@ class _Runtime:
     def image_signature_similarity(self, left, right):
         return 100.0 if left == right else 0.0
 
-    # #584 数量滑轨：#584 场景里这些控件的像素框由标注提供，假 Runtime 只
-    # 复刻控制器用到的几何契约，不代表真实页面。
-    SLIDER_BOXES = {
-        "当前数量": (400.0, 830.0, 140.0, 70.0),
-        "数量滑杆拖柄": (250.0, 890.0, 36.0, 40.0),
-        "数量滑杆右端": (690.0, 890.0, 20.0, 26.0),
-        "减少": (180.0, 880.0, 38.0, 46.0),
-        "增加": (700.0, 880.0, 38.0, 46.0),
-    }
-
-    def shape_box(self, scene, shape):
-        x, y, w, h = self.SLIDER_BOXES.get(str(shape), (0.0, 0.0, 10.0, 10.0))
-        return {"x": x, "y": y, "w": w, "h": h}
-
-    def full_frame_ocr_tokens(self, *, frame_data_url=None, **_options):
-        self.events.append(("ocr_full", frame_data_url))
-        text = str(self.quantity_text or "").strip()
-        if not text.isdigit():
-            return []
-        return [{"text": text, "x": 430.0, "y": 845.0, "w": 40.0, "h": 30.0}]
-
-    def drag_frame_point(
-        self, scene, start_x, start_y, end_x, end_y, *, duration_ms=300
-    ):
-        self.events.append(("slider_drag", scene, round(start_x), round(end_x)))
-
     def ocr_tokens_in_shapes(self, scene, shapes, **_options):
-        if scene in {583, 585}:
-            return [
-                {"text": text, "x": index * 10, "y": 1}
-                for index, text in enumerate(self.detail_title)
-            ]
-        return [{"text": self.quantity_text, "x": 1, "y": 1}]
+        return [
+            {"text": text, "x": index * 10, "y": 1}
+            for index, text in enumerate(self.detail_title)
+        ]
 
     def wait_click(self, scene, shape, **_options):
         self.events.append(("click", scene, shape))
@@ -304,83 +277,6 @@ def test_current_click_planner_resamples_window_after_ocr_and_fails_closed(
     assert "旧帧网格坐标已失效" in result.reason
 
 
-def test_random_box_executes_exact_instance_and_records_verified_runtime_delta() -> None:
-    before = _snapshot([("i1", 100, 10), ("r", 200, 3)], "before")
-    after = _snapshot([("r", 200, 8)], "after")
-    snapshots = iter((before, after))
-    recorded = []
-    runtime = _Runtime()
-    adapter = StorageBagRandomBoxGuiAdapter(
-        context=runtime,
-        snapshot_reader=lambda: next(snapshots),
-        catalog_cards_by_id={"100": {"name": "随机宝匣"}, "200": {"name": "灵石"}},
-        click_planner=_ready,
-        recorder=recorded.append,
-    )
-
-    result = _consume(adapter.execute(StorageBagRandomBoxRequest(100, "i1", "随机宝匣", 10)))
-
-    assert result.delta.opened_count == 10
-    assert result.delta.rewards == ({"item_id": 200, "name": "灵石", "quantity": 5},)
-    assert recorded == [result]
-    assert result.evidence()['inventory_before'] == {100: 10, 200: 3}
-    assert result.evidence()['inventory_after'] == {100: 0, 200: 8}
-    assert ("point", 525, 100.0, 200.0) in runtime.events
-    assert ("click", 583, "打开") in runtime.events
-    assert ("click", 584, "使用") in runtime.events
-    assert ("view", (525,)) in runtime.events
-
-
-def test_fixed_box_reuses_box_flow_with_fixed_detail_identity() -> None:
-    before = _snapshot([("i1", 100, 2), ("r", 200, 3)], "before")
-    after = _snapshot([("r", 200, 5)], "after")
-    snapshots = iter((before, after))
-    runtime = _Runtime(quantity_text="2", transient=False)
-    adapter = StorageBagFixedBoxGuiAdapter(
-        context=runtime,
-        snapshot_reader=lambda: next(snapshots),
-        catalog_cards_by_id={"100": {"name": "随机宝匣"}, "200": {"name": "灵石"}},
-        click_planner=_ready,
-        recorder=lambda _execution: None,
-    )
-
-    result = _consume(adapter.execute(StorageBagRandomBoxRequest(100, "i1", "随机宝匣", 2)))
-
-    assert result.delta.opened_count == 2
-    assert ("view", (585,)) in runtime.events
-    assert ("click", 585, "打开") in runtime.events
-    assert ("click", 584, "使用") in runtime.events
-    assert ("view", (525, 578)) in runtime.events
-
-
-def test_unproven_open_delta_fails_without_recording() -> None:
-    """弹窗数量无法读数时的契约：控件照常拉满并“使用”，
-
-    但业务是否整叠开完只能由开箱后的 Runtime 差值证明；差值对不上就必须在
-    写记录之前失败关闭。
-    """
-
-    before = _snapshot([("i1", 100, 10), ("r", 200, 3)], "before")
-    # 此用例只验证开箱后库存凭证门卫；数量前置已满足，不模拟控件微调。
-    runtime = _Runtime(quantity_text="10")
-    recorded = []
-    adapter = StorageBagRandomBoxGuiAdapter(
-        context=runtime,
-        snapshot_reader=lambda: before,
-        catalog_cards_by_id={"100": {"name": "随机宝匣"}},
-        click_planner=_ready,
-        recorder=recorded.append,
-    )
-
-    # 差值可能在校验快照阶段就失败，也可能失败在实际开启数量上；两条都属于
-    # “使用之后、写记录之前”的失败关闭。
-    with pytest.raises(StorageBagRandomBoxBlocked, match="使用后未取得|实际开启数量"):
-        _consume(adapter.execute(StorageBagRandomBoxRequest(100, "i1", "随机宝匣", 10)))
-
-    assert ("click", 584, "使用") in runtime.events
-    assert recorded == []
-
-
 def test_wrong_detail_title_fails_before_open_or_use() -> None:
     before = _snapshot([("i1", 100, 10), ("other", 38100037, 90)], "before")
     runtime = _Runtime(detail_title="哪吒洗灵随机匣")
@@ -488,6 +384,16 @@ def test_current_quantity_parser_requires_one_positive_integer() -> None:
         parse_confirmed_use_quantity([{"text": "10/20", "x": 1, "y": 1}])
 
 
+def test_open_delta_rejects_reward_when_target_instance_did_not_decrease() -> None:
+    before = _snapshot([("box", 100, 10), ("reward", 200, 3)], "before")
+    after = _snapshot([("box", 100, 10), ("reward", 200, 8)], "after")
+
+    with pytest.raises(ValueError, match="目标实例数量没有减少"):
+        derive_storage_bag_open_delta(
+            before, after, target_base_id=100, target_instance_id="box", catalog_cards_by_id={},
+        )
+
+
 def test_wallet_reward_targets_resolve_resource_and_currency_item_aliases() -> None:
     catalog = {
         "1": {"name": "灵石", "effect_value": "WALLET|1"},
@@ -519,55 +425,3 @@ def test_six_yuan_voucher_effect_opcode_maps_to_voucher_wallet() -> None:
     }
 
     assert wallet_reward_targets(box, catalog) == {1001: "充值代币(6元)"}
-
-
-def test_random_box_records_wallet_runtime_delta_when_reward_is_not_in_backpack() -> None:
-    before = _snapshot([("i1", 100, 10)], "before")
-    after = _snapshot([], "after")
-    snapshots = iter((before, after))
-    wallet_snapshots = iter((
-        {
-            "source": "runtime_memory",
-            "currency_type": 1,
-            "exchange_currency": 1000,
-            "evidence": {"pid": 123, "process_start_ticks": 456},
-        },
-        {
-            "source": "runtime_memory",
-            "currency_type": 1,
-            "exchange_currency": 1176,
-            "evidence": {"pid": 123, "process_start_ticks": 456},
-        },
-    ))
-    recorded = []
-    catalog = {
-        "100": {
-            "name": "随机宝匣",
-            "optional_gift_rewards": [{"id": 1001, "name": "灵石"}],
-        },
-        "1001": {"name": "灵石", "type": 9, "effect_value": "1_1"},
-    }
-    adapter = StorageBagRandomBoxGuiAdapter(
-        context=_Runtime(),
-        snapshot_reader=lambda: next(snapshots),
-        wallet_snapshot_reader=lambda _currency_type: next(wallet_snapshots),
-        catalog_cards_by_id=catalog,
-        click_planner=_ready,
-        recorder=recorded.append,
-    )
-
-    result = _consume(
-        adapter.execute(StorageBagRandomBoxRequest(100, "i1", "随机宝匣", 10))
-    )
-
-    assert result.delta.rewards == (
-        {
-            "item_id": 1,
-            "name": "灵石",
-            "quantity": 176,
-            "reward_key": "wallet:1",
-        },
-    )
-    assert result.wallet_before == ((1, 1000),)
-    assert result.wallet_after == ((1, 1176),)
-    assert recorded == [result]

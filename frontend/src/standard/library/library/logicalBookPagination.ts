@@ -196,8 +196,8 @@ function normalizedCharacterCount(node: Node, _targetCharacters: number) {
   return normalizedTextCharacterCount(node)
 }
 
-function serializeNode(node: Node) {
-  const container = node.ownerDocument.createElement('div')
+function serializeNode(node: Node, owner: Document) {
+  const container = owner.createElement('div')
   container.append(node.cloneNode(true))
   return container.innerHTML
 }
@@ -239,11 +239,13 @@ function isExplicitlyAtomic(element: Element) {
 }
 
 function splitTextNode(node: Node, targetCharacters: number): LogicalBookBlock[] {
+  const owner = node.ownerDocument
+  if (!owner) return []
   const source = node.textContent || ''
   if (normalizedCharacterCount(node, targetCharacters) <= targetCharacters) {
     return source.trim()
       ? [{
-          html: serializeNode(node),
+          html: serializeNode(node, owner),
           characterCount: normalizedCharacterCount(node, targetCharacters),
           isHeading: false,
           footnoteIds: [],
@@ -267,9 +269,9 @@ function splitTextNode(node: Node, targetCharacters: number): LogicalBookBlock[]
       if (whitespaceCut >= minimumCut) cut = whitespaceCut + 1
     }
     const part = remaining.slice(0, cut)
-    const textNode = node.ownerDocument.createTextNode(part)
+    const textNode = owner.createTextNode(part)
     blocks.push({
-      html: serializeNode(textNode),
+      html: serializeNode(textNode, owner),
       characterCount: normalizedCharacterCount(textNode, targetCharacters),
       isHeading: false,
       footnoteIds: [],
@@ -277,9 +279,9 @@ function splitTextNode(node: Node, targetCharacters: number): LogicalBookBlock[]
     remaining = remaining.slice(cut)
   }
   if (remaining.trim()) {
-    const textNode = node.ownerDocument.createTextNode(remaining)
+    const textNode = owner.createTextNode(remaining)
     blocks.push({
-      html: serializeNode(textNode),
+      html: serializeNode(textNode, owner),
       characterCount: normalizedCharacterCount(textNode, targetCharacters),
       isHeading: false,
       footnoteIds: [],

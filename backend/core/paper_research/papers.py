@@ -10,11 +10,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import stat
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 
@@ -30,6 +33,46 @@ from .paper_metadata import enrich_document
 FEATURE_KEY = "paper-research.papers"
 guard = Depends(require_feature_access_dependency(FEATURE_KEY))
 router = APIRouter(prefix="/papers", tags=["papers"])
+PAPER_FILE_MEDIA_TYPE = "application/vnd.codeyun.paper-file+json"
+PAPER_REFERENCES_MEDIA_TYPE = "application/vnd.codeyun.paper-references-snapshot+json"
+PAPER_REFERENCES_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _accepts_local_snapshot(request: Request, media_type: str) -> bool:
+    return (
+        request.headers.get("accept") == media_type
+        and request.client is not None
+        and request.client.host == "127.0.0.1"
+        and request.url.hostname == "127.0.0.1"
+        and "x-forwarded-for" not in request.headers
+        and "x-forwarded-proto" not in request.headers
+    )
+
+
+def _paper_file_response(
+    request: Request, path: Path, media_type: str | None, *, filename: str | None = None,
+    headers: dict[str, str] | None = None,
+):
+    file = FileResponse(path, media_type=media_type, filename=filename, content_disposition_type="inline", headers=headers)
+    if _accepts_local_snapshot(request, PAPER_FILE_MEDIA_TYPE):
+        try:
+            resolved = path.resolve(strict=True)
+            relative = resolved.relative_to(get_settings().data_dir.resolve())
+            file_stat = resolved.stat()
+        except (OSError, ValueError):
+            pass
+        else:
+            if stat.S_ISREG(file_stat.st_mode):
+                file.set_stat_headers(file_stat)
+                return JSONResponse(
+                    {"path": relative.as_posix(), "mtime_ns": str(file_stat.st_mtime_ns),
+                     "content_type": file.headers["content-type"],
+                     "disposition": file.headers.get("content-disposition", ""), "cache_control": file.headers.get("cache-control"),
+                     "size": file_stat.st_size, "modified": file.headers["last-modified"], "etag": file.headers["etag"]},
+                    media_type=PAPER_FILE_MEDIA_TYPE,
+                    headers={"Cache-Control": "private, no-store", "Vary": "Accept"},
+                )
+    return file
 
 
 def sources(key: str) -> Path:
@@ -121,20 +164,20 @@ def get_paper(key: str, user: Optional[User] = guard) -> dict[str, Any]:
 
 
 @router.get("/{key}/pdf")
-def get_pdf(key: str, user: Optional[User] = guard) -> FileResponse:
+def get_pdf(key: str, request: Request, user: Optional[User] = guard):
     path = sources(key) / "paper.pdf"
     if not path.exists():
         raise HTTPException(404, "这篇论文还没下载")
-    return FileResponse(path, media_type="application/pdf", content_disposition_type="inline", filename=f"{key}.pdf")
+    return _paper_file_response(request, path, "application/pdf", filename=f"{key}.pdf")
 
 
 @router.get("/{key}/zh")
-def get_zh(key: str, user: Optional[User] = guard) -> FileResponse:
+def get_zh(key: str, request: Request, user: Optional[User] = guard):
     """PDF 按段落的中文对照（translate_papers.py），没译就 404。"""
     path = sources(key) / "paper.zh.json"
     if not path.exists():
         raise HTTPException(404, "这篇论文还没翻译")
-    return FileResponse(path, media_type="application/json")
+    return _paper_file_response(request, path, "application/json")
 
 
 @router.get("/{key}/html")
@@ -164,6 +207,7 @@ def display_copy(path: Path) -> Path:
     out = get_settings().data_dir / "cache" / "paper-img" / f"{tag}.webp"
     if out.is_file():
         return out if out.stat().st_size < st.st_size else path
+    tmp: Path | None = None
     try:
         with Image.open(path) as im:
             im.load()
@@ -172,48 +216,88 @@ def display_copy(path: Path) -> Path:
             if im.width > DISPLAY_WIDTH:
                 im = im.resize((DISPLAY_WIDTH, round(im.height * DISPLAY_WIDTH / im.width)), Image.Resampling.LANCZOS)
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp")
-            im.save(tmp, "WEBP", quality=82, method=4)
+            # Concurrent misses each encode to a separate file before publishing.
+            with NamedTemporaryFile(dir=out.parent, suffix=".tmp", delete=False) as stream:
+                tmp = Path(stream.name)
+                im.save(stream, "WEBP", quality=82, method=4)
             tmp.replace(out)
     except (OSError, ValueError):
-        return path
+        # Windows can refuse a simultaneous replace after another reader publishes the cache.
+        if not out.is_file():
+            return path
+    finally:
+        if tmp is not None:
+            with suppress(OSError):
+                tmp.unlink(missing_ok=True)
     return out if out.stat().st_size < st.st_size else path
 
 
 @router.get("/{key}/html/assets/{asset:path}")
-def get_asset(key: str, asset: str, full: bool = False, user: Optional[User] = guard) -> FileResponse:
+def get_asset(key: str, asset: str, request: Request, full: bool = False, user: Optional[User] = guard):
     """论文网页版里的图。默认给压缩后的显示版（display_copy），看大图时 full=1 取原图；浏览器缓存一天。"""
     root = (sources(key) / "paper_html").resolve()
     path = (root / asset).resolve()
     if root not in path.parents or not path.is_file() or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
         raise HTTPException(404, "没有这张图")
     shown = path if full else display_copy(path)
-    return FileResponse(shown, media_type="image/webp" if shown.suffix == ".webp" else None, headers={"Cache-Control": "private, max-age=86400"})
+    return _paper_file_response(
+        request, shown, "image/webp" if shown.suffix == ".webp" else None,
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
 
 
-@router.get("/{key}/refs")
-def get_refs(key: str, user: Optional[User] = guard) -> dict[str, Any]:
-    """参考文献的中文简介和原文出处（paper_refs.py），按引用块 id 索引；还没生成时为空。
-    文献正好是站里某篇论文时带 paper（那篇的 id），读论文页把它链到那篇的阅读页。"""
+def _reference_inputs(key: str):
     src = sources(key)
     refs = _json(src / "paper_html" / "refs.json") or {}
     metrics = (_json(src / "paper_metrics.json") or {}).get("refs") or {}
-    site = key_by_arxiv()
+    # Portable deployments can have metadata and online links without the PDFs.
+    cached_pdfs = {k: (src / "refs" / f"{r.get('n')}.pdf").is_file() for k, r in refs.items() if r.get("pdf")}
+    return refs, metrics, key_by_arxiv(), cached_pdfs
+
+
+def _merge_references(key: str, refs: dict, metrics: dict, site: dict, cached_pdfs: dict) -> dict[str, Any]:
     for k, r in refs.items():
-        # Cached reference PDFs are optional; retain the online source link when
-        # this instance has only reference metadata (e.g. a portable deployment).
-        if r.get("pdf"):
-            r["pdf"] = (src / "refs" / f"{r.get('n')}.pdf").is_file()
+        if k in cached_pdfs:
+            r["pdf"] = cached_pdfs[k]
         r["metrics"] = metrics.get(k)  # 引用量、录用级别、获奖，悬停卡和文献列表显示勋章
         if site.get(r.get("arxiv")) not in (None, key):
             r["paper"] = site[r["arxiv"]]
     return refs
 
 
+def get_refs(key: str, user: Optional[User] = None) -> dict[str, Any]:
+    """参考文献按引用块 id 索引；已有站内论文时附阅读页 id。"""
+    return _merge_references(key, *_reference_inputs(key))
+
+
+def _uses_safe_json_numbers(value: Any) -> bool:
+    if isinstance(value, int):
+        return abs(value) <= 2**53 - 1
+    if isinstance(value, dict):
+        return all(_uses_safe_json_numbers(item) for item in value.values())
+    if isinstance(value, list):
+        return all(_uses_safe_json_numbers(item) for item in value)
+    return True
+
+
+@router.get("/{key}/refs", response_model=dict[str, Any])
+def get_reference_metadata(key: str, request: Request, user: Optional[User] = guard) -> dict[str, Any] | JSONResponse:
+    if not _accepts_local_snapshot(request, PAPER_REFERENCES_MEDIA_TYPE):
+        return get_refs(key)
+    refs, metrics, site, cached_pdfs = _reference_inputs(key)
+    snapshot = {"key": key, "refs": refs, "metrics": metrics, "site": site, "cached_pdfs": cached_pdfs}
+    if (isinstance(metrics, dict) and _uses_safe_json_numbers(snapshot)
+            and all(r.get("arxiv") is None or isinstance(r["arxiv"], str) for r in refs.values())):
+        response = JSONResponse(snapshot, media_type=PAPER_REFERENCES_MEDIA_TYPE)
+        if len(response.body) <= PAPER_REFERENCES_MAX_BYTES:
+            return response
+    return _merge_references(key, refs, metrics, site, cached_pdfs)
+
+
 @router.get("/{key}/refs/{n}.pdf")
-def get_ref_pdf(key: str, n: int, user: Optional[User] = guard) -> FileResponse:
+def get_ref_pdf(key: str, n: int, request: Request, user: Optional[User] = guard):
     path = sources(key) / "refs" / f"{n}.pdf"
     if not path.is_file():
         raise HTTPException(404, "这篇文献没有下到 PDF")
-    return FileResponse(path, media_type="application/pdf")
+    return _paper_file_response(request, path, "application/pdf")
 

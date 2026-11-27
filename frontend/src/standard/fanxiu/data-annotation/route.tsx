@@ -1,10 +1,13 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { errorMessage } from '@/api/httpErrors'
 import type { AccountSession } from '@/features/account/accountSession'
 import type { ReactRouteServices, RouteNavigation } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
+import { createAnnotationFeedback, type AnnotationFeedbackSnapshot } from './annotationFeedback'
+import { AnnotationWorkspaceShell } from './AnnotationWorkspaceShell'
+import type { AnnotationShellState, AnnotationShellTarget } from './annotationShell'
 import { AnnotationToolbar } from './AnnotationToolbar'
 import type { AnnotationBurstPanel, AnnotationControls, AnnotationImageCompare, AnnotationMode, AnnotationSceneGraph, AnnotationWorkspaceHandle } from './annotationControls'
 import { loadGameMacroConfig, normalizeGameMacroConfig, saveGameMacroConfig, type GameMacroConfig } from './gameMacroConfig'
@@ -31,6 +34,7 @@ const ShapeMaskDialog = lazy(() => import('./ShapeMaskDialog'))
 const ShapeRecognitionDialogs = lazy(() => import('./ShapeRecognitionDialogs'))
 const LiveAnnotationViewport = lazy(() => import('./LiveAnnotationViewport'))
 const ScreenshotAnnotationViewport = lazy(() => import('./ScreenshotAnnotationViewport'))
+const AnnotationFeedbackView = lazy(() => import('./AnnotationFeedbackView'))
 const AnnotationWorkbenchDetails = lazy(() => import('./AnnotationWorkbenchDetails'))
 const AnnotationAssetToolbar = lazy(() => import('./AnnotationAssetToolbar'))
 const AnnotationAssetTree = lazy(() => import('./AnnotationAssetTree'))
@@ -112,10 +116,11 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
   lastMode: React.MutableRefObject<AnnotationMode>
   toolbar: Omit<React.ComponentProps<typeof AnnotationToolbar>, 'controls' | 'openMacroSettings'>
 }) {
-  const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<AnnotationWorkspaceHandle | null>(null)
   const latestQuery = useRef(query)
   latestQuery.current = query
+  const [shell, setShell] = useState<AnnotationShellState | null>(null)
+  const [feedback, setFeedback] = useState<AnnotationFeedbackSnapshot | null>(null)
   const [controls, setControls] = useState<AnnotationControls | null>(null)
   const [sceneGraph, setSceneGraph] = useState<AnnotationSceneGraph | null>(null)
   const [burstPanel, setBurstPanel] = useState<AnnotationBurstPanel | null>(null)
@@ -147,12 +152,15 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
   }
 
   useLayoutEffect(() => {
-    const target = host.current
-    if (!target) return
     const lifetime = new AbortController()
     const generation = account.getGeneration()
     const dispose = () => { lifetime.abort(); mounted.current?.unmount(); mounted.current = null }
     const stop = account.subscribe(() => { if (generation !== account.getGeneration()) dispose() })
+    setShell(null)
+    setFeedback(null)
+    const feedback = createAnnotationFeedback(lifetime.signal, snapshot => {
+      if (!lifetime.signal.aborted) setFeedback(snapshot)
+    })
     setControls(null)
     setSceneGraph(null)
     setBurstPanel(null)
@@ -171,45 +179,43 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     setError('')
     void import('./mountAnnotationWorkspace').then(({ mountAnnotationWorkspace }) => {
       lifetime.signal.throwIfAborted()
-      const workspace = mountAnnotationWorkspace(target, entryId, devices, lastMode.current,
-        latestQuery.current, lifetime.signal, () => macroConfigRef.current, snapshot => {
+      const workspace = mountAnnotationWorkspace({
+        entryId, devices, mode: lastMode.current, query: latestQuery.current, signal: lifetime.signal, feedback,
+        getGameMacroConfig: () => macroConfigRef.current,
+        reportShell: setShell,
+        report: snapshot => {
           if (lifetime.signal.aborted) return
           lastMode.current = snapshot.mode
           setControls(snapshot)
-        }, graph => {
-          if (!lifetime.signal.aborted) setSceneGraph(graph)
-        }, panel => {
-          if (!lifetime.signal.aborted) setBurstPanel(panel)
-        }, request => {
+        },
+        reportSceneGraph: setSceneGraph,
+        reportBurstPanel: setBurstPanel,
+        openImageCompare: request => {
           if (!lifetime.signal.aborted) setImageCompare(current => current ?? request)
-        }, request => {
+        },
+        openShapeTolerance: request => {
           if (!lifetime.signal.aborted) setShapeTolerance(current => current ?? request)
-        }, panel => {
-          if (!lifetime.signal.aborted) setShapeMask(panel)
-        }, panel => {
-          if (!lifetime.signal.aborted) setShapeRecognition(panel)
-        }, surface => {
-          if (!lifetime.signal.aborted) setLiveSurface(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setWorkbenchDetails(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setAssetToolbar(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setAssetTree(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setShapeTree(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setRecognitionTree(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setShapeInspector(surface)
-        }, surface => {
-          if (!lifetime.signal.aborted) setScreenshotSurface(surface)
-        })
+        },
+        reportShapeMask: setShapeMask,
+        reportShapeRecognition: setShapeRecognition,
+        reportLiveSurface: setLiveSurface,
+        reportWorkbenchDetails: setWorkbenchDetails,
+        reportAssetToolbar: setAssetToolbar,
+        reportAssetTree: setAssetTree,
+        reportShapeTree: setShapeTree,
+        reportRecognitionTree: setRecognitionTree,
+        reportShapeInspector: setShapeInspector,
+        reportScreenshotSurface: setScreenshotSurface,
+      })
       if (lifetime.signal.aborted) { workspace.unmount(); return }
       mounted.current = workspace
     }).catch(reason => { if (!lifetime.signal.aborted) setError(errorMessage(reason)) })
     return () => { stop(); dispose() }
   }, [account, entryId, devices, lastMode, attempt])
+
+  const bindTarget = useCallback((slot: AnnotationShellTarget, node: HTMLDivElement | null) => {
+    mounted.current?.bindTarget(slot, node)
+  }, [])
 
   useLayoutEffect(() => { mounted.current?.setQuery(query) }, [query])
   useLayoutEffect(() => navigation.beforeLeave?.(async () => await mounted.current?.flush() ?? true), [navigation])
@@ -217,7 +223,10 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     <AnnotationToolbar {...toolbar} controls={controls} openMacroSettings={() => setMacroSettingsOpen(true)} />
     {error ? <p role="alert">{error} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
       : !controls && <p role="status">正在加载标注工作区…</p>}
-    <div ref={host} className="annotation-editor-host" />
+    <div className="annotation-editor-host">
+      {shell && <AnnotationWorkspaceShell key={attempt} state={shell} bindTarget={bindTarget} />}
+    </div>
+    {feedback && <Suspense fallback={null}><AnnotationFeedbackView snapshot={feedback} /></Suspense>}
     {liveSurface && createPortal(<Suspense fallback={null}>
       <LiveAnnotationViewport surface={liveSurface} />
     </Suspense>, liveSurface.target)}

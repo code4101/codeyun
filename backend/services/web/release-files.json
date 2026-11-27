@@ -14,6 +14,8 @@
   "backend/services/notes/category-palette.mts",
   "backend/services/notes/codex-weekly-quota.mts",
   "backend/services/paper_research/discovery.mts",
+  "backend/services/paper_research/media.mts",
+  "backend/services/paper_research/references.mts",
   "backend/services/library/hosted-pdf.mts",
   "backend/services/mystia/catalog.mts",
   "backend/services/mystia/http.mts",

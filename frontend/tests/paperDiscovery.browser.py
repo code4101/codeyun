@@ -20,6 +20,7 @@ SOURCE_SESSION = "aabab87b-da01-4ec1-90ee-3fa6dc52dc51"
 HISTORY_SESSION = "historical/reading"
 VUE = re.compile(r"/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]")
 TOOLS = re.compile(r"/(?:mountPaperReading|PaperHtml|PaperChat|PaperSessionPicker)[-./]")
+CHAT_HOST = re.compile(r"/(?:mountPaperReading|vue-runtime)[-./]")
 
 
 def sample_pdf():
@@ -61,7 +62,7 @@ async def main():
         access = json.load(response)
 
     async def intercept(page, *, allowed=True, chat_allowed=False, edit_faq=False, article_tools=False, retry_image=False,
-                        article_nav=False, picker_tools=False, panel_samples=False):
+                        article_nav=False, picker_tools=False, panel_samples=False, chat_backends_empty=False):
         calls, loaded_readers = [], []
         mine = True
         entries = []
@@ -90,6 +91,8 @@ async def main():
             if path == "/api/auth/me/navigation-preferences":
                 return await route.fulfill(json={})
             if chat_allowed and path == "/api/lingnet/admin/chat":
+                if chat_backends_empty:
+                    return await route.fulfill(json=[])
                 primary = {"id": "claude-code", "label": "测试助手", "available": True,
                     "cwd": "C:/fixture/paper", "permission_modes": {"default": "默认"}, "default_mode": "default",
                     "models": [], "default_model": ""}
@@ -499,16 +502,35 @@ async def main():
 
             picker_page = await browser.new_page(viewport={"width": 390, "height": 780})
             legacy_transcript = []
+            chat_host = []
             picker_page.on("request", lambda request: legacy_transcript.append(request.url)
                           if re.search(r"/(?:MarkdownContent|ToolCard|ThinkingBlock|StickyPrompt|PromptRail)(?:-[^./]+)?\.(?:vue|js)(?:\?|$)", request.url) else None)
+            picker_page.on("request", lambda request: chat_host.append(request.url) if CHAT_HOST.search(request.url) else None)
             await intercept(picker_page, chat_allowed=True, article_tools=True, picker_tools=True, panel_samples=True)
+            history_requested = asyncio.Event()
+            release_history = asyncio.Event()
+
+            async def hold_history(route):
+                query = parse_qs(urlsplit(route.request.url).query, keep_blank_values=True)
+                assert query == {"offset": ["0"], "limit": ["50"], "q": ["C:/fixture/paper"], "ai": [""]}
+                history_requested.set()
+                await release_history.wait()
+                await route.fallback()
+
+            await picker_page.route(re.compile(r"/api/lingnet/admin/sessions/history\?"), hold_history)
             await picker_page.goto(BASE + PAPERS + "/sample", wait_until="commit")
             await expect(picker_page.get_by_text("概念解读", exact=True)).to_be_visible(timeout=30000)
             await picker_page.get_by_role("button", name="AI 对话", exact=True).click()
+            try:
+                await asyncio.wait_for(history_requested.wait(), timeout=30)
+                assert not chat_host, chat_host
+            finally:
+                release_history.set()
             picker = picker_page.get_by_role("combobox", name="选择论文对话")
             await expect(picker).to_have_value("阅读问答", timeout=30000)
             transcript = picker_page.locator('[data-dock-tool="chat"]')
             await expect(transcript.locator(".lingnet-react-markdown").get_by_text("引用回答", exact=True)).to_be_visible()
+            assert any("/mountPaperReading" in url for url in chat_host), chat_host
             await transcript.get_by_role("button", name=re.compile(r"^用时")).click()
             await expect(transcript.locator(".lingnet-execution-step-host").get_by_text("fixture.txt", exact=True)).to_be_visible()
             assert not legacy_transcript, legacy_transcript
@@ -532,6 +554,22 @@ async def main():
             await expect(picker).to_have_attribute("placeholder", "新会话")
             await picker_page.wait_for_function("localStorage.getItem('codeyun.paperChat.session.sample') === 'claude-code/'")
             await picker_page.close()
+
+            no_backends = await browser.new_page(viewport={"width": 390, "height": 780})
+            no_backends_host = []
+            no_backends.on("request", lambda request: no_backends_host.append(request.url)
+                           if CHAT_HOST.search(request.url) else None)
+            await intercept(no_backends, chat_allowed=True, article_tools=True, chat_backends_empty=True)
+            async with no_backends.expect_response(re.compile(r"/api/lingnet/admin/sessions/history\?")) as history_response:
+                await no_backends.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                await expect(no_backends.get_by_text("概念解读", exact=True)).to_be_visible(timeout=30000)
+                chat_button = no_backends.get_by_role("button", name="AI 对话", exact=True)
+                if await chat_button.get_attribute("aria-pressed") != "true":
+                    await chat_button.click()
+            assert (await history_response.value).ok
+            await expect(no_backends.get_by_role("combobox", name="选择论文对话")).to_have_count(0)
+            assert not no_backends_host, no_backends_host
+            await no_backends.close()
 
             article = await browser.new_page(viewport={"width": 1000, "height": 780})
             article_legacy = []

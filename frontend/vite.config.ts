@@ -55,14 +55,14 @@ const devOptimizedDeps = [
   'jwt-decode',
   'lunar-javascript',
   'marked',
+  // The React diagram is lazy in dev. Prepare Mermaid before the first open.
+  'mermaid',
   'pdfjs-dist',
   'react',
   'react-dom/client',
   'sortablejs',
   'turndown',
   'vue',
-  'vue-element-plus-x',
-  'x-markdown-vue',
 ]
 
 // https://vitejs.dev/config/
@@ -76,7 +76,7 @@ export default defineConfig(({ command, mode }) => ({
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
-    lingnetVersionPlugin(lingnetWeb, __dirname),
+    lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true }),
     vue(),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
@@ -112,7 +112,7 @@ export default defineConfig(({ command, mode }) => ({
       '@lingnet': lingnetWeb,
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['vue', 'element-plus', 'vue-element-plus-x', 'x-markdown-vue', 'mermaid', 'echarts', 'zrender'],
+    dedupe: ['vue', 'element-plus', 'mermaid', 'echarts', 'zrender'],
   },
   build: {
     manifest: true,

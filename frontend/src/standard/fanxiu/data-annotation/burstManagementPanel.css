@@ -1,3 +1,20 @@
+.burst-action-spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  line-height: 1em;
+  position: relative;
+  animation: burst-action-spin 2s linear infinite;
+}
+
+.burst-action-spinner svg { width: 1em; height: 1em; }
+
+@keyframes burst-action-spin {
+  to { transform: rotate(360deg); }
+}
+
 .burst-toolbar {
   display: flex;
   align-items: center;

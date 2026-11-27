@@ -46,7 +46,7 @@ export function validateClipboard(value: unknown): GraphClipboard {
     || packet.tags.some(tag => typeof tag !== 'string') || typeof packet.text !== 'string') throw new Error('不支持的图剪贴板格式')
   const order = packet.objects['@order']?.value
   if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length
-    || order.some(id => typeof id !== 'string' || id.startsWith('@') || !Object.hasOwn(packet.objects, id)
+    || order.some(id => typeof id !== 'string' || id.startsWith('@') || !Object.prototype.hasOwnProperty.call(packet.objects, id)
       || packet.objects[id]?.uuid !== id || typeof packet.objects[id]?._ !== 'string')
     || Object.keys(packet.objects).some(id => id !== '@order' && !order.includes(id))) throw new Error('图剪贴板对象无效')
   for (const id of order) if (graphReferences(packet.objects[id]).some(ref => !order.includes(ref))) throw new Error('图剪贴板引用不完整')
@@ -111,7 +111,7 @@ export function clipboardHtml(packet: GraphClipboard): string {
   const bytes = new TextEncoder().encode(JSON.stringify(validateClipboard(packet)))
   let binary = ''
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
-  const text = packet.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const text = packet.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return `<div data-${marker}="${btoa(binary)}"><pre>${text}</pre></div>`
 }
 export function parseClipboardHtml(html: string): GraphClipboard | null {

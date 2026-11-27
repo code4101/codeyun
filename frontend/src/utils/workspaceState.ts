@@ -4,7 +4,7 @@ type Value<T> = { value: T }
 type Source<T> = Readonly<Value<T>> | (() => T)
 type Sources<T extends readonly unknown[]> = { [K in keyof T]: Source<T[K]> }
 type WatchCallback<T> = (value: T, previous: T, onCleanup: (callback: () => void) => void) => void | Promise<void>
-type WatchOptions = { phase?: 'afterRender'; immediate?: boolean }
+type WatchOptions = { phase?: 'afterRender'; immediate?: boolean; deep?: boolean }
 
 function reportWatchError(error: unknown) {
   queueMicrotask(() => { throw error })
@@ -18,6 +18,14 @@ export function createWorkspaceState() {
   let disposed = false
   let changed = false
   let pending: Promise<void> | undefined
+  const proxies = new WeakMap<object, object>()
+  const originals = new WeakMap<object, object>()
+
+  function requestFlush() {
+    if (disposed) return
+    changed = true
+    pending ??= Promise.resolve().then(flush)
+  }
 
   function flush() {
     let passes = 0
@@ -44,17 +52,113 @@ export function createWorkspaceState() {
         if (Object.is(next, current)) return
         current = next
         read(next)
-        if (!disposed) {
-          changed = true
-          pending ??= Promise.resolve().then(flush)
-        }
+        requestFlush()
       },
+    }
+  }
+
+  function isDataObject(value: unknown): value is Record<PropertyKey, unknown> {
+    if (!value || typeof value !== 'object') return false
+    if (Array.isArray(value)) return true
+    const prototype = Object.getPrototypeOf(value)
+    return prototype === Object.prototype || prototype === null
+  }
+
+  function unwrap<T>(value: T): T {
+    return value && typeof value === 'object' ? (originals.get(value) as T | undefined) ?? value : value
+  }
+
+  // Proxy only serializable workspace data. DOM nodes, media and collection instances keep their identity.
+  function observe<T>(value: T): T {
+    if (!isDataObject(value) || originals.has(value) || Object.isFrozen(value)) return value
+    const existing = proxies.get(value)
+    if (existing) return existing as T
+    const properties = new Map<PropertyKey, ReturnType<typeof revision>>()
+    const keys = revision()
+    function revision() {
+      const version = signal(0)
+      let current = 0
+      return { read: version, bump: () => version(++current) }
+    }
+    function track(key: PropertyKey) {
+      let property = properties.get(key)
+      if (!property) properties.set(key, property = revision())
+      property.read()
+    }
+    const proxy = new Proxy(value, {
+      get(target, key, receiver) {
+        track(key)
+        const field = Reflect.get(target, key, receiver)
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+        return descriptor?.configurable === false && 'writable' in descriptor && !descriptor.writable
+          ? field : observe(field)
+      },
+      has(target, key) {
+        track(key)
+        return Reflect.has(target, key)
+      },
+      ownKeys(target) {
+        keys.read()
+        return Reflect.ownKeys(target)
+      },
+      set(target, key, input) {
+        const field = unwrap(input)
+        const before = Reflect.get(target, key)
+        const present = Object.hasOwnProperty.call(target, key)
+        const length = Array.isArray(target) ? target.length : undefined
+        if (!Reflect.set(target, key, field)) return false
+        if (!present || !Object.is(before, field)) {
+          properties.get(key)?.bump()
+          if (!present) keys.bump()
+          if (length !== undefined && target.length !== length) {
+            if (key !== 'length') properties.get('length')?.bump()
+            if (Number(target.length) < length) {
+              keys.bump()
+              for (const [index, property] of properties) {
+                if (typeof index === 'string' && /^(0|[1-9]\d*)$/.test(index) && Number(index) >= Number(target.length)) property.bump()
+              }
+            }
+          }
+          requestFlush()
+        }
+        return true
+      },
+      deleteProperty(target, key) {
+        if (!Object.hasOwnProperty.call(target, key)) return true
+        if (!Reflect.deleteProperty(target, key)) return false
+        properties.get(key)?.bump()
+        keys.bump()
+        requestFlush()
+        return true
+      },
+    })
+    proxies.set(value, proxy)
+    originals.set(proxy, value)
+    return proxy
+  }
+
+  function deepCell<T>(initial: T): Value<T> {
+    const data = cell(observe(initial))
+    return {
+      get value() { return data.value },
+      set value(next: T) { data.value = observe(next) },
     }
   }
 
   function computed<T>(read: () => T): Readonly<Value<T>> {
     const value = derive(read)
     return { get value() { return value() } }
+  }
+
+  function writable<T>({ get, set }: { get: () => T; set: (value: T) => void }): Value<T> {
+    const derived = computed(get)
+    return { get value() { return derived.value }, set value(value: T) { set(value) } }
+  }
+
+  function visit(value: unknown, seen: WeakSet<object>) {
+    if (!isDataObject(value) || seen.has(value)) return
+    seen.add(value)
+    for (const key of Object.keys(value)) visit(value[key], seen)
   }
 
   function record<T extends object>(initial: T): T {
@@ -77,7 +181,11 @@ export function createWorkspaceState() {
   function watch<T>(source: Source<T> | readonly Source<unknown>[], change: WatchCallback<T>, options: WatchOptions = {}) {
     if (disposed) return () => {}
     const list = Array.isArray(source)
-    const sample = derive(() => (list ? source.map(read) : read(source as Source<T>)) as T)
+    const sample = derive(() => {
+      const value = (list ? source.map(read) : read(source as Source<T>)) as T
+      if (options.deep) visit(value, new WeakSet())
+      return { value }
+    })
     const queue = options.phase === 'afterRender' ? afterRender : beforeRender
     let previous = sample()
     let cleanup: (() => void) | undefined
@@ -90,14 +198,14 @@ export function createWorkspaceState() {
     function run() {
       if (!active) return
       const next = sample()
-      const equal = list
-        ? (next as readonly unknown[]).every((value, index) => Object.is(value, (previous as readonly unknown[])[index]))
-        : Object.is(next, previous)
+      const equal = next === previous || !options.deep && (list
+        ? (next.value as readonly unknown[]).every((value, index) => Object.is(value, (previous.value as readonly unknown[])[index]))
+        : Object.is(next.value, previous.value))
       if (equal) return
       const old = previous
       previous = next
       runCleanup()
-      notify(next, old)
+      notify(next.value, old.value)
     }
     function stop() {
       active = false
@@ -107,8 +215,16 @@ export function createWorkspaceState() {
     }
     queue.add(run)
     subscriptions.add(stop)
-    if (options.immediate) notify(previous, previous)
+    if (options.immediate) notify(previous.value, previous.value)
     return stop
+  }
+
+  function watchEffect(run: () => void) {
+    if (disposed) return
+    const sample = derive(run)
+    afterRender.add(sample)
+    subscriptions.add(() => afterRender.delete(sample))
+    requestFlush()
   }
 
   function afterUpdate(): Promise<void>
@@ -121,7 +237,8 @@ export function createWorkspaceState() {
   function dispose() {
     disposed = true
     for (const stop of [...subscriptions]) stop()
+    subscriptions.clear()
   }
 
-  return { cell, computed, record, watch, afterUpdate, dispose }
+  return { cell, deepCell, computed, writable, record, watch, watchEffect, afterUpdate, dispose }
 }

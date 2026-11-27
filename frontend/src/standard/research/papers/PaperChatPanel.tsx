@@ -4,16 +4,14 @@ import type { MessageAction, MessageActionRequest } from '@lingnet/chat/messageA
 import { errorMessage } from '@/api/httpErrors'
 import type { FaqDraft, FaqSource } from '@/features/research/paper/paperFaq'
 import { splitQuotes } from '@/features/research/paper/paperThreads'
+import { createLingnetBinding } from '@/plugins/modules/lingnet/lingnetBinding'
 import type { ReactRouteServices } from '@/router/reactRoute'
-import { createPaperChatSession, readPaperChatWorkdir, type PaperChatSession } from './paperChatSession'
+import { createPaperChatDirectory, createPaperChatSession, readPaperChatWorkdir, type PaperChatSession } from './paperChatSession'
 import type { PaperChatControls, PaperChatEvents } from './paperReadingTools'
 import styles from './papers.module.css'
 
-type Bridge = typeof import('./mountPaperReading')
-type Mounted = ReturnType<Bridge['mountPaperReading']>
+type Mounted = ReturnType<typeof import('./mountPaperReading')['mountPaperReading']>
 interface Loaded {
-  bridge: Bridge
-  api: ReturnType<Bridge['createPaperChatApi']>
   Picker: typeof import('./PaperSessionPicker')['PaperSessionPicker']
   session: PaperChatSession
   signal: AbortSignal
@@ -45,13 +43,11 @@ export function PaperChatPanel(props: Props) {
     })
     void readPaperChatWorkdir(paper, signal).catch(() => '').then(async cwd => {
       if (!cwd || signal.aborted) return
-      const [bridge, { PaperSessionPicker: Picker }] = await Promise.all([
-        import('./mountPaperReading'), import('./PaperSessionPicker'),
-      ])
+      const { PaperSessionPicker: Picker } = await import('./PaperSessionPicker')
       signal.throwIfAborted()
-      const api = bridge.createPaperChatApi(account, signal)
-      const session = createPaperChatSession(paper, api, signal)
-      setLoaded({ bridge, api, Picker, session, signal })
+      const directory = createPaperChatDirectory(createLingnetBinding(account, signal))
+      const session = createPaperChatSession(paper, directory, signal)
+      setLoaded({ Picker, session, signal })
       void session.initialize(cwd)
     }).catch(reason => { if (!signal.aborted) setError(errorMessage(reason)) })
     return () => { stop(); request.abort() }
@@ -66,12 +62,14 @@ function ChatError({ error, retry }: { error: string; retry(): void }) {
   return <p className={styles.toolError} role="alert">加载阅读工具失败：{error} <button type="button" onClick={retry}>重试</button></p>
 }
 
-function Conversation({ loaded, target, source, events, controls, canAttach }: Props & { loaded: Loaded }) {
-  const { session, bridge, api, Picker, signal } = loaded
+function Conversation({ loaded, target, source, events, controls, canAttach, services }: Props & { loaded: Loaded }) {
+  const { session, Picker, signal } = loaded
+  const { account } = services
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const available = Boolean(state.cwd && state.info)
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<Mounted>(undefined)
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const consumedSource = useRef<FaqSource | null>(null)
@@ -107,15 +105,22 @@ function Conversation({ loaded, target, source, events, controls, canAttach }: P
   useEffect(() => {
     const element = host.current
     if (!available || !element) return
-    try {
-      mounted.current = bridge.mountPaperReading(element, api, session, latest.current, signal)
-    } catch (reason) {
-      if (!signal.aborted) setError(errorMessage(reason))
+    let live = true
+    void import('./mountPaperReading').then(({ mountPaperReading }) => {
+      if (!live || signal.aborted) return
+      mounted.current = mountPaperReading(element, account, session, latest.current, signal)
+      setReady(true)
+    }).catch(reason => { if (live && !signal.aborted) setError(errorMessage(reason)) })
+    return () => {
+      live = false
+      mounted.current?.unmount()
+      mounted.current = undefined
+      setReady(false)
     }
-    return () => { mounted.current?.unmount(); mounted.current = undefined }
-  }, [available, target, api, session, bridge, signal, attempt])
+  }, [account, available, target, session, signal, attempt])
   useLayoutEffect(() => { if (!signal.aborted) mounted.current?.update(viewProps) })
-  useEffect(() => { events.onState({ available, threads: state.threads }) }, [events, available, state.threads])
+  const canQuote = available && ready
+  useEffect(() => { events.onState({ available: canQuote, threads: state.threads }) }, [events, canQuote, state.threads])
   useEffect(() => () => events.onState({ available: false, threads: [] }), [events])
   useEffect(() => {
     if (!available || !source || source === consumedSource.current) return
@@ -139,7 +144,7 @@ function Conversation({ loaded, target, source, events, controls, canAttach }: P
     openThread(thread) { session.pick(thread.ai, thread.session); events.onOpen(true) },
   } : null)
 
-  const [selection, clearSelection] = usePdfSelection(available)
+  const [selection, clearSelection] = usePdfSelection(canQuote)
   const retry = () => { setError(''); setAttempt(previous => previous + 1) }
   return available && <>
     {createPortal(<aside className={styles.chatPanel}>

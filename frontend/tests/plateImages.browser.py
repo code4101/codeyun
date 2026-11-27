@@ -12,11 +12,11 @@ from playwright.async_api import async_playwright
 PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = """<div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/src/components/VuePlateEditorHost.ts';
+    import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
     window.saved=JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text:'Images'}]}]});
     createApp({setup(){const generation=ref(0),readonly=ref(false);return()=>h('div',[
       h('button',{onClick:()=>generation.value++},'reload'),

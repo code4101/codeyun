@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
+import { observeSelectionToolbar, positionSelectionToolbar } from '../src/components/rich-text/selectionToolbar.ts'
 import { selectionToolbarPosition } from '../src/components/rich-text/selectionToolbarPosition.ts'
 
 const viewport = { left: 0, top: 0, right: 640, bottom: 480 }
@@ -26,51 +27,43 @@ test('visual viewport offsets and dock clipping constrain placement', () => {
   assert.deepEqual(selectionToolbarPosition([line], { left: 120, top: 90, right: 320, bottom: 400 }, size), { left: 160, top: 152 })
 })
 
-test('native selectionchange opens, repositions and clears toolbar without mouseup/contextmenu', async t => {
+test('native selectionchange drives the reader toolbar without mouseup or contextmenu', async t => {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const dom = new JSDOM('<div id="app"></div>')
+  const dom = new JSDOM('<section style="transform:translate(180px,40px);overflow:hidden"><article>selected words</article></section>')
   const win = dom.window
-  const names = ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'getComputedStyle']
-  const descriptors = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
-  names.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: name === 'window' ? win : name === 'getComputedStyle' ? win.getComputedStyle.bind(win) : win[name] }))
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Node')
+  Object.defineProperty(globalThis, 'Node', { configurable: true, value: win.Node })
   t.after(() => {
     dom.window.close()
-    names.forEach((name, i) => descriptors[i] ? Object.defineProperty(globalThis, name, descriptors[i]!) : Reflect.deleteProperty(globalThis, name))
+    if (descriptor) Object.defineProperty(globalThis, 'Node', descriptor)
+    else Reflect.deleteProperty(globalThis, 'Node')
   })
-  const { createApp, h, ref, Teleport, nextTick } = await import('vue')
-  const { useSelectionToolbar } = await import('../src/components/rich-text/useSelectionToolbar.ts')
-  let visible: ReturnType<typeof ref<boolean>>
-  let refreshes = 0
-  let touchMouse: () => boolean
-  const app = createApp({ setup() {
-    const root = ref<HTMLElement | null>(null), toolbar = ref<HTMLElement | null>(null)
-    visible = ref(false)
-    const controller = useSelectionToolbar(root, toolbar, () => visible.value, () => {
-      refreshes++
-      visible.value = !!win.getSelection()?.toString()
-    })
-    touchMouse = controller.isTouchMouseEvent
-    return () => h('section', { style: 'transform:translate(180px,40px);overflow:hidden' }, [
-      h('article', { ref: root }, 'selected words'),
-      h(Teleport, { to: 'body' }, visible.value ? h('div', { ref: toolbar, id: 'toolbar', style: controller.style.value }, '高亮 批注') : []),
-    ])
-  } })
-  app.mount('#app')
   const doc = win.document
+  const root = doc.querySelector('article')!
+  const toolbar = doc.createElement('div')
+  const selection = win.getSelection()!
   const range = doc.createRange()
-  range.selectNodeContents(doc.querySelector('article')!)
+  range.selectNodeContents(root)
   let rect = line
   range.getClientRects = () => [rect] as any
-  // jsdom has no layout engine: supply measured toolbar dimensions explicitly.
-  win.HTMLElement.prototype.getBoundingClientRect = function () {
-    return this.id === 'toolbar' ? { width: 100, height: 32, left: 0, top: 0, right: 100, bottom: 32 }
-      : { width: 640, height: 480, ...viewport }
+  toolbar.getBoundingClientRect = () => new win.DOMRect(0, 0, size.width, size.height) as DOMRect
+  let refreshes = 0
+  function position() {
+    if (!toolbar.isConnected) return
+    const point = positionSelectionToolbar(root, toolbar, true)
+    if (point) Object.assign(toolbar.style, point)
+    else toolbar.remove()
   }
-  win.getSelection()!.addRange(range)
-  const settle = async () => { await new Promise(resolve => setTimeout(resolve, 140)); await nextTick() }
+  const observer = observeSelectionToolbar(doc, () => toolbar, () => {
+    refreshes++
+    if (selection.isCollapsed) toolbar.remove()
+    else { doc.body.append(toolbar); position() }
+  }, position)
+  t.after(observer.dispose)
+  selection.addRange(range)
+  const settle = () => new Promise(resolve => setTimeout(resolve, 140))
   doc.dispatchEvent(new win.Event('selectionchange'))
   await settle()
-  const toolbar = doc.getElementById('toolbar')!
   assert.equal(toolbar.parentElement, doc.body)
   assert.equal(toolbar.style.left, '150px')
   assert.equal(toolbar.style.top, '80px')
@@ -79,12 +72,12 @@ test('native selectionchange opens, repositions and clears toolbar without mouse
   await settle()
   assert.equal(toolbar.style.top, '160px')
   doc.dispatchEvent(new win.Event('touchstart'))
-  assert(touchMouse!())
-  win.getSelection()!.removeAllRanges()
+  assert(observer.isTouchMouseEvent())
+  selection.removeAllRanges()
   doc.dispatchEvent(new win.Event('selectionchange'))
   await settle()
-  assert.equal(doc.getElementById('toolbar'), null)
-  app.unmount()
+  assert.equal(toolbar.isConnected, false)
+  observer.dispose()
   const before = refreshes
   doc.dispatchEvent(new win.Event('selectionchange'))
   await settle()

@@ -55,7 +55,7 @@ export const extractDailyProgress = (text: string): DailyFindProgress | null => 
       return normalizeDailyProgressPair(rawCurrent, total);
     })
     .filter((item): item is DailyFindProgress => Boolean(item));
-  const slashProgress = pairs.at(-1) ?? null;
+  const slashProgress = pairs[pairs.length - 1] ?? null;
   if (slashProgress) return slashProgress;
 
   const numbers = Array.from(normalized.matchAll(/\d{1,3}/g)).map((match) => Number(match[0]));

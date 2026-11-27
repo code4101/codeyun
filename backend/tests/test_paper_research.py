@@ -1,8 +1,11 @@
 """论文库迁入后：独立存储、论文资源、用户笔记和访问控制。"""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 import json
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from PIL import Image
 
 from backend.api.routes.research.paper_research import router
 from backend.core.paper_research import paper_analysis, paper_library, papers, paper_highlights
@@ -27,6 +30,33 @@ def test_storage_is_codeyun_owned():
     settings = get_settings()
     assert settings.data_dir.name == 'paper-research'
     assert settings.projects_dir == settings.data_dir / 'projects'
+
+
+def test_parallel_paper_image_encodes_publish_a_complete_cache_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(papers, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    source = tmp_path / 'figure.png'
+    with Image.effect_noise((1024, 768), 64) as image:
+        image.save(source)
+    assert source.stat().st_size > papers.DISPLAY_BYTES
+
+    saved = Barrier(2)
+    save = Image.Image.save
+    temporary_files = []
+
+    def synchronize_encode(image, file, *args, **kwargs):
+        save(image, file, *args, **kwargs)
+        temporary_files.append(file.name)
+        saved.wait(timeout=5)
+
+    monkeypatch.setattr(Image.Image, 'save', synchronize_encode)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = tuple(pool.map(papers.display_copy, [source, source]))
+    assert len(set(temporary_files)) == 2
+    assert first == second and first.suffix == '.webp'
+    assert list(first.parent.iterdir()) == [first]
+    with Image.open(first) as image:
+        image.load()
+        assert image.size == (1024, 768)
 
 
 def test_verified_names_are_scoped_and_never_guessed():
@@ -157,11 +187,12 @@ def test_people_display_cleans_stale_bad_affiliation_without_touching_input(tmp_
 
 def test_catalog_pdf_and_unknown_id(library):
     key, src = library
+    request = Request({'type': 'http', 'headers': []})
     assert papers.get_paper(key, None)['has_pdf']
-    assert papers.get_pdf(key, None).path == src / 'paper.pdf'
+    assert papers.get_pdf(key, request, None).path == src / 'paper.pdf'
     for bad in ('../outside', 'unknown-paper', ''):
         with pytest.raises(HTTPException) as exc:
-            papers.get_pdf(bad, None)
+            papers.get_pdf(bad, request, None)
         assert exc.value.status_code == 404
 
 

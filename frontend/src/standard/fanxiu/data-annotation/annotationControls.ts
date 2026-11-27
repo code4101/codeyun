@@ -1,3 +1,4 @@
+import type { AnnotationShellTarget } from './annotationShell'
 import type { BrowserQuery } from '@/router/resolveCompatibility'
 import type { Edge, Node } from '@xyflow/react'
 
@@ -26,6 +27,7 @@ export interface AnnotationControls {
 }
 
 export interface AnnotationWorkspaceHandle {
+  bindTarget: (slot: AnnotationShellTarget, node: HTMLDivElement | null) => void
   flush: () => Promise<boolean>
   setQuery: (query: BrowserQuery) => void
   unmount: () => void

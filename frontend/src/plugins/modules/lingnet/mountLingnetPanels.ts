@@ -3,7 +3,6 @@ import { createApp, defineAsyncComponent, h, shallowRef } from 'vue'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { API_KEY, createApi } from '@lingnet/api'
 import { useCategories } from '@lingnet/chat/feedback'
-import { MARKDOWN_EDITOR } from '@lingnet/markdownEditing'
 import { SESSION_DOCUMENT_PANELS } from '@lingnet/sessionDocumentPanels'
 import { sessionDocumentPanels } from './mountSessionDocumentPanels'
 import { sessionAuxiliaryPanels } from './mountSessionAuxiliaryPanels'
@@ -15,7 +14,6 @@ import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 
 const Sessions = defineAsyncComponent(() => import('@lingnet/SessionsPanel.vue'))
-const editor = defineAsyncComponent(() => import('@/components/VuePlateEditorHost'))
 
 export interface LingnetPanelsState {
   active: boolean
@@ -35,7 +33,6 @@ export function mountLingnetPanels(
     return h('section', { class: 'lingnet-panel', hidden: !active }, [h(Sessions, { active, routeHash: hash, onNavigate: navigateHash })])
   } })
   app.provide(API_KEY, { ...createApi(api.binding), ...api })
-  app.provide(MARKDOWN_EDITOR, editor)
   app.provide(SESSION_DOCUMENT_PANELS, {
     ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(api, signal),
   })

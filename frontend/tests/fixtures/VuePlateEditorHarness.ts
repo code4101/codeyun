@@ -2,12 +2,12 @@ import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { defineComponent, h, onBeforeUnmount, shallowRef, watchEffect, type PropType } from 'vue'
 import { ElMessage } from 'element-plus'
-import { PlateEditor } from './rich-text/PlateEditor'
-import { plateEditorNotReady, type PlateEditorHandle, type PlateEditorOptions } from './rich-text/plateFrameController'
+import { PlateEditor } from '../../src/components/rich-text/PlateEditor'
+import { plateEditorNotReady, type PlateEditorHandle, type PlateEditorOptions } from '../../src/components/rich-text/plateFrameController'
 
-/** Adapts the Vue model/events to the same React editor used by native routes. */
+/** Test fixture for consumers that still drive the editor through a Vue model. */
 export default defineComponent({
-  name: 'VuePlateEditorHost',
+  name: 'VuePlateEditorHarness',
   props: {
     modelValue: { type: String, required: true },
     readOnly: Boolean,

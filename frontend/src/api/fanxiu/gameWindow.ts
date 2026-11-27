@@ -168,11 +168,13 @@ export interface FanxiuGameWindow2MatchBox {
   h: number;
 }
 
+type FanxiuGameWindow2MatchBoxInput = Omit<FanxiuGameWindow2MatchBox, 'name'> & { name?: string }
+
 export interface FanxiuGameWindow2MatchPayload extends FanxiuGameWindow2SaveFramePayload {
   filename: string;
-  box: FanxiuGameWindow2MatchBox;
+  box: FanxiuGameWindow2MatchBoxInput;
   scan?: boolean;
-  scan_box?: FanxiuGameWindow2MatchBox;
+  scan_box?: FanxiuGameWindow2MatchBoxInput;
   pixel_tolerance?: number;
   alpha_mask_data_url?: string;
   ocr_mask_mode?: 'inherit-envelope' | 'custom' | 'off' | 'raw-alpha';

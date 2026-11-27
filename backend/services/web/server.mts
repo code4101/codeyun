@@ -22,6 +22,8 @@ import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-me
 import { calendarSummaryPath, calendarSummaryProjection } from '../notes/calendar-summary.mts'
 import { noteCategoryPalettePaths, noteCategoryPaletteProjection } from '../notes/category-palette.mts'
 import { createPaperDiscoveryReader, paperDiscoveryPath } from '../paper_research/discovery.mts'
+import { createPaperFileReader, isPaperFileRead, paperFileMediaType } from '../paper_research/media.mts'
+import { paperReferencesPath, paperReferencesProjection } from '../paper_research/references.mts'
 import { createHostedPdfReader, hostedPdfMediaType, isHostedPdfRead } from '../library/hosted-pdf.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
@@ -77,6 +79,7 @@ const quotaHistory = process.env.CODEYUN_WEB_CODEX_WEEKLY_QUOTA_HISTORY
 const codexWeeklyQuota = defaultApi && quotaHistory ? createCodexWeeklyQuotaReader(quotaHistory, pythonPort) : null
 const paperDiscoveryRoot = process.env.CODEYUN_WEB_PAPER_DISCOVERY_ROOT
 const paperDiscovery = defaultApi && paperDiscoveryRoot ? createPaperDiscoveryReader(paperDiscoveryRoot, pythonPort) : null
+const paperFiles = defaultApi && paperDiscoveryRoot ? createPaperFileReader(paperDiscoveryRoot, pythonPort, runtimeHeaders) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -209,8 +212,10 @@ const server = createServer((request, response) => {
   const path = decodePath(rawPath)
   const musicRead = isMusicJobMediaRead(path, request.method)
   const pdfRead = isHostedPdfRead(path, request.method)
+  const paperRead = isPaperFileRead(path, request.method)
   if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
   if (pdfRead && request.headers.accept === hostedPdfMediaType) delete request.headers.accept
+  if (paperRead && request.headers.accept === paperFileMediaType) delete request.headers.accept
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
   if (path === commonSiteLogoMetadataPath) {
     if (!applyCors(request, response)) sendJson(response, 404, { detail: 'Not Found' })
@@ -272,10 +277,18 @@ const server = createServer((request, response) => {
     void hostedPdf(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
+  if (gateway && paperFiles && paperRead) {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void paperFiles(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   const protectedCatalog = protectedRoute(path)
   if (gateway && isDefaultApiPath(path, protectedCatalog)) {
     const projection = request.method === 'POST' && path === calendarSummaryPath ? calendarSummaryProjection
-      : request.method === 'GET' ? gatewayProjections.get(path) : undefined
+      : request.method === 'GET' ? (paperReferencesPath.test(path) ? paperReferencesProjection : gatewayProjections.get(path)) : undefined
     return gateway.relayHttp(request, response, true, projection)
   }
   if (applyCors(request, response)) return

@@ -7,7 +7,7 @@ export function pdfChapterOutline(entries: Entry[], page: number, outlineLevel =
   const parents: Entry[] = []
   const rows = entries.map(entry => {
     while (parents.length && parents[parents.length - 1]!.level >= entry.level) parents.pop()
-    const row = { ...entry, parentId: parents.at(-1)?.id, rootId: parents[0]?.id ?? entry.id }
+    const row = { ...entry, parentId: parents[parents.length - 1]?.id, rootId: parents[0]?.id ?? entry.id }
     parents.push(entry)
     return row
   })

@@ -12,12 +12,12 @@ function ActionButton({ variant, loading, children, disabled, ...props }: Compon
   const className = ['el-button', 'el-button--small', variant, disabled && 'is-disabled', loading && 'is-loading']
     .filter(Boolean).join(' ')
   return <button {...props} type="button" className={className} disabled={disabled || loading}>
-    {loading && <i className="el-icon is-loading" aria-hidden="true">
+    {loading && <span className="burst-action-spinner" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M12 2.25v4.5m0 10.5v4.5M2.25 12h4.5m10.5 0h4.5" />
         <path d="M12 2.25v4.5m0 10.5v4.5M2.25 12h4.5m10.5 0h4.5" transform="rotate(45 12 12)" />
       </svg>
-    </i>}
+    </span>}
     <span>{children}</span>
   </button>
 }

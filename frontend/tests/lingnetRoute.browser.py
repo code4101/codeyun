@@ -65,6 +65,66 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
     return calls, chunks
 
 
+async def check_primary_handoff(browser):
+    page = await browser.new_page()
+    entered, finish = asyncio.Event(), asyncio.Event()
+    next_entered, next_ready = asyncio.Event(), asyncio.Event()
+    checked = []
+    runtime = []
+    try:
+        _calls, legacy = await attach(page)
+        page.on('request', lambda request: runtime.append(request.url) if VUE_RUNTIME.search(request.url) else None)
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+            content_type='text/javascript', body="""
+            export const createHostPreview = (publish, hash) => ({
+              update: async () => publish('/__lingnet2_fixture_frame' + hash, ''),
+              dispose: async () => {},
+            })
+            """))
+        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(body='灵网二代测试页'))
+
+        async def session(route):
+            path = urlsplit(route.request.url).path
+            assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+            checked.append(path)
+            if path.endswith('/retired'):
+                entered.set()
+                await finish.wait()
+                return await route.fulfill(status=404, json={'detail': '会话未迁移'})
+            if path.endswith('/next'):
+                next_entered.set()
+                await next_ready.wait()
+            return await route.fulfill(json={'session_id': path.rsplit('/', 1)[-1]})
+
+        await page.route('**/api/lingnet2/api/sessions/codex/*', session)
+        await page.goto(BASE + PATH + '#sessions/codex/current', wait_until='commit')
+        frame = page.get_by_title('灵网二代', exact=True)
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
+        assert not legacy and not runtime
+
+        await page.evaluate("location.hash = '#sessions/codex/retired'")
+        await asyncio.wait_for(entered.wait(), timeout=15)
+        await expect(page.get_by_role('status').filter(has_text='正在连接灵网')).to_be_visible()
+        await expect(frame).to_have_count(0)
+        assert not legacy and not runtime
+        finish.set()
+        await expect(page.get_by_role('navigation', name='灵网主导航')).to_be_visible()
+        await page.wait_for_function("() => Boolean(document.querySelector('.lingnet-panels')?.firstElementChild)")
+        assert legacy
+        await page.evaluate("location.hash = '#sessions/codex/next'")
+        await asyncio.wait_for(next_entered.wait(), timeout=15)
+        await expect(page.get_by_role('status').filter(has_text='正在连接灵网')).to_be_visible()
+        await expect(page.get_by_role('navigation', name='灵网主导航')).to_have_count(0)
+        next_ready.set()
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
+        assert [path.rsplit('/', 1)[-1] for path in checked] == ['current', 'retired', 'next']
+    finally:
+        finish.set()
+        next_ready.set()
+        await page.close()
+
+
 async def check_navigation(browser):
     page = await browser.new_page()
     pause = asyncio.Event()
@@ -480,7 +540,7 @@ async def check_session_documents(browser):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     legacy_assets = []
     page.on('request', lambda request: legacy_assets.append(request.url) if re.search(
-        r'/(?:MemoryPanel|SkillsPanel|SessionMemosPanel|SessionExcerptsPanel)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)',
+        r'/(?:MemoryPanel|SkillsPanel|SessionMemosPanel|SessionExcerptsPanel|VuePlateEditorHost|VuePlateEditorHarness)(?:-[^.]+)?\.(?:vue|ts|js)(?:\?|$)',
         request.url) else None)
     sessions = [{'id': name, 'ai': 'codex', 'group': 'terminal', 'name': name, 'cwd': f'C:/{name}/src',
                  'updated_at': 1, 'status': 'idle', 'run_id': None, 'pid': None, 'control': False}
@@ -1911,6 +1971,7 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
+            await check_primary_handoff(browser)
             await check_navigation(browser)
             await check_collection(browser)
             await check_memory(browser)

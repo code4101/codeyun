@@ -6,12 +6,13 @@ import { SESSION_DOCUMENT_PANELS } from '@lingnet/sessionDocumentPanels'
 import { createApp, h, provide, shallowRef, type InjectionKey } from 'vue'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import type { AccountSession } from '@/features/account/accountSession'
-import { createLingnetBinding } from '@/plugins/modules/lingnet/lingnetHostApi'
+import { createLingnetBinding } from '@/plugins/modules/lingnet/lingnetBinding'
 import { conversationPanels } from '@/plugins/modules/lingnet/mountConversationPanels'
 import type { PaperChatSession, PaperChatSnapshot } from './paperChatSession'
 import '@/directives/contextMenu.css'
+import 'element-plus/theme-chalk/base.css'
 
-export function createPaperChatApi(account: AccountSession, signal: AbortSignal) {
+function createPaperChatApi(account: AccountSession, signal: AbortSignal) {
   const binding = createLingnetBinding(account, signal)
   return { ...createApi(binding), ...createChatAttachmentsApi(binding, signal) }
 }
@@ -30,12 +31,13 @@ interface ViewProps {
 /** Adapts Lingnet's shared conversation renderer to the React paper panel. */
 export function mountPaperReading(
   host: HTMLElement,
-  api: ReturnType<typeof createPaperChatApi>,
+  account: AccountSession,
   session: PaperChatSession,
   initial: ViewProps,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted()
+  const api = createPaperChatApi(account, signal)
 
   const props = shallowRef(initial)
   const chat = shallowRef<ConversationView | null>(null)

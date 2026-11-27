@@ -8,7 +8,7 @@ import urllib.request
 from playwright.async_api import async_playwright
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
+    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = f"""<style>html,body,#app{{height:100%;margin:0}}.host{{height:100%;display:flex;flex-direction:column;--reader-content:#1c2127;--reader-text:#e4e7ed;--reader-panel:#252a32;--reader-border:#414751;background:var(--reader-content)}}</style>
     <div id="app"></div><script type="module">

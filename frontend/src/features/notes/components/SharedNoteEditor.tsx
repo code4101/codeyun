@@ -96,7 +96,7 @@ export const SharedNoteEditor = forwardRef<SharedNoteEditorHandle, SharedNoteEdi
         const prior = String(previousSavedNote?.id) === String(note.id) ? previousSavedNote : undefined
         const wasAnchor = (prior?.weight ?? 0) >= 2
         const isAnchor = (note.weight ?? 0) >= 2
-        const cachedAsAnchor = Object.hasOwn(getNoteTypePaletteState().items, `anchor:${note.id}`)
+        const cachedAsAnchor = Object.prototype.hasOwnProperty.call(getNoteTypePaletteState().items, `anchor:${note.id}`)
         if (wasAnchor !== isAnchor || (!prior && cachedAsAnchor) || (isAnchor && note.title !== prior?.title)) {
           loadPalette(true)
         }

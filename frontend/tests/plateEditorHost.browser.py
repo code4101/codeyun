@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright, expect
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5173').rstrip('/')
 PLATE = '/src/components/rich-text/PlateEditor.tsx'
-VUE_PLATE = '/src/components/VuePlateEditorHost.ts'
+VUE_PLATE = '/tests/fixtures/VuePlateEditorHarness.ts'
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=')
 
 
