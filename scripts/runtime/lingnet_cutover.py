@@ -8,9 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'xlproject' / 'src'
 import xlproject.loadenv  # noqa: F401
 
 from backend.core.runtime.lingnet_cutover import (
-    arm_takeover, capture_cutover, change_takeover, hold_status, prepare_cutover, prepare_cutover_accounts,
+    arm_takeover, capture_cutover, change_takeover, estimate_cutover, hold_status, prepare_cutover, prepare_cutover_accounts,
     release_hold, request_hold, serve_cutover_mirror, verify_cutover_suppliers,
 )
+from backend.core.runtime.lingnet_cutover_job import run_cutover_job, start_cutover_job
 
 
 def main() -> None:
@@ -26,6 +27,9 @@ def main() -> None:
     capture.add_argument('--legacy-hold-id', required=True)
     capture.add_argument('--native-hold-id', required=True)
     capture.add_argument('--reuse-from', type=Path)
+    estimate = commands.add_parser('estimate', help='check capture capacity and validate the optional precopy without holding either runtime')
+    estimate.add_argument('destination', type=Path)
+    estimate.add_argument('--reuse-from', type=Path)
     commands.add_parser('accounts').add_argument('destination', type=Path)
     commands.add_parser('suppliers', help='rehearse binding the current original suppliers')
     mirror = commands.add_parser('serve-mirror')
@@ -45,9 +49,24 @@ def main() -> None:
     commands.add_parser('arm').add_argument('prepared', type=Path)
     for action in ('promote', 'open', 'abort'):
         commands.add_parser(action).add_argument('--hold-id', required=True)
+    for action in ('start-job', 'run-job'):
+        job = commands.add_parser(action, help='rehearse in an independent process, or publish after verification')
+        job.add_argument('directory', type=Path)
+        job.add_argument('--publish', action='store_true')
+        job.add_argument('--reuse-from', type=Path)
+        job.add_argument('--drain-timeout', type=float, default=900)
+        job.add_argument('--work-timeout', type=float, default=1800)
+        job.add_argument('--mirror-port', type=int, default=8796)
     options = parser.parse_args()
-    if options.action == 'capture':
+    if options.action in ('start-job', 'run-job'):
+        run = start_cutover_job if options.action == 'start-job' else run_cutover_job
+        print(json.dumps(run(options.directory, publish=options.publish, reuse_from=options.reuse_from,
+                             drain_timeout=options.drain_timeout, work_timeout=options.work_timeout,
+                             mirror_port=options.mirror_port)))
+    elif options.action == 'capture':
         print(json.dumps(capture_cutover(options.destination, options.legacy_hold_id, options.native_hold_id, options.reuse_from)))
+    elif options.action == 'estimate':
+        print(json.dumps(estimate_cutover(options.destination, options.reuse_from)))
     elif options.action == 'accounts':
         print(json.dumps(prepare_cutover_accounts(options.destination)))
     elif options.action == 'suppliers':

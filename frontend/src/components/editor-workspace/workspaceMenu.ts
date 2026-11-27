@@ -28,7 +28,7 @@
  * 现有 Editor/Reader/Workspace 命名兼容保留，不代表另有一套 UI；工作台也不是仓库/目录工作区。
  */
 import { dockSides, dockSideLabels, type DockLayout } from '@/components/docking/dockLayout'
-import type { DockController } from '@/components/docking/useDockLayout'
+import type { WorkbenchDockState } from '@lingnet/workbench/dockStore'
 
 /** 工作台菜单描述；命令由业务装配层或当前内容视图执行。 */
 export interface WorkspaceMenuItem {
@@ -51,11 +51,11 @@ export function dockWindowLayoutItems(layout: DockLayout): WorkspaceMenuItem[] {
   ]
 }
 
-export function dockWindowMenuItems(dock: DockController): WorkspaceMenuItem[] {
-  return dockWindowLayoutItems(dock.state.value)
+export function dockWindowMenuItems(dock: Pick<WorkbenchDockState, 'getSnapshot'>): WorkspaceMenuItem[] {
+  return dockWindowLayoutItems(dock.getSnapshot().layout)
 }
 
-export function executeDockWindowCommand(dock: Pick<DockController, 'reset' | 'toggleRegion'>, id: string): boolean {
+export function executeDockWindowCommand(dock: Pick<WorkbenchDockState, 'reset' | 'toggleRegion'>, id: string): boolean {
   if (id === 'layout:reset') { dock.reset(); return true }
   const side = dockSides.find(side => id === `layout:region:${side}`)
   if (side) { dock.toggleRegion(side); return true }

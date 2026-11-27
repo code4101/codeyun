@@ -4,7 +4,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import postcss from 'postcss'
-import { parse } from '@vue/compiler-sfc'
 import { build } from 'esbuild'
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -14,10 +13,9 @@ export const { viewportUnitFallback, staticViewportValue } = await import(`data:
 export async function viewportDeclarations() {
   const result = []
   for (const name of await readdir(path.join(frontend, 'src'), { recursive: true })) {
-    if (!/\.(vue|css)$/.test(name)) continue
+    if (!name.endsWith('.css')) continue
     const source = await readFile(path.join(frontend, 'src', name), 'utf8')
-    const blocks = name.endsWith('.vue') ? parse(source).descriptor.styles.map(style => style.content) : [source]
-    for (const block of blocks) postcss.parse(block).walkDecls(declaration => {
+    postcss.parse(source).walkDecls(declaration => {
       if (staticViewportValue(declaration.value) !== declaration.value) result.push({ file: name, property: declaration.prop, value: declaration.value })
     })
   }

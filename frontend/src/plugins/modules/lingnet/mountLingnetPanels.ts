@@ -1,13 +1,12 @@
 import { createApp, defineAsyncComponent, h, shallowRef } from 'vue'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { API_KEY, createApi } from '@lingnet/api'
-import { useCategories } from '@lingnet/chat/feedback'
+import { getFeedbackCategories } from '@lingnet/chat/feedbackState'
 import { SESSION_DOCUMENT_PANELS } from '@lingnet/sessionDocumentPanels'
 import { UI_FEEDBACK } from '@lingnet/uiFeedback'
 import { sessionDocumentPanels } from './mountSessionDocumentPanels'
 import { sessionAuxiliaryPanels } from './mountSessionAuxiliaryPanels'
 import { conversationPanels } from './mountConversationPanels'
-import { chatWorkspaceView } from './mountChatWorkspace'
 import { sessionDock } from './mountSessionDock'
 import { createLingnetUiFeedback } from './lingnetUiFeedback'
 import type { LingnetHostApi } from './lingnetHostApi'
@@ -27,7 +26,8 @@ export function mountLingnetPanels(
 ) {
   const state = shallowRef(initial)
   const uiFeedback = createLingnetUiFeedback(signal)
-  const Sessions = defineAsyncComponent(() => import('./mountSessionsWorkspace').then(module => module.sessionsWorkspaceView(signal)))
+  const Sessions = defineAsyncComponent(() => import('./mountSessionsWorkspace').then(module =>
+    module.sessionsWorkspaceView({ signal, api: chatApi, uiFeedback, getUserId: api.getUserId })))
   const app = createApp({ render() {
     const { active, hash } = state.value
     return h('section', { class: 'lingnet-panel', hidden: !active }, [h(Sessions, { active, routeHash: hash, onNavigate: navigateHash })])
@@ -36,14 +36,14 @@ export function mountLingnetPanels(
   app.provide(API_KEY, chatApi)
   app.provide(UI_FEEDBACK, uiFeedback)
   app.provide(SESSION_DOCUMENT_PANELS, {
-    ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(chatApi, signal, api.getUserId),
+    ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(signal),
     sessionDock: sessionDock(signal),
-    chatView: chatWorkspaceView(signal),
+    terminalView: defineAsyncComponent(() => import('./mountTerminalWorkspace').then(module => module.terminalWorkspaceView(signal))),
   })
   app.directive('context-menu', contextMenuDirective)
   app.mount(host)
   const unsubscribe = api.subscribeFeedbackCategories(() => {
-    void app.runWithContext(() => useCategories().reload()).catch(() => {})
+    void getFeedbackCategories(chatApi).reload().catch(() => {})
   })
   return {
     update: (next: LingnetPanelsState) => { if (!signal.aborted) state.value = next },

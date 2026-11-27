@@ -2227,6 +2227,7 @@ async def check_queued_rows(browser, capture=None, width=1440):
     await expect(readonly_chat.get_by_role('separator', name='调整输入框高度')).to_have_count(0)
     await expect(readonly_chat.get_by_role('button', name='添加图片或文件', exact=True)).to_be_disabled()
     await expect(readonly_chat.get_by_role('button', name='添加队列项', exact=True)).to_be_disabled()
+    await expect(readonly_chat.get_by_role('combobox', name='审批模式', exact=True)).to_be_disabled()
     readonly_rule = readonly_chat.locator('.lingnet-session-triggers-host .lingnet-queued-row')
     await expect(readonly_rule).to_be_visible()
     await expect(readonly_rule.get_by_role('button')).to_have_count(0)
@@ -2589,6 +2590,12 @@ async def check_permission_cards(browser, capture=None, workspace_phase=None):
                 workspace = page.locator('.lingnet-chat:visible')
                 await expect(workspace.get_by_text('验证会话审批', exact=True)).to_be_visible()
                 await expect(workspace.get_by_role('textbox', name='消息')).to_be_visible()
+                await expect(plan.get_by_text('工作范围', exact=True)).to_be_visible()
+                await expect(question.get_by_text('填写临时代号', exact=True)).to_be_visible()
+                assert await cards.evaluate_all('cards => cards.map(card => card.querySelector("strong, .question-title").textContent.trim())') == [
+                    '写入样例文件', '批准样例计划', '范围确定范围',
+                ]
+                await workspace.locator('.composer-extras').evaluate('element => { element.scrollTop = 0 }')
                 await capture_conversation_control(workspace, workspace_phase, f'permission-{width}', directory='lingnet-chat-workspace')
                 continue
             folder = Path(os.environ['TEMP']) / 'codeyun' / 'lingnet-permission-card'

@@ -5,7 +5,6 @@ import json
 from hashlib import sha256
 import os
 import re
-import shutil
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -21,14 +20,15 @@ from backend.core.runtime.lingnet2_supplier_profiles import supplier_profile_set
 from backend.core.settings import get_settings
 
 
-def _recovery(*args, env: dict[str, str] | None = None) -> dict:
-    from backend.core.services.launcher import node_script_command, run_quiet
+def _recovery(*args, env: dict[str, str] | None = None, timeout: float | None = None) -> dict:
+    from backend.core.services.launcher import node_script_command, run_quiet, run_quiet_tree_safe
     from backend.core.settings import ROOT_DIR
 
     repository = Path(ROOT_DIR).parent / 'lingnet2'
     command = node_script_command(repository / 'server' / 'recovery-cli.ts')
-    result = run_quiet([*command, *map(str, args)], cwd=repository, env=env,
-                       capture_output=True, text=True, encoding='utf-8')
+    options = {'cwd': repository, 'env': env, 'capture_output': True, 'text': True, 'encoding': 'utf-8'}
+    argv = [*command, *map(str, args)]
+    result = run_quiet(argv, **options) if timeout is None else run_quiet_tree_safe(argv, timeout=timeout, **options)
     if result.returncode:
         raise RuntimeError(f'灵网二代 {args[0]} 失败\n{result.stderr.strip()}')
     return json.loads(result.stdout)
@@ -279,7 +279,7 @@ def _require_original_holds(prepared: dict) -> None:
         require_same_drained_runtime(scope, prepared['holds'][scope], prepared['instances'][scope], token)
 
 
-def arm_takeover(directory: Path) -> dict:
+def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
     """Admit a verified candidate to the second launcher slot while both origins stay held."""
     from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
 
@@ -296,7 +296,8 @@ def arm_takeover(directory: Path) -> dict:
         if read_takeover_selection(data):
             raise RuntimeError('已登记灵网接管候选')
         _require_original_holds(prepared)
-        report = _recovery('verify-legacy-hosted-takeover', workspace, '--workspace-scope')
+        verify_options = {} if timeout is None else {'timeout': timeout}
+        report = _recovery('verify-legacy-hosted-takeover', workspace, '--workspace-scope', **verify_options)
         scope = report.pop('workspace', None)
         if not _digest(scope, 64) or not all(prepared['verification'].get(key) == value for key, value in report.items()):
             raise RuntimeError('候选工作区复核结果与完整验封不符')
@@ -446,11 +447,10 @@ def prepare_cutover_accounts(destination: Path) -> dict:
     return {'folderCount': len(folders), 'rosterCount': len(roster), 'mappedAccounts': len(ids), **counts}
 
 
-def serve_cutover_mirror(capture: Path, roster: Path, port: int) -> None:
-    """Launch the captured old workspace on a private runner home with production account identity."""
+def cutover_mirror_command(capture: Path, roster: Path, port: int) -> tuple[list[str], dict]:
+    """Use the captured private runner home and the original host identity."""
     from lingnet.migration_copy import read_migration_copy
     from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
-    from backend.core.services.launcher import run_quiet
 
     root = capture.resolve(strict=True)
     expected = _read_object(root / 'capture.json', 64 * 1024)
@@ -464,9 +464,48 @@ def serve_cutover_mirror(capture: Path, roster: Path, port: int) -> None:
     home = source / 'runner-home'
     env = {**os.environ, 'HOME': str(home), 'USERPROFILE': str(home), 'CODEX_HOME': str(home / '.codex'),
            'CLAUDE_CONFIG_DIR': str(home / '.claude'), 'DSH_HOME': str(home / '.dsh')}
-    run_quiet([sys.executable, '-m', 'lingnet', '--data-dir', str(source), 'serve-migration-mirror', '--port', str(port),
-               '--host-identity', PRODUCTION_BINDING['verifier'], '--host-issuer', PRODUCTION_BINDING['issuer'],
-               '--host-accounts', str(roster.resolve(strict=True))], env=env, check=True)
+    return ([sys.executable, '-m', 'lingnet', '--data-dir', str(source), 'serve-migration-mirror', '--port', str(port),
+             '--host-identity', PRODUCTION_BINDING['verifier'], '--host-issuer', PRODUCTION_BINDING['issuer'],
+             '--host-accounts', str(roster.resolve(strict=True))], env)
+
+
+def serve_cutover_mirror(capture: Path, roster: Path, port: int) -> None:
+    from backend.core.services.launcher import run_quiet
+
+    command, env = cutover_mirror_command(capture, roster, port)
+    run_quiet(command, env=env, check=True)
+
+
+def _capture_sources(destination: Path) -> tuple[Path, Path, dict[str, Path]]:
+    from backend.plugins.modules.lingnet import CodeYunHost
+
+    native = get_settings().data_dir / 'lingnet2' / 'workspace'
+    legacy = CodeYunHost().lingnet_dir()
+    for source in (legacy.resolve(), native.resolve()):
+        if destination.is_relative_to(source) or source.is_relative_to(destination):
+            raise ValueError('交接快照须写入两个来源工作区之外的新目录')
+    runner_paths = {'runner_home': Path.home()}
+    if dsh_home := os.environ.get('DSH_HOME'):
+        runner_paths['dsh_home'] = Path(dsh_home)
+    return legacy, native, runner_paths
+
+
+def _estimate_capture(legacy: Path, native: Path, destination: Path, paths: dict[str, Path], reuse_from: Path | None) -> dict:
+    from lingnet.migration_copy import stage_migration_copy
+
+    estimate = stage_migration_copy(legacy, destination, mode='stopped-copy', dry_run=True, reuse_from=reuse_from, **paths)
+    native_bytes = sum(path.stat().st_size for path in native.glob('native.sqlite*') if path.is_file())
+    total = estimate['estimated_payload_bytes'] + native_bytes
+    free = estimate['destination_free_bytes']
+    return {'legacyBytes': estimate['estimated_payload_bytes'], 'nativeBytes': native_bytes, 'freeBytes': free,
+            'fits': total <= free, 'precopyVerified': reuse_from is not None}
+
+
+def estimate_cutover(destination: Path, reuse_from: Path | None = None) -> dict:
+    """Validate the capture scope, seed index and capacity while both sources can still write."""
+    target = destination.parent.resolve(strict=True) / destination.name
+    legacy, native, paths = _capture_sources(target)
+    return _estimate_capture(legacy, native, target, paths, reuse_from)
 
 
 def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_from: Path | None = None) -> dict:
@@ -474,20 +513,12 @@ def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_fro
     from lingnet.migration_copy import stage_migration_copy
     from backend.core.runtime.lingnet2_service import MOUNT, ORIGIN
     from backend.core.runtime.lingnet_service import PORT
-    from backend.plugins.modules.lingnet import CodeYunHost
     from backend.core.access.auth import create_local_owner_session
 
     token = create_local_owner_session(username='code4101', expires_minutes=30)['access_token']
-    data = get_settings().data_dir
-    native = data / 'lingnet2' / 'workspace'
-    legacy = CodeYunHost().lingnet_dir()
     target = destination.parent.resolve(strict=True) / destination.name
-    if target.is_relative_to(legacy.resolve()) or target.is_relative_to(native.resolve()):
-        raise ValueError('交接快照须写入两个来源工作区之外的新目录')
+    legacy, native, runner_paths = _capture_sources(target)
     holds = {'legacy': legacy_id, 'native': native_id}
-    runner_paths = {'runner_home': Path.home()}
-    if dsh_home := os.environ.get('DSH_HOME'):
-        runner_paths['dsh_home'] = Path(dsh_home)
     with ExitStack() as stack:
         for scope in holds:
             stack.enter_context(FileLock(str(hold_marker(scope)) + '.lock', timeout=5))
@@ -500,9 +531,7 @@ def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_fro
         check_holds()
         target.mkdir(mode=0o700)
         original = target / 'legacy'
-        estimate = stage_migration_copy(legacy, original, mode='stopped-copy', dry_run=True, **runner_paths)
-        native_bytes = sum(path.stat().st_size for path in native.glob('native.sqlite*') if path.is_file())
-        if estimate['estimated_payload_bytes'] + native_bytes > shutil.disk_usage(target).free:
+        if not _estimate_capture(legacy, native, original, runner_paths, None)['fits']:
             raise RuntimeError('迁移快照预计占用超过可用空间')
         copied = stage_migration_copy(legacy, original, mode='stopped-copy', reuse_from=reuse_from,
                                       source_hold=(PORT, legacy_id), **runner_paths)

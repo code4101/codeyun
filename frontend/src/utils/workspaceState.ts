@@ -1,10 +1,10 @@
-import { computed as derive, signal } from 'alien-signals'
+import { computed as derive, effect, setActiveSub, signal } from 'alien-signals'
 
 type Value<T> = { value: T }
 type Source<T> = Readonly<Value<T>> | (() => T)
 type Sources<T extends readonly unknown[]> = { [K in keyof T]: Source<T[K]> }
 type WatchCallback<T> = (value: T, previous: T, onCleanup: (callback: () => void) => void) => void | Promise<void>
-type WatchOptions = { phase?: 'afterRender'; immediate?: boolean; deep?: boolean }
+type WatchOptions = { phase?: 'afterRender' | 'sync'; immediate?: boolean; deep?: boolean }
 
 function reportWatchError(error: unknown) {
   queueMicrotask(() => { throw error })
@@ -43,12 +43,14 @@ export function createWorkspaceState() {
     }
   }
 
-  function cell<T>(initial: T): Value<T> {
+  function cell<T>(initial: T): Value<T>
+  function cell<T>(): Value<T | undefined>
+  function cell<T>(initial?: T): Value<T | undefined> {
     let current = initial
     const read = signal(initial)
     return {
       get value() { return read() },
-      set value(next: T) {
+      set value(next: T | undefined) {
         if (Object.is(next, current)) return
         current = next
         read(next)
@@ -137,11 +139,13 @@ export function createWorkspaceState() {
     return proxy
   }
 
-  function deepCell<T>(initial: T): Value<T> {
+  function deepCell<T>(initial: T): Value<T>
+  function deepCell<T>(): Value<T | undefined>
+  function deepCell<T>(initial?: T): Value<T | undefined> {
     const data = cell(observe(initial))
     return {
       get value() { return data.value },
-      set value(next: T) { data.value = observe(next) },
+      set value(next: T | undefined) { data.value = observe(next) },
     }
   }
 
@@ -190,14 +194,14 @@ export function createWorkspaceState() {
     let previous = sample()
     let cleanup: (() => void) | undefined
     let active = true
+    let stopEffect: (() => void) | undefined
     const runCleanup = () => { const current = cleanup; cleanup = undefined; current?.() }
     function notify(next: T, old: T) {
       try { void change(next, old, callback => { cleanup = callback })?.catch(reportWatchError) }
       catch (error) { reportWatchError(error) }
     }
-    function run() {
+    function update(next: typeof previous) {
       if (!active) return
-      const next = sample()
       const equal = next === previous || !options.deep && (list
         ? (next.value as readonly unknown[]).every((value, index) => Object.is(value, (previous.value as readonly unknown[])[index]))
         : Object.is(next.value, previous.value))
@@ -207,13 +211,21 @@ export function createWorkspaceState() {
       runCleanup()
       notify(next.value, old.value)
     }
+    function run() { update(sample()) }
     function stop() {
       active = false
       queue.delete(run)
+      stopEffect?.()
       subscriptions.delete(stop)
       runCleanup()
     }
-    queue.add(run)
+    if (options.phase === 'sync') {
+      stopEffect = effect(() => {
+        const next = sample()
+        const subscriber = setActiveSub()
+        try { update(next) } finally { setActiveSub(subscriber) }
+      })
+    } else queue.add(run)
     subscriptions.add(stop)
     if (options.immediate) notify(previous.value, previous.value)
     return stop

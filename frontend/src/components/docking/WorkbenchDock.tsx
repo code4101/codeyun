@@ -4,6 +4,7 @@ import { BOTTOM_DOCK_RAIL_SIZE, dockGeometry, dockPanelLimit } from './dockGeome
 import { dockSideLabels, dockSides, maximumDockSize, minimumDockSizes, type DockLayout, type DockSide, type DockTool } from './dockLayout'
 import { ToolMoveMenu } from './ToolMoveMenu'
 import { registerContextMenuSurface } from '@lingnet/workbench/contextMenu'
+import type { DockToolRequest } from '@lingnet/workbench/dockStore'
 import bilibiliLogo from '@lingnet/workbench/bilibili-official.png'
 import styles from './workbenchDock.module.css'
 
@@ -14,7 +15,7 @@ export type WorkbenchDockActions = {
   split(side: DockSide, first: string, second: string, ratio: number): void
 }
 
-export type DockToolRequest = { id: string; action?: 'close' }
+export type { DockToolRequest } from '@lingnet/workbench/dockStore'
 export interface WorkbenchDockHandle { closeMobileTool(): void }
 type ToolMenu = { id: string; x: number; y: number; trigger: HTMLButtonElement }
 type ToolPair = [first: string, second: string]

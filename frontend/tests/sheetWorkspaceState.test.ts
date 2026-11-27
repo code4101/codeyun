@@ -49,3 +49,24 @@ test('draft writes publish snapshots and unrelated host changes skip derived wor
   assert.deepEqual(readouts, [204])
   state.dispose()
 })
+
+test('synchronous watches persist each scope before the next render and clean up on disposal', async () => {
+  const state = createSheetWorkspaceState()
+  const scope = state.cell('draft')
+  const note = state.cell('preference')
+  const trace: string[] = []
+  state.watch(scope, (value, previous, onCleanup) => {
+    trace.push(`save:${previous}->${value}:${note.value}`)
+    onCleanup(() => trace.push(`close:${value}`))
+  }, { phase: 'sync' })
+  state.watch(scope, value => { trace.push(`render:${value}`) })
+
+  scope.value = 'first'
+  note.value = 'updated'
+  scope.value = 'second'
+  assert.deepEqual(trace, ['save:draft->first:preference', 'close:first', 'save:first->second:updated'])
+  await state.afterUpdate()
+  state.dispose()
+  scope.value = 'ignored'
+  assert.deepEqual(trace.slice(3), ['render:second', 'close:second'])
+})

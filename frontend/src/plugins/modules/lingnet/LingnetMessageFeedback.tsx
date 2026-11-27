@@ -1,5 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import type { SessionFeedback } from '@lingnet/chat/feedbackState'
 import type { FeedbackCategory, FeedbackInput, FeedbackRecord } from '@lingnet/workspaceApi'
 import { CollectionEditor } from './LingnetCollectionEditor'
 import type { LingnetHostApi } from './lingnetHostApi'
@@ -36,7 +37,46 @@ interface Props {
   after?: ReactNode
 }
 
-export default function LingnetMessageFeedback(props: Props) {
+const emptySubscribe = () => () => {}
+const noRecords: FeedbackRecord[] = []
+const noCategories: FeedbackCategory[] = []
+
+/** Subscribe to the message's feedback directly from React, including in an embedded conversation. */
+export default function MessageFeedbackHost({ state, mid, getMessageId, isActive, active, api, signal, role, before, after, errorMessage }: {
+  state: SessionFeedback | null
+  mid?: string
+  getMessageId: () => string | undefined
+  isActive: () => boolean
+  active: boolean
+  api: Pick<Props['api'], 'feedbackTags'>
+  signal: AbortSignal
+  role: 'user' | 'assistant'
+  errorMessage: Props['errorMessage']
+  before?: ReactNode
+  after?: ReactNode
+}) {
+  const subscribe = state?.subscribe ?? emptySubscribe
+  const generation = useSyncExternalStore(subscribe, () => state?.getSnapshot().generation)
+  const records = useSyncExternalStore(subscribe, () => (mid && state?.getSnapshot().records.get(mid)) || noRecords)
+  const starred = useSyncExternalStore(subscribe, () => !!(mid && state?.getSnapshot().starred.has(mid)))
+  const categories = useSyncExternalStore(state?.categories.subscribe ?? emptySubscribe, () => state?.categories.getSnapshot() ?? noCategories)
+  const sessionId = state?.getSnapshot().sessionId
+
+  function target() {
+    if (!state || !mid || !sessionId || !isActive() || signal.aborted
+      || state.getSnapshot().generation !== generation || getMessageId() !== mid) throw new Error('当前消息不可编辑')
+    return { state, mid }
+  }
+  return <LingnetMessageFeedback key={JSON.stringify([generation, mid, role])} signal={signal} active={active} enabled={!!(mid && sessionId)}
+    api={{ feedbackTags: api.feedbackTags, addFeedbackCategory: async label => target().state.categories.add(label) }}
+    role={role} align={role === 'user' ? 'end' : 'start'} before={before} after={after}
+    records={records} starred={starred} categories={categories} errorMessage={errorMessage}
+    save={async (input, id) => { const message = target(); await message.state.save(message.mid, input, id) }}
+    remove={async id => { const message = target(); await message.state.remove(message.mid, id) }}
+    toggleStar={async () => { const message = target(); await message.state.toggleStar(message.mid) }} />
+}
+
+function LingnetMessageFeedback(props: Props) {
   const { active, enabled, align, role, records, categories, signal, starred } = props
   const [editing, setEditing] = useState<string>()
   const [draft, setDraft] = useState(() => emptyDraft())

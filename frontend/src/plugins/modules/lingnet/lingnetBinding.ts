@@ -17,6 +17,10 @@ export function createLingnetBinding(account: AccountSession, signal: AbortSigna
   }
   return {
     http, apiRoot: '/api',
+    outboxOwner: () => {
+      const user = account.getSnapshot().user
+      return user ? String(user.id) : undefined
+    },
     authHeaders: (): Record<string, string> => {
       signal.throwIfAborted()
       const token = account.getSnapshot().token

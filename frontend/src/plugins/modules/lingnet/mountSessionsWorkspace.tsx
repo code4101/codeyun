@@ -1,14 +1,17 @@
 import React from 'react'
-import { createVNode, defineComponent, h, KeepAlive, onBeforeUnmount, ref, Teleport, watchPostEffect } from 'vue'
+import { computed, createVNode, defineComponent, h, onBeforeUnmount, ref, Teleport, watch, watchPostEffect } from 'vue'
+import type { ChatViewEmit, ChatViewProps } from '@lingnet/chat/chatSessionController'
 import { useSessionsController } from '@lingnet/sessionsController'
 import { renderSessionCategories, renderSessionsSidebar } from './LingnetSessionsSidebar'
 import { lingnetPortalBatch } from './lingnetPortalBatch'
+import { createRetainedChatPanes } from './retainedChatPanes'
 import './lingnetSessionsWorkspace.css'
 
 const toolEmpty = (text: string) => h('p', { class: 'tool-empty' }, text)
 
-/** React renders the shared dock, sidebar and content layout. Vue still supplies session state and child lifecycles. */
-export function sessionsWorkspaceView(signal: AbortSignal) {
+/** The sessions shell connects its selection and side panels to the React conversation panes. */
+export function sessionsWorkspaceView(ports: Parameters<typeof createRetainedChatPanes>[0]) {
+  const { signal } = ports
   const batch = lingnetPortalBatch(signal)
   return defineComponent({
     props: { routeHash: { type: String, required: true }, active: Boolean },
@@ -16,7 +19,7 @@ export function sessionsWorkspaceView(signal: AbortSignal) {
     setup(props, { emit }) {
       const state = useSessionsController(props, emit)
       const {
-        sidebarMenu: SidebarMenu, sessionDock: DockWorkspace, terminalView: TerminalView, chatView: ChatView,
+        sidebarMenu: SidebarMenu, sessionDock: DockWorkspace, terminalView: TerminalView,
         sessionDocuments: SessionDocumentsPanel, folderDirectory: FolderDirectoryDialog, folderPermissions: FolderPermissionsDialog,
         sessionPlacement: SessionPlacementDialog, sidebarSettings: SidebarSettingsDialog, skills: SkillsPanel, memory: MemoryPanel,
         memos: SessionMemosPanel, excerpts: SessionExcerptsPanel, context: SessionContextPanel, agents: SessionAgentsPanel,
@@ -28,6 +31,40 @@ export function sessionsWorkspaceView(signal: AbortSignal) {
       const isActive = () => props.active !== false && !signal.aborted
       const bindDocument = (element: HTMLDivElement | null) => { state.documentTarget.value = element }
       const bindConversation = (element: HTMLDivElement | null) => { state.conversationElement.value = element ?? undefined }
+      const panes = createRetainedChatPanes(ports)
+      const webSelection = computed(() => {
+        const selected = state.selected.value
+        const info = state.currentInfo.value
+        if (selected.ai === state.DEVICE || state.mirror.value || !info) return
+        const current = state.current.value
+        const draft = state.currentDraft.value
+        const folder = state.currentFolder.value
+        const settings = selected.draftId ? { ...state.folderConfig(folder, info.id) } : undefined
+        const props: ChatViewProps = {
+          info, draftId: selected.draftId, draftFolder: draft?.folder, readonly: state.currentReadOnly.value,
+          sessionId: selected.id || null, runId: current?.run_id ?? null,
+          cwd: selected.id ? current?.cwd ?? '' : draft?.cwd || '',
+          child: draft?.parent ? { folder: draft.folder, parent: draft.parent } : undefined,
+          defaults: settings,
+        }
+        const emit: ChatViewEmit = (...event) => {
+          switch (event[0]) {
+            case 'session': void state.onSession(event[1], event[2], event[3]); break
+            case 'changed': void state.refresh(); break
+            case 'context': state.acceptContext(event[1]); break
+            case 'agents': state.acceptAgents(event[1]); break
+            case 'defaults': state.saveFolderConfig(folder, info.id, event[1]); break
+          }
+        }
+        return { key: state.sessionPaneKey({ ...selected, ai: info.id }), props, emit }
+      })
+      const excerpts = computed(() => ({
+        available: !!state.excerpts.key.value, saved: state.excerpts.saved.value,
+        ensure: state.excerpts.ensure, toggle: state.excerpts.toggle,
+      }))
+      watch([state.conversationElement, webSelection, excerpts], ([target, selected, excerptView]) => {
+        state.conversationView.value = panes.show(target, selected, excerptView)
+      }, { flush: 'post', immediate: true })
 
       watchPostEffect(() => {
         if (categoriesHost.value) batch.set(categoriesHost.value, renderSessionCategories(state))
@@ -45,29 +82,19 @@ export function sessionsWorkspaceView(signal: AbortSignal) {
         </section>)
       })
       onBeforeUnmount(() => {
+        panes.dispose()
         for (const target of [categoriesHost.value, sidebarHost.value, mainHost.value]) if (target) batch.remove(target)
       })
 
       function renderConversation() {
         const selected = state.selected.value
         const current = state.current.value
-        const draft = state.currentDraft.value
-        const info = state.currentInfo.value
         const mirror = state.mirror.value
         return [
           state.sessionsOffline.value ? h('span', { class: 'connection-state', role: 'status',
             title: state.sessionsConnectionDetail.value }, state.sessionsConnectionError.value) : null,
           selected.ai === state.DEVICE && selected.id ? h(MessagesPanel, { peer: selected.id })
             : mirror && current ? h(TerminalView, { session: current }) : null,
-          h(KeepAlive, { max: 6 }, { default: () => selected.ai !== state.DEVICE && !mirror && info ? h(ChatView, {
-            ref: state.conversationView, key: state.sessionPaneKey({ ...selected, ai: info.id }),
-            info, draftId: selected.draftId, readonly: state.currentReadOnly.value, sessionId: selected.id || null, runId: current?.run_id ?? null,
-            cwd: selected.id ? current?.cwd ?? '' : draft?.cwd || '',
-            child: draft?.parent ? { folder: draft.folder, parent: draft.parent } : undefined,
-            defaults: selected.draftId ? state.folderConfig(state.currentFolder.value, info.id) : undefined,
-            onDefaults: (value: Parameters<typeof state.saveFolderConfig>[2]) => state.saveFolderConfig(state.currentFolder.value, info.id, value),
-            onSession: state.onSession, onChanged: state.refresh, onContext: state.acceptContext, onAgents: state.acceptAgents,
-          }) : null }),
         ]
       }
 

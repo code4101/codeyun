@@ -20,7 +20,7 @@ SOURCE_SESSION = "aabab87b-da01-4ec1-90ee-3fa6dc52dc51"
 HISTORY_SESSION = "historical/reading"
 VUE = re.compile(r"/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]")
 TOOLS = re.compile(r"/(?:mountPaperReading|PaperHtml|PaperChat|PaperSessionPicker)[-./]")
-CHAT_HOST = re.compile(r"/(?:mountPaperReading|vue-runtime)[-./]")
+CHAT_HOST = re.compile(r"/mountPaperReading[-./]")
 
 
 def sample_pdf():
@@ -1547,7 +1547,8 @@ async def main():
             chat_host = []
             picker_page.on("request", lambda request: legacy_transcript.append(request.url)
                           if re.search(r"/(?:MarkdownContent|ToolCard|ThinkingBlock|StickyPrompt|PromptRail)(?:-[^./]+)?\.(?:vue|js)(?:\?|$)", request.url) else None)
-            picker_page.on("request", lambda request: chat_host.append(request.url) if CHAT_HOST.search(request.url) else None)
+            picker_page.on("request", lambda request: chat_host.append(request.url)
+                          if CHAT_HOST.search(request.url) or VUE.search(request.url) else None)
             await intercept(picker_page, chat_allowed=True, article_tools=True, picker_tools=True, panel_samples=True, directory_locked=True)
             history_requested = asyncio.Event()
             release_history = asyncio.Event()
@@ -1588,6 +1589,7 @@ async def main():
             assert any("/mountPaperReading" in url for url in chat_host), chat_host
             await transcript.get_by_role("button", name=re.compile(r"^用时")).click()
             await expect(transcript.locator(".lingnet-execution-step-host").get_by_text("fixture.txt", exact=True)).to_be_visible()
+            assert not any(VUE.search(url) for url in chat_host), chat_host
             assert not legacy_transcript, legacy_transcript
             await picker.click()
             sessions = picker_page.get_by_role("listbox", name="论文对话")
@@ -1613,7 +1615,7 @@ async def main():
             no_backends = await browser.new_page(viewport={"width": 390, "height": 780})
             no_backends_host = []
             no_backends.on("request", lambda request: no_backends_host.append(request.url)
-                           if CHAT_HOST.search(request.url) else None)
+                           if CHAT_HOST.search(request.url) or VUE.search(request.url) else None)
             await intercept(no_backends, chat_allowed=True, article_tools=True, chat_backends_empty=True)
             async with no_backends.expect_response(re.compile(r"/api/lingnet/admin/sessions/history\?")) as history_response:
                 await no_backends.goto(BASE + PAPERS + "/sample", wait_until="commit")

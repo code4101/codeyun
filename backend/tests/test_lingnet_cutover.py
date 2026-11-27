@@ -289,6 +289,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     from fastapi.testclient import TestClient
     from lingnet.config import ConfigStore
     from lingnet.server import Service
+    from lingnet import terminals
     from starlette.responses import JSONResponse, StreamingResponse
 
     from backend.core.access import auth
@@ -301,6 +302,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'fixture'})
     production = tmp_path / 'lingnet2'
     production.mkdir()
+    claude_home = tmp_path / 'old-claude'
+    monkeypatch.setattr(terminals, 'CLAUDE_DIR', claude_home)
     (production / 'runtime.json').write_text('{}', encoding='utf-8')
     (tmp_path / 'lingnet2-release').write_text('primary', encoding='ascii')
     directory = tmp_path / 'prepared'
@@ -401,6 +404,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     assert base['LINGNET2_DATA_DIR'] == str(production / 'workspace')
     assert base['LINGNET2_PORT'] == '8793'
     assert base['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '0'
+    assert base['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
+    assert 'LINGNET2_TERMINAL_CLAUDE_HOME' not in base
     assert 'LINGNET2_COMBINATION_FILE' not in base
 
     switch_on_stream = False
@@ -446,6 +451,17 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert candidate['LINGNET2_COMBINATION_FILE'] == str(combination)
         assert candidate['LINGNET2_ACL_REHEARSAL_ISSUER'] == 'codeyun'
         assert candidate['LINGNET2_SHARED_AGENT_HOME'] == str(Path.home())
+        assert candidate['LINGNET2_TERMINAL_CLAUDE_HOME'] == str(claude_home)
+        assert candidate['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '1'
+        other_home = tmp_path / 'other-claude'
+        runtime = production / 'runtime.json'
+        runtime.write_text(json.dumps({'LINGNET2_TERMINAL_CLAUDE_HOME': str(other_home)}), encoding='utf-8')
+        with pytest.raises(SystemExit, match='0'):
+            launcher.main()
+        alternate = launched.pop()
+        assert alternate['LINGNET2_TERMINAL_CLAUDE_HOME'] == str(other_home)
+        assert alternate['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
+        runtime.write_text('{}', encoding='utf-8')
 
         running = True
         observed_workspace = '6' * 64
@@ -459,6 +475,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert browser.get(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
         assert browser.post(endpoint).status_code == 503
         assert browser.get('/api/lingnet-host/release').json()['revision'] == sha256(seal.read_bytes()).hexdigest()[:16]
+        assert browser.get('/api/lingnet-host/release').json()['acceptingHandoff'] is False
         assert cutover.change_takeover('abort', first_owner) == {'state': 'aborted'}
         assert marker.read_text() == first_owner
         assert browser.get(endpoint).json() == {'slot': gateway.ORIGIN}
@@ -479,6 +496,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert browser.post(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
+        assert browser.get('/api/lingnet-host/release').json()['acceptingHandoff'] is True
         assert legacy_browser.put(edit_skill, json=skill_edit).status_code == 401
         assert legacy_browser.put(edit_memory, json=memory_edit).status_code == 401
         assert legacy_browser.put(edit_skill, headers=legacy_headers, json=skill_edit).status_code == 200
@@ -501,6 +519,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert not cutover.allow_shared_lingnet_write(layout, '0' * 32)
         assert not cutover.allow_shared_lingnet_write(combos_path + '/../node', holds['legacy'])
         marker.write_text(second_owner, encoding='ascii')
+        assert browser.get('/api/lingnet-host/release').json()['acceptingHandoff'] is False
         assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).status_code == 503
         assert legacy_browser.put(edit_memory, headers=legacy_headers, json=memory_edit).status_code == 503
         marker.unlink()

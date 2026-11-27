@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module'
 import { defineConfig, normalizePath } from 'vite'
-import vue from '@vitejs/plugin-vue'
 import { fileViewerRenderers } from '@file-viewer/vite-plugin'
 import path from 'path'
 import { offlineLibraryPlugin } from './tooling/offlineLibraryPlugin'
@@ -61,6 +60,10 @@ export default defineConfig(({ command, mode }) => ({
   define: {
     __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target),
     __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' ? lingnet2Canonical : mode === 'lingnet2-release',
+    // The Lingnet adapters still use Vue's precompiled runtime.
+    __VUE_OPTIONS_API__: true,
+    __VUE_PROD_DEVTOOLS__: false,
+    __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
   },
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },
@@ -68,7 +71,6 @@ export default defineConfig(({ command, mode }) => ({
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
     lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true, excludeStandalone: true }),
-    vue(),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
     fileViewerRenderers({

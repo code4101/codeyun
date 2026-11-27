@@ -43,7 +43,8 @@ globalThis.__lingnetComposerApi = {
 const compiled = await build({
   stdin: { resolveDir: chatSource, contents: `
     import { defineComponent, h } from 'vue'
-    import { useChatSession } from './chatSessionController'
+    import { useChatSession } from '../standalone/conversation/chatSessionVue'
+    export { UI_FEEDBACK } from '../uiFeedback'
     export default defineComponent({
       props: ['sessionId', 'info'],
       setup(props) {
@@ -69,16 +70,15 @@ const compiled = await build({
   nodePaths: [path.join(frontend, 'node_modules')],
   plugins: [{ name: 'real-lingnet-composer', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
+    builder.onResolve({ filter: /^#lingnet-ui-feedback-fallback$/ }, () => ({ path: path.join(frontend, 'src/plugins/modules/lingnet/standaloneUiFeedback.ts') }))
     builder.onResolve({ filter: /(^|\/)api$/ }, () => ({ path: 'api', namespace: 'composer-fixture' }))
-    builder.onResolve({ filter: /\/composerShrink$/ }, () => ({ path: 'layout', namespace: 'composer-fixture' }))
-    builder.onLoad({ filter: /.*/, namespace: 'composer-fixture' }, ({ path: request }) => ({
-      contents: request === 'api' ? 'export const useApi = () => globalThis.__lingnetComposerApi; export const errorMessage = error => String(error);'
-        : 'import { ref } from "vue"; export const usePriorityShrink = () => ref(false);',
+    builder.onLoad({ filter: /.*/, namespace: 'composer-fixture' }, () => ({
+      contents: 'export const useApi = () => globalThis.__lingnetComposerApi; export const errorMessage = error => String(error);',
       loader: 'js',
     }))
   } }],
 })
-const { default: ChatView } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { default: ChatView, UI_FEEDBACK } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 const tick = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
 after(() => { dom.window.close(); delete globalThis.__lingnetComposerApi })
 
@@ -92,6 +92,7 @@ async function mount(t, name, text = '') {
     info: { id: 'composer-test', label: 'Test', cwd: '', models: [], default_mode: 'read-only', permission_modes: { 'read-only': '只读' }, capabilities: { feedback: false } },
   })
   const app = createApp({ render: () => h(ChatView, props) })
+  app.provide(UI_FEEDBACK, { notify() {}, async confirm() { return false } })
   app.mount('#app')
   t.after(() => app.unmount())
   await tick()

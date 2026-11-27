@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState, useSyncExternalStore } from
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { lingnetGroups } from './lingnetNavigation'
+import type { BrowserHandoffState } from './legacyBrowserOutbox'
 import './lingnetRoute.css'
 
 const LegacyLingnet = lazy(() => import('./route'))
@@ -11,20 +12,22 @@ type ReleaseMode = 'off' | 'enabled' | 'primary'
 
 export default function LingnetProduction(services: ReactRouteServices) {
   const [release, setRelease] = useState<{
-    generation: number; mode: ReleaseMode; checkedSession: string | null; sessionAvailable: boolean; revision: string
+    generation: number; mode: ReleaseMode; checkedSession: string | null; sessionAvailable: boolean; revision: string; acceptingHandoff: boolean
   }>()
   const { route, account } = services
   const generation = useSyncExternalStore(account.subscribe, account.getGeneration)
   const [lastSession, setLastSession] = useState<{ generation: number; hash: string }>()
+  const [handoff, setHandoff] = useState<BrowserHandoffState>()
   const secondary = route.path === '/cluster/lingnet2'
   const forceLegacy = new URLSearchParams(route.fullPath.split('#', 1)[0].split('?')[1]).get('lingnet') === 'legacy'
   const session = /^#sessions\/(codex|claude-code|dsh)\/([a-zA-Z0-9_.-]+)$/.exec(route.hash)
+  const isLegacyDraft = /^#sessions\/(codex|claude-code|dsh)\/new\/[\w-]+$/.test(route.hash)
   const sessionPath = session ? `/api/lingnet2/api/sessions/${session[1]}/${encodeURIComponent(session[2])}` : null
   const target = forceLegacy || secondary ? null : sessionPath
 
   useEffect(() => {
     const controller = new AbortController()
-    let checked: { mode: ReleaseMode; revision: string } | undefined
+    let checked: { mode: ReleaseMode; revision: string; acceptingHandoff: boolean } | undefined
     let checking = false
     async function checkRelease() {
       if (checking || controller.signal.aborted) return
@@ -35,7 +38,8 @@ export default function LingnetProduction(services: ReactRouteServices) {
         const data = await response.json()
         const mode = data?.mode === 'primary' ? 'primary' : data?.mode === 'enabled' ? 'enabled' : 'off'
         const revision = typeof data?.revision === 'string' ? data.revision : ''
-        if (checked?.mode === mode && checked.revision === revision) return
+        const acceptingHandoff = mode === 'primary' && !!revision && data?.acceptingHandoff === true
+        if (checked?.mode === mode && checked.revision === revision && checked.acceptingHandoff === acceptingHandoff) return
         const checkedSession = mode === 'primary' ? target : null
         let available = false
         const token = account.getSnapshot().token
@@ -47,12 +51,12 @@ export default function LingnetProduction(services: ReactRouteServices) {
           available = result.ok
         }
         if (!controller.signal.aborted) {
-          checked = { mode, revision }
-          setRelease({ generation, mode, checkedSession, sessionAvailable: available, revision })
+          checked = { mode, revision, acceptingHandoff }
+          setRelease({ generation, mode, checkedSession, sessionAvailable: available, revision, acceptingHandoff })
         }
       } catch {
         if (!controller.signal.aborted && !checked) setRelease({
-          generation, mode: 'off', checkedSession: null, sessionAvailable: false, revision: '',
+          generation, mode: 'off', checkedSession: null, sessionAvailable: false, revision: '', acceptingHandoff: false,
         })
       } finally {
         checking = false
@@ -60,8 +64,8 @@ export default function LingnetProduction(services: ReactRouteServices) {
     }
     const checkVisible = () => { if (!document.hidden) void checkRelease() }
     void checkRelease()
-    const poll = forceLegacy ? undefined : window.setInterval(checkVisible, 5000)
-    if (!forceLegacy) document.addEventListener('visibilitychange', checkVisible)
+    const poll = window.setInterval(checkVisible, 5000)
+    document.addEventListener('visibilitychange', checkVisible)
     return () => {
       controller.abort()
       window.clearInterval(poll)
@@ -69,10 +73,49 @@ export default function LingnetProduction(services: ReactRouteServices) {
     }
   }, [account, forceLegacy, generation, route.hash, secondary, target])
 
+  const acceptsHandoff = release?.generation === generation && release.acceptingHandoff
+  useEffect(() => {
+    setHandoff(undefined)
+    if (!acceptsHandoff) return
+    const active = new AbortController()
+    const stop = account.subscribe(() => { if (generation !== account.getGeneration()) active.abort() })
+    let processing = false
+    async function recover() {
+      const { token, user } = account.getSnapshot()
+      if (active.signal.aborted || processing || !token || !user || !navigator.onLine) return
+      processing = true
+      try {
+        const { handoffLegacyBrowserOutbox, transferredDraft } = await import('./legacyBrowserOutbox')
+        const state = await handoffLegacyBrowserOutbox(String(user.id), token, active.signal)
+        if (!active.signal.aborted) {
+          setHandoff(state)
+          const draft = /^#sessions\/(codex|claude-code|dsh)\/new\/([\w-]+)$/.exec(window.location.hash)
+          const sessionId = draft && transferredDraft(String(user.id), draft[1], draft[2])
+          if (sessionId) {
+            const hash = `#sessions/${draft[1]}/${sessionId}`
+            services.navigation.replace(compatibilityHref({ path: route.path, query: route.query, hash }))
+          }
+        }
+      } catch {
+        // Keep the original queue available when browser storage is inaccessible.
+        if (!active.signal.aborted) setHandoff({ waiting: 0, review: 1 })
+      } finally { processing = false }
+    }
+    void recover()
+    const poll = window.setInterval(() => void recover(), 5000)
+    window.addEventListener('online', recover)
+    return () => {
+      active.abort()
+      stop()
+      window.removeEventListener('online', recover)
+      window.clearInterval(poll)
+    }
+  }, [account, acceptsHandoff, generation, release?.revision, route.path, route.query, services.navigation])
+
   if (!release || release.generation !== generation) return <p role="status">正在连接灵网</p>
   const { mode, checkedSession, sessionAvailable } = release
   if (mode === 'primary' && target && target !== checkedSession) return <p role="status">正在连接灵网</p>
-  const useLingnet2 = mode !== 'off' && (secondary || (mode === 'primary' && !forceLegacy && (!target || sessionAvailable) &&
+  const useLingnet2 = mode !== 'off' && !isLegacyDraft && (secondary || (mode === 'primary' && !forceLegacy && (!target || sessionAvailable) &&
     (!route.hash || /^#sessions(?:\/|$)/.test(route.hash))))
   const legacyHref = '/cluster/lingnet?lingnet=legacy' + route.hash
   if (secondary && mode === 'off') return <p>灵网二代未启用。<a href={legacyHref}>打开灵网</a></p>
@@ -98,6 +141,9 @@ export default function LingnetProduction(services: ReactRouteServices) {
       </nav>
       <a href={legacyHref}>旧版会话</a>
     </header>}
+    {acceptsHandoff && handoff && (handoff.waiting > 0 || handoff.review > 0) &&
+      <p role="status">{handoff.waiting ? `正在接续 ${handoff.waiting} 条待发消息。` : ''}
+        {handoff.review ? `${handoff.review} 条旧版待发消息待核对，原件仍保存在此浏览器。` : ''}</p>}
     <Suspense fallback={<p role="status">正在加载灵网</p>}>
       {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production connectionRevision={release.revision} />
         : <LegacyLingnet {...services} sessionReturnHash={mode === 'primary' && !forceLegacy && lastSession && lastSession.generation === generation

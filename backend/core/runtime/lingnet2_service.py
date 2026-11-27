@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request, Response
 
-from backend.core.runtime.lingnet_cutover import read_takeover_selection
+from backend.core.runtime.lingnet_cutover import hold_marker, read_takeover_selection
 from backend.core.runtime.lingnet_service import forward_lingnet_request
 from backend.core.settings import get_settings
 
@@ -38,10 +38,10 @@ def require_release() -> None:
         raise HTTPException(404, '灵网二代未启用')
 
 
-def status(response: Response) -> dict[str, str]:
+def status(response: Response) -> dict[str, str | bool]:
     response.headers['Cache-Control'] = 'no-store'
     mode = release_mode()
-    result = {'mode': mode if mode != 'staging' else 'off'}
+    result: dict[str, str | bool] = {'mode': mode if mode != 'staging' else 'off'}
     if mode in ('enabled', 'primary'):
         try:
             selection = read_takeover_selection(get_settings().data_dir)
@@ -49,6 +49,7 @@ def status(response: Response) -> dict[str, str]:
             raise HTTPException(503, '灵网接管入口暂不可核验') from exc
         if selection and selection['state'] != 'standby':
             result['revision'] = selection['preparedSha256'][:16]
+            result['acceptingHandoff'] = selection['state'] == 'live' and not hold_marker('candidate').exists()
     return result
 
 

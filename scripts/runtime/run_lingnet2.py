@@ -70,11 +70,19 @@ def main() -> None:
     lock = candidate_service_lock(root) if options.candidate else data / 'service.lock'
     with FileLock(str(lock), timeout=0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import CodeYunHost
+        from lingnet.terminals import CLAUDE_DIR
 
         workspace = data / 'workspace'
         if options.candidate:
             workspace, additions = candidate_launch_settings(root, settings)
             settings.update(additions)
+        if options.candidate:
+            settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
+        terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
+        # Original addresses and feature-level access apply only to the same directory as LingNet 1.
+        settings['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] = (
+            '1' if options.candidate and terminal_home and Path(terminal_home).resolve() == CLAUDE_DIR.resolve() else '0'
+        )
         settings['LINGNET2_DATA_DIR'] = str(workspace)
         settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if options.candidate else '0'
         if options.candidate:

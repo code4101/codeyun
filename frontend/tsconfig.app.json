@@ -25,10 +25,9 @@
       "@/*": ["src/*"],
       "@lingnet/*": ["../../lingnet/lingnet/web/*"],
       "vue": ["node_modules/vue"],
-      "element-plus": ["node_modules/element-plus"],
       "echarts/*": ["node_modules/echarts/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue"],
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx"],
   "exclude": ["src/standard/research/computer-use", "src/standard/research/terminal-bench", "src/standard/research/ai-data-platforms", "src/standard/research/score-timeline"]
 }

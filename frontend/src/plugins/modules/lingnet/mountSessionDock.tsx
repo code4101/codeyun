@@ -1,9 +1,8 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useSyncExternalStore, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createVNode, defineComponent, h, onBeforeUnmount, ref, shallowReactive, shallowRef, Teleport, watchPostEffect, type PropType } from 'vue'
 import { WorkbenchDock, type WorkbenchDockHandle } from '@/components/docking/WorkbenchDock'
-import type { DockLayout } from '@lingnet/workbench/dockLayout'
-import type { DockController } from '@lingnet/workbench/useDockLayout'
+import type { WorkbenchDockState } from '@lingnet/workbench/dockStore'
 
 type SetTarget = (name: string, element: HTMLDivElement | null) => void
 
@@ -12,11 +11,18 @@ function DockSlotTarget({ name, bind }: { name: string; bind: SetTarget }) {
   return <div ref={attach} style={{ display: 'contents' }} />
 }
 
+type SessionDockProps = Omit<ComponentProps<typeof WorkbenchDock>, 'layout' | 'tools' | 'actions' | 'request'> & { dock: WorkbenchDockState }
+
+function SessionDock({ dock, ...props }: SessionDockProps) {
+  const { layout, request } = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
+  return <WorkbenchDock {...props} layout={layout} tools={dock.tools} actions={dock} request={request} />
+}
+
 /** Vue owns the conversation slots. React moves their stable portal targets with each tool. */
 export function sessionDock(signal: AbortSignal) {
   return defineComponent({
     props: {
-      dock: { type: Object as PropType<DockController>, required: true },
+      dock: { type: Object as PropType<WorkbenchDockState>, required: true },
       contentScroll: { type: String as PropType<'auto' | 'hidden'>, default: 'auto' },
     },
     emits: ['toolSelected'],
@@ -39,18 +45,14 @@ export function sessionDock(signal: AbortSignal) {
 
       watchPostEffect(() => {
         if (!host.value || signal.aborted) return
-        const dock = props.dock
-        // Vue's controller mutates a plain serializable layout. Snapshot it before React's asynchronous render.
-        const layout: DockLayout = JSON.parse(JSON.stringify(dock.state.value))
-        const tools = dock.tools.map(tool => ({ ...tool }))
         root ??= createRoot(host.value)
-        root.render(<WorkbenchDock layout={layout} tools={tools} actions={dock} request={dock.toolRequest.value}
+        root.render(<SessionDock dock={props.dock}
           controls={controls} onVisibleTools={onVisibleTools} onMobileToolSelected={onToolSelected}
           contentScroll={props.contentScroll} nestedMoveMenu
           header={contentFor('content-header')} renderTool={contentFor}
           renderTitle={id => contentFor(`${id}-title`)} renderActions={id => contentFor(`${id}-actions`)}>
           {contentFor('default')}
-        </WorkbenchDock>)
+        </SessionDock>)
       })
       onBeforeUnmount(() => { queueMicrotask(() => root?.unmount()) })
 

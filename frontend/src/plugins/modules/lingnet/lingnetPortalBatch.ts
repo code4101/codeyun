@@ -8,16 +8,19 @@ export function lingnetPortalBatch(signal: AbortSignal) {
   let root: Root | undefined
   let nextId = 0
   let scheduled = false
+  let committed = Promise.resolve()
 
   function update() {
     if (scheduled || signal.aborted) return
     scheduled = true
-    queueMicrotask(() => {
+    committed = new Promise<void>(resolve => queueMicrotask(() => {
       scheduled = false
-      if (signal.aborted || (!root && !rows.size)) return
-      const view = root ??= createRoot(document.createElement('div'))
-      flushSync(() => view.render([...rows].map(([target, { id, content }]) => createPortal(content, target, id))))
-    })
+      try {
+        if (signal.aborted || (!root && !rows.size)) return
+        const view = root ??= createRoot(document.createElement('div'))
+        flushSync(() => view.render([...rows].map(([target, { id, content }]) => createPortal(content, target, id))))
+      } finally { resolve() }
+    }))
   }
 
   signal.addEventListener('abort', () => {
@@ -26,6 +29,7 @@ export function lingnetPortalBatch(signal: AbortSignal) {
   }, { once: true })
 
   return {
+    afterCommit: () => committed,
     set(target: HTMLElement, content: ReactNode) {
       if (signal.aborted) return
       rows.set(target, { id: rows.get(target)?.id ?? ++nextId, content })
