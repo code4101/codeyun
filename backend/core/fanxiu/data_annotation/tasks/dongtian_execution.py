@@ -890,10 +890,13 @@ class DongtianTaskMixin:
                     skip_clicked = True
                 continue
             if scene_id == 346:
-                yield from context.wait_click(346, "继续")
                 # 继续后通常回到当前地点详情 #341，也可能直接回洞天主页 #279；
-                # 两者都表示本轮战斗闭环完成，不把其中一个误设成唯一成功终点。
-                yield from context.wait_scene([341, 279], label="洞天_行动力：确认战斗后的正常落点")
+                # #346 可能吞掉第一次点击。只在重新识别同一结算页后补点，
+                # 并且必须看到确切返回地点或主页才开始下一轮。
+                yield from context.wait_click_then_scene(
+                    346, "继续", [341, 279], timeout=12.0, max_clicks=3,
+                    label="洞天_行动力：确认战斗后的正常落点",
+                )
                 return
         raise RuntimeError("洞天_行动力：战斗等待超时，未出现最终场景 #346「继续」")
 

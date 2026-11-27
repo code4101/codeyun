@@ -18,14 +18,15 @@ const DeviceSettings = lazy(() => import('./LingnetDeviceSettings'))
 const Combos = lazy(() => import('./LingnetCombos'))
 const HelpContent = lazy(() => import('./LingnetHelpContent'))
 type Runtime = { api: ReturnType<typeof createLingnetHostApi>; signal: AbortSignal }
+type WorkspaceServices = ReactRouteServices & { sessionReturnHash?: string }
 
-export default function LingnetRoute(services: ReactRouteServices) {
+export default function LingnetRoute(services: WorkspaceServices) {
   const { account } = services
   const generation = useSyncExternalStore(account.subscribe, account.getGeneration)
   return <LingnetWorkspace key={generation} {...services} />
 }
 
-function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
+function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: WorkspaceServices) {
   const [preferred, setPreferred] = useState(savedLingnetTab)
   const active = lingnetTabFromHash(route.hash) ?? preferred
   const [visited, visit] = useState<LingnetTab[]>([active])
@@ -48,6 +49,7 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
   }, [active, route.hash, visited])
 
   function href(hash: string) { return compatibilityHref({ path: route.path, query: route.query, hash }) }
+  function linkHash(tab: LingnetTab) { return tab === 'sessions' && sessionReturnHash ? sessionReturnHash : `#${tab}` }
   function navigateHash(hash: string, replace = false) {
     if (hash === route.hash || !hash.startsWith('#')) return
     navigation[replace ? 'replace' : 'push'](href(hash))
@@ -57,7 +59,7 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
     event.preventDefault()
     rememberLingnetTab(tab)
     setPreferred(tab)
-    if (lingnetTabFromHash(route.hash) !== tab) navigateHash(locations.current.get(tab) ?? `#${tab}`, true)
+    if (lingnetTabFromHash(route.hash) !== tab) navigateHash(locations.current.get(tab) ?? linkHash(tab), true)
   }
 
   useEffect(() => {
@@ -121,7 +123,7 @@ function LingnetWorkspace({ account, route, navigation }: ReactRouteServices) {
       <nav aria-label="灵网主导航">
         {lingnetGroups.map((group, index) => <React.Fragment key={group[0].key}>
           {index > 0 && <span className="lingnet-route-separator" aria-hidden="true" />}
-          {group.map(tab => <a href={href(`#${tab.key}`)} key={tab.key} title={tab.hint}
+          {group.map(tab => <a href={href(linkHash(tab.key))} key={tab.key} title={tab.hint}
             aria-current={tab.key === active ? 'page' : undefined} onClick={event => select(event, tab.key)}>{tab.label}</a>)}
         </React.Fragment>)}
       </nav>

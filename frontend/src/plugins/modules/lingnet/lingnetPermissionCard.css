@@ -1,0 +1,37 @@
+.lingnet-permission-card { border: 1px solid #e4e7ed; background: #fafbfc; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; min-width: 0; }
+.lingnet-permission-card .title { display: flex; flex-direction: column; gap: 2px; }
+.lingnet-permission-card .muted { color: #909399; font-size: 12px; }
+.lingnet-permission-card .content-row { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.lingnet-permission-card .expand { display: grid; place-items: center; flex: 0 0 20px; width: 20px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #606266; cursor: pointer; }
+.lingnet-permission-card .expand:hover { background: #ebeef5; }
+.lingnet-permission-card .expand:focus-visible { outline: 2px solid #409eff; outline-offset: 1px; }
+.lingnet-permission-card .expand svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.lingnet-permission-card .expanded .expand svg { transform: rotate(90deg); }
+.lingnet-permission-card .content { flex: 1; min-width: 0; overflow: hidden; }
+.lingnet-permission-card .content > pre { margin: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; font: 12px/22px ui-monospace, Menlo, monospace; max-height: 22px; }
+.lingnet-permission-card .expanded .content > pre { white-space: pre-wrap; overflow: auto; max-height: none; overflow-wrap: anywhere; }
+.lingnet-permission-card .plan { max-height: 22px; overflow: hidden; line-height: 22px; }
+.lingnet-permission-card .plan .lingnet-markdown > :first-child { margin-top: 0; }
+.lingnet-permission-card .expanded .plan { max-height: none; }
+.lingnet-permission-card .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; align-items: center; padding-left: 24px; }
+.lingnet-permission-card .actions > button { box-sizing: border-box; height: 24px; padding: 5px 11px; border: 1px solid #dcdfe6; border-radius: 3px; background: #fff; color: #606266; font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1; cursor: pointer; }
+.lingnet-permission-card .actions > button:hover { color: #409eff; border-color: #c6e2ff; background: #ecf5ff; }
+.lingnet-permission-card .actions > .primary { background: #409eff; border-color: #409eff; color: #fff; }
+.lingnet-permission-card .actions > .primary:hover { background: #79bbff; border-color: #79bbff; color: #fff; }
+.lingnet-permission-card .actions > button:disabled { background: #fff; border-color: #e4e7ed; color: #a8abb2; cursor: not-allowed; }
+.lingnet-permission-card .actions > .primary:disabled { background: #a0cfff; border-color: #a0cfff; color: #fff; }
+.lingnet-permission-card .reason { flex: 1 1 140px; max-width: 240px; }
+.lingnet-permission-card .question { display: flex; flex-direction: column; gap: 6px; }
+.lingnet-permission-card .question-title { display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.lingnet-permission-card .question-tag { display: inline-flex; align-items: center; box-sizing: border-box; height: 20px; padding: 0 7px; border: 1px solid #d9ecff; border-radius: 4px; color: #409eff; background: #ecf5ff; font-size: 12px; }
+.lingnet-permission-card .options { display: flex; flex-wrap: wrap; gap: 6px; }
+.lingnet-permission-card .option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; border: 1px solid #dcdfe6; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; font: inherit; text-align: left; max-width: min(320px, 100%); }
+.lingnet-permission-card .option small { color: #909399; }
+.lingnet-permission-card .option.picked { border-color: #409eff; background: #ecf5ff; }
+.lingnet-permission-card .approval-input { display: flex; align-items: center; box-sizing: border-box; min-width: 0; height: 24px; padding: 0 7px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1px #dcdfe6 inset; }
+.lingnet-permission-card .approval-input:hover { box-shadow: 0 0 0 1px #c0c4cc inset; }
+.lingnet-permission-card .approval-input:focus-within { box-shadow: 0 0 0 1px #409eff inset; }
+.lingnet-permission-card .approval-input input { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: #606266; font-family: inherit; font-size: 12px; line-height: 22px; }
+.lingnet-permission-card .approval-input input::placeholder { color: #a8abb2; }
+.lingnet-permission-card .approval-reveal { display: grid; place-items: center; padding: 0; margin-left: 8px; border: 0; background: transparent; color: #a8abb2; cursor: pointer; }
+.lingnet-permission-card .approval-reveal svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }

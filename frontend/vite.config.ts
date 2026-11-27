@@ -46,6 +46,10 @@ const devOptimizedDeps = [
   'dagre',
   'dompurify',
   'echarts',
+  'echarts/charts',
+  'echarts/components',
+  'echarts/core',
+  'echarts/renderers',
   'element-plus',
   'element-plus/es', // ElementPlusResolver uses this ID in lazy Vue chunks.
   ...elementPlusStyles,

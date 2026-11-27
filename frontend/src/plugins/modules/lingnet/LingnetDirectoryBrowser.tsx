@@ -6,9 +6,9 @@ import { errorMessage } from '@/api/httpErrors'
 import type { LingnetHostApi } from './lingnetHostApi'
 import './lingnetFolderDialogs.css'
 
-export function LingnetDirectoryBrowser({ api, signal, path, kind, close, pick, disabled }: {
-  api: LingnetHostApi; signal: AbortSignal; path: string; kind: 'file' | 'directory'
-  close: () => void; pick: (path: string) => void; disabled?: boolean
+export function LingnetDirectoryBrowser({ api, signal, path, kind, close, pick, disabled, className }: {
+  api: Pick<LingnetHostApi, 'directories'>; signal: AbortSignal; path: string; kind: 'file' | 'directory'
+  close: () => void; pick: (path: string) => void; disabled?: boolean; className?: string
 }) {
   const [view, setView] = useState<DirectoryView>()
   const [address, setAddress] = useState(path)
@@ -55,7 +55,7 @@ export function LingnetDirectoryBrowser({ api, signal, path, kind, close, pick, 
     } finally { if (!signal.aborted && revision.current === ticket) setLoading(false) }
   }
 
-  return <AccessDialog title={file ? '选择文件' : '选择目录'} closeLabel="关闭目录浏览" onClose={close} actions={<>
+  return <AccessDialog title={file ? '选择文件' : '选择目录'} closeLabel="关闭目录浏览" onClose={close} className={className} actions={<>
     <button type="button" className="access-dialog-secondary" onClick={close}>取消</button>
     <button type="button" className="access-dialog-primary" disabled={disabled || loading || !!error || !view || (file && !selected)}
       onClick={() => void choose(selected || view?.path || '')}>{file ? '选择此文件' : '选择此目录'}</button>
@@ -80,7 +80,9 @@ export function LingnetDirectoryBrowser({ api, signal, path, kind, close, pick, 
             aria-pressed={!file && selected === entry.path} onClick={() => file ? void load(entry.path) : setSelected(entry.path)}
             onDoubleClick={() => { if (!file) void load(entry.path) }} onKeyDown={event => {
               if (!file && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void load(entry.path) }
-            }}>{entry.name}</button>)}
+            }}><svg className="lingnet-directory-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2.5 6V4.5h5L9 6h8.5v10h-15V6Z" />
+            </svg>{entry.name}</button>)}
           {view?.files?.map(entry => <button type="button" key={entry.path} aria-pressed={selected === entry.path}
             onClick={() => setSelected(entry.path)} onDoubleClick={() => void choose(entry.path)} onKeyDown={event => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void choose(entry.path) }

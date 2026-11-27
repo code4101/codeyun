@@ -4,22 +4,13 @@ import { useScrollTail } from '@/components/useScrollTail'
 import { errorMessage } from '@/api/httpErrors'
 import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetDirectoryBrowser } from './LingnetDirectoryBrowser'
-
-const pathKey = (path: string) => /^[a-z]:/i.test(path) ? path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : path.replace(/\/+$/, '')
-const unique = (paths: string[]) => [...new Map(paths.filter(Boolean).map(path => [pathKey(path), path])).values()]
-function recentPaths(key?: string): string[] {
-  if (!key) return []
-  try {
-    const rows: unknown = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(rows) ? rows.filter((path): path is string => typeof path === 'string').slice(0, 10) : []
-  } catch { return [] }
-}
+import { directoryHistoryKey, directoryPathKey, recentPaths, uniqueDirectories } from './lingnetDirectoryHistory'
 
 export default function LingnetFolderDirectory({ api, signal, label, path, viewerId, close, save }: {
   api: LingnetHostApi; signal: AbortSignal; label: string; path: string; viewerId?: string
   close: () => void; save: (path: string) => void
 }) {
-  const key = viewerId && `lingnet:directories:v2:recent:${encodeURIComponent(viewerId)}`
+  const key = directoryHistoryKey(viewerId)
   const [recent, setRecent] = useState(() => recentPaths(key))
   const [projects, setProjects] = useState<string[]>([])
   const [address, setAddress] = useState(path)
@@ -29,8 +20,8 @@ export default function LingnetFolderDirectory({ api, signal, label, path, viewe
   const [error, setError] = useState('')
   const revision = useRef(0)
   const scroll = useScrollTail('y')
-  const common = unique([path, ...projects]).slice(0, 20)
-  const recents = recent.filter(item => !common.some(value => pathKey(value) === pathKey(item)))
+  const common = uniqueDirectories([path, ...projects]).slice(0, 20)
+  const recents = recent.filter(item => !common.some(value => directoryPathKey(value) === directoryPathKey(item)))
 
   useEffect(() => { setAddress(path) }, [path])
   useEffect(() => {
@@ -45,7 +36,7 @@ export default function LingnetFolderDirectory({ api, signal, label, path, viewe
     if (signal.aborted) return
     setAddress(path)
     if (path) {
-      const next = unique([path, ...recent]).slice(0, 10)
+      const next = uniqueDirectories([path, ...recent]).slice(0, 10)
       setRecent(next)
       try { if (key) localStorage.setItem(key, JSON.stringify(next)) } catch { /* Browser storage is optional. */ }
     }

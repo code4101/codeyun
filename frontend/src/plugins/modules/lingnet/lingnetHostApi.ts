@@ -35,6 +35,7 @@ export function createLingnetHostApi(account: AccountSession, signal: AbortSigna
     ...createChatAttachmentsApi(binding, signal),
     ...createSideQuestionsApi(http),
     binding,
+    getUserId: () => account.getSnapshot().user?.id,
     subscribeFeedbackCategories(listener: () => void) {
       categoryListeners.add(listener)
       return () => { categoryListeners.delete(listener) }

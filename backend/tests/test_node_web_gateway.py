@@ -40,7 +40,9 @@ from backend.core.music import service as music_service
 from backend.core.notes import guest as notes_guest
 from backend.core.notes.semantics import build_note_category_palette_setting_key, build_note_type_palette_setting_key
 from backend.core.paper_research import discovery as papers_api
-from backend.core.paper_research import papers as paper_files_api
+from backend.core.paper_research import paper_faq as paper_faq_api, papers as paper_files_api
+from backend.core.paper_research import paper_analysis as paper_analysis_api
+from backend.core.paper_research import paper_highlights as paper_highlights_api
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, PdfDocument, ResourceAccessGrant, User
@@ -1067,7 +1069,7 @@ def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch
             engine.dispose()
 
 
-def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch, tmp_path):
+def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
     root = tmp_path / 'paper-research'
     source = root / 'paper-library' / 'demo' / 'sources'
     (source / 'refs').mkdir(parents=True)
@@ -1098,6 +1100,15 @@ def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch
     monkeypatch.setattr(paper_files_api, 'key_by_arxiv', lambda: {'1000.1001': 'related-paper', '1000.1002': 'demo'})
     app = FastAPI()
     app.include_router(paper_files_api.router, prefix='/api/paper-research')
+    app.include_router(paper_faq_api.router, prefix='/api/paper-research')
+    app.include_router(paper_highlights_api.router, prefix='/api/paper-research')
+    app.include_router(paper_analysis_api.router, prefix='/api/paper-research')
+    monkeypatch.setattr(paper_faq_api, 'sources', lambda _key: source)
+    monkeypatch.setattr(paper_faq_api, 'get_settings', lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(paper_highlights_api, 'sources', lambda _key: source)
+    monkeypatch.setattr(paper_highlights_api, 'get_settings', lambda: SimpleNamespace(data_dir=root))
+    monkeypatch.setattr(paper_analysis_api, 'sources', lambda _key: source)
+    monkeypatch.setattr(paper_analysis_api, 'get_settings', lambda: SimpleNamespace(data_dir=root))
     legacy = False
     media_type = paper_files_api.PAPER_FILE_MEDIA_TYPE
     monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
@@ -1110,6 +1121,12 @@ def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch
         session.flush()
         user_id = user.id
         auth_headers = {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}
+        reader = User(username='paper-reader-fixture', hashed_password='unused', is_active=True, is_superuser=False)
+        session.add(reader)
+        session.flush()
+        reader_headers = {'Authorization': f'Bearer {auth.create_user_access_token(reader)}'}
+        save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=reader.id,
+                                             overrides={'paper-research': 'allow', 'paper-research.papers': 'allow'})
         session.commit()
 
     def sessions():
@@ -1156,6 +1173,121 @@ def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch
                     assert result.get(key) == original.get(key), key
                 assert json.loads(body) == json.loads(payload)
                 return json.loads(body)
+
+            def compare_items(path, marker, expected, native, headers):
+                status, original, payload = http(upstream, 'GET', url + path, headers=headers)
+                actual, result, body = http(port, 'GET', url + path, headers=headers)
+                assert actual == status == expected
+                assert result.get(marker) == ('typescript' if native else None)
+                for key in ('Content-Type', 'Cache-Control', 'WWW-Authenticate'):
+                    assert result.get(key) == original.get(key), key
+                assert json.loads(body) == json.loads(payload)
+                return json.loads(body)
+
+            def compare_faq(expected=200, *, native=True, headers=auth_headers):
+                return compare_items('faq', 'X-CodeYun-Paper-Faq', expected, native, headers)
+
+            def compare_highlights(expected=200, *, native=True, headers=auth_headers):
+                return compare_items('highlights', 'X-CodeYun-Paper-Highlights', expected, native, headers)
+
+            def compare_analysis(expected=200, *, native=True, headers=auth_headers):
+                return compare_items('analysis', 'X-CodeYun-Paper-Analysis', expected, native, headers)
+
+            def compare_article(expected=200, *, native=True, headers=auth_headers):
+                return compare_items('html', 'X-CodeYun-Paper-Article', expected, native, headers)
+
+            compare_article(404, native=False)
+            article_file = source / 'paper_html' / 'doc.json'
+            article = {
+                'blocks': [{'id': 'p1', 't': 'p', 'en': '<p>Original [1]</p>', 'zh': '<p>译文 [1]</p>'}],
+                'affiliations': ['University A', 'University A', 'author@example.org'],
+                'affiliations_original': ['original attribution'],
+                'author_groups': ['Published Team'],
+                'custom': {'keep': True},
+            }
+            article_file.write_text(json.dumps(article), encoding='utf-8')
+            assert compare_article()['affiliations'] == ['University A', 'University A']
+            (source / 'paper_html' / 'arxiv.html').write_text(
+                '<div class="ltx_authors"><span class="ltx_personname">Recovered Team</span>'
+                '<span class="ltx_affiliation">University A</span>'
+                '<span class="ltx_affiliation">Institute B</span></div>', encoding='utf-8',
+            )
+            article_result = compare_article(headers=reader_headers)
+            assert article_result['blocks'] == article['blocks'] and article_result['custom'] == article['custom']
+            assert article_result['affiliations'] == ['University A', 'Institute B']
+            assert article_result['affiliations_original'] == ['original attribution', 'University A', 'Institute B']
+            assert article_result['author_groups'] == ['Published Team', 'Recovered Team']
+            article_file.write_text(json.dumps({**article, 'legacy_number': 2**53 + 1}), encoding='utf-8')
+            assert compare_article(native=False)['legacy_number'] == 2**53 + 1
+            article_file.write_text(json.dumps(article), encoding='utf-8')
+            compare_article(403, native=False, headers={})
+
+            empty = compare_analysis()
+            assert not empty['available'] and len(empty['questions']) == 10
+            public_analysis = source / 'paper_analysis.json'
+            public_snapshot = {
+                'analyzed_at': '2026-11-27T12:00:00+00:00',
+                'basis': [' 论文正文 ', '\x85'],
+                'used_highlights': 2,
+                'questions': {
+                    question['id']: {'answer': '\x85现有回答\x1f', 'evidence': ' 证据 '}
+                    for question in paper_analysis_api.QUESTIONS
+                },
+            }
+            public_analysis.write_text(json.dumps(public_snapshot), encoding='utf-8')
+            public_result = compare_analysis(headers=reader_headers)
+            assert public_result['available'] and public_result['basis'] == [' 论文正文 ']
+            assert public_result['questions'][0]['answer'] == '现有回答'
+            assert public_result['questions'][0]['evidence'] == ['证据']
+            assert public_result['questions'][-1]['number'] == 10
+            public_analysis.write_text(json.dumps({**public_snapshot, 'used_highlights': 2**53 + 1}), encoding='utf-8')
+            assert compare_analysis(native=False)['used_highlights'] == 2**53 + 1
+            public_analysis.write_text(json.dumps(public_snapshot), encoding='utf-8')
+            paper_analysis_api.revise_analysis_answers('demo', {'q1': '管理员个人答案'}, SimpleNamespace(id=user_id))
+            assert compare_analysis()['questions'][0]['answer'] == '管理员个人答案'
+            assert compare_analysis(headers=reader_headers) == public_result
+            compare_analysis(403, native=False, headers={})
+
+            assert compare_faq() == {'items': [], 'editable': True}
+            assert compare_faq(headers=reader_headers) == {'items': [], 'editable': False}
+            question = {'question': '怎么验证？', 'answer': '按原接口保存，再通过 Node.js 读取。', 'in_faq': False}
+            auth_json = {**auth_headers, 'Content-Type': 'application/json'}
+            status, result, content = http(port, 'POST', url + 'faq', body=json.dumps(question), headers=auth_json)
+            assert status == 200 and result.get('X-CodeYun-Paper-Faq') is None
+            created = json.loads(content)
+            assert compare_faq(headers=reader_headers) == {'items': [created], 'editable': False}
+            read_only = {**reader_headers, 'Content-Type': 'application/json'}
+            assert http(port, 'POST', url + 'faq', body=json.dumps(question), headers=read_only)[0] == 403
+            edit_url = url + 'faq/' + created['id']
+            assert http(port, 'PUT', edit_url, body=json.dumps(question), headers=auth_json)[0] == 409
+            edit = {**question, 'answer': '更新后的正文', 'base_version': created['version']}
+            status, _, content = http(port, 'PUT', edit_url, body=json.dumps(edit), headers=auth_json)
+            assert status == 200
+            updated = json.loads(content)
+            assert compare_faq()['items'] == [updated]
+            snapshot = source / 'paper_faq.json'
+            snapshot.write_text(json.dumps({'items': [{**updated, 'legacy': 2**53 + 1}]}), encoding='utf-8')
+            assert compare_faq(native=False)['items'][0]['legacy'] == 2**53 + 1
+            snapshot.write_text(json.dumps({'items': [updated]}), encoding='utf-8')
+            compare_faq(403, native=False, headers={})
+            internal = {**auth_headers, 'Accept': paper_faq_api.FAQ_READ_MEDIA_TYPE, 'X-Forwarded-Proto': 'https'}
+            assert compare_faq(headers=internal) == {'items': [updated], 'editable': True}
+
+            highlight_path = url + 'highlights/h1'
+            highlight = {'id': 'h1', 'block': 'intro', 'lang': 'zh', 'text': '标注', 'note': '管理员笔记'}
+            assert compare_highlights() == {'items': [], 'editable': True}
+            assert http(port, 'PUT', highlight_path, body=json.dumps(highlight), headers=auth_json)[0] == 200
+            assert compare_highlights(headers=reader_headers) == {'items': [], 'editable': True}
+            reader_highlight = {**highlight, 'note': '普通读者笔记'}
+            assert http(port, 'PUT', highlight_path, body=json.dumps(reader_highlight), headers=read_only)[0] == 200
+            assert compare_highlights(headers=reader_headers)['items'][0]['note'] == reader_highlight['note']
+            assert compare_highlights()['items'][0]['note'] == highlight['note']
+            private_headers = {**reader_headers, 'Accept': paper_highlights_api.HIGHLIGHTS_READ_MEDIA_TYPE,
+                               'X-Forwarded-Proto': 'https'}
+            assert compare_highlights(headers=private_headers)['items'][0]['note'] == reader_highlight['note']
+            compare_highlights(403, native=False, headers={})
+            assert http(port, 'DELETE', highlight_path, headers=reader_headers)[0] == 200
+            assert compare_highlights(headers=reader_headers) == {'items': [], 'editable': True}
 
             for path in ('pdf', 'zh', 'refs/1.pdf'):
                 compare(path, 200, native=True)
@@ -1211,7 +1343,13 @@ def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch
             compare('pdf', 200)
             compare(figure_path + '?full=1', 200)
             compare_references()
+            compare_faq(native=False)
+            assert compare_highlights(native=False)['items'][0]['note'] == highlight['note']
+            assert compare_analysis(native=False)['questions'][0]['answer'] == '管理员个人答案'
+            assert compare_article(native=False) == article_result
             legacy = False
+            assert http(port, 'DELETE', edit_url + '?base_version=' + updated['version'], headers=auth_headers)[0] == 200
+            assert compare_faq(headers=reader_headers) == {'items': [], 'editable': False}
             with Session(engine) as session:
                 session.get(User, user_id).is_superuser = False
                 save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=user_id,
@@ -1220,6 +1358,16 @@ def test_paper_media_and_reference_metadata_preserve_python_contract(monkeypatch
             compare('pdf', 403)
             compare(figure_path + '?full=1', 403)
             compare_references(403)
+            compare_faq(403, native=False)
+            compare_highlights(403, native=False)
+            compare_analysis(403, native=False)
+            compare_article(403, native=False)
+            with Session(engine) as session:
+                save_feature_access_policy_overrides(session, subject_type='anonymous',
+                                                     overrides={'paper-research': 'allow', 'paper-research.papers': 'allow'})
+                session.commit()
+            assert compare_highlights(native=False, headers={}) == {'items': [], 'editable': False}
+            assert compare_analysis(headers={}) == public_result
         finally:
             candidate.stop_worker(worker)
             engine.dispose()

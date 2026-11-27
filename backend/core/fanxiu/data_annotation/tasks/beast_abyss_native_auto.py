@@ -14,7 +14,7 @@ import logging
 import re
 import time
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 from backend.core.fanxiu.activity.beast_abyss_challenge_planning import (
     BEAST_ABYSS_MEASUREMENT_EXPLORES,
@@ -722,7 +722,16 @@ def run_prepared_beast_abyss_native_auto(
         if scene_id in (assets.running_scene_id, assets.explore_scene_id):
             from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_auto_progress_snapshot
 
-            progress = read_beast_abyss_auto_progress_snapshot()["auto_fields"]
+            native = read_beast_abyss_auto_progress_snapshot()
+            if (scene_id == assets.explore_scene_id and not request.auto_use_explore_items
+                    and stopped_natural_clear_progress(native, request.requested_explores)):
+                from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_budget_snapshot
+
+                budget = read_beast_abyss_budget_snapshot()
+                if budget["explore"]["count"] < budget["capacity"]["explore_cost"]:
+                    return BeastAbyssNativeAutoResult(
+                        BeastAbyssAutoTerminal.RESOURCE_EXHAUSTED, scene_id, "", settings)
+            progress = native["auto_fields"]
             count = (int(progress.get("_AutoExploreNum") or 0), int(progress.get("_exploreCount") or 0))
             if count != progress_count:
                 progress_count, progress_changed_at = count, time.monotonic()
@@ -816,6 +825,14 @@ def run_prepared_beast_abyss_native_auto(
         last_text,
         settings,
     )
+
+
+def stopped_natural_clear_progress(native: Mapping[str, Any], requested: int) -> bool:
+    """A stopped no-supply batch may land on exploration without a result modal."""
+    dispatched = native.get("dispatched_explores")
+    return (native.get("auto_requested") is False
+            and native.get("requested_explores") == requested
+            and type(dispatched) is int and 0 < dispatched < requested)
 
 
 def run_beast_abyss_native_auto(

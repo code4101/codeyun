@@ -38,6 +38,7 @@ from backend.core.fanxiu.data_annotation.tasks.beast_abyss_native_auto import (
     prepare_beast_abyss_native_auto,
     read_beast_abyss_native_auto_settings,
     run_prepared_beast_abyss_native_auto,
+    stopped_natural_clear_progress,
     require_beast_auto_memory_headroom,
 )
 from backend.core.fanxiu.data_annotation.tasks.beast_abyss_task_rewards import (
@@ -1239,7 +1240,7 @@ def retire_beast_abyss_lost_session_batch(context: Any, activity_id: str, *, exp
             "message": "旧批次计数丢失，保留未确认记录；未生成完整收益样本，按当前钱包重规划"}
 
 
-def _record_beast_abyss_resource_stop(activity_id, marker, *, state_key, terminal_scene):
+def _record_beast_abyss_resource_stop(activity_id, marker, *, state_key, terminal_scene, evidence=None):
     """Keep failed-batch evidence without inventing a complete yield sample."""
     from backend.db import engine
     with Session(engine) as session:
@@ -1252,12 +1253,30 @@ def _record_beast_abyss_resource_stop(activity_id, marker, *, state_key, termina
         if not pending or pending.get("batch_id") != marker.get("batch_id"):
             raise RuntimeError("兽渊资源终态与授权批次不一致")
         aborted = {**pending, "terminal_reason": "resource_exhausted", "terminal_scene": terminal_scene}
+        if evidence is not None:
+            aborted["terminal_evidence"] = evidence
         state.update(pending_batch=None, status="unavailable", terminal_reason="resource_exhausted",
                      aborted_batches=[*(state.get("aborted_batches") or []), aborted])
         data[state_key] = state
         activity.instance_data = data
         session.add(activity)
         session.commit()
+
+
+def _natural_clear_stop_evidence(activity, detail, request, before):
+    from backend.core.fanxiu.instrumentation.beast_abyss_runtime import read_beast_abyss_auto_progress_snapshot
+
+    if request.auto_use_explore_items:
+        return None
+    native = read_beast_abyss_auto_progress_snapshot()
+    if not stopped_natural_clear_progress(native, request.requested_explores):
+        return None
+    after, budget = _read_ledger(activity, detail)
+    cost = int(budget["capacity"]["explore_cost"])
+    if after.explore_items < before.explore_items or after.explore_points >= cost:
+        return None
+    return {"completed_explores": native["dispatched_explores"], "remaining_points": after.explore_points,
+            "explore_cost": cost, "after": _jsonable_dataclass(after)}
 
 
 def _execute_or_recover_auto_batch(
@@ -1304,11 +1323,14 @@ def _execute_or_recover_auto_batch(
                 before, hierarchy_consume=int(budget["capacity"]["max_explore_cost"]),
                 explore_item_automatic=int(explore_config.get("automatic") or 0),
                 challenge_item_automatic=int(challenge_config.get("automatic") or 0))
-        elif int(budget["capacity"]["explore_attempts_with_items"]) < request.requested_explores:
+        capacity = budget["capacity"]
+        available = (int(capacity["explore_attempts_with_items"]) if request.auto_use_explore_items
+                     else before.explore_points // int(capacity["explore_cost"]))
+        if available < request.requested_explores:
             raise BeastAbyssBatchResourceInsufficient("兽渊规划后探查资源减少，整轮停止")
         request = replace(
             request,
-            maximum_explores=int(budget["capacity"]["explore_attempts_with_items"]),
+            maximum_explores=available,
         )
         if ready.scene_id == assets.help_view_scene_id:
             # Fresh batch: opening this panel can reset its count. Configure
@@ -1380,8 +1402,13 @@ def _execute_or_recover_auto_batch(
             observed_duration_reliable = True
             runtime_timings["native_and_confirmation_seconds"] = observed_duration_seconds
             if result.terminal is BeastAbyssAutoTerminal.RESOURCE_EXHAUSTED:
+                evidence = None
+                if result.scene_id == assets.explore_scene_id and not request.auto_use_explore_items:
+                    evidence = _natural_clear_stop_evidence(activity, detail, request, before)
+                    if evidence is None:
+                        raise RuntimeError("兽渊自然体力终态回读不完整，保留未结批次")
                 _record_beast_abyss_resource_stop(str(activity.id), marker, state_key=state_key,
-                                                 terminal_scene=result.scene_id)
+                                                 terminal_scene=result.scene_id, evidence=evidence)
                 if result.scene_id == 382:
                     yield from _close_auto_terminal(context, 382)
                 raise BeastAbyssBatchResourceInsufficient("兽渊运行中资源耗尽；记录未完整批次，本轮pass")
@@ -1416,6 +1443,11 @@ def _execute_or_recover_auto_batch(
                     assets.running_scene_id, "上方背景关闭", assets.explore_scene_id, timeout=20.0)
                 terminal_scene = assets.explore_scene_id
         elif scene_id == assets.explore_scene_id and marker.get("start_click_intent_at"):
+            evidence = _natural_clear_stop_evidence(activity, detail, request, before)
+            if evidence is not None:
+                _record_beast_abyss_resource_stop(str(activity.id), marker, state_key=state_key,
+                                                 terminal_scene=scene_id, evidence=evidence)
+                raise BeastAbyssBatchResourceInsufficient("兽渊自然体力已用尽，原批次已核账")
             # A completed native result can already have been dismissed by the
             # operator. The shared live counter gate below must still prove
             # this exact authorized batch finished; never replay its start.
@@ -1487,6 +1519,8 @@ def _execute_or_recover_auto_batch(
         challenge_config = {
             "automatic": int(marker.get("after_challenge_item_automatic") or 0)
         }
+    if not request.auto_use_explore_items and after.explore_items < before.explore_items:
+        raise RuntimeError("兽渊自然体力批次观察到探查符减少，保留凭证")
     measurement = measure_beast_abyss_completed_batch(
         before,
         after,
@@ -1535,27 +1569,6 @@ def run_beast_abyss_measurement_batch(
     ))
 
 
-def _run_auto_batch(
-    context: Any,
-    request: BeastAbyssNativeAutoRequest,
-) -> Iterator[Any]:
-    assets = DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS
-    settings = yield from prepare_beast_abyss_native_auto(context, assets, request)
-    result = yield from run_prepared_beast_abyss_native_auto(
-        context,
-        assets,
-        request,
-        settings,
-    )
-    if result.terminal not in {
-        BeastAbyssAutoTerminal.COMPLETED,
-        BeastAbyssAutoTerminal.RESOURCE_EXHAUSTED,
-    }:
-        raise RuntimeError(f"兽渊自动探查异常终态：{result.terminal}")
-    yield from _close_auto_terminal(context, result.scene_id)
-    return result
-
-
 def read_beast_abyss_challenge_state(occurrence: Any) -> dict[str, Any]:
     """Read exact-occurrence recovery state before any navigation is attempted."""
     from backend.db import engine
@@ -1571,7 +1584,9 @@ def read_beast_abyss_challenge_state(occurrence: Any) -> dict[str, Any]:
         data = dict(activity.instance_data or {})
         return {"initialization": dict(data.get(BEAST_ABYSS_INITIALIZATION_KEY) or {}),
                 "formal": dict(data.get(BEAST_ABYSS_FORMAL_KEY) or {}),
-                "manual": dict(data.get("beast_abyss_manual_clear") or {})}
+                "manual": dict(data.get("beast_abyss_manual_clear") or {}),
+                "auto_clear": {key: dict(value) for key, value in data.items()
+                               if key.startswith("beast_abyss_auto_clear:") and isinstance(value, Mapping)}}
 
 
 def read_beast_abyss_initialization_state(occurrence: Any) -> dict[str, Any]:
@@ -2048,6 +2063,16 @@ def execute_beast_abyss_auto_clear_checkpoint(
     occurrence: Any,
 ) -> Iterator[Any]:
     del payload
+    now = datetime.now().astimezone(occurrence.end_at.tzinfo)
+    cutover = now.replace(hour=21, minute=30, second=0, microsecond=0)
+    state_key = f"beast_abyss_auto_clear:{now.date().isoformat()}"
+    state = read_beast_abyss_challenge_state(occurrence)
+    if any(state.get(key, {}).get("pending_batch") for key in ("initialization", "formal", "manual")):
+        raise RuntimeError("兽渊存在其他未结探查批次，禁止穿插自动清理")
+    clear_states = state.get("auto_clear", {})
+    if any(value.get("pending_batch") for key, value in clear_states.items() if key != state_key):
+        raise RuntimeError("兽渊存在其他日期未结的自动清理批次")
+    pending = clear_states.get(state_key, {}).get("pending_batch")
     activity = _load_activity(occurrence)
     detail = _load_detail(activity.id)
     context = runner._behavior_tree_context(
@@ -2055,42 +2080,65 @@ def execute_beast_abyss_auto_clear_checkpoint(
         ctx.get("asset_tree_path"),
         stop_event=stop_event,
     )
-    yield from _ensure_entry_surface(context)
-    yield from enter_beast_abyss_explore(
-        context,
-        DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS,
-    )
-    ledger, budget = _read_ledger(activity, detail)
-    attempts = int(budget["capacity"]["explore_attempts_without_items"])
-    if attempts <= 0:
-        return {
-            "status": "completed",
-            "message": "兽渊20:45无自动恢复的体力需要清理",
-            "phase": "auto_clear",
-            "performed_actions": False,
-        }
-    result = yield from _run_auto_batch(
-        context,
-        BeastAbyssNativeAutoRequest(
-            auto_use_explore_items=False,
-            measurement=False,
-            requested_explores=attempts,
-        ),
-    )
-    return {
-        "status": "completed",
-        "message": f"兽渊20:45清理自动恢复的体力 {attempts} 次",
-        "phase": "auto_clear",
-        "performed_actions": True,
-        "terminal": str(result.terminal),
-        "before": asdict(ledger),
-    }
+    def require_window():
+        if not occurrence.start_at <= datetime.now().astimezone() < min(cutover, occurrence.end_at):
+            raise RuntimeError("兽渊自动挑战窗口已关闭，禁止启动新批次")
+
+    if pending is None:
+        require_window()
+        yield from _enter_beast_abyss_occurrence_home(context, occurrence, label="兽渊20:45清理")
+        yield from enter_beast_abyss_explore(context, DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS)
+    measurements = []
+    for _ in range(8):
+        preflight = None
+        if pending is None:
+            ledger, budget = _read_ledger(activity, detail)
+            attempts = ledger.explore_points // int(budget["capacity"]["explore_cost"])
+            if attempts == 0:
+                yield from context.go_scene(34)
+                return {"status": "completed", "phase": "auto_clear",
+                        "performed_actions": bool(measurements), "remaining_points": ledger.explore_points,
+                        "completed_explores": sum(m.completed_explores for m in measurements),
+                        "message": "兽渊20:45自然体力清理已核验"}
+            require_window()
+            preflight = (ledger, budget)
+            fast = attempts >= 10 and datetime.now().astimezone().hour < 21
+            if fast:
+                attempts -= attempts % 10
+            before_items = ledger.explore_items
+        else:
+            attempts = int(pending["target_explores"])
+            fast = bool(pending["settings"]["fast_auto"])
+            if pending["settings"]["auto_use_explore_items"]:
+                raise RuntimeError("兽渊自动清理未结批次的探查符设置不符")
+            if not pending.get("start_click_intent_at"):
+                require_window()
+            before_items = int(pending["before"]["explore_items"])
+        request = BeastAbyssNativeAutoRequest(
+            auto_use_explore_items=False, measurement=False, requested_explores=attempts,
+            fast_auto=fast, skip_animation=fast,
+        )
+        try:
+            measurements = yield from _execute_or_recover_auto_batch(
+                context, activity, detail, request, pending=pending, state_key=state_key,
+                preflight=preflight, before_arm=require_window,
+            )
+        except BeastAbyssBatchResourceInsufficient:
+            ledger, budget = _read_ledger(activity, detail)
+            if ledger.explore_items < before_items or ledger.explore_points >= int(budget["capacity"]["explore_cost"]):
+                raise
+            yield from context.go_scene(34)
+            return {"status": "completed", "phase": "auto_clear", "remaining_points": ledger.explore_points,
+                    "message": "兽渊自动探查以体力耗尽结束，已核验无剩余可探查次数"}
+        pending = None
+    raise RuntimeError("兽渊自然体力清理超过有界批次，尚未完成")
 
 
 def execute_beast_abyss_reward_checkpoint(runner, ctx, payload, stop_event, *, occurrence):
     """21:30只补查任务奖励；与探查及兑换档次独立。"""
     state = read_beast_abyss_challenge_state(occurrence)
-    if any(state.get(key, {}).get("pending_batch") for key in ("initialization", "formal")):
+    if (any(state.get(key, {}).get("pending_batch") for key in ("initialization", "formal"))
+            or any(value.get("pending_batch") for value in state.get("auto_clear", {}).values())):
         raise RuntimeError("兽渊存在未结探查批次，先结算，不能穿插领奖")
     context = runner._behavior_tree_context(ctx, ctx.get("asset_tree_path"), stop_event=stop_event)
     yield from _enter_beast_abyss_occurrence_home(context, occurrence,
@@ -2117,8 +2165,10 @@ def execute_beast_abyss_manual_clear_checkpoint(
         ctx.get("asset_tree_path"),
         stop_event=stop_event,
     )
-    if datetime.now().astimezone() >= occurrence.end_at:
-        from .beast_abyss_manual import clear_manual_exploration
+    from .beast_abyss_manual import clear_manual_exploration
+
+    if (datetime.now().astimezone() >= occurrence.end_at
+            or dict(activity.instance_data or {}).get("beast_abyss_manual_clear", {}).get("pending_action")):
         return (yield from clear_manual_exploration(context, occurrence, activity))
     yield from _enter_beast_abyss_occurrence_home(
         context, occurrence, label="兽渊21:50手动清理", anchor=datetime.now().astimezone())
@@ -2126,7 +2176,6 @@ def execute_beast_abyss_manual_clear_checkpoint(
         context,
         DEFAULT_BEAST_ABYSS_NATIVE_AUTO_ASSETS,
     )
-    from .beast_abyss_manual import clear_manual_exploration
     return (yield from clear_manual_exploration(context, occurrence, activity))
 
 

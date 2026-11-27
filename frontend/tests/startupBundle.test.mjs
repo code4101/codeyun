@@ -1002,12 +1002,23 @@ test('paper chat shares the Lingnet React transcript tools with the Vue conversa
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperReading))
   const chat = staticFiles([paperReading], { includeDynamic: true })
   const immediate = staticFiles([paperReading])
-  const components = ['LingnetDraftImagePreview', 'LingnetTranscriptNavigation', 'LingnetExecutionStep', 'LingnetQueuedMessage']
+  const components = ['LingnetDraftImagePreview', 'LingnetTranscriptNavigation', 'LingnetExecutionStep', 'LingnetQueuedMessage',
+    'LingnetTurnStyle', 'LingnetPermissionCard', 'LingnetConversationDirectory', 'LingnetContextMeter', 'LingnetPermissionMode',
+    'LingnetModelConfiguration', 'LingnetComposerActions', 'LingnetComposerField']
     .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
   for (const component of [lingnetMarkdown, ...components]) {
     const entry = manifest[component]
     assert.ok(entry?.isDynamicEntry && chat.has(entry.file), component)
     assert.ok(!immediate.has(entry.file), component)
+  }
+  for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetPermissionCard.tsx',
+    'src/plugins/modules/lingnet/LingnetConversationDirectory.tsx', 'src/plugins/modules/lingnet/LingnetContextMeter.tsx',
+    'src/plugins/modules/lingnet/LingnetPermissionMode.tsx', 'src/plugins/modules/lingnet/LingnetComposerActions.tsx',
+    'src/plugins/modules/lingnet/LingnetComposerField.tsx'])) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
+  }
+  for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetModelConfiguration.tsx'], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
   }
   assert.ok(![...chat].some(file => /(?:^|\/)PaperChat[-.]/.test(file)))
   for (const file of chat) assert.doesNotMatch(file, /(?:^|[/_-])pinia(?:[-_.]|$)|userStore/i)

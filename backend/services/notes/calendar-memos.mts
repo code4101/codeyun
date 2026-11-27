@@ -1,11 +1,7 @@
 import type { JsonBodyProjection } from '../web/forward-python.mts'
+import { stripPythonWhitespace } from '../web/python-text.mts'
 
 export const calendarMemosPath = '/api/notes/calendar/year-month-memos'
-
-// Python's str.strip includes the information separators and NEL, and
-// preserves a BOM. The archive uses Python code points for its length limits.
-const whitespace = '[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'
-const edgeWhitespace = new RegExp('^' + whitespace + '+|' + whitespace + '+$', 'gu')
 
 function normalizeEntries(data: unknown, validKey: RegExp, limit: number): Record<string, string> {
   if (!Array.isArray(data)) throw new Error('Invalid calendar memo entries')
@@ -13,9 +9,9 @@ function normalizeEntries(data: unknown, validKey: RegExp, limit: number): Recor
   for (const pair of data) {
     if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string'
       || (pair[1] !== null && typeof pair[1] !== 'string')) throw new Error('Invalid calendar memo entry')
-    const key = pair[0].replace(edgeWhitespace, '')
+    const key = stripPythonWhitespace(pair[0])
     if (!validKey.test(key) || !pair[1]) continue
-    const text = pair[1].replace(edgeWhitespace, '')
+    const text = stripPythonWhitespace(pair[1])
     if (text) entries.set(key, Array.from(text).slice(0, limit).join(''))
   }
   return Object.fromEntries([...entries.keys()].sort().map(key => [key, entries.get(key)!]))

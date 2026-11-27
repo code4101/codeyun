@@ -1,7 +1,9 @@
 """Verify host navigation and account teardown with simulated Lingnet APIs."""
 import asyncio
+import os
 import re
 import sys
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from playwright.async_api import async_playwright, expect
@@ -119,6 +121,15 @@ async def check_primary_handoff(browser):
         next_ready.set()
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
         assert [path.rsplit('/', 1)[-1] for path in checked] == ['current', 'retired', 'next']
+
+        nav = page.get_by_role('navigation', name='灵网主导航')
+        for tab in ('会话', '评论收藏', '技能', '记忆', 'AI 搭配', '设备设置'):
+            await expect(nav.get_by_role('link', name=tab, exact=True)).to_be_visible()
+        await nav.get_by_role('link', name='技能').click()
+        await expect(page.get_by_placeholder('搜索名字、说明', exact=True)).to_be_visible()
+        await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next')
+        await nav.get_by_role('link', name='会话', exact=True).click()
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
     finally:
         finish.set()
         next_ready.set()
@@ -687,9 +698,15 @@ async def check_session_documents(browser):
     dialog = page.get_by_role('dialog', name='编辑摘录')
     excerpt_body = dialog.frame_locator('iframe[title="Plate 正文编辑器"]').locator('[data-slate-editor][contenteditable="true"]')
     await expect(excerpt_body).to_contain_text('摘录正文')
-    await excerpt_body.get_by_text('摘录正文', exact=True).click()
-    await excerpt_body.press('End')
+    excerpt_text = excerpt_body.get_by_text('摘录正文', exact=True)
+    await excerpt_text.click()
+    await excerpt_text.evaluate("""element => {
+      const selection = element.ownerDocument.getSelection();
+      selection.selectAllChildren(element);
+      selection.collapseToEnd();
+    }""")
     await page.keyboard.insert_text('补充')
+    await expect(excerpt_body).to_contain_text('摘录正文补充')
     await dialog.get_by_role('button', name='保存', exact=True).click()
     await expect(excerpt_panel.get_by_text('摘录正文补充')).to_be_visible()
     await excerpt_panel.get_by_role('button', name='移除摘录').click()
@@ -1468,9 +1485,10 @@ async def check_queued_rows(browser):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     legacy = []
     page.on('request', lambda request: legacy.append(request.url) if re.search(
-        r'/Queued(?:Message|Text|Image)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+        r'/(?:Queued(?:Message|Text|Image)|ModelConfiguration|ChannelPicker)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
     session = {'id': 'queue-react', 'name': '队列会话', 'ai': 'codex', 'group': 'web', 'folder': 'queue-fixture',
                'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
+    readonly_session = {**session, 'id': 'queue-readonly', 'name': '只读队列会话', 'folder': 'queue-read'}
     outbox = 'outbox/codex/queue-react'
     terminal = {**session, 'id': 'queue-terminal', 'ai': 'claude-code', 'group': 'terminal', 'control': True}
     terminal_outbox = 'outbox/claude-code/queue-terminal'
@@ -1479,12 +1497,17 @@ async def check_queued_rows(browser):
              'created_at': 1, 'updated_at': 1, 'sent_at': 0}
             for id, text in [('qa', '测试排队文本'), ('qb', '第二项测试')]]
     rows[0]['comments'] = [{'id': 'comment', 'remark': '保留的排队评论', 'tag': '评论', 'created_at': 1}]
+    control_row = {**rows[0], 'id': 'queue-model', 'kind': 'model', 'text': '', 'comments': [],
+                   'control': {'resource': 'fixture-supplier', 'model': 'fixture-model', 'effort': 'high'}}
+    control_writes = []
+    models = [{'id': id, 'label': label, 'efforts': ['high'], 'default_effort': 'high'}
+              for id, label in [('fixture-model', '队列样例模型'), ('fixture-alt', '队列备用模型')]]
     terminal_row = {**rows[0], 'id': 'terminal-message', 'ai': 'claude-code', 'session_id': 'queue-terminal', 'channel': 'terminal',
                     'text': '终端排队 [Image #1]', 'comments': [],
                     'attachments': [{'path': 'C:/fixture/old.png', 'name': 'old.png', 'kind': 'image', 'tag': '[Image #1]'}]}
     trigger = {'name': 'rule', 'label': '排队规则', 'ai': 'codex', 'session_id': 'queue-react', 'message': '打开测试规则',
                'interval_seconds': 1800, 'enabled': True, 'mode': 'idle', 'observer': '', 'next_check': None}
-    edits, orders, deleted, uploads, previews = [], [], [], [], []
+    edits, orders, deleted, uploads, previews, readonly_writes = [], [], [], [], [], []
     release_edit = asyncio.Event()
 
     async def fixture(route):
@@ -1494,8 +1517,9 @@ async def check_queued_rows(browser):
         method = request.method
         response = {}
         if path == 'sessions':
-            response = {'web': [session], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
-                        'folders': [{'id': 'queue-fixture', 'name': '队列分组', 'permission': 'manage'}]}
+            response = {'web': [session, readonly_session], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                        'folders': [{'id': 'queue-fixture', 'name': '队列分组', 'permission': 'manage'},
+                                    {'id': 'queue-read', 'name': '只读队列分组', 'permission': 'read'}]}
         elif path == 'chat':
             response = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
                          'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
@@ -1503,6 +1527,12 @@ async def check_queued_rows(browser):
             response = {'items': rows, 'paused': True}
         elif path == terminal_outbox:
             response = {'items': [terminal_row], 'paused': True}
+        elif path.startswith('outbox/codex/queue-readonly'):
+            if method != 'GET':
+                readonly_writes.append((method, path))
+                await route.fulfill(status=403, json={'detail': '只读会话'})
+                return True
+            response = {'items': [], 'paused': True}
         elif path.endswith('/queue-react/triggers'):
             response = [trigger]
         elif path.endswith('/queue-react/triggers/rule') and method == 'PUT':
@@ -1518,6 +1548,10 @@ async def check_queued_rows(browser):
             orders.append(ids)
             rows.sort(key=lambda row: ids.index(row['id']))
             response = {'items': rows}
+        elif path == f'{outbox}/controls/queue-model' and method == 'PUT':
+            control_writes.append(request.post_data_json)
+            control_row.update(request.post_data_json, updated_at=control_row['updated_at'] + 1)
+            response = {'item': control_row, 'run': None}
         elif path.startswith(outbox + '/') and method == 'PUT':
             row = next(row for row in rows if row['id'] == path.rsplit('/', 1)[-1])
             edit = request.post_data_json
@@ -1550,9 +1584,11 @@ async def check_queued_rows(browser):
         elif path.endswith('/messages'):
             response = {'items': [], 'start': 0, 'total': 0, 'active_run': None}
         elif path.endswith('/settings'):
+            assert method == 'GET', 'A queue draft must not write live conversation settings'
             response = {'settings': {}}
         elif path.endswith('/channels'):
-            response = {'channels': []}
+            response = {'channels': [{'resource': 'fixture-supplier', 'label': '队列供应', 'account': False,
+                'families': [{'family': '模型', 'models': [row['id'] for row in models]}]}], 'auto': {}, 'models': models}
         else:
             return False
         await route.fulfill(json=response)
@@ -1603,7 +1639,29 @@ async def check_queued_rows(browser):
         await queued.first.get_by_role('button', name='删除排队提问').click()
     await expect(queued).to_have_count(1)
     assert deleted == ['qb']
+    rows.append(control_row)
+    model_row = page.locator('.session-queue .queue-control.model')
+    await expect(model_row.locator('.lingnet-model-config')).to_contain_text('队列样例模型')
+    await model_row.dblclick()
+    draft = page.get_by_role('dialog', name='调整模型切换')
+    await draft.get_by_role('button', name='选择模型：队列样例模型', exact=True).click()
+    await page.get_by_role('button', name='队列备用模型', exact=True).click()
+    assert control_writes == [{'editing': True}], control_writes
+    await draft.get_by_role('button', name='取消', exact=True).click()
+    await expect(draft).to_have_count(0)
+    await expect(model_row.locator('.lingnet-model-config')).to_contain_text('队列样例模型')
+    await model_row.dblclick()
+    await draft.get_by_role('button', name='选择模型：队列样例模型', exact=True).click()
+    await page.get_by_role('button', name='队列备用模型', exact=True).click()
+    await draft.get_by_role('button', name='保存', exact=True).click()
+    await expect(model_row.locator('.lingnet-model-config')).to_contain_text('队列备用模型')
+    assert control_writes == [{'editing': True}, {'editing': False}, {'editing': True},
+                              {'editing': False, 'control': {'resource': 'fixture-supplier', 'model': 'fixture-alt', 'effort': 'high'}}]
+    await page.get_by_role('button', name='添加队列项', exact=True).click()
+    pause_menu = page.get_by_role('menuitem', name='暂停器', exact=True)
+    await expect(pause_menu).to_be_visible()
     await page.evaluate("location.hash = 'sessions/claude-code/queue-terminal'")
+    await expect(pause_menu).to_have_count(0)
     terminal_view = page.locator('.lingnet-queued-row:visible').last
     await expect(terminal_view.get_by_role('button', name='预览 [Image #1]', exact=True)).to_be_visible()
     await terminal_view.locator('.queued-text').dblclick(position={'x': 8, 'y': 8})
@@ -1616,6 +1674,29 @@ async def check_queued_rows(browser):
         await editor.press('Enter')
     await expect(terminal_view.get_by_role('button', name='预览 [Image #2]', exact=True)).to_be_visible()
     assert terminal_row['attachments'][-1]['tag'] == '[Image #2]'
+    await page.evaluate("location.hash = 'sessions/codex/queue-readonly'")
+    readonly_chat = page.locator('.lingnet-chat .composer:visible')
+    field = readonly_chat.get_by_role('textbox', name='消息', exact=True)
+    await expect(field).to_have_attribute('readonly', '')
+    await expect(readonly_chat.locator('.lingnet-composer-field-host textarea')).to_have_count(1)
+    await expect(readonly_chat.get_by_role('separator', name='调整输入框高度')).to_have_count(0)
+    await expect(readonly_chat.get_by_role('button', name='添加图片或文件', exact=True)).to_be_disabled()
+    await expect(readonly_chat.get_by_role('button', name='添加队列项', exact=True)).to_be_disabled()
+    send = readonly_chat.get_by_role('button', name='发送', exact=True)
+    await expect(send).to_have_attribute('aria-disabled', 'true')
+    await send.evaluate('button => button.click()')
+    upload_count = len(uploads)
+    await field.evaluate("""field => {
+      const attachment = new DataTransfer();
+      attachment.items.add(new File(['attachment'], '只读附件.txt', {type: 'text/plain'}));
+      field.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, clipboardData: attachment}));
+      const composer = field.closest('.composer');
+      composer.dispatchEvent(new DragEvent('dragover', {bubbles: true, dataTransfer: attachment}));
+      composer.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: attachment}));
+    }""")
+    await expect(readonly_chat.locator('.pending-files')).to_have_count(0)
+    assert len(uploads) == upload_count
+    assert not readonly_writes, readonly_writes
     assert not legacy, legacy
     await page.close()
 
@@ -1835,6 +1916,131 @@ async def check_execution_steps(browser):
     await page.close()
 
 
+async def check_permission_cards(browser, capture=None):
+    for width in (1440, 390) if capture else (1440,):
+        page = await browser.new_page(viewport={'width': width, 'height': 900}, reduced_motion='reduce')
+        answers = []
+        page.on('request', lambda req: answers.append((req.url.rsplit('/', 1)[-1], req.post_data_json))
+                if req.method == 'POST' and '/runs/approval-run/permissions/' in req.url else None)
+        await page.add_init_script("""(() => {
+          const fetch = window.fetch.bind(window);
+          window.fetch = (input, options) => String(input).includes('/runs/approval-run/events')
+            ? Promise.resolve(new Response(new ReadableStream(), {headers: {'Content-Type': 'text/event-stream'}}))
+            : fetch(input, options);
+        })()""")
+        web = {'id': 'approval-web', 'name': '审批测试', 'ai': 'codex', 'group': 'web', 'folder': 'approval-fixture',
+               'cwd': 'C:/fixture', 'status': 'running', 'updated_at': 1, 'run_id': 'approval-run', 'pid': None, 'control': False}
+        permissions = [
+            {'type': 'permission', 'request_id': 'file', 'tool_name': 'Write', 'title': '写入样例文件',
+             'description': '需要你确认保存位置', 'decision_reason': '目标文件需要确认',
+             'input': {'file_path': 'C:/fixture/approval.txt', 'content': '审批样例内容'}},
+            {'type': 'permission', 'request_id': 'plan', 'tool_name': 'ExitPlanMode', 'title': '批准样例计划',
+             'input': {'plan': '**工作范围**\n\n核对样例，再汇总。'}},
+            {'type': 'permission', 'request_id': 'questions', 'tool_name': 'AskUserQuestion',
+             'input': {'questions': [
+                 {'id': 'scope', 'question': '确定范围', 'header': '范围', 'multiSelect': True,
+                  'options': [{'label': '正文', 'description': '包含正文'}, {'label': '附录'}]},
+                 {'id': 'alias', 'question': '填写临时代号', 'isSecret': True},
+             ]}},
+        ]
+        run = {'ai': 'codex', 'run_id': 'approval-run', 'session_id': web['id'], 'done': False, 'prompt': '',
+               'permission_mode': 'read-only', 'pending_permissions': permissions, 'event_count': 0}
+        retry = asyncio.Event()
+
+        async def fixture(route):
+            path = urlsplit(route.request.url).path.removeprefix(ADMIN)
+            if path == 'sessions':
+                response = {'web': [web], 'terminal': [], 'auto': [], 'terminal_label': '终端',
+                            'folders': [{'id': 'approval-fixture', 'name': '测试分组', 'permission': 'manage'}]}
+            elif path == 'chat':
+                response = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                             'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+            elif path == 'chat/codex/sessions/approval-web/messages':
+                response = {'items': [{'kind': 'user', 'text': '验证会话审批', 'mid': 'question'}],
+                            'start': 0, 'total': 1, 'active_run': run}
+            elif path == 'chat/codex/runs':
+                response = [run]
+            elif path == 'chat/codex/runs/approval-run/permissions/file' and not retry.is_set():
+                await retry.wait()
+                await route.fulfill(status=403, json={'detail': '当前操作者无权审批'})
+                return True
+            elif path.startswith('chat/codex/runs/approval-run/permissions/'):
+                request_id = path.rsplit('/', 1)[-1]
+                run['pending_permissions'] = [item for item in run['pending_permissions'] if item['request_id'] != request_id]
+                response = {'ok': True}
+            elif path.endswith('/settings'):
+                response = {'settings': {}}
+            elif path.endswith('/channels'):
+                response = {'channels': []}
+            elif path.startswith('outbox/'):
+                response = {'items': [], 'paused': False}
+            else:
+                return False
+            await route.fulfill(json=response)
+            return True
+
+        try:
+            await attach(page, collection=fixture)
+            await page.goto(BASE + PATH + '#sessions/codex/approval-web', wait_until='commit')
+            cards = page.locator('.composer .permission')
+            file_card = cards.filter(has_text='写入样例文件')
+            plan = cards.filter(has_text='批准样例计划')
+            question = cards.filter(has_text='确定范围')
+            await expect(file_card.get_by_text('目标文件需要确认', exact=True)).to_be_visible()
+            await file_card.get_by_role('button', name='展开内容').click()
+            await expect(file_card.get_by_role('button', name='收起内容')).to_have_attribute('aria-expanded', 'true')
+            await expect(file_card.locator('pre')).to_contain_text('审批样例内容')
+            await file_card.get_by_label('拒绝理由（可选）').fill('  保存到别处  ')
+            folder = Path(os.environ['TEMP']) / 'codeyun' / 'lingnet-permission-card'
+            if capture:
+                folder.mkdir(parents=True, exist_ok=True)
+                await file_card.screenshot(path=folder / f'{capture}-file-{width}.png', animations='disabled')
+            async with page.expect_response(lambda response: response.url.endswith('/permissions/file') and response.status == 403):
+                deny = file_card.get_by_role('button', name='拒绝', exact=True)
+                if capture == 'before':
+                    await deny.click()
+                else:
+                    await expect(file_card).to_have_class(re.compile(r'\blingnet-permission-card\b'))
+                    await deny.evaluate('(button) => { button.click(); button.click(); }')
+                await expect(file_card.get_by_role('button', name='允许', exact=True)).to_be_disabled()
+                await expect(plan.get_by_role('button', name='允许', exact=True)).to_be_disabled()
+                retry.set()
+            await expect(page.get_by_text('当前操作者无权审批', exact=True)).to_be_visible()
+            await expect(file_card.get_by_label('拒绝理由（可选）')).to_have_value('  保存到别处  ')
+            await file_card.get_by_role('button', name='拒绝', exact=True).click()
+            await expect(file_card).to_have_count(0)
+            await plan.get_by_role('button', name='展开内容').click()
+            await expect(plan.locator('.lingnet-react-markdown strong')).to_have_text('工作范围')
+            await plan.get_by_role('button', name='允许', exact=True).click()
+            await expect(plan).to_have_count(0)
+            submit = question.get_by_role('button', name='提交回答')
+            await expect(submit).to_be_disabled()
+            await question.get_by_role('button', name='正文 包含正文').click()
+            await question.get_by_role('button', name='附录', exact=True).click()
+            if capture:
+                await question.screenshot(path=folder / f'{capture}-question-{width}.png', animations='disabled')
+            answer = question.get_by_placeholder('其他（自行输入）').nth(1)
+            await expect(answer).to_have_attribute('type', 'password')
+            await answer.fill('  模拟代号  ')
+            if capture != 'before':
+                await question.get_by_role('button', name='显示密码', exact=True).click()
+                await expect(answer).to_have_attribute('type', 'text')
+                await question.get_by_role('button', name='隐藏密码', exact=True).click()
+                await expect(answer).to_have_attribute('type', 'password')
+            await submit.click()
+            await expect(question).to_have_count(0)
+            assert answers == [
+                ('file', {'allow': False, 'message': '保存到别处'}),
+                ('file', {'allow': False, 'message': '保存到别处'}),
+                ('plan', {'allow': True}),
+                ('questions', {'allow': True, 'updated_input': {**permissions[-1]['input'],
+                    'answers': {'scope': '正文, 附录', 'alias': '模拟代号'}}}),
+            ], answers
+        finally:
+            retry.set()
+            await page.close()
+
+
 async def check_message_markdown(browser):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     await page.context.grant_permissions(['clipboard-write'])
@@ -1971,6 +2177,9 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
+            if capture := os.environ.get('LINGNET_PERMISSION_CAPTURE'):
+                await check_permission_cards(browser, capture)
+                return
             await check_primary_handoff(browser)
             await check_navigation(browser)
             await check_collection(browser)
@@ -1988,6 +2197,7 @@ async def main():
             await check_queued_rows(browser)
             await check_transcript_navigation(browser)
             await check_execution_steps(browser)
+            await check_permission_cards(browser)
             await check_message_markdown(browser)
             await check_denial_and_logout(browser)
         finally:

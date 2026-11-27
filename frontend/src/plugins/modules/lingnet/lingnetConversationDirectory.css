@@ -1,0 +1,40 @@
+.lingnet-cwd-host { display: inline-flex; flex: none; align-items: center; }
+.lingnet-cwd { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border: 0; border-radius: 6px; background: none; color: #606266; font: inherit; font-size: 12px; cursor: pointer; }
+.lingnet-cwd:hover { background: #f2f3f5; color: #303133; }
+.lingnet-cwd-panel, .lingnet-cwd-options { position: absolute; top: 0; left: 0; z-index: 2100; box-sizing: border-box; visibility: hidden; border: 1px solid #e4e7ed; border-radius: 4px; background: #fff; box-shadow: 0 0 12px rgb(0 0 0 / 12%); color: #606266; font-size: 14px; line-height: 1.4; }
+.lingnet-cwd-panel[data-popper-placement], .lingnet-cwd-options[data-popper-placement] { visibility: visible; }
+.lingnet-cwd-panel { width: min(540px, calc(100vw - 24px)); padding: 10px; }
+.lingnet-cwd-form { display: flex; align-items: stretch; gap: 4px; }
+.lingnet-cwd-form input { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; border: 1px solid #dcdfe6; border-radius: 4px; color: #303133; font: inherit; font-size: 12px; }
+.lingnet-cwd-form > button { height: 32px; min-width: 32px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; color: #606266; cursor: pointer; font: inherit; }
+.lingnet-cwd-form > .lingnet-cwd-options-toggle { font-size: 17px; }
+.lingnet-cwd-form button:disabled { opacity: .45; cursor: default; }
+.lingnet-cwd-form input:focus, .lingnet-cwd-form button:focus-visible { outline: 2px solid #a0cfff; outline-offset: -2px; }
+.lingnet-cwd-panel > p { margin: 6px 0 0; color: #909399; font-size: 12px; }
+.lingnet-cwd-panel > .lingnet-cwd-error { color: #f56c6c; }
+.lingnet-cwd-options { width: max-content; max-width: min(640px, calc(100vw - 40px)); max-height: 320px; overflow: auto; padding: 5px 0; }
+.lingnet-cwd-options :is(section > div, p) { margin: 0; padding: 4px 12px; color: #909399; font-size: 11px; }
+.lingnet-cwd-options button { display: block; width: 100%; padding: 5px 16px; border: 0; background: #fff; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.lingnet-cwd-options button:hover, .lingnet-cwd-options button:focus-visible { background: #ecf5ff; color: #409eff; }
+.lingnet-cwd-arrow, .lingnet-cwd-arrow::before { position: absolute; width: 10px; height: 10px; pointer-events: none; }
+.lingnet-cwd-arrow::before { content: ""; transform: rotate(45deg); background: #fff; }
+.lingnet-cwd-panel[data-popper-placement^="top"] > .lingnet-cwd-arrow { bottom: -6px; }
+.lingnet-cwd-panel[data-popper-placement^="top"] > .lingnet-cwd-arrow::before { border-right: 1px solid #e4e7ed; border-bottom: 1px solid #e4e7ed; }
+.lingnet-cwd-panel[data-popper-placement^="bottom"] > .lingnet-cwd-arrow { top: -6px; }
+.lingnet-cwd-panel[data-popper-placement^="bottom"] > .lingnet-cwd-arrow::before { border-left: 1px solid #e4e7ed; border-top: 1px solid #e4e7ed; }
+
+.access-dialog.lingnet-cwd-browser { width: min(600px, calc(100% - 24px)); max-width: none; border-radius: 4px; box-shadow: 0 12px 32px 4px rgb(0 0 0 / 12%); }
+.access-dialog.lingnet-cwd-browser::backdrop { background: rgb(0 0 0 / 50%); }
+.lingnet-cwd-browser .access-dialog-card { padding: 16px; font-size: 14px; }
+.lingnet-cwd-browser header { min-height: 25px; margin-bottom: 16px; }
+.lingnet-cwd-browser h2 { font-size: 18px; font-weight: normal; line-height: 24px; }
+.lingnet-cwd-browser .access-dialog-close { font-size: 16px; font-weight: normal; }
+.lingnet-cwd-browser .lingnet-path-form { gap: 6px; margin-bottom: 6px; }
+.lingnet-cwd-browser .lingnet-path-form :is(input, button) { box-sizing: border-box; min-height: 35px; padding: 6px 8px; color: #303133; }
+.lingnet-cwd-browser .lingnet-path-roots { margin: 8px 0; }
+.lingnet-cwd-browser .lingnet-directory-scroll { min-height: 160px; max-height: min(320px, 45vh); }
+.lingnet-cwd-browser:not(:has(.lingnet-path-roots)) .lingnet-directory-scroll { margin-top: 16px; }
+.lingnet-cwd-browser .lingnet-directory-list { gap: 0; }
+.lingnet-cwd-browser .lingnet-directory-list button { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: #606266; }
+.lingnet-cwd-browser .lingnet-directory-icon { display: block; width: 18px; height: 18px; flex: none; fill: #fff3d9; stroke: #d7a245; stroke-width: 1.3px; }
+.lingnet-cwd-browser footer button { min-height: 38px; padding: 6px 10px; font-size: 14px; }

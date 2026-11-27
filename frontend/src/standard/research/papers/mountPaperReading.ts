@@ -56,7 +56,8 @@ export function mountPaperReading(
     },
   })
   // The shared chat consumes these slots independently. Paper has no session sidebar.
-  app.provide(SESSION_DOCUMENT_PANELS as InjectionKey<ReturnType<typeof conversationPanels>>, conversationPanels(api, signal))
+  app.provide(SESSION_DOCUMENT_PANELS as InjectionKey<ReturnType<typeof conversationPanels>>,
+    conversationPanels(api, signal, () => account.getSnapshot().user?.id))
   app.directive('context-menu', contextMenuDirective)
   app.mount(host)
   return {

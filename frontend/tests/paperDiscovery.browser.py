@@ -62,7 +62,8 @@ async def main():
         access = json.load(response)
 
     async def intercept(page, *, allowed=True, chat_allowed=False, edit_faq=False, article_tools=False, retry_image=False,
-                        article_nav=False, picker_tools=False, panel_samples=False, chat_backends_empty=False):
+                        article_nav=False, picker_tools=False, panel_samples=False, chat_backends_empty=False,
+                        directory_locked=False, composer_settings=None, model_picker=False):
         calls, loaded_readers = [], []
         mine = True
         entries = []
@@ -95,7 +96,16 @@ async def main():
                     return await route.fulfill(json=[])
                 primary = {"id": "claude-code", "label": "测试助手", "available": True,
                     "cwd": "C:/fixture/paper", "permission_modes": {"default": "默认"}, "default_mode": "default",
-                    "models": [], "default_model": ""}
+                    "models": [], "default_model": "", "cwd_fixed": directory_locked}
+                if composer_settings is not None:
+                    primary.update(permission_modes={"default": "默认", "plan": "计划", "bypassPermissions": "无需审批"},
+                        models=[{"id": "fixture-model", "label": "测", "efforts": [], "default_effort": ""}],
+                        default_model="fixture-model")
+                if model_picker:
+                    primary["models"] = [
+                        {"id": "fixture-model", "label": "样例模型", "efforts": ["low", "high"], "default_effort": "low"},
+                        {"id": "fixture-alt", "label": "备用模型", "efforts": ["high"], "default_effort": "high"},
+                    ]
                 extra = [{**primary, "id": "codex", "label": "Codex"},
                          {**primary, "id": "dsh", "label": "DeepSeek", "available": False}] if picker_tools else []
                 return await route.fulfill(json=[primary, *extra])
@@ -110,6 +120,45 @@ async def main():
                 return await route.fulfill(json={"items": items, "has_more": False})
             if picker_tools and unquote(path).endswith(f"/chat/codex/sessions/{HISTORY_SESSION}/messages"):
                 return await route.fulfill(json={"start": 0, "total": 0, "items": []})
+            if composer_settings is not None:
+                run = {"ai": "claude-code", "run_id": "paper-composer", "session_id": SOURCE_SESSION, "done": False,
+                    "permission_mode": "default", "pending_permissions": [], "event_count": 0}
+                if path.endswith("/chat/claude-code/runs"):
+                    return await route.fulfill(json=[] if model_picker else [run])
+                if path.endswith(f"/chat/claude-code/sessions/{SOURCE_SESSION}/messages"):
+                    return await route.fulfill(json={"start": 0, "total": 0, "items": [], "active_run": None if model_picker else run})
+                if path.endswith(f"/chat/claude-code/sessions/{SOURCE_SESSION}/settings"):
+                    assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                    if route.request.method == "PUT":
+                        composer_settings.append(route.request.post_data_json)
+                    initial = {"permission_mode": "default"}
+                    if model_picker:
+                        initial["model"] = "fixture-model"
+                    return await route.fulfill(json={"settings": composer_settings[-1] if composer_settings else initial})
+                if path.endswith("/chat/claude-code/channels"):
+                    channels = [
+                        {"resource": "", "label": "组合供应", "account": False, "combination": True,
+                         "families": [{"family": "样例系列", "models": ["fixture-model", "fixture-alt"]}]},
+                        {"resource": "fixture-supplier", "label": "样例供应", "account": False,
+                         "families": [{"family": "模型", "models": ["fixture-model", "fixture-alt"]}]},
+                    ] if model_picker else []
+                    return await route.fulfill(json={"channels": channels, "auto": {}, "default_model": "fixture-model"})
+                if model_picker and path.endswith("/chat/claude-code/combination"):
+                    if route.request.method == "PUT":
+                        return await route.fulfill(status=403, json={"detail": "当前账号不可切换组合供应"})
+                    return await route.fulfill(json={"model": "fixture-model", "active": "", "pending": "", "candidates": [
+                        {"resource": "fixture-supplier", "label": "样例供应", "active": False, "pending": False,
+                         "compatible": True, "state": "available", "observed_at": 0, "reason": ""}]})
+                if model_picker and path.endswith("/combos/channels/fixture-supplier/quota"):
+                    return await route.fulfill(json={"resource": "fixture-supplier", "provider": "deepseek", "label": "样例供应",
+                        "data": {"balances": [{"currency": "CNY", "total_balance": "18.25"}], "total_window": {
+                            "window_start": "2026-01-01T00:00:00Z", "window_end": "2026-01-03T00:00:00Z",
+                            "points": [{"at": "2026-01-01T00:00:00Z", "value": 20}, {"at": "2026-01-02T00:00:00Z", "value": 18.25}],
+                        }}})
+                if path.endswith("/chat/claude-code/model-preferences"):
+                    return await route.fulfill(json={"resource": None, "resources": {}})
+                if path.endswith(f"/outbox/claude-code/{SOURCE_SESSION}"):
+                    return await route.fulfill(json={"items": [], "paused": False})
             if article_tools and path.endswith(f"/chat/claude-code/sessions/{SOURCE_SESSION}/messages"):
                 items = [
                     {"kind": "user", "text": "> 论文合成正文\n> —— 引言\n\n这一段讲了什么？", "mid": "q1", "ts": 1767225600},
@@ -251,6 +300,489 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
+            if phase := os.environ.get("PAPER_FIELD_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-field"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    mobile = width == 390
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, has_touch=mobile, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    draft_key = f"lingnet:chat:claude-code:draft:{SOURCE_SESSION}"
+                    page_errors, messages = [], []
+                    page.on("pageerror", lambda error: page_errors.append(str(error)))
+
+                    async def launch_chat():
+                        await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                        chat = page.get_by_role("button", name="AI 对话", exact=True)
+                        await expect(chat).to_be_visible(timeout=30000)
+                        if await chat.get_attribute("aria-pressed") != "true":
+                            await chat.click()
+
+                    async def send_message(route):
+                        if route.request.method != "POST":
+                            await route.fallback()
+                            return
+                        messages.append(route.request.post_data_json["text"])
+                        await route.fulfill(json={"item": None, "run": None})
+
+                    await page.route(re.compile(rf"/outbox/claude-code/{SOURCE_SESSION}(?:\?|$)"), send_message)
+                    await page.add_init_script(f"""(() => {{
+                        if (sessionStorage.getItem('composer-field-seeded')) return;
+                        sessionStorage.setItem('composer-field-seeded', 'yes');
+                        localStorage.setItem({json.dumps(draft_key)}, '第一行草稿');
+                        localStorage.setItem('codeyun.paperChat.session.sample', 'claude-code/{SOURCE_SESSION}');
+                    }})()""")
+                    await launch_chat()
+                    editor = page.locator(".composer-editor")
+                    field = editor.get_by_role("textbox", name="消息", exact=True)
+                    grip = editor.get_by_role("separator", name="调整输入框高度")
+                    send = editor.get_by_role("button", name="发送", exact=True)
+                    try:
+                        await expect(field).to_be_enabled()
+                    except AssertionError as error:
+                        raise AssertionError(page_errors) from error
+                    await expect(field).to_have_value("第一行草稿")
+                    await expect(send).to_have_attribute("aria-disabled", "false")
+                    if phase != "before":
+                        await expect(editor.locator(".lingnet-composer-field-host textarea")).to_have_count(1)
+                    await page.evaluate("document.fonts.ready")
+                    await editor.screenshot(path=folder / f"{phase}-normal-{width}.png", animations="disabled")
+                    original = (await field.bounding_box())["height"]
+                    await grip.press("ArrowUp")
+                    assert (await field.bounding_box())["height"] == original + 24
+                    await editor.screenshot(path=folder / f"{phase}-resized-{width}.png", animations="disabled")
+                    await grip.press("Escape")
+                    assert (await field.bounding_box())["height"] == original
+                    if not mobile:
+                        await field.focus()
+                        box = await grip.bounding_box()
+                        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                        await page.mouse.move(x, y)
+                        await page.mouse.down()
+                        await page.mouse.move(x, y - 36, steps=4)
+                        await page.mouse.up()
+                        assert (await field.bounding_box())["height"] == original + 36
+                        await expect(field).to_be_focused()
+                        await grip.press("Escape")
+                    await field.evaluate("""element => {
+                        element.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));
+                        element.value = '中文输入法';
+                        element.dispatchEvent(new InputEvent('input', {bubbles: true, isComposing: true}));
+                    }""")
+                    await expect(send).to_have_attribute("aria-disabled", "true")
+                    assert await page.evaluate("key => localStorage.getItem(key)", draft_key) == "第一行草稿"
+                    await field.press("Enter")
+                    assert not messages
+                    await field.evaluate("""element => {
+                        element.value = '中文输入法';
+                        element.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true}));
+                    }""")
+                    await expect(send).to_have_attribute("aria-disabled", "false")
+                    await field.press("End")
+                    await field.press("Shift+Enter")
+                    await field.press_sequentially("second line")
+                    await launch_chat()
+                    await expect(field).to_have_value("中文输入法\nsecond line")
+                    await expect(send).to_have_attribute("aria-disabled", "false")
+                    if mobile:
+                        await field.press("End")
+                        await field.press("Enter")
+                        await expect(field).to_have_value("中文输入法\nsecond line\n")
+                        assert not messages
+                    async with page.expect_response(lambda response: response.url.endswith(SOURCE_SESSION)
+                                                and response.request.method == "POST"):
+                        if mobile:
+                            await send.click()
+                        else:
+                            await field.press("Enter")
+                    await expect(field).to_have_value("")
+                    assert messages == ["中文输入法\nsecond line"] and not page_errors, (messages, page_errors)
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_ACTION_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-actions"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    mobile = width == 390
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, has_touch=mobile, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    from base64 import b64decode
+                    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=")
+                    uploads, controls, messages = [], [], []
+                    outbox = f"/outbox/claude-code/{SOURCE_SESSION}"
+
+                    async def actions(route):
+                        url = urlsplit(route.request.url)
+                        if route.request.method != "POST":
+                            await route.fallback()
+                            return
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        if url.path.endswith("/chat/uploads"):
+                            filename = "样例照片.png" if mobile else "样例附件.txt"
+                            uploads.append(filename)
+                            await route.fulfill(json=[{"path": "C:/fixture/" + filename, "name": filename,
+                                "kind": "image" if mobile else "file"}])
+                        elif url.path.endswith(outbox + "/controls"):
+                            controls.append(route.request.post_data_json)
+                            await route.fulfill(json={"item": None, "run": None})
+                        elif url.path.endswith(outbox):
+                            messages.append(route.request.post_data_json)
+                            await route.fulfill(json={"item": None, "run": None})
+                        else:
+                            await route.fallback()
+
+                    await page.route(re.compile(r"/api/lingnet/admin/(?:chat/uploads|outbox/claude-code/[^/?]+(?:/controls)?)(?:\?|$)"), actions)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat).to_be_visible(timeout=30000)
+                    if await chat.get_attribute("aria-pressed") != "true":
+                        await chat.click()
+                    if not mobile:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(10):
+                            await resize.press("ArrowLeft")
+                    composer = page.locator(".composer")
+                    send = composer.get_by_role("button", name="发送", exact=True)
+                    await expect(send).to_have_attribute("aria-disabled", "true")
+                    queue = composer.get_by_role("button", name="添加队列项", exact=True)
+                    pause = page.get_by_role("menuitem", name="暂停器", exact=True)
+                    if phase != "before":
+                        await queue.press("ArrowDown")
+                        await expect(pause).to_be_focused()
+                        await pause.press("End")
+                        automation = page.get_by_role("menuitem", name="自动化", exact=True)
+                        await expect(automation).to_be_focused()
+                        await automation.press("Escape")
+                        await expect(queue).to_be_focused()
+                        await expect(pause).to_have_count(0)
+                        assert not controls
+                        await queue.evaluate("button => button.blur()")
+                    await queue.click()
+                    await expect(pause).to_be_visible()
+                    await page.wait_for_timeout(200)
+                    await page.screenshot(path=folder / f"{phase}-queue-{width}.png", animations="disabled")
+                    async with page.expect_response(lambda response: response.url.endswith("/controls") and response.request.method == "POST"):
+                        await pause.click()
+                    assert controls == [{"kind": "pause", "control": {"resume_at": 0}}], controls
+                    if mobile:
+                        attach = composer.get_by_role("button", name="添加附件", exact=True)
+                        await attach.click()
+                        await expect(page.get_by_role("menuitem", name="拍照", exact=True)).to_be_visible()
+                        await page.wait_for_timeout(200)
+                        await page.screenshot(path=folder / f"{phase}-attachment-{width}.png", animations="disabled")
+                        if phase != "before":
+                            async with page.expect_file_chooser() as camera:
+                                await page.get_by_role("menuitem", name="拍照", exact=True).click()
+                            chooser = await camera.value
+                            assert await chooser.element.get_attribute("capture") == "environment"
+                            await chooser.set_files([])
+                            await attach.click()
+                        async with page.expect_file_chooser() as photo:
+                            await page.get_by_role("menuitem", name="选择照片", exact=True).click()
+                        chooser = await photo.value
+                        assert await chooser.element.get_attribute("accept") == "image/*"
+                        await chooser.set_files({"name": "样例照片.png", "mimeType": "image/png", "buffer": png})
+                    else:
+                        async with page.expect_file_chooser() as file:
+                            await composer.get_by_role("button", name="添加图片或文件", exact=True).click()
+                        chooser = await file.value
+                        assert await chooser.element.get_attribute("accept") is None
+                        await chooser.set_files({"name": "样例附件.txt", "mimeType": "text/plain", "buffer": b"fixture"})
+                    await expect(send).to_have_attribute("aria-disabled", "false")
+                    field = composer.get_by_role("textbox", name="消息", exact=True)
+                    await field.fill("测试附件与发送")
+                    async with page.expect_response(lambda response: response.url.endswith(outbox) and response.request.method == "POST"):
+                        await send.click()
+                    assert len(messages) == 1 and messages[0]["text"] == "测试附件与发送", messages
+                    assert len(uploads) == 1 and messages[0]["attachments"][0]["name"] == uploads[0], (messages, uploads)
+                    await expect(field).to_have_value("")
+                    if not mobile and phase != "before":
+                        await page.evaluate("""() => {
+                          Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
+                          window.dispatchEvent(new Event('offline'));
+                        }""")
+                        await expect(send).to_have_attribute("title", "先存到本机，联网后自动发送")
+                        await field.fill("离线发送样例")
+                        await send.click()
+                        await expect(field).to_have_value("")
+                        assert len(messages) == 1
+                        async with page.expect_response(lambda response: response.url.endswith(outbox) and response.request.method == "POST"):
+                            await page.evaluate("""() => {
+                              delete navigator.onLine;
+                              window.dispatchEvent(new Event('online'));
+                            }""")
+                        assert [message["text"] for message in messages] == ["测试附件与发送", "离线发送样例"]
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_MODEL_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-model-picker"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    writes = []
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=writes, model_picker=True)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat).to_be_visible(timeout=30000)
+                    if await chat.get_attribute("aria-pressed") != "true":
+                        await chat.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(14):
+                            await resize.press("ArrowLeft")
+                        supplier = page.get_by_role("button", name=re.compile(r"^选择供应：(组合供应|样例供应)$"))
+                        await supplier.click(timeout=30000)
+                        await expect(page.get_by_role("button", name=re.compile(r"^1\. 样例供应"))).to_be_visible()
+                        await page.wait_for_timeout(200)
+                        await page.screenshot(path=folder / f"{phase}-supplier-{width}.png", animations="disabled")
+                        if phase != "before":
+                            await page.get_by_role("button", name=re.compile(r"^1\. 样例供应")).click()
+                            await expect(page.get_by_text("当前账号不可切换组合供应", exact=True)).to_be_visible()
+                        await page.get_by_role("button", name=re.compile(r"^样例供应 额度：")).first.click()
+                        await expect(page.get_by_text("18.25", exact=True)).to_be_visible()
+                        await expect(page.locator(".quota-pane canvas").first).to_be_visible()
+                        await page.screenshot(path=folder / f"{phase}-quota-{width}.png", animations="disabled")
+                        assert not writes
+                        await page.get_by_role("button", name="‹ 返回").click()
+                        async with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT"):
+                            await page.get_by_role("button", name="样例供应", exact=True).click()
+                    model = page.get_by_role("button", name="选择模型：样例模型", exact=True)
+                    await model.click(timeout=30000)
+                    choice = page.get_by_role("button", name="备用模型", exact=True)
+                    await expect(choice).to_be_visible()
+                    await page.wait_for_timeout(200)
+                    await page.screenshot(path=folder / f"{phase}-model-{width}.png", animations="disabled")
+                    async with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT"):
+                        await choice.click()
+                    assert writes[-1]["model"] == "fixture-alt"
+                    if width == 1440:
+                        effort = page.locator(".model-configuration .effort")
+                        await effort.click()
+                        high = page.get_by_role("option", name="高", exact=True)
+                        await expect(high).to_be_visible()
+                        await page.wait_for_timeout(200)
+                        await page.screenshot(path=folder / f"{phase}-effort-{width}.png", animations="disabled")
+                        async with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT"):
+                            await high.click()
+                        assert writes[-1]["effort"] == "high"
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_COMPOSER_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-controls"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    writes = []
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=writes)
+                    await page.add_init_script("""(() => {
+                      const fetch = window.fetch.bind(window);
+                      const streams = new Set();
+                      window.reportFixtureContext = (seq, used, window) => {
+                        const event = {type: 'context', ts: Date.now(), seq, used, window};
+                        const frame = new TextEncoder().encode('data: ' + JSON.stringify(event) + String.fromCharCode(10, 10));
+                        for (const stream of streams) stream.enqueue(frame);
+                      };
+                      window.fetch = (input, options) => {
+                        if (!String(input).includes('/runs/paper-composer/events')) return fetch(input, options);
+                        const stream = new ReadableStream({start(controller) {
+                          streams.add(controller);
+                          window.fixtureContextConnected = true;
+                          options.signal.addEventListener('abort', () => {
+                            streams.delete(controller);
+                            controller.close();
+                          }, {once: true});
+                        }});
+                        return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'text/event-stream'}}));
+                      };
+                    })()""")
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat).to_be_visible(timeout=30000)
+                    if await chat.get_attribute("aria-pressed") != "true":
+                        await chat.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(12):
+                            await resize.press("ArrowLeft")
+                    await page.wait_for_function("window.fixtureContextConnected")
+                    await expect(page.get_by_title("定制本次提问的模式与偏好", exact=True)).to_be_visible()
+                    await page.evaluate("window.reportFixtureContext(0, 82000, 100000)")
+                    ring = page.get_by_role("img", name="上下文窗口 8.2万/10万 （82%）")
+                    await expect(ring).to_be_visible()
+                    await ring.hover()
+                    await expect(page.get_by_text("8.2万/10万 （82%）", exact=True)).to_be_visible()
+                    await page.screenshot(path=folder / f"{phase}-context-{width}.png", animations="disabled")
+                    await page.evaluate("window.reportFixtureContext(1, 97000, 100000)")
+                    await expect(page.get_by_role("img", name="上下文窗口 9.7万/10万 （97%）")).to_have_class(re.compile(r"\bfull\b"))
+                    await page.evaluate("window.reportFixtureContext(2, 97000, 0)")
+                    unknown = page.get_by_role("img", name="上下文窗口 9.7万/未知")
+                    await expect(unknown.locator("circle.used")).to_have_count(0)
+                    await expect(unknown).to_be_visible()
+                    mode = page.locator(".composer .mode")
+                    if width == 390:
+                        await page.close()
+                        continue
+                    await mode.click()
+                    option = page.get_by_role("option", name="计划", exact=True)
+                    await expect(option).to_be_visible()
+                    await page.wait_for_timeout(200)
+                    await page.screenshot(path=folder / f"{phase}-mode-{width}.png", animations="disabled")
+                    assert not writes
+                    if phase != "before":
+                        await mode.press("Escape")
+                        await expect(option).to_have_count(0)
+                        await expect(mode).to_be_focused()
+                        await mode.press("ArrowDown")
+                        await mode.press("ArrowDown")
+                    async with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT"):
+                        if phase == "before":
+                            await option.click()
+                        else:
+                            await mode.press("Enter")
+                    assert len(writes) == 1 and writes[0]["permission_mode"] == "plan", writes
+                    if phase != "before":
+                        await mode.press("ArrowDown")
+                        await mode.press("End")
+                        async with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT"):
+                            await mode.press("Enter")
+                        assert [row["permission_mode"] for row in writes] == ["plan", "bypassPermissions"]
+                        await expect(mode).to_have_class(re.compile(r"\bdanger\b"))
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_DIRECTORY_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-directory"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, picker_tools=True)
+                    requested = []
+                    release_late = asyncio.Event()
+
+                    async def directory(route):
+                        url = urlsplit(route.request.url)
+                        if url.path.endswith("/projects"):
+                            await route.fulfill(json={"paths": ["C:/fixture/project"]})
+                            return
+                        path = parse_qs(url.query).get("path", [""])[0]
+                        requested.append(path)
+                        if path == "C:/private":
+                            await route.fulfill(status=403, json={"detail": "目录不可访问"})
+                            return
+                        if path == "C:/fixture/late":
+                            await release_late.wait()
+                        await route.fulfill(json={"path": path, "parent": "C:/fixture", "truncated": False,
+                            "breadcrumbs": [], "roots": [], "directories": [{"name": "资料子目录",
+                            "path": "C:/fixture/paper/reference"}]})
+
+                    await page.route(re.compile(r"/api/lingnet/admin/directories(?:/projects)?(?:\?|$)"), directory)
+                    await page.add_init_script("""localStorage.setItem('lingnet:directories:recent', '["C:/unscoped-recent"]');
+                      localStorage.setItem('lingnet:directories:v2:recent:another-user', '["C:/foreign-recent"]');""")
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat).to_be_visible(timeout=30000)
+                    if await chat.get_attribute("aria-pressed") != "true":
+                        await chat.click()
+                    trigger = page.locator(".composer button.cwd")
+                    await trigger.click(timeout=30000)
+                    form = page.get_by_role("form", name="工作目录")
+                    address = form.get_by_role("textbox", name="目录路径")
+                    await expect(address).to_have_value("C:/fixture/paper")
+                    await page.wait_for_timeout(200)
+                    await page.screenshot(path=folder / f"{phase}-path-{width}.png", animations="disabled")
+                    await address.fill("C:/private")
+                    await address.press("Enter")
+                    await expect(page.get_by_role("alert").filter(has_text="目录不可访问")).to_be_visible()
+                    await expect(trigger).to_have_text("paper")
+                    await form.get_by_role("button", name="常用和最近目录").click()
+                    project = page.get_by_text("C:/fixture/project", exact=True)
+                    await expect(project).to_be_visible()
+                    if phase != "before":
+                        await expect(page.get_by_text("C:/unscoped-recent", exact=True)).to_have_count(0)
+                        await expect(page.get_by_text("C:/foreign-recent", exact=True)).to_have_count(0)
+                    await project.click()
+                    await expect(trigger).to_have_text("project")
+                    await trigger.click()
+                    await form.get_by_role("button", name="浏览本机目录").click()
+                    dialog = page.get_by_role("dialog", name="选择目录")
+                    await expect(dialog.get_by_role("button", name="资料子目录")).to_be_visible()
+                    await page.wait_for_timeout(200)
+                    await page.screenshot(path=folder / f"{phase}-browse-{width}.png", animations="disabled")
+                    await dialog.get_by_role("button", name="资料子目录").click()
+                    await dialog.get_by_role("button", name="选择此目录").click()
+                    await expect(trigger).to_have_text("reference")
+                    assert requested == ["C:/private", "C:/fixture/project", "C:/fixture/project", "C:/fixture/paper/reference"], requested
+                    if phase != "before":
+                        history = await page.evaluate("""() => JSON.parse(localStorage.getItem(
+                          'lingnet:directories:v2:recent:codeyun-account%3A17') || '[]')""")
+                        assert history == ["C:/fixture/paper/reference", "C:/fixture/project"], history
+                        await trigger.click()
+                        await address.fill("C:/fixture/late")
+                        def is_late(message):
+                            return parse_qs(urlsplit(message.url).query).get("path") == ["C:/fixture/late"]
+                        try:
+                            async with page.expect_request(is_late):
+                                await address.press("Enter")
+                            await page.keyboard.press("Escape")
+                            await expect(form).to_have_count(0)
+                            async with page.expect_response(is_late):
+                                release_late.set()
+                            await expect(trigger).to_have_text("reference")
+                        finally:
+                            release_late.set()
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_TURN_STYLE_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-turn-style"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce", has_touch=width == 390)
+                    await intercept(page, chat_allowed=True, picker_tools=True)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat_button = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat_button).to_be_visible(timeout=30000)
+                    if await chat_button.get_attribute("aria-pressed") != "true":
+                        await chat_button.click()
+                    trigger = page.get_by_title("定制本次提问的模式与偏好", exact=True)
+                    await trigger.click(timeout=30000)
+                    panel = page.locator('.turn-style-panel')
+                    await expect(panel).to_be_visible()
+                    await page.wait_for_timeout(200)
+                    print(f"{phase} {width} default: {await panel.bounding_box()}")
+                    await page.screenshot(path=folder / f"{phase}-default-{width}.png", animations="disabled")
+                    await panel.get_by_role("radio", name="本会话").check()
+                    await panel.get_by_role("radio", name="分析探讨").check()
+                    await panel.get_by_role("slider", name="规划深度").press("End")
+                    await panel.get_by_text("查看附加提示词").click()
+                    await expect(panel.locator("pre")).to_contain_text("深度规划")
+                    await expect(trigger).to_contain_text("探讨 · 2")
+                    await page.wait_for_timeout(200)
+                    print(f"{phase} {width} custom: {await panel.bounding_box()}")
+                    await page.screenshot(path=folder / f"{phase}-custom-{width}.png", animations="disabled")
+                    await trigger.click()
+                    await expect(panel).to_be_hidden()
+                    await trigger.click()
+                    await expect(panel.locator("pre")).to_be_visible()
+                    if phase.startswith("after"):
+                        help_button = panel.get_by_role("button", name="说明").first
+                        if width == 390:
+                            await help_button.tap()
+                        else:
+                            await help_button.hover()
+                        await expect(page.get_by_role("tooltip").get_by_text("每档对应具体行为要求", exact=False)).to_be_visible()
+                        await help_button.press("Escape")
+                        await expect(page.get_by_role("tooltip").get_by_text("每档对应具体行为要求", exact=False)).to_be_hidden()
+                    await panel.get_by_role("button", name="规划深度恢复默认").click()
+                    await expect(panel.get_by_role("slider", name="规划深度")).to_have_value("0.5")
+                    await panel.get_by_role("button", name="恢复默认", exact=True).click()
+                    await expect(trigger).to_contain_text("会话偏好")
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
             if phase := os.environ.get("PAPER_PICKER_CAPTURE"):
                 folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-session-picker"
                 folder.mkdir(parents=True, exist_ok=True)
@@ -506,7 +1038,7 @@ async def main():
             picker_page.on("request", lambda request: legacy_transcript.append(request.url)
                           if re.search(r"/(?:MarkdownContent|ToolCard|ThinkingBlock|StickyPrompt|PromptRail)(?:-[^./]+)?\.(?:vue|js)(?:\?|$)", request.url) else None)
             picker_page.on("request", lambda request: chat_host.append(request.url) if CHAT_HOST.search(request.url) else None)
-            await intercept(picker_page, chat_allowed=True, article_tools=True, picker_tools=True, panel_samples=True)
+            await intercept(picker_page, chat_allowed=True, article_tools=True, picker_tools=True, panel_samples=True, directory_locked=True)
             history_requested = asyncio.Event()
             release_history = asyncio.Event()
 
@@ -530,6 +1062,14 @@ async def main():
             await expect(picker).to_have_value("阅读问答", timeout=30000)
             transcript = picker_page.locator('[data-dock-tool="chat"]')
             await expect(transcript.locator(".lingnet-react-markdown").get_by_text("引用回答", exact=True)).to_be_visible()
+            await transcript.locator("button.cwd").click()
+            workdir = picker_page.get_by_role("dialog", name="工作目录")
+            await expect(workdir.get_by_text("此会话的目录固定，换目录请新建会话")).to_be_visible()
+            await expect(workdir.get_by_role("textbox", name="目录路径")).to_have_attribute("readonly", "")
+            await expect(workdir.get_by_role("button", name="常用和最近目录")).to_be_disabled()
+            await expect(workdir.get_by_role("button", name="浏览本机目录")).to_be_disabled()
+            await picker_page.keyboard.press("Escape")
+            await expect(workdir).to_have_count(0)
             assert any("/mountPaperReading" in url for url in chat_host), chat_host
             await transcript.get_by_role("button", name=re.compile(r"^用时")).click()
             await expect(transcript.locator(".lingnet-execution-step-host").get_by_text("fixture.txt", exact=True)).to_be_visible()

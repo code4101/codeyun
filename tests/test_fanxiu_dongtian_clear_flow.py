@@ -1,4 +1,5 @@
 import threading
+from types import SimpleNamespace
 
 from backend.core.fanxiu.data_annotation.behavior_tree_executor import BehaviorTreeExecutor
 
@@ -66,16 +67,25 @@ def test_daily_dongtian_known_occupation_chain():
 
 
 def test_daily_dongtian_battle_can_finish_without_optional_skip_scene():
-    runtime = _Runtime([346])
+    class Runtime(_Runtime):
+        def wait_scene(self, scenes, *, wait, required):
+            assert scenes == [345, 346, 341, 279]
+            yield
+            return SimpleNamespace(scene_id=346, score=100.0, frame_data_url="settlement")
+
+        def wait_click_then_scene(self, scene, shape, target, *, timeout, max_clicks, label):
+            assert max_clicks == 3
+            yield from super().wait_click_then_scene(scene, shape, target)
+
+    runtime = Runtime()
     runner = BehaviorTreeExecutor.__new__(BehaviorTreeExecutor)
+    runner._close_dongtian_profit_overlay = lambda _context: iter(())
 
     list(runner._daily_dongtian_finish_battle(runtime))
 
     assert runtime.calls == [
         ("wait_action_settle", 1.0),
-        ("current_scene", [345, 346], True, 346),
-        ("wait_click", 346, "\u7ee7\u7eed"),
-        ("wait_scene", (341, 279), "\u6d1e\u5929_\u884c\u52a8\u529b\uff1a\u786e\u8ba4\u6218\u6597\u540e\u7684\u6b63\u5e38\u843d\u70b9"),
+        ("wait_click_then_scene", 346, "\u7ee7\u7eed", [341, 279]),
     ]
 
 

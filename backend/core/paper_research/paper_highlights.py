@@ -9,15 +9,18 @@ import json
 import threading
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .settings import get_settings
 from backend.models import User
 
-from .papers import guard, sources
+from .papers import accepts_local_paper_snapshot, guard, sources
 
 router = APIRouter(prefix="/papers", tags=["papers"])
+HIGHLIGHTS_READ_MEDIA_TYPE = "application/vnd.codeyun.paper-highlights+json"
+PRIVATE_READ_HEADERS = {"Cache-Control": "private, no-store"}
 
 
 class Highlight(BaseModel):
@@ -37,13 +40,33 @@ def _path(key: str, user: Optional[User]):
     return get_settings().data_dir / "paper-highlights" / key / f"{user.username}.json"
 
 
-@router.get("/{key}/highlights")
 def get_highlights(key: str, user: Optional[User] = guard) -> dict:
     if user is None:
         return {"items": [], "editable": False}
-    p = _path(key, user)
-    items = json.loads(p.read_text("utf-8"))["items"] if p.exists() else []
-    return {"items": items, "editable": True}
+    return {"items": _read(_path(key, user)), "editable": True}
+
+
+@router.get("/{key}/highlights", response_model=dict)
+def read_highlights(key: str, request: Request, response: Response, user: Optional[User] = guard) -> dict | JSONResponse:
+    response.headers.update(PRIVATE_READ_HEADERS)
+    if user is None or not accepts_local_paper_snapshot(request, HIGHLIGHTS_READ_MEDIA_TYPE):
+        return get_highlights(key, user)
+    path = _path(key, user)
+    try:
+        root = get_settings().data_dir
+        relative = path.relative_to(root)
+        canonical = path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        pass
+    else:
+        # Only the canonical per-account file can be opened by Node.
+        if relative == canonical and relative.parts == ("paper-highlights", key, f"{user.username}.json"):
+            return JSONResponse(
+                {"path": relative.as_posix(), "editable": True},
+                media_type=HIGHLIGHTS_READ_MEDIA_TYPE,
+                headers=PRIVATE_READ_HEADERS,
+            )
+    return {"items": _read(path), "editable": True}
 
 
 def _read(p) -> list[dict]:

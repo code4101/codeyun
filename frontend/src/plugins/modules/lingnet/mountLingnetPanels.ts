@@ -32,9 +32,10 @@ export function mountLingnetPanels(
     const { active, hash } = state.value
     return h('section', { class: 'lingnet-panel', hidden: !active }, [h(Sessions, { active, routeHash: hash, onNavigate: navigateHash })])
   } })
-  app.provide(API_KEY, { ...createApi(api.binding), ...api })
+  const chatApi = { ...createApi(api.binding), ...api }
+  app.provide(API_KEY, chatApi)
   app.provide(SESSION_DOCUMENT_PANELS, {
-    ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(api, signal),
+    ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(chatApi, signal, api.getUserId),
   })
   app.directive('context-menu', contextMenuDirective)
   app.directive('loading', ElLoading.directive)

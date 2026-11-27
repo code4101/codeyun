@@ -11,15 +11,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from filelock import FileLock
 from pydantic import BaseModel, Field, field_validator
 
 from backend.models import User
 from .auth import is_admin
-from .papers import guard, sources
+from .papers import accepts_local_paper_snapshot, guard, sources
+from .settings import get_settings
 
 router = APIRouter(prefix="/papers", tags=["paper-faq"])
+FAQ_READ_MEDIA_TYPE = "application/vnd.codeyun.paper-faq+json"
 
 
 class FaqSource(BaseModel):
@@ -164,9 +167,22 @@ def _require_editor(user: Optional[User]) -> None:
         raise HTTPException(403, "只有管理员可以整理问答和讲解")
 
 
-@router.get("/{key}/faq")
-def get_faq(key: str, user: Optional[User] = guard) -> dict:
-    return {"items": list_entries(key), "editable": is_admin(user)}
+@router.get("/{key}/faq", response_model=dict)
+def get_faq(key: str, request: Request, user: Optional[User] = guard) -> dict | JSONResponse:
+    editable = is_admin(user)
+    if accepts_local_paper_snapshot(request, FAQ_READ_MEDIA_TYPE):
+        path = sources(key) / "paper_faq.json"
+        try:
+            relative = path.resolve().relative_to(get_settings().data_dir.resolve())
+        except (OSError, ValueError):
+            pass
+        else:
+            return JSONResponse(
+                {"path": relative.as_posix(), "editable": editable},
+                media_type=FAQ_READ_MEDIA_TYPE,
+                headers={"Cache-Control": "private, no-store"},
+            )
+    return {"items": list_entries(key), "editable": editable}
 
 
 @router.post("/{key}/faq")

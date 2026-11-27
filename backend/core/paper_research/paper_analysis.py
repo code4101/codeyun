@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from filelock import FileLock
 
 from backend.core.access.feature_access_guard import require_feature_access_dependency
@@ -23,7 +24,7 @@ from backend.models import User
 
 from . import paper_highlights
 from .paper_chat import paper_text
-from .papers import sources
+from .papers import accepts_local_paper_snapshot, sources
 from .settings import get_settings
 
 
@@ -38,6 +39,8 @@ MAX_PAPER_CHARS = 280_000
 MAX_HIGHLIGHTS_CHARS = 80_000
 MAX_HIGHLIGHT_CHARS = 3_000
 GENERATION_TIMEOUT_SECONDS = 240
+ANALYSIS_READ_MEDIA_TYPE = "application/vnd.codeyun.paper-analysis-snapshot+json"
+ANALYSIS_READ_MAX_BYTES = 2 * 1024 * 1024
 
 QUESTIONS = (
     {"id": "q1", "question": "论文试图解决什么问题？"},
@@ -153,13 +156,50 @@ def _response(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def get_analysis(key: str, user: Optional[User] = guard) -> dict[str, Any]:
-    """返回当前用户最新十问；没有个人版本时回退到论文的公共分析。"""
+def _current_analysis(key: str, user: Optional[User]) -> dict[str, Any]:
     personal = _analysis_path(key, user)
     raw = _read_analysis(personal)
     if not raw and user is not None:
         raw = _read_analysis(sources(key) / ANALYSIS_FILE)
-    return _response(raw)
+    return raw
+
+
+def get_analysis(key: str, user: Optional[User] = guard) -> dict[str, Any]:
+    """返回当前用户最新十问；没有个人版本时回退到论文的公共分析。"""
+    return _response(_current_analysis(key, user))
+
+
+def _analysis_snapshot(raw: dict[str, Any]) -> JSONResponse | None:
+    """Send only the selected analysis and template, with legacy coercions kept in Python."""
+    answers = raw.get("answers") or raw.get("questions") or {}
+    timestamp = raw.get("analyzed_at") or ""
+    basis = raw.get("basis") or []
+    count = raw.get("used_highlights") or 0
+    if (not isinstance(answers, dict) or not isinstance(timestamp, str)
+            or not isinstance(basis, list) or not all(isinstance(value, str) for value in basis)
+            or type(count) is not int or abs(count) > 2**53 - 1):
+        return None
+    copies = {}
+    for question in QUESTIONS:
+        value = answers.get(question["id"])
+        if isinstance(value, str):
+            value = {"answer": value}
+        if not isinstance(value, dict):
+            continue
+        answer = value.get("answer") or ""
+        evidence = value.get("evidence") or []
+        if isinstance(evidence, str):
+            evidence = [evidence]
+        if not isinstance(answer, str) or not isinstance(evidence, list) or not all(isinstance(item, str) for item in evidence):
+            return None
+        copies[question["id"]] = {"answer": answer, "evidence": evidence}
+    snapshot = JSONResponse(
+        {"template": template(), "questions": QUESTIONS, "answers": copies, "analyzed_at": timestamp,
+         "basis": basis, "used_highlights": count},
+        media_type=ANALYSIS_READ_MEDIA_TYPE,
+        headers={"Cache-Control": "private, no-store"},
+    )
+    return snapshot if len(snapshot.body) <= ANALYSIS_READ_MAX_BYTES else None
 
 
 def revise_analysis_answers(key: str, answers: dict[str, str], user: Optional[User] = None) -> dict[str, Any]:
@@ -356,9 +396,15 @@ def regenerate_analysis(key: str, user: Optional[User] = guard) -> dict[str, Any
         lock.release()
 
 
-@router.get("/{key}/analysis")
-def paper_analysis(key: str, user: Optional[User] = guard) -> dict[str, Any]:
-    return get_analysis(key, user)
+@router.get("/{key}/analysis", response_model=dict[str, Any])
+def paper_analysis(key: str, request: Request, response: Response, user: Optional[User] = guard) -> dict[str, Any] | JSONResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    raw = _current_analysis(key, user)
+    if accepts_local_paper_snapshot(request, ANALYSIS_READ_MEDIA_TYPE):
+        snapshot = _analysis_snapshot(raw)
+        if snapshot is not None:
+            return snapshot
+    return _response(raw)
 
 
 @router.post("/{key}/analysis")

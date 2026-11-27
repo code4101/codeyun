@@ -90,12 +90,18 @@ def _cached_metadata(path: str, mtime_ns: int, size: int) -> dict:
     return extract_arxiv_metadata(Path(path).read_text(encoding="utf-8"))
 
 
-def enrich_document(doc: dict, html_path: Path) -> dict:
-    """兼容旧缓存：只补充元信息，完整保留正文、译文、块 id 和其他字段。"""
+def read_document_metadata(html_path: Path) -> dict | None:
+    """Read the cached byline and affiliation extraction for the original HTML."""
     if not html_path.is_file():
-        return dict(doc)
+        return None
     stat = html_path.stat()
-    metadata = _cached_metadata(str(html_path.resolve()), stat.st_mtime_ns, stat.st_size)
+    return _cached_metadata(str(html_path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+def merge_document_metadata(doc: dict, metadata: dict | None) -> dict:
+    """兼容旧缓存：只补充元信息，完整保留正文、译文、块 id 和其他字段。"""
+    if metadata is None:
+        return dict(doc)
     original = _unique([*doc.get("affiliations_original", doc.get("affiliations", [])), *metadata["affiliations"]])
     return {
         **doc, "author_groups": _unique([*doc.get("author_groups", []), *metadata["author_groups"]]),
@@ -103,6 +109,10 @@ def enrich_document(doc: dict, html_path: Path) -> dict:
         "affiliations_original": original,
         "affiliation_notes": metadata["affiliation_notes"], "metadata_parser_version": METADATA_VERSION,
     }
+
+
+def enrich_document(doc: dict, html_path: Path) -> dict:
+    return merge_document_metadata(doc, read_document_metadata(html_path))
 
 
 def refresh_metadata(key: str) -> dict:

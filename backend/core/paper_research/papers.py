@@ -28,7 +28,7 @@ from backend.models import User
 from .paper_library import UnknownPaper, collections, key_by_arxiv, paper_dir
 from . import pdf_html
 from .people import people_for_paper, institution_name
-from .paper_metadata import enrich_document
+from .paper_metadata import METADATA_VERSION, enrich_document, merge_document_metadata, read_document_metadata
 
 FEATURE_KEY = "paper-research.papers"
 guard = Depends(require_feature_access_dependency(FEATURE_KEY))
@@ -36,9 +36,11 @@ router = APIRouter(prefix="/papers", tags=["papers"])
 PAPER_FILE_MEDIA_TYPE = "application/vnd.codeyun.paper-file+json"
 PAPER_REFERENCES_MEDIA_TYPE = "application/vnd.codeyun.paper-references-snapshot+json"
 PAPER_REFERENCES_MAX_BYTES = 2 * 1024 * 1024
+PAPER_ARTICLE_MEDIA_TYPE = "application/vnd.codeyun.paper-article-snapshot+json"
+PAPER_ARTICLE_MAX_BYTES = 8 * 1024 * 1024
 
 
-def _accepts_local_snapshot(request: Request, media_type: str) -> bool:
+def accepts_local_paper_snapshot(request: Request, media_type: str) -> bool:
     return (
         request.headers.get("accept") == media_type
         and request.client is not None
@@ -54,7 +56,7 @@ def _paper_file_response(
     headers: dict[str, str] | None = None,
 ):
     file = FileResponse(path, media_type=media_type, filename=filename, content_disposition_type="inline", headers=headers)
-    if _accepts_local_snapshot(request, PAPER_FILE_MEDIA_TYPE):
+    if accepts_local_paper_snapshot(request, PAPER_FILE_MEDIA_TYPE):
         try:
             resolved = path.resolve(strict=True)
             relative = resolved.relative_to(get_settings().data_dir.resolve())
@@ -180,13 +182,37 @@ def get_zh(key: str, request: Request, user: Optional[User] = guard):
     return _paper_file_response(request, path, "application/json")
 
 
+def _article_snapshot(doc: dict, metadata: dict | None) -> JSONResponse | None:
+    fields = ("affiliations", "affiliations_original", "author_groups") if metadata is not None else ("affiliations",)
+    for field in fields:
+        values = doc.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+            return None
+    if not _uses_safe_json_numbers(doc):
+        return None
+    candidates = [*doc.get("affiliations", []), *metadata["affiliations"]] if metadata is not None else doc.get("affiliations", [])
+    valid = [name for name in dict.fromkeys(candidates) if institution_name(name) is not None]
+    response = JSONResponse(
+        {"document": doc, "recovered": metadata, "metadata_version": METADATA_VERSION, "valid_affiliations": valid},
+        media_type=PAPER_ARTICLE_MEDIA_TYPE,
+        headers={"Cache-Control": "no-cache"},
+    )
+    return response if len(response.body) <= PAPER_ARTICLE_MAX_BYTES else None
+
+
 @router.get("/{key}/html")
-def get_html(key: str, user: Optional[User] = guard) -> JSONResponse:
+def get_html(key: str, request: Request, user: Optional[User] = guard) -> JSONResponse:
     """网页版拆成的中英对照块（paper_html.py）。"""
     path = sources(key) / "paper_html" / "doc.json"
     if not path.exists():
         raise HTTPException(404, "这篇论文还没转成网页")
-    doc = enrich_document(json.loads(path.read_text('utf-8')), path.with_name('arxiv.html'))
+    doc = json.loads(path.read_text("utf-8"))
+    metadata = read_document_metadata(path.with_name("arxiv.html"))
+    if isinstance(doc, dict) and accepts_local_paper_snapshot(request, PAPER_ARTICLE_MEDIA_TYPE):
+        snapshot = _article_snapshot(doc, metadata)
+        if snapshot is not None:
+            return snapshot
+    doc = merge_document_metadata(doc, metadata)
     # PDF extraction can mistake author lines and email addresses for institutions.
     # Filter only the response; the original extraction stays intact on disk.
     doc['affiliations'] = [name for name in doc.get('affiliations', []) if institution_name(name) is not None]
@@ -282,7 +308,7 @@ def _uses_safe_json_numbers(value: Any) -> bool:
 
 @router.get("/{key}/refs", response_model=dict[str, Any])
 def get_reference_metadata(key: str, request: Request, user: Optional[User] = guard) -> dict[str, Any] | JSONResponse:
-    if not _accepts_local_snapshot(request, PAPER_REFERENCES_MEDIA_TYPE):
+    if not accepts_local_paper_snapshot(request, PAPER_REFERENCES_MEDIA_TYPE):
         return get_refs(key)
     refs, metrics, site, cached_pdfs = _reference_inputs(key)
     snapshot = {"key": key, "refs": refs, "metrics": metrics, "site": site, "cached_pdfs": cached_pdfs}

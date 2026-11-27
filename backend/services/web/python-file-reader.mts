@@ -3,7 +3,7 @@ import { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } f
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { streamMedia } from './file-stream.mts'
 
-function inside(root: string, target: string): boolean {
+export function isWithinFileRoot(root: string, target: string): boolean {
   const name = relative(root, target)
   return Boolean(name) && !isAbsolute(name) && name !== '..' && !name.startsWith('..' + sep)
 }
@@ -44,9 +44,9 @@ export function createPythonFileReader(
 
     const root = await realpath(artifactRoot)
     const candidate = resolve(root, file.path)
-    if (!inside(root, candidate)) return false
+    if (!isWithinFileRoot(root, candidate)) return false
     const filename = await realpath(candidate)
-    if (!inside(root, filename)) return false
+    if (!isWithinFileRoot(root, filename)) return false
     const handle = await open(filename, 'r')
     try {
       const served = await streamMedia(request, response, handle, file.content_type, {
