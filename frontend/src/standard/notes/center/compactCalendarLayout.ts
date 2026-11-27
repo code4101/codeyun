@@ -8,7 +8,8 @@ export interface CompactDayPlan {
   moreTop?: number;
 }
 
-const GAP = 3;
+const ROW_GAP = 3;
+const COLUMN_GAP = 1.5;
 const MORE_HEIGHT = 20;
 export const DEFAULT_COMPACT_DAY_ROWS = 7;
 export const MAX_COMPACT_DAY_ROWS = 24;
@@ -37,16 +38,17 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
     let y = 0;
     const items = allItems.map(item => {
       const placement = { id: item.id, x: 0, y, width, height: item.height };
-      y += item.height + GAP;
+      y += item.height + ROW_GAP;
       return placement;
     });
-    return { items, height: Math.max(0, y - GAP), hiddenCount: 0 };
+    return { items, height: Math.max(0, y - ROW_GAP), hiddenCount: 0 };
   }
 
   // No preview can expose more than this prefix, even on an arbitrarily wide grid.
   const items = allItems.slice(0, rowLimit * MAX_ROW_ITEMS);
   const metrics = items.map(item => {
-    const inset = 10 + (item.badge ? 17 : 0);
+    // Allow 2px beyond the compact card's padding for title measurement.
+    const inset = 6 + (item.badge ? 15 : 0);
     const titleWidth = Array.from(item.title).reduce((sum, char) =>
       sum + item.fontSize * (/[^\u0000-\u00ff]/.test(char) ? 1 : .58), 0);
     const minimum = Math.min(width, Math.max(24, inset + Math.max(item.fontSize, Math.min(titleWidth, 2 * item.fontSize))));
@@ -63,7 +65,7 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
       desired += metrics[last].desired;
       height = Math.max(height, items[last].height);
       maxWeight = Math.max(maxWeight, items[last].weight ?? 0);
-      const available = width - GAP * (count - 1);
+      const available = width - COLUMN_GAP * (count - 1);
       if (minimum > available) break;
       const shrink = desired > available ? (available - minimum) / (desired - minimum) : 1;
       const widths = count === 1 ? [width] : metrics.slice(start, end).map(metric =>
@@ -125,12 +127,12 @@ export function compactCalendarDay(allItems: CompactItem[], width: number, expan
     row.widths.forEach((itemWidth, i) => {
       const item = items[row.start + i];
       placed.push({ id: item.id, x, y, width: itemWidth, height: item.height });
-      x += itemWidth + GAP;
+      x += itemWidth + COLUMN_GAP;
     });
-    y += row.height + GAP;
+    y += row.height + ROW_GAP;
   }
   const hiddenCount = allItems.length - visible;
   return hiddenCount
     ? { items: placed, hiddenCount, moreTop: y, height: y + MORE_HEIGHT }
-    : { items: placed, hiddenCount, height: Math.max(0, y - GAP) };
+    : { items: placed, hiddenCount, height: Math.max(0, y - ROW_GAP) };
 }

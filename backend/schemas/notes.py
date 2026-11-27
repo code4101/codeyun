@@ -122,6 +122,7 @@ class NoteCategoryPaletteItem(BaseModel):
     source: Literal["builtin", "custom", "legacy", "import"] = "custom"
     generated_from_color: Optional[str] = None
     usage_count: float = 0
+    anchor_start_at: Optional[float] = Field(default=None, description="Source anchor's start time in Unix seconds")
 
 
 class NoteCategoryPaletteResponse(BaseModel):

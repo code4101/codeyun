@@ -10,6 +10,7 @@ export interface NoteCategoryPaletteItem {
   source: 'builtin' | 'custom' | 'legacy' | 'import';
   generated_from_color?: string | null;
   usage_count?: number;
+  anchor_start_at?: number | null;
 }
 
 export interface NoteCategoryPaletteResponse {
@@ -26,11 +27,8 @@ export const updateNoteCategoryPalette = async (items: NoteCategoryPaletteItem[]
   return response.data;
 };
 
-export const mergeNoteCategoryPaletteItem = async (sourceKey: string, targetKey: string): Promise<NoteCategoryPaletteResponse> => {
-  const response = await api.post<NoteCategoryPaletteResponse>('/notes/category-palette/merge', {
-    source_key: sourceKey,
-    target_key: targetKey,
-  });
+export const removeVirtualNoteCategory = async (key: string): Promise<NoteCategoryPaletteResponse> => {
+  const response = await api.delete<NoteCategoryPaletteResponse>(`/notes/category-palette/${encodeURIComponent(key)}`);
   return response.data;
 };
 
@@ -44,5 +42,4 @@ export type NoteTypePaletteItem = NoteCategoryPaletteItem;
 export type NoteTypePaletteResponse = NoteCategoryPaletteResponse;
 export const fetchNoteTypePalette = fetchNoteCategoryPalette;
 export const updateNoteTypePalette = updateNoteCategoryPalette;
-export const mergeNoteTypePaletteItem = mergeNoteCategoryPaletteItem;
 export const checkNoteTypePaletteItemCanDelete = checkNoteCategoryPaletteItemCanDelete;

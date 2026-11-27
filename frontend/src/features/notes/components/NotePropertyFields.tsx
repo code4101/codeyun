@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime'
 import { formatNoteProgress, NOTE_PROGRESS_HELP, NOTE_PROGRESS_PRESETS, parseNoteProgress } from '../noteProgress'
 import { InlineNoteValue } from './InlineNoteValue'
+import './notePropertyFields.css'
 
 export interface NoteScalarFieldsProps {
   identity: string
@@ -71,13 +72,16 @@ export function NoteProgressField({ value, identity, readonly, onCommit, onPrese
       className={progress.discarded && !editingCurrent ? 'is-discarded' : undefined}
       onEdit={() => { setEditing(identity); onEdit() }} onCancel={() => { setEditing(null); onCancel() }}
       onCommit={next => { setEditing(null); onCommit(next) }} />
-    {!readonly && !editingCurrent && <select className="progress-presets-trigger" value="" aria-label="进度常用值"
-      title={NOTE_PROGRESS_HELP} onChange={event => {
-        const next = NOTE_PROGRESS_PRESETS.find(({ label }) => label === event.currentTarget.value)
-        if (next) onPreset(next.label)
-      }}>
-      <option value="" hidden />
-      {NOTE_PROGRESS_PRESETS.map(({ value, label }) => <option key={value} value={label}>{label}</option>)}
-    </select>}
+    {!readonly && !editingCurrent && <span className="progress-presets">
+      <select className="progress-presets-trigger" value="" aria-label="进度常用值"
+        title={NOTE_PROGRESS_HELP} onChange={event => {
+          const next = NOTE_PROGRESS_PRESETS.find(({ label }) => label === event.currentTarget.value)
+          if (next) onPreset(next.label)
+        }}>
+        <option value="" hidden />
+        {NOTE_PROGRESS_PRESETS.map(({ value, label }) => <option key={value} value={label}>{label}</option>)}
+      </select>
+      <span className="note-property-chevron" aria-hidden="true" />
+    </span>}
   </span>
 }

@@ -11,6 +11,8 @@ export const NOTE_WEIGHT_MODE_LINEAR = 'linear';
 
 export const NOTE_CATEGORY_DEFAULT = 'general';
 export const NOTE_CATEGORY_UNCATEGORIZED = 'uncategorized';
+export const isVirtualNoteCategory = (key: string) =>
+  key !== NOTE_CATEGORY_UNCATEGORIZED && !key.startsWith('anchor:');
 export const NOTE_FORM_DEFAULT = 'note';
 export const NOTE_FORM_DOCUMENT = 'document';
 export const NOTE_FORM_MEMO = 'memo';
@@ -104,12 +106,14 @@ export const normalizeNoteScene = (value: unknown, fallback: string = NOTE_SCENE
 export const normalizeNoteCategories = (
   value: unknown,
   fallbackCategory: string | null | undefined = NOTE_CATEGORY_UNCATEGORIZED
-) => normalizeAssignments(
-  value,
-  fallbackCategory || NOTE_CATEGORY_UNCATEGORIZED,
-  key => (key === 'note' || key === 'doc' || key === 'memo') ? NOTE_CATEGORY_DEFAULT : key,
-  { allowEmpty: false }
-);
+) => {
+  const categories = normalizeAssignments(
+    value,
+    fallbackCategory || NOTE_CATEGORY_UNCATEGORIZED,
+    key => (key === 'note' || key === 'doc' || key === 'memo') ? NOTE_CATEGORY_DEFAULT : key,
+  );
+  return categories.length > 1 ? categories.filter(item => item.key !== NOTE_CATEGORY_UNCATEGORIZED) : categories;
+};
 
 export const derivePrimaryCategory = (
   noteCategories: unknown,

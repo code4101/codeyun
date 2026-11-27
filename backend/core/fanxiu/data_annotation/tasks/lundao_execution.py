@@ -777,6 +777,15 @@ class LundaoTaskMixin:
             if kick_result.get("status") == "target_changed":
                 return "target_changed"
             scene_id = int(kick_result.get("scene_id") or 52)
+            if kick_result.get("status") == "target_protected" and scene_id in {53, 186}:
+                from backend.core.fanxiu.instrumentation.lundao import read_lundao_snapshot
+
+                facts = read_lundao_snapshot()
+                replay = facts.get("battle_replay") or {}
+                if (facts.get("complete") and facts.get("seated") is True
+                        and replay.get("available") and replay.get("pending") is False):
+                    yield from self._leave_daily_lundao_seated_for_daily_entry(context, scene_id)
+                    return "target_protected"
             score = float(kick_result.get("score") or 0.0)
             battle_replay = kick_result.get("battle_replay")
         else:
@@ -1122,11 +1131,13 @@ class LundaoTaskMixin:
                     return self._finish_daily_lundao_unseated_retry(
                         payload, reason="到达后空位已被占用，未挑战，10分钟后重新检查",
                     )
-                if result == "battle_lost":
+                if result in {"battle_lost", "target_protected"}:
                     next_at = next_lundao_recheck(job_now())
                     self._record_daily_lundao_next_time(
                         payload, next_at.strftime("%Y-%m-%d %H:%M:%S"),
-                        reason="大罗挑战失败已结算，保留当前座位，下轮重新规划",
+                        reason=("大罗目标受保护，保留当前座位，下轮重新规划"
+                                if result == "target_protected"
+                                else "大罗挑战失败已结算，保留当前座位，下轮重新规划"),
                     )
                     return "success"
                 if result == "target_changed":
@@ -1316,6 +1327,12 @@ class LundaoTaskMixin:
             return self._finish_daily_lundao_unseated_retry(
                 payload, reason="三清挑战失败已结算，重新规划可用座位",
             )
+        if result == "target_protected":
+            self._record_daily_lundao_next_time(
+                payload, next_lundao_recheck(job_now()).strftime("%Y-%m-%d %H:%M:%S"),
+                reason="三清目标受保护，保留当前座位，下轮重新规划",
+            )
+            return "success"
         if result == "target_changed":
             return (
                 yield from self._finish_daily_lundao_changed_sanqing_target(
@@ -1948,6 +1965,7 @@ class LundaoTaskMixin:
         scene_id = start_scene
         clicks = 0
         battle_replay = None
+        target_protected = False
         transaction_id = transaction_id or uuid.uuid4().hex
         for _cycle in range(8):
             if scene_id is None:
@@ -1955,7 +1973,8 @@ class LundaoTaskMixin:
                     candidates, wait=180.0, label="论道_座位：等待对话/胜利/入座",
                 )))
             if scene_id in terminal_scenes:
-                return {"status": "dialogue_finished", "clicks": clicks,
+                return {"status": ("target_protected" if target_protected and scene_id in {53, 186}
+                                   else "dialogue_finished"), "clicks": clicks,
                         "scene_id": int(scene_id), "score": 100.0,
                         "battle_replay": battle_replay}
             # The native dialogue callback clears replayRecord. Preserve its
@@ -1979,6 +1998,8 @@ class LundaoTaskMixin:
                 dialogue_text = "\n".join(str(row.get("text") or "") for row in group_ocr_tokens(
                     context.full_frame_ocr_tokens(dialogue_frame)))
                 self._log("detail", "论道_座位：本次人物对话文案：" + dialogue_text)
+                compact = re.sub(r"\s+", "", dialogue_text)
+                target_protected |= "保护时间" in compact and "无法请他让座" in compact
                 clicks += (yield from context.advance_dialogue(
                     303, "对话", label="论道_座位：推进人物对话",
                 ))

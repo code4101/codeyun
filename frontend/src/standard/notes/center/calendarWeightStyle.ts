@@ -29,24 +29,15 @@ export function getCalendarWeightStyleLevel(weight: number, start: number): numb
 }
 
 /**
- * Resolve the effective category foreground color for a note, taking the new
- * anchor system into account.
- *
- * Rules:
- *   weight <= -1 → gray (no anchor color)
- *   weight == 0  → black (no anchor color)
- *   weight == 1  → c1 derived from anchor RGB stored in custom_fields
- *                  (the backend copies the anchor's RGB onto matched children)
- *                  fallback: bold black if no RGB found
- *   weight >= 2  → c0 derived from own anchor RGB; background uses c2
- *
- * The legacy palette-based categoryColor is used as a last fallback for
- * notes that predate the new system.
+ * Read c0/c1/c2 from the same category color for the anchor and its children.
+ * An anchor can use its own RGB before its palette entry becomes available.
+ * Children may have obsolete copies of anchor RGB, so their fields are ignored.
  */
 export function resolveAnchorCategoryColor(
   weight: number,
   customFields: any[] | null | undefined,
-  legacyCategoryColor?: string,
+  categoryColor?: string,
+  anchorKey?: string,
 ): { foreground: string; background: string | null } {
   const w = Number.isFinite(weight) ? Math.trunc(weight) : 0;
 
@@ -54,19 +45,10 @@ export function resolveAnchorCategoryColor(
     return { foreground: w < 0 ? '#70757e' : '#111827', background: null };
   }
 
-  const rgb = getAnchorRgbFromCustomFields(customFields);
-  if (!rgb) {
-    if (w >= 2 && legacyCategoryColor) {
-      // Anchor node with legacy palette color but no AI RGB yet — derive from palette.
-      const triple = deriveAnchorColorTriple(legacyCategoryColor);
-      return { foreground: triple.c0, background: triple.c2 };
-    }
-    // weight=1 child with no anchor match, or anchor with no color at all → black bold.
-    return { foreground: '#111827', background: null };
-  }
-
-  const baseHex = anchorScoresToHex(rgb.r, rgb.g, rgb.b);
-  const triple = deriveAnchorColorTriple(baseHex);
+  const rgb = w >= 2 && !anchorKey ? getAnchorRgbFromCustomFields(customFields) : null;
+  const baseHex = rgb ? anchorScoresToHex(rgb.r, rgb.g, rgb.b) : w >= 2 || anchorKey ? categoryColor : undefined;
+  if (!baseHex) return { foreground: '#111827', background: null };
+  const triple = deriveAnchorColorTriple(baseHex, anchorKey);
 
   return w >= 2
     ? { foreground: triple.c0, background: triple.c2 }
@@ -75,37 +57,37 @@ export function resolveAnchorCategoryColor(
 
 /**
  * Color the content and the progress outline independently, including on filled cards.
- *
- * When customFields is supplied the new anchor-color system is used to derive
- * foreground/background from the AI-generated RGB scores stored on the note.
- * legacyCategoryColor is the existing palette-resolved color and acts as the
- * fallback for notes that have no anchor RGB yet.
  */
 export function getCalendarWeightVisual(
   level: number,
-  legacyCategoryColor = '#000000',
+  categoryColor?: string,
   weight?: number,
   customFields?: any[] | null,
+  anchorKey?: string,
 ) {
   const fontSize = level >= 5 ? 22 : level >= 4 ? 20 : level >= 3 ? 18 : level >= 2 ? 16 : level >= 1 ? 14 : level >= 0 ? 12 : 10;
+  const typography = {
+    fontWeight: level >= 3 ? 700 : 400,
+    fontSize,
+    height: Math.max(20, Math.ceil(fontSize * 1.25) + 4),
+  };
 
   if (weight !== undefined && customFields !== undefined) {
     const { foreground, background } = resolveAnchorCategoryColor(
       weight,
       customFields,
-      legacyCategoryColor,
+      categoryColor,
+      anchorKey,
     );
     return {
       color: foreground,
       backgroundColor: background ?? 'transparent',
       progressColor: foreground,
-      fontWeight: level === 1 || level >= 3 ? 700 : 400,
-      fontSize,
-      height: Math.max(20, Math.ceil(fontSize * 1.25) + 4),
+      ...typography,
     };
   }
 
-  // Legacy path: level-only logic, no anchor fields available.
+  const legacyCategoryColor = categoryColor ?? '#000000';
   const fill = level >= 2
     ? mixWeightedColors([{ color: legacyCategoryColor, weight: 82 }, { color: '#FFFFFF', weight: 18 }])
     : null;
@@ -113,8 +95,6 @@ export function getCalendarWeightVisual(
     color: level < 0 ? '#70757e' : fill ? getReadableTextColor(fill) : legacyCategoryColor,
     backgroundColor: fill ? toHex(fill) : 'transparent',
     progressColor: legacyCategoryColor,
-    fontWeight: level === 1 || level >= 3 ? 700 : 400,
-    fontSize,
-    height: Math.max(20, Math.ceil(fontSize * 1.25) + 4),
+    ...typography,
   };
 }

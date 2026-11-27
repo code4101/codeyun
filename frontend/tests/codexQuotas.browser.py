@@ -128,7 +128,9 @@ async def verify_admin(page, mock):
     await expect(page.get_by_role('tooltip')).to_contain_text('本期发放 $46.00（按天折算）')
     await balance.press('Escape')
     await expect(page.get_by_role('tooltip')).to_have_count(0)
-    await expect(page.get_by_text('$15.00', exact=True)).to_be_visible()
+    origin_header = page.locator('.codex-quota-heading').filter(has=page.get_by_role('link', name='OriginCoder 余额'))
+    await expect(origin_header.get_by_text('$15.00', exact=True)).to_be_visible()
+    await expect(page.get_by_text('美元钱包', exact=True)).to_have_count(0)
     await expect(page.get_by_text('数据停在', exact=False)).to_be_visible()
     for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek 余额']:
         graph = page.get_by_role('img', name=f'{name}走势图')

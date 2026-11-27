@@ -31,29 +31,33 @@
 .note-category-manager .note-dialog-card { display: flex; flex-direction: column; height: min(80dvh, 850px); box-sizing: border-box; }
 .note-category-manager-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .note-category-manager-toolbar span { color: var(--el-text-color-secondary, #606266); font-size: 12px; }
-.note-category-manager-list { flex: 1; min-height: 0; overflow: auto; }
+.note-category-manager-list {
+  flex: 1; min-height: 0; overflow: auto;
+  --category-columns: 22px clamp(50px, 10vw, 80px) minmax(0, 2fr) clamp(50px, 11vw, 108px) minmax(0, 3fr) 44px;
+}
 .note-category-manager-row {
   display: grid; align-items: center; gap: clamp(4px, 1vw, 10px);
-  grid-template-columns: max-content clamp(50px, 10vw, 80px) minmax(0, 2fr) clamp(46px, 11vw, 108px) minmax(0, 3fr) max-content;
+  grid-template-columns: var(--category-columns);
   border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5); padding: 5px 0;
 }
-.note-category-manager-row :is(input, select, .note-category-color) {
+.note-category-manager-row :is(input, .note-category-color) {
   box-sizing: border-box; min-width: 0; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px;
-  padding: 4px 6px; color: inherit; background: var(--el-bg-color, #fff); font: inherit; font-size: 12px;
+  height: 28px; padding: 0 6px; color: inherit; background: var(--el-bg-color, #fff); font: inherit; font-size: 12px;
 }
 .note-category-manager-row input { width: 100%; text-overflow: ellipsis; }
 .note-category-usage { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--el-text-color-secondary, #606266); }
 .note-category-usage.is-used, .note-category-manager-error { color: var(--el-color-danger, #b42318); }
-.note-category-color { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.note-category-color { display: flex; align-items: center; gap: 4px; width: 100%; cursor: pointer; }
+.note-category-color-empty { padding-inline: 6px; }
 .note-category-color::before { content: ''; flex: 0 0 12px; height: 12px; border-radius: 3px; background: var(--picker-color); }
 .note-category-color span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note-category-row-actions { display: flex; align-items: center; gap: 4px; }
+.note-category-row-actions { display: flex; justify-content: flex-end; align-items: center; }
 .note-category-row-actions .note-dialog-button { padding: 4px; }
 .note-category-manager-row .sortable-order-handle { border: 0; color: inherit; background: transparent; padding: 3px; cursor: grab; }
 .note-category-sort-ghost { opacity: .65; }
 @media (max-width: 520px) {
   .note-category-manager .note-dialog-card { padding-inline: 10px; }
-  .note-category-manager-row { grid-template-columns: max-content 46px minmax(38px, 1fr) 46px minmax(38px, 1fr) max-content; }
+  .note-category-manager-list { --category-columns: 20px 46px minmax(0, 2fr) 46px minmax(0, 1fr) 44px; }
 }
 .draft-restore-summary {margin:0 0 10px;color:#606266;line-height:1.5}
 .draft-diff-panel {max-width:100%;overflow:auto;border:1px solid #ebeef5;border-radius:4px;background:#fff}

@@ -170,6 +170,7 @@ def normalize_note_categories(
     value,
     fallback_category: str | None = NOTE_CATEGORY_UNCATEGORIZED,
 ) -> list[dict[str, int | str]]:
+    """Use the uncategorized placeholder only when no real category is present."""
     items = value if isinstance(value, list) else []
     normalized: list[dict[str, int | str]] = []
     seen: dict[str, int] = {}
@@ -206,6 +207,8 @@ def normalize_note_categories(
         seen[key] = len(normalized)
         normalized.append({"key": key, "weight": weight})
 
+    if len(normalized) > 1:
+        return [item for item in normalized if item["key"] != NOTE_CATEGORY_UNCATEGORIZED]
     if normalized:
         return normalized
 

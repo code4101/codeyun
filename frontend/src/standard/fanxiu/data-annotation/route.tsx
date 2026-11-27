@@ -8,6 +8,16 @@ import { compatibilityHref } from '@/router/resolveCompatibility'
 import { AnnotationToolbar } from './AnnotationToolbar'
 import type { AnnotationBurstPanel, AnnotationControls, AnnotationImageCompare, AnnotationMode, AnnotationSceneGraph, AnnotationWorkspaceHandle } from './annotationControls'
 import { loadGameMacroConfig, normalizeGameMacroConfig, saveGameMacroConfig, type GameMacroConfig } from './gameMacroConfig'
+import type { ShapeToleranceRequest } from './shapeTolerance'
+import type { ShapeMaskPanel } from './shapeMaskPanel'
+import type { ShapeRecognitionPanel } from './shapeRecognitionPanel'
+import type { LiveAnnotationSurface } from './LiveAnnotationViewport'
+import type { ScreenshotAnnotationSurface } from './ScreenshotAnnotationViewport'
+import type { AnnotationWorkbenchDetailsSurface } from './AnnotationWorkbenchDetails'
+import type { AnnotationAssetToolbarSurface } from './AnnotationAssetToolbar'
+import type { AnnotationAssetTreeSurface } from './AnnotationAssetTree'
+import type { AnnotationRecognitionTreeSurface, AnnotationShapeTreeSurface } from './AnnotationDetailTrees'
+import type { ShapeInspectorSurface } from './shapeInspector'
 import './annotationRoute.css'
 
 const deviceKey = 'fanxiu.gameWindow2.entryId'
@@ -16,6 +26,16 @@ const SceneRelationPanel = lazy(() => import('./SceneRelationPanel'))
 const BurstManagementPanel = lazy(() => import('./BurstManagementPanel'))
 const GameMacroSettings = lazy(() => import('./GameMacroSettings'))
 const ImageCompareDialog = lazy(() => import('./ImageCompareDialog'))
+const ShapeToleranceDialog = lazy(() => import('./ShapeToleranceDialog'))
+const ShapeMaskDialog = lazy(() => import('./ShapeMaskDialog'))
+const ShapeRecognitionDialogs = lazy(() => import('./ShapeRecognitionDialogs'))
+const LiveAnnotationViewport = lazy(() => import('./LiveAnnotationViewport'))
+const ScreenshotAnnotationViewport = lazy(() => import('./ScreenshotAnnotationViewport'))
+const AnnotationWorkbenchDetails = lazy(() => import('./AnnotationWorkbenchDetails'))
+const AnnotationAssetToolbar = lazy(() => import('./AnnotationAssetToolbar'))
+const AnnotationAssetTree = lazy(() => import('./AnnotationAssetTree'))
+const AnnotationDetailTrees = lazy(() => import('./AnnotationDetailTrees'))
+const AnnotationShapeInspector = lazy(() => import('./AnnotationShapeInspector'))
 
 function preferredDevice(devices: Device[]) {
   const mf = devices.find(device => /codepc[_-]mf| mf/i.test(`${device.id} ${device.device_id || ''} ${device.name}`))
@@ -100,6 +120,17 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
   const [sceneGraph, setSceneGraph] = useState<AnnotationSceneGraph | null>(null)
   const [burstPanel, setBurstPanel] = useState<AnnotationBurstPanel | null>(null)
   const [imageCompare, setImageCompare] = useState<AnnotationImageCompare | null>(null)
+  const [shapeTolerance, setShapeTolerance] = useState<ShapeToleranceRequest | null>(null)
+  const [shapeMask, setShapeMask] = useState<ShapeMaskPanel | null>(null)
+  const [shapeRecognition, setShapeRecognition] = useState<ShapeRecognitionPanel | null>(null)
+  const [liveSurface, setLiveSurface] = useState<LiveAnnotationSurface | null>(null)
+  const [screenshotSurface, setScreenshotSurface] = useState<ScreenshotAnnotationSurface | null>(null)
+  const [workbenchDetails, setWorkbenchDetails] = useState<AnnotationWorkbenchDetailsSurface | null>(null)
+  const [assetToolbar, setAssetToolbar] = useState<AnnotationAssetToolbarSurface | null>(null)
+  const [assetTree, setAssetTree] = useState<AnnotationAssetTreeSurface | null>(null)
+  const [shapeTree, setShapeTree] = useState<AnnotationShapeTreeSurface | null>(null)
+  const [recognitionTree, setRecognitionTree] = useState<AnnotationRecognitionTreeSurface | null>(null)
+  const [shapeInspector, setShapeInspector] = useState<ShapeInspectorSurface | null>(null)
   const [macroSettingsOpen, setMacroSettingsOpen] = useState(false)
   const [macroConfig, setMacroConfig] = useState(loadGameMacroConfig)
   const macroConfigRef = useRef(macroConfig)
@@ -126,6 +157,17 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     setSceneGraph(null)
     setBurstPanel(null)
     setImageCompare(null)
+    setShapeTolerance(null)
+    setShapeMask(null)
+    setShapeRecognition(null)
+    setLiveSurface(null)
+    setScreenshotSurface(null)
+    setWorkbenchDetails(null)
+    setAssetToolbar(null)
+    setAssetTree(null)
+    setShapeTree(null)
+    setRecognitionTree(null)
+    setShapeInspector(null)
     setError('')
     void import('./mountAnnotationWorkspace').then(({ mountAnnotationWorkspace }) => {
       lifetime.signal.throwIfAborted()
@@ -139,7 +181,29 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
         }, panel => {
           if (!lifetime.signal.aborted) setBurstPanel(panel)
         }, request => {
-          if (!lifetime.signal.aborted) setImageCompare(request)
+          if (!lifetime.signal.aborted) setImageCompare(current => current ?? request)
+        }, request => {
+          if (!lifetime.signal.aborted) setShapeTolerance(current => current ?? request)
+        }, panel => {
+          if (!lifetime.signal.aborted) setShapeMask(panel)
+        }, panel => {
+          if (!lifetime.signal.aborted) setShapeRecognition(panel)
+        }, surface => {
+          if (!lifetime.signal.aborted) setLiveSurface(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setWorkbenchDetails(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setAssetToolbar(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setAssetTree(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setShapeTree(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setRecognitionTree(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setShapeInspector(surface)
+        }, surface => {
+          if (!lifetime.signal.aborted) setScreenshotSurface(surface)
         })
       if (lifetime.signal.aborted) { workspace.unmount(); return }
       mounted.current = workspace
@@ -154,6 +218,27 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     {error ? <p role="alert">{error} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
       : !controls && <p role="status">正在加载标注工作区…</p>}
     <div ref={host} className="annotation-editor-host" />
+    {liveSurface && createPortal(<Suspense fallback={null}>
+      <LiveAnnotationViewport surface={liveSurface} />
+    </Suspense>, liveSurface.target)}
+    {screenshotSurface && createPortal(<Suspense fallback={null}>
+      <ScreenshotAnnotationViewport key={screenshotSurface.imageId} surface={screenshotSurface} />
+    </Suspense>, screenshotSurface.target)}
+    {workbenchDetails && createPortal(<Suspense fallback={null}>
+      <AnnotationWorkbenchDetails surface={workbenchDetails} />
+    </Suspense>, workbenchDetails.target)}
+    {assetToolbar && createPortal(<Suspense fallback={null}>
+      <AnnotationAssetToolbar surface={assetToolbar} />
+    </Suspense>, assetToolbar.target)}
+    {assetTree && createPortal(<Suspense fallback={null}>
+      <AnnotationAssetTree surface={assetTree} />
+    </Suspense>, assetTree.target)}
+    {(shapeTree || recognitionTree) && <Suspense fallback={null}>
+      <AnnotationDetailTrees shape={shapeTree} recognition={recognitionTree} />
+    </Suspense>}
+    {shapeInspector && createPortal(<Suspense fallback={null}>
+      <AnnotationShapeInspector key={JSON.stringify([shapeInspector.imageId, shapeInspector.shapeId])} surface={shapeInspector} />
+    </Suspense>, shapeInspector.target)}
     {sceneGraph && createPortal(
       <Suspense fallback={null}><SceneRelationPanel entryId={entryId} graph={sceneGraph} /></Suspense>,
       sceneGraph.target,
@@ -162,6 +247,11 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     {imageCompare && <Suspense fallback={null}>
       <ImageCompareDialog request={imageCompare} close={() => setImageCompare(null)} />
     </Suspense>}
+    {shapeTolerance && <Suspense fallback={null}>
+      <ShapeToleranceDialog request={shapeTolerance} close={() => setShapeTolerance(null)} />
+    </Suspense>}
+    {shapeMask && <Suspense fallback={null}><ShapeMaskDialog panel={shapeMask} /></Suspense>}
+    {shapeRecognition && <Suspense fallback={null}><ShapeRecognitionDialogs panel={shapeRecognition} /></Suspense>}
     {macroSettingsOpen && <Suspense fallback={null}>
       <GameMacroSettings config={macroConfig} update={updateMacroConfig} close={() => setMacroSettingsOpen(false)} />
     </Suspense>}

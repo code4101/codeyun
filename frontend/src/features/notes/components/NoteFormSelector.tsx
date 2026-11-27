@@ -29,7 +29,8 @@ export function NoteFormSelector({ value, label = '形态', showLabel, appearanc
     <button ref={trigger} type="button" className="note-form-trigger" disabled={disabled} title={selected.label}
       aria-label={`${label}：${selected.label}`} aria-haspopup="menu" aria-expanded={open} aria-controls={popupId}
       popoverTarget={popupId}>
-      <NoteFormIcon form={selected.id} /><span>{selected.label}</span><span aria-hidden="true">⌄</span>
+      <NoteFormIcon form={selected.id} /><span>{selected.label}</span>
+      <span className="note-property-chevron" aria-hidden="true" />
     </button>
     <div ref={popup} id={popupId} className="note-field-popover" popover="auto" role="menu" aria-label={label}
       onToggle={event => setOpen(event.newState === 'open')} onKeyDown={event => {

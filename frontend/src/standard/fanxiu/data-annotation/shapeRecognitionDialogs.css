@@ -1,0 +1,159 @@
+.shape-detect-debug {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shape-detect-debug-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
+
+.shape-detect-debug-stats span {
+  white-space: nowrap;
+}
+
+.shape-detect-debug-images {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+[data-annotation-dialog="shape-discriminator"] .annotation-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+.shape-mask-previews.is-three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.shape-discriminator-shape-select {
+  width: 210px;
+}
+
+.shape-discriminator-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shape-discriminator-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid #dcdfe6;
+  background: #fff;
+}
+
+.shape-discriminator-member > span {
+  color: #909399;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shape-discriminator-member .shape-discriminator-field {
+  width: 110px;
+}
+
+.shape-discriminator-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #dc2626;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shape-discriminator-remove:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+[data-annotation-dialog="shape-discriminator"] .shape-jump-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 1;
+}
+
+
+[data-annotation-dialog="shape-discriminator"] .annotation-dialog-header h2 {
+  color: inherit;
+  font-size: 16px;
+}
+
+[data-annotation-dialog="shape-discriminator-help"] .annotation-dialog-footer {
+  padding-top: 12px;
+}
+
+[data-annotation-dialog="shape-detect-debug"] .annotation-dialog-box {
+  margin-top: 8vh;
+}
+
+:is([data-annotation-dialog="shape-discriminator"], [data-annotation-dialog="shape-detect-debug"]) :is(.shape-mask-label, .shape-mask-empty, .shape-detect-debug-stats, .shape-detect-result) {
+  color: #606266;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.shape-discriminator-field {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  outline: none;
+  background: #fff;
+  color: #606266;
+  font: 12px Arial, sans-serif;
+}
+
+.shape-discriminator-field:hover { border-color: #c0c4cc; }
+.shape-discriminator-field:focus { border-color: #409eff; }
+.shape-discriminator-field::placeholder { color: #a8abb2; }
+
+[data-annotation-dialog="shape-discriminator"] .shape-jump-field .shape-discriminator-field {
+  width: 160px;
+  height: 26px;
+}
+
+[data-annotation-dialog="shape-discriminator"] .shape-jump-field .shape-discriminator-image-id {
+  width: 84px;
+  appearance: textfield;
+  text-align: center;
+}
+
+.shape-discriminator-image-id::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.shape-discriminator-shape-select {
+  padding-right: 24px;
+  appearance: none;
+  font-family: inherit;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Cpath fill='%23a8abb2' d='M831.872 340.864 512 652.672 192.128 340.864a30.59 30.59 0 0 0-42.752 0 29.12 29.12 0 0 0 0 41.6L489.664 714.24a32 32 0 0 0 44.672 0l340.288-331.712a29.12 29.12 0 0 0 0-41.728 30.59 30.59 0 0 0-42.752 0z'/%3E%3C/svg%3E") right 7px center / 14px 14px no-repeat;
+}
+
+.shape-discriminator-shape-select:disabled {
+  background-color: #f2f4f7;
+  color: #a8abb2;
+  cursor: not-allowed;
+}

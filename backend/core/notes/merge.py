@@ -96,6 +96,13 @@ def merge_notes(session: Session, user_id: int, request: NoteMergeRequest) -> No
                 seen.add(key)
                 edge.source_id, edge.target_id = source, dest
                 session.add(edge)
+        from backend.core.notes.anchor_category import stage_anchor_lifecycle
+
+        for note in notes:
+            session.refresh(note)
+        for note in notes:
+            if note.id != target.id:
+                stage_anchor_lifecycle(session, note, active=False, deleted=True)
         session.commit()
     except Exception:
         session.rollback()

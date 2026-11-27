@@ -11,7 +11,7 @@
  *   c2 — anchor background tint, very light              (not checked for foreground contrast)
  */
 
-import { fromHex, toHex, type RgbColor } from './colorMath'
+import { fromHex, toHex, type RgbColor } from './colorMath.ts'
 
 // ── HSL helpers (self-contained; colorMath.ts works in linear RGB only) ──────
 
@@ -95,15 +95,20 @@ function darkenToContrast(hex: string, minContrast: number): string {
  * We first enforce a minimum saturation so the color stays vivid, then derive
  * c0 / c1 / c2.
  */
-export function deriveAnchorColorTriple(baseHex: string): { c0: string; c1: string; c2: string } {
+export function deriveAnchorColorTriple(baseHex: string, key = ''): { c0: string; c1: string; c2: string } {
   try {
     const rgb = fromHex(baseHex)
-    const [h, s, rawL] = rgbToHsl(rgb)
+    const [rawHue, s, rawL] = rgbToHsl(rgb)
+    let h = rawHue
+    if (s < 0.15 && key) {
+      let hash = 2166136261
+      for (const byte of new TextEncoder().encode(key)) hash = Math.imul(hash ^ byte, 16777619) >>> 0
+      h = (hash % 360) / 360
+    }
 
-    // Clamp into the mid-dark zone (L 20-45%) and enforce saturation ≥ 45%
-    // so we never end up with muddy grays that are hard to distinguish.
-    const s0 = Math.max(s, 0.45)
-    const l0 = Math.min(Math.max(rawL, 0.20), 0.45)
+    // Lift very dark scores so a chromatic foreground still reads as color.
+    const s0 = Math.max(s, 0.50)
+    const l0 = Math.min(Math.max(rawL, 0.30), 0.45)
 
     // c0: anchor foreground, AA on white
     const c0 = darkenToContrast(toHex(hslToRgb(h, s0, l0)), 4.5)
@@ -113,7 +118,7 @@ export function deriveAnchorColorTriple(baseHex: string): { c0: string; c1: stri
     const c1 = darkenToContrast(toHex(hslToRgb(h, Math.max(s0 * 0.85, 0.35), l1)), 3.0)
 
     // c2: background tint — high lightness, low saturation
-    const c2 = toHex(hslToRgb(h, Math.min(s * 0.40, 0.20), 0.94))
+    const c2 = toHex(hslToRgb(h, Math.max(0.20, Math.min(s * 0.40, 0.32)), 0.94))
 
     return { c0, c1, c2 }
   } catch {

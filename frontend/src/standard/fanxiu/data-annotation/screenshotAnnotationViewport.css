@@ -1,0 +1,177 @@
+.annotation-preview {
+  flex: 0 0 auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  border: 1px solid #d1d5db;
+}
+
+.annotation-preview.is-pan-ready,
+.annotation-preview.is-pan-ready * {
+  cursor: grab !important;
+}
+
+.annotation-preview.is-panning,
+.annotation-preview.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.annotation-preview .screenshot-workspace {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.annotation-preview .annotation-image-wrap {
+  position: relative;
+  display: block;
+  line-height: 0;
+  background: #111827;
+  transform-origin: 0 0;
+}
+
+.annotation-preview .annotation-image {
+  display: block;
+  object-fit: fill;
+  user-select: none;
+}
+
+.annotation-preview .annotation-image {
+  pointer-events: none;
+}
+
+.annotation-preview {
+  align-self: start;
+}
+
+.annotation-preview .annotation-image-wrap {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.annotation-preview .empty-image-surface {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #909399;
+  font-size: 13px;
+  background: #f8fafc;
+  pointer-events: none;
+}
+
+.annotation-preview .empty-image-surface.is-missing {
+  color: #b45309;
+  cursor: pointer;
+  pointer-events: auto;
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(245, 158, 11, 0.08) 0,
+      rgba(245, 158, 11, 0.08) 12px,
+      rgba(255, 255, 255, 0.82) 12px,
+      rgba(255, 255, 255, 0.82) 24px
+    ),
+    #fffbeb;
+}
+
+.annotation-preview .annotation-shape {
+  position: absolute;
+  border: 2px solid #409eff;
+  color: #409eff;
+  background: transparent;
+  box-sizing: border-box;
+  cursor: move;
+  overflow: visible;
+}
+
+.annotation-preview .annotation-shape.is-active {
+  border-color: #e6a23c;
+  color: #e6a23c;
+}
+
+.annotation-preview .annotation-shape.is-scene-identity {
+  border-color: #f56c6c;
+  color: #f56c6c;
+  background: rgba(245, 108, 108, 0.1);
+}
+
+.annotation-preview .annotation-shape.is-scene-identity.is-active {
+  border-color: #d93026;
+  color: #d93026;
+  background: rgba(217, 48, 38, 0.14);
+}
+
+.annotation-preview .annotation-shape.is-locked {
+  pointer-events: none;
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.annotation-preview .annotation-shape.is-draft {
+  border-color: #e6a23c;
+  background: rgba(230, 162, 60, 0.12);
+  color: transparent;
+  pointer-events: none;
+}
+
+.annotation-preview .annotation-occlusion-mask {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  background: rgba(245, 108, 108, 0.24);
+  border: 1px dashed rgba(220, 38, 38, 0.75);
+  box-sizing: border-box;
+}
+
+.annotation-preview .shape-corner-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: #fff;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.annotation-preview .shape-corner-handle.is-top-left {
+  left: -5px;
+  top: -5px;
+  cursor: nwse-resize;
+}
+
+.annotation-preview .shape-corner-handle.is-bottom-right {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+
+.shape-context-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 72px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.shape-context-menu button {
+  width: 100%;
+  padding: 6px 10px;
+  color: #303133;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.shape-context-menu button:hover {
+  background: #f5f7fa;
+}
+
+.shape-context-menu button.is-danger {
+  color: #dc2626;
+}

@@ -588,9 +588,11 @@ test('annotation scene graph loads React Flow only when the panel opens', () => 
   assert.ok(!Object.keys(manifest).some(key => /vue-flow|ElkEdge\.vue|VueSceneRelationGraphHost/i.test(key)))
 })
 
-test('annotation dialogs load React on demand', () => {
+test('annotation dialogs, viewports, inspector and trees load React on demand', () => {
   const immediate = staticFiles([dataAnnotation, annotationWorkspace])
-  for (const name of ['BurstManagementPanel', 'GameMacroSettings', 'ImageCompareDialog']) {
+  for (const name of ['BurstManagementPanel', 'GameMacroSettings', 'ImageCompareDialog', 'ShapeToleranceDialog', 'ShapeMaskDialog',
+    'ShapeRecognitionDialogs', 'LiveAnnotationViewport', 'ScreenshotAnnotationViewport',
+    'AnnotationWorkbenchDetails', 'AnnotationAssetToolbar', 'AnnotationAssetTree', 'AnnotationDetailTrees', 'AnnotationShapeInspector']) {
     const panel = `src/standard/fanxiu/data-annotation/${name}.tsx`
     assert.ok(manifest[panel]?.isDynamicEntry, panel)
     assert.ok(!immediate.has(manifest[panel].file), panel)

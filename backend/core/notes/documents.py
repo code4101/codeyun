@@ -701,7 +701,8 @@ def apply_note_doc_update(
         if attempt:
             note = _get_note_by_ref_or_404(session, note_ref)
         _require_resource_access(_resolve_doc_resource_access(session, note, current_user), "editor")
-        note_data = stage_note_update(session, note, note_in, source_kind="doc_resource_update")
+        anchor_dependents = []
+        note_data = stage_note_update(session, note, note_in, source_kind="doc_resource_update", anchor_dependents=anchor_dependents)
         if note_data is None:
             session.rollback()
             session.expire_all()
@@ -726,6 +727,11 @@ def apply_note_doc_update(
         client_instance_id=note_in.client_instance_id,
         source_kind=source_kind,
     )
+    for child in anchor_dependents:
+        _broadcast_note_resource_update(child, source_kind="anchor-category")
+    if note_data and "weight" in note_data:
+        from backend.core.notes.management import _trigger_anchor_jobs_after_save
+        _trigger_anchor_jobs_after_save(note, session)
     return note
 
 

@@ -381,12 +381,14 @@ def plan_current_random_box_click(
 
     view = context.view(STORAGE_BAG_SCENE)
     _wait_scene_match = yield from context.wait_scene([STORAGE_BAG_SCENE], label='储物袋随机箱：定位前识别 #525', wait=5.0, required=False)
-    (scene_id, _score, current_data_url) = (
-        (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-        if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-    )
+    if _wait_scene_match is None:
+        # Scroll or a transient overlay can hide the bag's identity for one
+        # observation. The adapter can retry alignment without sending input.
+        return StorageBagItemClickPlan("insufficient_observations", "定位前全图模型暂未识别为 #525")
+    scene_id = _wait_scene_match.scene_id
+    current_data_url = _wait_scene_match.frame_data_url
     if scene_id != STORAGE_BAG_SCENE:
-        raise StorageBagRandomBoxBlocked("定位前全图模型未把当前帧唯一识别为 #525")
+        raise StorageBagRandomBoxBlocked(f"定位前识别为 #{scene_id}，期望 #525")
     reference_data_url = str(view.raw.get("dataUrl") or "")
     if not reference_data_url:
         # Formal trees normally store reference frames as sibling PNG files,
@@ -565,7 +567,9 @@ def storage_bag_quantity_button_budget(maximum: int, track_pixels: float) -> int
     return max(30, math.ceil((maximum - 1) / track_pixels) + 30)
 
 
-def adjust_bounded_use_quantity(context: Any, target: int, *, maximum: int):
+def adjust_bounded_use_quantity(
+    context: Any, target: int, *, maximum: int, runtime_count_reader: Callable[[], int] | None = None,
+):
     """按显式数量开箱：库存约束、真实数量闭环，未精确核验绝不使用。
 
     弹窗可能保留上一次数量，不假定默认1；共用整数控件的批量加减与
@@ -578,7 +582,10 @@ def adjust_bounded_use_quantity(context: Any, target: int, *, maximum: int):
     if isinstance(target, bool) or not isinstance(target, int) or not 0 < target <= maximum:
         raise StorageBagRandomBoxBlocked("开箱数量必须在已核实库存以内")
     def read_count():
-        value = read_confirmed_use_quantity(context, context.cur_frame(update=True))
+        value = (
+            read_confirmed_use_quantity(context, context.cur_frame(update=True))
+            if runtime_count_reader is None else runtime_count_reader()
+        )
         if value > maximum:
             raise StorageBagRandomBoxBlocked("使用数量超过已核实库存")
         return value

@@ -98,11 +98,12 @@ def save_note(
     from backend.core.notes.lingnet_diary import SOURCE_FIELD
 
     for _attempt in range(NOTE_SAVE_ATTEMPTS):
+        anchor_dependents = []
         db_note = _get_accessible_note(note_id, current_user, session)
         if not db_note:
             raise HTTPException(status_code=404, detail="Note not found")
         previous_primary_category = str(db_note.primary_category or NOTE_CATEGORY_DEFAULT)
-        note_data = stage_note_update(session, db_note, note_in, source_kind="manual_update")
+        note_data = stage_note_update(session, db_note, note_in, source_kind="manual_update", anchor_dependents=anchor_dependents)
         if note_data is not None:
             break
         session.rollback()
@@ -111,6 +112,8 @@ def save_note(
         raise HTTPException(status_code=409, detail="文档更新频繁，请稍后重试")
     response_note = db_note
     if (str(db_note.primary_category or NOTE_CATEGORY_DEFAULT) != previous_primary_category
+            and note_in.model_fields_set & {"note_categories", "primary_category", "note_types", "node_type"}
+            and "weight" not in note_in.model_fields_set
             and not _get_custom_field_value(db_note.custom_fields, SOURCE_FIELD)):
         diary_date = _get_custom_field_value(db_note.custom_fields, CODEX_DIARY_DATE_FIELD)
         if isinstance(diary_date, str) and diary_date.strip():
@@ -132,7 +135,10 @@ def save_note(
             client_instance_id=note_in.client_instance_id,
             source_kind="user",
         )
-    _trigger_anchor_jobs_after_save(response_note, session)
+    for child in anchor_dependents:
+        _broadcast_note_resource_update(child, source_kind="anchor-category")
+    if note_data and "weight" in note_data:
+        _trigger_anchor_jobs_after_save(response_note, session)
     return _serialize_note_read(response_note, current_user)
 
 

@@ -1,0 +1,137 @@
+.annotation-tree {
+  color: #606266;
+  background: #fff;
+  font-size: 14px;
+}
+
+.asset-tree,
+.recognition-ops-tree {
+  min-width: max-content;
+}
+
+.shape-tree {
+  min-width: 100%;
+}
+
+.annotation-tree-row {
+  position: relative;
+  display: flex;
+  height: 26px;
+  align-items: center;
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+}
+
+.annotation-tree-row:hover,
+.annotation-tree-row:focus {
+  background: #f5f7fa;
+}
+
+.annotation-tree[data-highlight-current='true'] > .annotation-tree-row[aria-selected='true'],
+.annotation-tree-row[data-drop='inner'] {
+  background: #ecf5ff;
+}
+
+.annotation-tree-row[data-drop='prev']::after,
+.annotation-tree-row[data-drop='next']::after {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: #409eff;
+  content: '';
+}
+
+.annotation-tree-row[data-drop='prev']::after { top: 0; }
+.annotation-tree-row[data-drop='next']::after { bottom: 0; }
+
+.annotation-tree-caret {
+  display: inline-flex;
+  padding: 6px;
+  color: #a8abb2;
+  font-size: 12px;
+  transition: transform 0.3s ease-in-out;
+}
+
+.annotation-tree-caret[data-leaf='true'] { visibility: hidden; }
+.annotation-tree-caret[data-expanded='true'] { transform: rotate(90deg); }
+
+.asset-tree-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  min-width: 0;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+}
+
+.asset-node-id {
+  flex: 0 0 auto;
+  min-width: 28px;
+  color: #909399;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-node-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.annotation-tree-empty {
+  position: relative;
+  min-height: 60px;
+  color: #909399;
+}
+
+.annotation-tree-empty span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.shape-tree-node.is-group {
+  font-weight: 600;
+  color: #303133;
+}
+
+.shape-tree-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shape-tree-node.is-selected {
+  color: #409eff;
+}
+
+.shape-tree-node.is-scene-identity {
+  color: #d93026;
+}
+
+.shape-tree-node.is-ocr-suggested {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.recognition-ops-node {
+  display: inline-block;
+  max-width: 360px;
+  overflow: hidden;
+  color: #303133;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recognition-ops-node.is-issue {
+  color: #606266;
+  font-weight: 400;
+}
+
+.recognition-ops-node.is-selected {
+  color: #1677ff;
+  font-weight: 600;
+}

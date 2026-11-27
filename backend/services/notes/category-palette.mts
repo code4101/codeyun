@@ -11,6 +11,7 @@ interface Candidate {
   builtin: boolean
   source: 'builtin' | 'custom' | 'legacy' | 'import'
   generated_from_color?: string | null
+  anchor_start_at?: number | null
   sort_label: string
 }
 
@@ -52,6 +53,7 @@ export const noteCategoryPaletteProjection: JsonBodyProjection = {
         source: item.source,
         generated_from_color: item.generated_from_color ?? null,
         usage_count: usage.get(item.key) ?? 0,
+        anchor_start_at: item.anchor_start_at ?? null,
       })),
     }
   },

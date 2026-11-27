@@ -1,0 +1,181 @@
+.annotation-panel-head {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #ebeef5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.annotation-panel-actions {
+  display: inline-flex;
+  flex: 1 1 240px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.asset-view-picker {
+  position: relative;
+  flex: 0 0 82px;
+}
+
+.asset-view-picker::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border: solid #a8abb2;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.asset-view-select,
+.asset-frame-search,
+.annotation-asset-action {
+  box-sizing: border-box;
+  height: 24px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.asset-view-select {
+  display: block;
+  appearance: none;
+  width: 100%;
+  padding: 0 22px 0 7px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.asset-frame-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 96px;
+  padding: 0 7px;
+}
+
+.asset-view-select:hover,
+.asset-frame-search:hover {
+  border-color: #c0c4cc;
+}
+
+.asset-view-select:focus,
+.asset-frame-search:focus-within {
+  border-color: #409eff;
+  outline: none;
+}
+
+.asset-frame-search input {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-frame-search input::placeholder {
+  color: #a8abb2;
+}
+
+.asset-frame-search .annotation-asset-icon,
+.asset-frame-search-clear {
+  color: #a8abb2;
+}
+
+.asset-frame-search-clear {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 12px;
+  cursor: pointer;
+}
+
+.annotation-asset-icon,
+.annotation-asset-spinner {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+
+.annotation-asset-spinner {
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: annotation-asset-spin 1s linear infinite;
+}
+
+@keyframes annotation-asset-spin {
+  to { transform: rotate(360deg); }
+}
+
+.annotation-asset-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 11px;
+  white-space: nowrap;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.annotation-asset-action + .annotation-asset-action { margin-left: 12px; }
+
+.annotation-asset-action:is(:hover, :focus-visible):enabled {
+  color: #409eff;
+  border-color: #c6e2ff;
+  background: #ecf5ff;
+}
+
+.annotation-asset-action:disabled {
+  color: #a8abb2;
+  border-color: #e4e7ed;
+  cursor: not-allowed;
+}
+
+.annotation-asset-action.is-active {
+  color: #fff;
+  border-color: #409eff;
+  background: #409eff;
+}
+
+.annotation-asset-action.is-active:is(:hover, :focus-visible):enabled {
+  color: #fff;
+  border-color: #79bbff;
+  background: #79bbff;
+}
+
+.recognition-ops-toolbar {
+  display: inline-flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #606266;
+  font-size: 12px;
+  font-weight: 500;
+}

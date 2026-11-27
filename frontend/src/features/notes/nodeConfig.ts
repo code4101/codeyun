@@ -1,4 +1,4 @@
-import { fetchNoteCategoryPalette, updateNoteCategoryPalette } from '@/api/noteTypes';
+import { fetchNoteCategoryPalette, updateNoteCategoryPalette, type NoteCategoryPaletteResponse } from '@/api/noteTypes';
 import { fromHex, getReadableTextColor, mixWeightedColors, toHex } from '@/features/color-tools/colorMath';
 import {
   getNoteTypePaletteLoadPromiseState,
@@ -30,6 +30,7 @@ export interface NodeTypeItem {
   source?: 'builtin' | 'custom' | 'legacy' | 'import';
   generatedFromColor?: string | null;
   colorless?: boolean;
+  anchorStartAt?: number;
 }
 
 export interface NoteFormItem {
@@ -48,6 +49,7 @@ export interface NoteTypePaletteItem {
   source: 'builtin' | 'custom' | 'legacy' | 'import';
   generatedFromColor?: string | null;
   usageCount?: number;
+  anchorStartAt?: number;
 }
 
 export const NODE_TYPES: Record<string, NodeTypeItem> = {
@@ -145,7 +147,8 @@ const toPaletteItem = (
     builtin,
     source,
     generatedFromColor,
-    usageCount
+    usageCount,
+    anchorStartAt: Number.isFinite(value.anchorStartAt) ? value.anchorStartAt : undefined
   };
 };
 
@@ -162,6 +165,13 @@ export const normalizeNoteTypePaletteItems = (value: unknown) => {
   });
   return normalized;
 };
+
+const readPaletteResponse = (response: NoteCategoryPaletteResponse) => normalizeNoteTypePaletteItems(response.items.map(item => ({
+  ...item,
+  generatedFromColor: item.generated_from_color,
+  usageCount: item.usage_count,
+  anchorStartAt: typeof item.anchor_start_at === 'number' ? item.anchor_start_at * 1000 : undefined,
+})));
 
 const applyPaletteItems = (items: NoteTypePaletteItem[]) => {
   setNoteTypePaletteItems(items.reduce<Record<string, NoteTypePaletteItem>>((result, item) => {
@@ -229,17 +239,7 @@ export const ensureNoteTypePaletteLoaded = async (force: boolean = false) => {
   }
   const nextLoadPromise = fetchNoteCategoryPalette()
     .then(response => {
-      const normalized = normalizeNoteTypePaletteItems(response.items.map(item => ({
-        key: item.key,
-        label: item.label,
-        color: item.color,
-        description: item.description || '',
-        order: item.order,
-        builtin: item.builtin,
-        source: item.source,
-        generatedFromColor: item.generated_from_color ?? null,
-        usageCount: item.usage_count ?? 0
-      })));
+      const normalized = readPaletteResponse(response);
       if (getNoteTypePaletteState().generation === generation) {
         applyPaletteItems(normalized);
         writeCachedPaletteItems(normalized);
@@ -267,17 +267,7 @@ export const saveNoteTypePalette = async (items: NoteTypePaletteItem[]) => {
     generated_from_color: item.generatedFromColor ?? null,
     usage_count: item.usageCount ?? 0
   })));
-  const normalized = normalizeNoteTypePaletteItems(response.items.map(item => ({
-    key: item.key,
-    label: item.label,
-    color: item.color,
-    description: item.description || '',
-    order: item.order,
-    builtin: item.builtin,
-    source: item.source,
-    generatedFromColor: item.generated_from_color ?? null,
-    usageCount: item.usage_count ?? 0
-  })));
+  const normalized = readPaletteResponse(response);
   if (getNoteTypePaletteState().generation === generation) {
     applyPaletteItems(normalized);
     writeCachedPaletteItems(normalized);
@@ -350,6 +340,7 @@ const resolvePaletteType = (typeKey: string | null | undefined): NodeTypeItem =>
     order: override.order,
     builtin: override.builtin,
     source: override.source,
+    anchorStartAt: override.anchorStartAt,
     generatedFromColor: override.generatedFromColor ?? base.generatedFromColor
   };
 };
@@ -448,13 +439,23 @@ export const getNodeStyle = (
   noteTypes?: unknown,
 ) => getNodeBaseStyleFromTheme(getNodeTheme(typeStr, customColor, noteTypes));
 
-export const getOrderedNodeTypes = () => {
+export const getOrderedNodeTypes = (noteStartAt?: number | null) => {
   const keys = getNoteTypePaletteState().loaded
     ? Object.keys(paletteItems())
     : NODE_TYPE_ORDER;
   const merged = new Map<string, NodeTypeItem>();
   keys.forEach(key => merged.set(key, resolvePaletteType(key)));
+  const distance = (item: NodeTypeItem, startAt: number) => {
+    if (item.id === NOTE_CATEGORY_UNCATEGORIZED) return -1;
+    if (item.anchorStartAt === undefined) return Infinity;
+    return Math.abs(item.anchorStartAt - startAt);
+  };
   return Array.from(merged.values()).sort((left, right) => {
+    if (typeof noteStartAt === 'number' && Number.isFinite(noteStartAt)) {
+      const leftDistance = distance(left, noteStartAt);
+      const rightDistance = distance(right, noteStartAt);
+      if (leftDistance !== rightDistance) return leftDistance - rightDistance;
+    }
     const leftOrder = Number.isFinite(left.order) ? Number(left.order) : 1000;
     const rightOrder = Number.isFinite(right.order) ? Number(right.order) : 1000;
     if (leftOrder !== rightOrder) return leftOrder - rightOrder;

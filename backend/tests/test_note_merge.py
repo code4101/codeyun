@@ -4,7 +4,7 @@ from sqlalchemy import create_engine
 from sqlmodel import Session, select
 
 from backend.core.notes.merge import NoteMergeRequest, merge_notes, merge_metadata
-from backend.models import NoteNode, NoteEdge
+from backend.models import AppSetting, NoteNode, NoteEdge
 
 
 @pytest.fixture
@@ -12,6 +12,7 @@ def session():
     engine = create_engine('sqlite://')
     NoteNode.__table__.create(engine)
     NoteEdge.__table__.create(engine)
+    AppSetting.__table__.create(engine)
     with Session(engine) as session:
         session.add_all([
             NoteNode(id='a', numeric_id=1, user_id=2, title='Walk', content='original A'),

@@ -197,6 +197,25 @@ def test_stable_window_preserves_the_ready_click_plan() -> None:
     )
 
 
+def test_current_click_planner_retries_unrecognized_frame_without_a_point():
+    class UnrecognizedBag:
+        def view(self, scene):
+            assert scene == 525
+
+        def wait_scene(self, scenes, **options):
+            assert scenes == [525]
+            assert options["required"] is False
+            yield from ()
+            return None
+
+    result = _consume(plan_current_random_box_click(
+        UnrecognizedBag(), {}, StorageBagRandomBoxRequest(100, "box", "随机宝匣", 1),
+    ))
+
+    assert result.status == "insufficient_observations"
+    assert result.point is None
+
+
 def test_current_click_planner_resamples_window_after_ocr_and_fails_closed(
     monkeypatch,
 ) -> None:

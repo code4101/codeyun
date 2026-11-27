@@ -276,21 +276,38 @@ class StorageBagDiscipleLetterGuiAdapter:
                     'remaining': owned, 'shared_capacity_finished': True,
                     'evidence': '拜师函培养位已满 Shape + 库存未消费'}
         # Only the actual quantity panel above authorizes its private Runtime.
-        dialog = read_item_batch_use_dialog_snapshot(expected_item_id=request.base_id)
-        if dialog['owned_count'] != owned:
-            raise StorageBagRandomBoxBlocked('拜师函数量面板持有数与 Runtime 不一致')
+        def read_bound_dialog():
+            state = read_item_batch_use_dialog_snapshot(expected_item_id=request.base_id)
+            if state['instance_id'] != request.instance_id or state['owned_count'] != owned:
+                raise StorageBagRandomBoxBlocked('拜师函数量面板实例或持有数与 Runtime 不一致')
+            return state
+
+        dialog = read_bound_dialog()
         maximum = min(dialog['single_use_maximum'], dialog['slider_maximum'], owned)
-        yield from adjust_bounded_use_quantity(c, maximum, maximum=dialog['slider_maximum'])
-        confirmed = read_item_batch_use_dialog_snapshot(expected_item_id=request.base_id)
-        if confirmed['current'] != maximum or confirmed['single_use_maximum'] != dialog['single_use_maximum']:
-            raise StorageBagRandomBoxBlocked('拜师函原生上限或选择数量变化，尚未消费')
+        process_fields = ('pid', 'process_start_ticks')
+        process_identity = tuple(dialog['evidence'][key] for key in process_fields)
+
+        def read_count():
+            state = read_bound_dialog()
+            if (state['single_use_maximum'], state['slider_maximum']) != (
+                    dialog['single_use_maximum'], dialog['slider_maximum']):
+                raise StorageBagRandomBoxBlocked('拜师函数量面板上限发生变化，尚未消费')
+            if tuple(state['evidence'][key] for key in process_fields) != process_identity:
+                raise StorageBagRandomBoxBlocked('拜师函数量面板进程发生变化，尚未消费')
+            return state['current']
+
+        if dialog['current'] != maximum:
+            yield from adjust_bounded_use_quantity(
+                c, maximum, maximum=dialog['slider_maximum'], runtime_count_reader=read_count)
         submission = None
         def arm_submission():
             nonlocal submission
+            if read_count() != maximum:
+                raise StorageBagRandomBoxBlocked('拜师函当前选择数量变化，尚未消费')
             submission = arm_disciple_letter_submission(
                 base_id=request.base_id, instance_id=request.instance_id,
                 before_count=owned, submitted_count=maximum,
-                process_identity=(dialog['evidence']['pid'], dialog['evidence']['process_start_ticks']),
+                process_identity=process_identity,
             )
         yield from c.wait_click(584, '使用', timeout=8, before_click=arm_submission)
         yield from finish_existing_disciple_travel(c, result_observer=lambda:

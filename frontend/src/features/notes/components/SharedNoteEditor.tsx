@@ -89,9 +89,20 @@ export const SharedNoteEditor = forwardRef<SharedNoteEditorHandle, SharedNoteEdi
   }
 
   useLayoutEffect(() => {
+    let previousSavedNote = latest.current.modelValue
     const session = createNoteEditorSession(latest.current, {
       onUpdate: note => latest.current.onUpdate?.(note),
-      onSaved: note => latest.current.onSaved?.(note),
+      onSaved: note => {
+        const prior = String(previousSavedNote?.id) === String(note.id) ? previousSavedNote : undefined
+        const wasAnchor = (prior?.weight ?? 0) >= 2
+        const isAnchor = (note.weight ?? 0) >= 2
+        const cachedAsAnchor = Object.hasOwn(getNoteTypePaletteState().items, `anchor:${note.id}`)
+        if (wasAnchor !== isAnchor || (!prior && cachedAsAnchor) || (isAnchor && note.title !== prior?.title)) {
+          loadPalette(true)
+        }
+        previousSavedNote = note
+        latest.current.onSaved?.(note)
+      },
       onDraft: note => latest.current.onDraft?.(note),
       onDirty: dirty => latest.current.onDirty?.(dirty),
       onEditBody: () => latest.current.onEditBody?.(),
@@ -164,7 +175,7 @@ export const SharedNoteEditor = forwardRef<SharedNoteEditorHandle, SharedNoteEdi
 
   if (!session) return null
   const model = session.getView({
-    categories: showProperties ? getOrderedNodeTypes() : [],
+    categories: showProperties ? getOrderedNodeTypes(note?.start_at) : [],
     onCategoryOpen: () => loadPalette(true),
     onCategoryHelp: () => setHelpOpen(true),
     onCategoryManage: () => setCategoryManager(categoryIdentity),

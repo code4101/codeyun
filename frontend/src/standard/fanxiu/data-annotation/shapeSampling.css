@@ -1,0 +1,128 @@
+.shape-help-button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #cdd6e1;
+  border-radius: 50%;
+  background: #fff;
+  color: #8a96a3;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.shape-help-button:hover {
+  color: #409eff;
+  border-color: #409eff;
+}
+
+.shape-mask-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shape-mask-previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.shape-mask-preview {
+  min-height: 220px;
+  border: 1px solid #dcdfe6;
+  background:
+    linear-gradient(45deg, #f2f3f5 25%, transparent 25%),
+    linear-gradient(-45deg, #f2f3f5 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f2f3f5 75%),
+    linear-gradient(-45deg, transparent 75%, #f2f3f5 75%);
+  background-color: #fff;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+.shape-mask-label {
+  padding: 6px 8px;
+  border-bottom: 1px solid #dcdfe6;
+  background: #fff;
+  font-size: 12px;
+  color: #606266;
+}
+
+.shape-mask-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.shape-mask-empty {
+  height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #909399;
+  font-size: 12px;
+}
+
+.shape-mask-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.data-annotation-help-message {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.data-annotation-help {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #303133;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.data-annotation-help-section {
+  margin: 0;
+}
+
+.data-annotation-help-section h4 {
+  margin: 0 0 4px;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.data-annotation-help-section p {
+  margin: 0;
+  color: #606266;
+}
+
+[data-annotation-dialog="shape-tolerance"] .annotation-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-annotation-dialog="shape-tolerance"] .annotation-dialog-header h2 {
+  color: inherit;
+  font-size: 16px;
+}
+
+[data-annotation-dialog="shape-tolerance"] .shape-mask-label {
+  line-height: 18px;
+}
+
+[data-annotation-dialog="shape-tolerance-help"] .annotation-dialog-footer {
+  padding-top: 12px;
+}
+
+.shape-tolerance-error {
+  margin: 0;
+  color: #b91c1c;
+}

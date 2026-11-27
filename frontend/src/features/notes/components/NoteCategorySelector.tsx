@@ -2,7 +2,8 @@ import React, { useLayoutEffect, useMemo, useState, type CSSProperties } from 'r
 import { resolveMappedStandardColor } from '@/features/color-tools/colorToolkit'
 import { fromHex, getReadableTextColor } from '@/features/color-tools/colorToolkit'
 import { selectorFieldStyle } from '../selectorPresentation'
-import { getNodeTypeConfig, NOTE_CATEGORY_UNCATEGORIZED, normalizeNoteTypeAssignments, normalizeNoteTypeWeight,
+import { isVirtualNoteCategory, normalizeNoteCategories } from '../noteSemantics'
+import { getNodeTypeConfig, NOTE_CATEGORY_UNCATEGORIZED, normalizeNoteTypeWeight,
   resolveNoteTypesColor, type NodeTypeItem, type NoteTypeAssignment } from '../nodeConfig'
 import { useNoteFieldPopover } from './useNoteFieldPopover'
 import './notePropertyFields.css'
@@ -34,11 +35,12 @@ export function NoteCategorySelector({ value, categories, label = '分类', show
   onOpen, onChange, onHelp, onManage }: NoteCategorySelectorProps) {
   const { id, trigger, panel, content, open, setOpen, close } = useNoteFieldPopover(disabled)
   const [adding, setAdding] = useState(false)
-  const assignments = normalizeNoteTypeAssignments(value, uncategorized)
+  const assignments = normalizeNoteCategories(value)
   const sorted = [...assignments].sort((left, right) => right.weight - left.weight)
   const empty = assignments.every(item => item.key === uncategorized)
   const selected = new Set(assignments.map(item => item.key))
-  const candidates = categories.filter(item => item.id !== uncategorized && !selected.has(item.id))
+  const selectableCategories = categories.filter(item => item.id !== uncategorized && !isVirtualNoteCategory(item.id))
+  const candidates = selectableCategories.filter(item => !selected.has(item.id))
   const color = assignments.some(item => item.key !== uncategorized && item.weight > 0)
     ? resolveNoteTypesColor(assignments, uncategorized) ?? '#FFFFFF' : undefined
   const mapped = useMemo(() => color && resolveMappedStandardColor(color, { range: 2, method: 'cie76' }), [color])
@@ -50,7 +52,7 @@ export function NoteCategorySelector({ value, categories, label = '分类', show
   }, [open, content])
 
   function commit(next: NoteTypeAssignment[]) {
-    if (!disabled) onChange(normalizeNoteTypeAssignments(next, uncategorized))
+    if (!disabled) onChange(normalizeNoteCategories(next))
   }
 
   return <div className="note-category-selector" data-appearance={appearance}>
@@ -59,7 +61,8 @@ export function NoteCategorySelector({ value, categories, label = '分类', show
     <button ref={trigger} type="button" className="note-category-trigger" title={`${summary}\n${tooltip}`} disabled={disabled}
       style={selectorFieldStyle(swatch(color), appearance === 'field' || appearance === 'inline', appearance === 'inline')}
       aria-label={`${label}：${summary}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id} popoverTarget={id}>
-      <span className="note-category-summary">{summary}</span><span aria-hidden="true">⌄</span>
+      <span className="note-category-summary">{summary}</span>
+      <span className="note-property-chevron" aria-hidden="true" />
     </button>
     <div id={id} ref={panel} popover="auto" role="dialog" aria-label={label} className="note-field-popover note-category-popover"
       onToggle={event => {
@@ -69,14 +72,14 @@ export function NoteCategorySelector({ value, categories, label = '分类', show
         else setAdding(false)
       }}>
       <div ref={content} className="note-category-content">
-        {(empty || adding) && <div className="note-category-options" role="group" aria-label="选择类别">
+        {(empty || adding) && (candidates.length ? <div className="note-category-options" role="group" aria-label="选择类别">
           {candidates.map(option => <button key={option.id} type="button" style={swatch(option.colorless ? undefined : option.baseColor)}
             onClick={() => {
-              commit([...assignments.filter(item => item.key !== uncategorized), { key: option.id, weight: 100 }])
+              commit([...assignments, { key: option.id, weight: 100 }])
               setAdding(false)
               if (empty) close()
             }}>{option.label}</button>)}
-        </div>}
+        </div> : <p className="note-category-empty">暂无可选的锚点分类</p>)}
         {!empty && sorted.map(({ key, weight }) => {
           const category = getNodeTypeConfig(key)
           return <div key={key} className="note-category-row">
@@ -85,10 +88,11 @@ export function NoteCategorySelector({ value, categories, label = '分类', show
                 const next = event.currentTarget.value
                 if (!selected.has(next)) commit(assignments.map(item => item.key === key ? { ...item, key: next } : item))
               }}>
-              {!categories.some(item => item.id === key) && <option value={key}>{category.label}</option>}
-              {categories.filter(item => item.id === key || !selected.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              {!selectableCategories.some(item => item.id === key) && <option value={key} disabled>{category.label}</option>}
+              {selectableCategories.filter(item => item.id === key || !selected.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
-            <input key={`${key}:${weight}`} type="number" min={0} max={100} step={5} defaultValue={weight} aria-label={`${category.label}的权重`}
+            <input key={`${key}:${weight}`} type="number" min={0} max={100} step={5} defaultValue={weight}
+              disabled={isVirtualNoteCategory(key)} aria-label={`${category.label}的权重`}
               onBlur={event => {
                 const next = normalizeNoteTypeWeight(event.currentTarget.valueAsNumber)
                 event.currentTarget.value = String(next)

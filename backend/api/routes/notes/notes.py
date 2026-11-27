@@ -2124,9 +2124,12 @@ def batch_update_notes(
     note_by_id = {int(note.numeric_id): note for note in notes if note.numeric_id is not None}
     ordered_notes = [note_by_id[note_id] for note_id in numeric_ids if note_id in note_by_id]
 
-    now_ts = int(time.time())
+    from backend.core.notes import anchor_category
+    from backend.core.notes.management import _trigger_anchor_jobs_after_save
+
     updated_notes: List[NoteNode] = []
-    touched_history = False
+    anchor_dependents: list[NoteNode] = []
+    weight_changes: list[NoteNode] = []
 
     for note in ordered_notes:
         next_patch = dict(patch)
@@ -2138,35 +2141,30 @@ def batch_update_notes(
         elif "weight" in next_patch and next_patch["weight"] is not None:
             next_patch["weight"] = int(next_patch["weight"])
 
-        prepared_patch = _prepare_note_update_data(note, next_patch)
-        changed_fields = {
-            key: value
-            for key, value in prepared_patch.items()
-            if getattr(note, key) != value
-        }
+        preview = _prepare_note_update_data(note, next_patch)
+        if all(getattr(note, key) == value for key, value in preview.items()):
+            continue
+        # This admitted route can reload ahead of the shared lifecycle provider.
+        lifecycle = {"anchor_dependents": anchor_dependents} if hasattr(anchor_category, "stage_anchor_lifecycle") else {}
+        changed_fields = stage_note_update(session, note, NoteUpdate(**next_patch),
+                                           source_kind="batch_update", **lifecycle)
+        if changed_fields is None:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="有笔记正在更新，请重试")
         if not changed_fields:
             continue
-
-        if _append_note_history(note, changed_fields, now_ts):
-            touched_history = True
-        _record_note_metadata_feedback_safely(
-            session,
-            note=note,
-            updates=changed_fields,
-            source_kind="batch_update",
-        )
-
-        for key, value in changed_fields.items():
-            setattr(note, key, value)
-
-        note.updated_at = time.time()
-        session.add(note)
         updated_notes.append(note)
+        if "weight" in changed_fields:
+            weight_changes.append(note)
 
-    if updated_notes or touched_history:
+    if updated_notes:
         session.commit()
         for note in updated_notes:
             session.refresh(note)
+        for child in anchor_dependents:
+            _broadcast_note_resource_update(child, source_kind="anchor-category")
+        for note in weight_changes:
+            _trigger_anchor_jobs_after_save(note, session)
 
     return {
         "updated_count": len(updated_notes),
@@ -2372,6 +2370,12 @@ def ai_categorize_note(
         note.note_scene or note.note_kind or NOTE_SCENE_DEFAULT,
     )
     previous_primary_category = str(note.primary_category or NOTE_CATEGORY_DEFAULT)
+    from backend.core.notes import anchor_category
+
+    preserve_anchor = getattr(anchor_category, "preserve_anchor_category_metadata", None)
+    if preserve_anchor and (previous_primary_category.startswith("anchor:")
+                            or _get_custom_field_value(note.custom_fields, "__dormant_anchor_categories")):
+        preserve_anchor(note, taxonomy_payload, explicit=True)
     changed_fields = {
         field: value
         for field, value in taxonomy_payload.items()
@@ -2464,7 +2468,7 @@ def can_delete_note_category_palette_item(
     session: Session = Depends(get_session)
 ):
     return {
-        "can_delete": category_key != NOTE_CATEGORY_UNCATEGORIZED
+        "can_delete": category_key != NOTE_CATEGORY_UNCATEGORIZED and not category_key.startswith("anchor:")
         and not _is_note_type_in_use(current_user.id, category_key, session)
     }
 
@@ -2482,9 +2486,13 @@ def update_note_category_palette(
             item for item in _default_note_type_palette_items()
             if item["key"] == NOTE_CATEGORY_UNCATEGORIZED
         ))
-    _ensure_note_type_labels_unique(items)
+    existing = _load_note_type_palette_items(current_user.id, session) or _default_note_type_palette_items()
+    provided = {item["key"] for item in items}
+    items.extend(item for item in existing if item["key"].startswith("anchor:") and item["key"] not in provided)
+    # Anchor titles need not be unique. Notes own their titles and IDs.
+    _ensure_note_type_labels_unique([item for item in items if not item["key"].startswith("anchor:")])
     next_keys = {item["key"] for item in items}
-    existing_keys = {item["key"] for item in (_load_note_type_palette_items(current_user.id, session) or _default_note_type_palette_items())}
+    existing_keys = {item["key"] for item in existing}
     removed_keys = {key for key in existing_keys if key not in next_keys}
     blocked_keys = sorted(_find_in_use_note_type_keys(current_user.id, removed_keys, session))
     if blocked_keys:
@@ -2496,11 +2504,74 @@ def update_note_category_palette(
     row = session.get(AppSetting, setting_key)
     if row is None:
         row = AppSetting(key=setting_key)
-    row.value = {"items": items}
+    previous = row.value if isinstance(row.value, dict) else {}
+    retired = set(previous.get("retired_keys", ()))
+    row.value = {**previous, "items": [item for item in items if item["key"] not in retired]}
     row.updated_at = time.time()
     session.add(row)
     session.commit()
     return _build_note_type_palette_response(current_user.id, session)
+
+
+@router.delete("/category-palette/{category_key}", response_model=NoteCategoryPaletteResponse)
+def remove_virtual_note_category(
+    category_key: str,
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+):
+    """Remove a virtual category and detach it from notes, including the trash."""
+    from backend.core.notes.anchor_category import ANCHOR_CATEGORY_PREFIX
+
+    if category_key == NOTE_CATEGORY_UNCATEGORIZED or category_key.startswith(ANCHOR_CATEGORY_PREFIX):
+        raise HTTPException(status_code=400, detail="只能移除旧分类")
+    user_id = current_user.id
+    setting_key = build_note_category_palette_setting_key(user_id)
+    row = session.get(AppSetting, setting_key) or AppSetting(key=setting_key)
+    previous = row.value if isinstance(row.value, dict) else {}
+    retired = set(previous.get("retired_keys", ()))
+    if category_key not in retired and category_key not in _get_note_type_palette_keys(user_id, session):
+        raise HTTPException(status_code=404, detail="找不到该旧分类")
+
+    fields = (NoteNode.id, NoteNode.numeric_id, NoteNode.user_id, NoteNode.version, NoteNode.primary_category,
+              NoteNode.note_categories, NoteNode.node_type, NoteNode.note_types, NoteNode.note_kind, NoteNode.note_form,
+              NoteNode.note_scene, NoteNode.color, NoteNode.deleted_at, NoteNode.history, NoteNode.updated_at)
+    notes = session.exec(select(NoteNode).where(NoteNode.user_id == user_id).options(load_only(*fields))).all()
+    now = time.time()
+    updated = []
+    for note in notes:
+        categories = _resolve_effective_note_categories_payload(
+            note.note_categories, note.primary_category, note.note_types, note.node_type, note.note_kind, note.color,
+        )
+        remaining = [item for item in categories if item["key"] != category_key]
+        if len(remaining) == len(categories):
+            continue
+        version = int(note.version or 1)
+        claim = session.execute(update(NoteNode)
+            .where(NoteNode.id == note.id, NoteNode.user_id == user_id, func.coalesce(NoteNode.version, 1) == version)
+            .values(version=version + 1).execution_options(synchronize_session=False))
+        if claim.rowcount != 1:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="有笔记正在更新，请重试")
+        taxonomy = _build_legacy_fields_from_taxonomy(
+            remaining, NOTE_CATEGORY_UNCATEGORIZED, note.note_form, note.note_scene or note.note_kind,
+        )
+        _append_note_history(note, taxonomy, int(now))
+        for field, value in taxonomy.items():
+            setattr(note, field, value)
+        note.version = version + 1
+        note.updated_at = now
+        updated.append(note)
+
+    items = [item for item in (_load_note_type_palette_items(user_id, session) or _default_note_type_palette_items())
+             if item["key"] != category_key]
+    row.value = {**previous, "items": items, "retired_keys": sorted(retired | {category_key})}
+    row.updated_at = now
+    session.add(row)
+    session.commit()
+    for note in updated:
+        if not note.deleted_at:
+            _broadcast_note_resource_update(note, updated_by_user_id=user_id, source_kind="category-removal")
+    return _build_note_type_palette_response(user_id, session)
 
 
 @router.post("/category-palette/merge", response_model=NoteCategoryPaletteResponse)
@@ -2516,8 +2587,8 @@ def merge_note_category_palette_item(
         raise HTTPException(status_code=400, detail="source_key and target_key are required")
     if source_key == target_key:
         raise HTTPException(status_code=400, detail="source_key and target_key must be different")
-    if source_key == NOTE_CATEGORY_UNCATEGORIZED:
-        raise HTTPException(status_code=400, detail="The uncategorized category cannot be merged")
+    if source_key == NOTE_CATEGORY_UNCATEGORIZED or source_key.startswith("anchor:"):
+        raise HTTPException(status_code=400, detail="只能合并旧分类")
 
     palette_keys = _get_note_type_palette_keys(current_user.id, session)
     if source_key not in palette_keys:
@@ -2811,11 +2882,18 @@ def delete_note(
         raise HTTPException(status_code=404, detail="Note not found")
     if db_note.deleted_at and db_note.deleted_at > 0:
         return {"ok": True}
+    from backend.core.notes import anchor_category
+
+    if not claim_note_version(session, db_note, int(db_note.version or 1)):
+        session.rollback()
+        raise HTTPException(status_code=409, detail="该笔记正在更新，请重试")
     now = time.time()
     db_note.deleted_at = now
     db_note.deleted_by_user_id = current_user.id
     db_note.updated_at = now
     db_note.version = max(int(db_note.version or 1), 1) + 1
+    stage_lifecycle = getattr(anchor_category, "stage_anchor_lifecycle", None)
+    anchor_dependents = stage_lifecycle(session, db_note, active=False, deleted=True) if stage_lifecycle else []
     note_refs = note_ref_aliases(db_note)
     session.exec(
         delete(NoteEdge).where(
@@ -2827,6 +2905,8 @@ def delete_note(
     session.commit()
     session.refresh(db_note)
     _broadcast_note_resource_update(db_note)
+    for child in anchor_dependents:
+        _broadcast_note_resource_update(child, source_kind="anchor-category")
     return {"ok": True}
 
 
@@ -2847,6 +2927,10 @@ def restore_note(
     db_note.deleted_by_user_id = None
     db_note.updated_at = now
     db_note.version = max(int(db_note.version or 1), 1) + 1
+    if int(db_note.weight or 0) >= 2:
+        from backend.core.notes.anchor_category import register_anchor_as_category
+
+        register_anchor_as_category(session, db_note)
     session.add(db_note)
     session.commit()
     session.refresh(db_note)

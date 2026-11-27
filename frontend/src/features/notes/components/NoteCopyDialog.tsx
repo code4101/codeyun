@@ -8,7 +8,7 @@ import type { AccountSession } from '@/features/account/accountSession'
 import { expandSmartTime, localTimeText, replaceLocalDate, replaceLocalTime } from '@/utils/smartTime'
 import { ensureNoteTypePaletteLoaded, getOrderedNodeTypes, normalizeNoteTypeAssignments, type NoteTypeAssignment } from '../nodeConfig'
 import { NOTE_PROGRESS_HELP, parseNoteProgress } from '../noteProgress'
-import { deriveLegacySemanticsFromTaxonomy, derivePrimaryCategory, NOTE_CATEGORY_DEFAULT, NOTE_FORM_DEFAULT, NOTE_SCENE_DEFAULT } from '../noteSemantics'
+import { deriveLegacySemanticsFromTaxonomy, derivePrimaryCategory, isVirtualNoteCategory, NOTE_CATEGORY_DEFAULT, NOTE_CATEGORY_UNCATEGORIZED, NOTE_FORM_DEFAULT, NOTE_SCENE_DEFAULT } from '../noteSemantics'
 import { getNoteTypePaletteState, subscribeNoteTypePalette } from '../noteTypePaletteState'
 import { NOTE_WEIGHT_MIN, normalizeNoteWeight } from '../noteWeight'
 import { NoteCategorySelector } from './NoteCategorySelector'
@@ -27,13 +27,15 @@ interface Props {
 }
 
 function copyDraft(source: NoteNode): NoteCreateDraft {
-  const nodeType = source.node_type || 'note'
-  const primaryCategory = source.primary_category ?? (source.note_categories?.length ? NOTE_CATEGORY_DEFAULT : null)
   const noteScene = source.note_scene || source.note_kind || NOTE_SCENE_DEFAULT
+  const categories = normalizeNoteTypeAssignments(source.note_categories, source.primary_category, { allowEmpty: true })
+    .filter(item => !isVirtualNoteCategory(item.key))
+  const taxonomy = deriveLegacySemanticsFromTaxonomy(categories, NOTE_CATEGORY_UNCATEGORIZED,
+    source.note_form || NOTE_FORM_DEFAULT, noteScene)
   return {
     title: source.title, content: source.content || '', weight: normalizeNoteWeight(source.weight),
-    nodeType, noteTypes: normalizeNoteTypeAssignments(source.note_types, nodeType),
-    primaryCategory, noteCategories: normalizeNoteTypeAssignments(source.note_categories, primaryCategory, { allowEmpty: true }),
+    nodeType: taxonomy.node_type, noteTypes: taxonomy.note_types,
+    primaryCategory: taxonomy.primary_category, noteCategories: taxonomy.note_categories,
     noteForm: source.note_form || NOTE_FORM_DEFAULT, noteScene, noteKind: noteScene,
     completionProgressExpr: source.completion_progress_expr || null, format: source.format_type ?? 'html',
     privateLevel: source.private_level ?? 0, color: source.color ?? null, weightMode: source.weight_mode ?? null,
@@ -68,6 +70,9 @@ export function NoteCopyDialog({
   const [copy, setCopy] = useState<NoteNode>()
   const request = useRef<AbortController | undefined>(undefined)
   const active = useRef(false)
+  const day = replaceLocalDate(source.start_at, date)
+  const expandedTime = expandSmartTime(time)
+  const startAt = day === null || expandedTime === null ? null : replaceLocalTime(day, expandedTime)
   useSyncExternalStore(subscribeNoteTypePalette, getNoteTypePaletteState)
   useLayoutEffect(() => {
     active.current = true
@@ -119,9 +124,6 @@ export function NoteCopyDialog({
       setError('进度表达式无效，乘法请用 *，废弃标记 x 放在末尾。')
       return
     }
-    const day = replaceLocalDate(source.start_at, date)
-    const expandedTime = expandSmartTime(time)
-    const startAt = day === null || expandedTime === null ? null : replaceLocalTime(day, expandedTime)
     if (startAt === null) {
       setError('请输入有效的起始日期和时间。')
       return
@@ -199,7 +201,7 @@ export function NoteCopyDialog({
               setDraft(current => ({ ...current, weight }))
             }} />
         </label>
-        <NoteCategorySelector value={draft.noteCategories} categories={getOrderedNodeTypes()} showLabel disabled={busy}
+        <NoteCategorySelector value={draft.noteCategories} categories={getOrderedNodeTypes(startAt)} showLabel disabled={busy}
           onOpen={() => { void ensureNoteTypePaletteLoaded(true).catch(reason => setPaletteNotice(errorMessage(reason))) }}
           onChange={value => {
             const categories = normalizeNoteTypeAssignments(value, draft.primaryCategory, { allowEmpty: true })

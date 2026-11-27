@@ -360,10 +360,11 @@ export const recognizeFanxiuDataAnnotationOcrFrame = (imageDataUrl: string) => {
     .then(res => res.data);
 };
 
-export const removeFanxiuDataAnnotationBackground = (payload: FanxiuDataAnnotationRemoveBackgroundPayload) => {
+export const removeFanxiuDataAnnotationBackground = (payload: FanxiuDataAnnotationRemoveBackgroundPayload, signal?: AbortSignal) => {
   return api
     .post<FanxiuDataAnnotationRemoveBackgroundResponse>('/fanxiu/data-annotation/remove-background', payload, {
       timeout: 300000,
+      signal,
     })
     .then(res => res.data);
 };

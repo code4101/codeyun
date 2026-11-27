@@ -77,6 +77,11 @@ body:has(.annotation-dialog[open]) {
   line-height: 21px;
 }
 
+.annotation-dialog-footer {
+  padding-top: 16px;
+  text-align: right;
+}
+
 .annotation-dialog-centered[open] {
   display: grid;
   place-items: center;

@@ -28,7 +28,10 @@ test('only raises the compression weight when a lower level cannot fit the full 
     assert.ok(result.items.slice(0, 4).every(entry => entry.width === 180));
     assert.ok(result.items.slice(4).some(entry => entry.width < 180));
   }
-  const crowded = plan(5, 1, 10);
+  const tightlyPacked = plan(5, 1, 10);
+  assert.equal(tightlyPacked.hiddenCount, 0);
+  assert.ok(tightlyPacked.items.slice(0, 5).every(entry => entry.width === 180));
+  const crowded = plan(5, 1, 11);
   assert.equal(crowded.hiddenCount, 0);
   assert.ok(rowCount(crowded) <= 7);
   assert.ok(crowded.items.slice(0, 5).some(entry => entry.width < 180));

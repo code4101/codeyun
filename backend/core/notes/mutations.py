@@ -441,7 +441,8 @@ def claim_note_version(session: Session, note: NoteNode, read_version: int) -> b
 
 
 
-def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_kind: str) -> dict[str, Any] | None:
+def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_kind: str,
+                      anchor_dependents: list[NoteNode] | None = None) -> dict[str, Any] | None:
     """Stage one authorized save attempt without committing or broadcasting.
 
     Return None on a lost version claim; caller must rollback, reload and
@@ -452,6 +453,7 @@ def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_
     transaction; this operation never executes them or repeats external work.
     """
     from backend.core.resources.optimistic_mutation import changed_fields_from_request, stale_field_conflicts
+    from backend.core.notes.anchor_category import preserve_anchor_category_metadata, stage_anchor_lifecycle, validate_anchor_assignments
 
     updates = changed_fields_from_request(request.model_dump(exclude_unset=True))
     version = int(note.version or 1)
@@ -472,6 +474,14 @@ def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_
                         note.custom_fields, expected_fields["completion_progress_expr"]))
                 expected_fields.pop("completion_progress_expr", None)
         conflicts = stale_field_conflicts(note, guarded_updates, expected_fields)
+        category_fields = {"note_categories", "primary_category", "note_types", "node_type"}
+        if expected_fields is not None and category_fields.intersection(conflicts) and note.note_categories:
+            # Reads project the canonical taxonomy, including for older mixed assignments.
+            current_taxonomy = _build_legacy_fields_from_taxonomy(
+                note.note_categories, note.primary_category, note.note_form, note.note_scene or note.note_kind,
+            )
+            conflicts = [field for field in conflicts if field not in category_fields or field not in expected_fields
+                         or current_taxonomy[field] not in (expected_fields[field], guarded_updates[field])]
         if conflicts:
             session.rollback()
             raise HTTPException(status_code=409, detail={
@@ -480,14 +490,28 @@ def stage_note_update(session: Session, note: NoteNode, request: Any, *, source_
                 "current_version": version,
             })
     data = prepare_note_update(note, updates)
+    explicit_category = bool(updates.keys() & {"note_categories", "primary_category", "note_types", "node_type"})
+    preserve_anchor_category_metadata(note, data, explicit=explicit_category)
     if data and not claim_note_version(session, note, version):
         return None
+    if explicit_category:
+        try:
+            validate_anchor_assignments(session, note.user_id, data.get("note_categories", []))
+        except HTTPException:
+            session.rollback()
+            raise
+    was_anchor = int(note.weight or 0) >= 2
     append_note_history(note, data, int(time.time()))
     record_note_feedback(session, note=note, updates=data, source_kind=source_kind)
     for key, value in data.items():
         setattr(note, key, value)
     if data:
         note.version = max(version, 1) + 1
+    is_anchor = int(note.weight or 0) >= 2
+    if was_anchor != is_anchor:
+        changed = stage_anchor_lifecycle(session, note, active=is_anchor)
+        if anchor_dependents is not None:
+            anchor_dependents.extend(changed)
     note.updated_at = time.time()
     session.add(note)
     return data

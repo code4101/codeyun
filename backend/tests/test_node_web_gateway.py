@@ -493,6 +493,7 @@ def test_note_palette_node_matches_python_aliases_and_account_scope(monkeypatch,
                 {'key': 'bmp', 'label': '\ue000', 'order': 30, 'color': '#345678'},
                 {'key': 'first', 'label': 'Alpha', 'order': 40, 'color': '#456789'},
                 {'key': 'second', 'label': 'alpha', 'order': 40, 'color': '#567890'},
+                {'key': 'anchor:member-anchor', 'label': '旧名', 'order': 50, 'color': '#345679'},
                 {'key': 'import_internal', 'label': '导入脚本分类', 'color': '#678901'},
             ]}),
             AppSetting(key=build_note_type_palette_setting_key(guest.id),
@@ -500,6 +501,8 @@ def test_note_palette_node_matches_python_aliases_and_account_scope(monkeypatch,
             AppSetting(key=notes_guest.GUEST_NOTES_SEED_SETTING_KEY, value={'version': notes_guest.GUEST_NOTES_SEED_VERSION}),
             NoteNode(id='member-note', numeric_id=101, user_id=member_id, title='成员样例', content='', color='#e82929',
                      note_categories=[{'key': 'astral', 'weight': 33}, {'key': 'used', 'weight': 67}]),
+            NoteNode(id='member-anchor', numeric_id=103, user_id=member_id, title='锚点样例', content='',
+                     weight=2, start_at=12345.5),
             NoteNode(id='guest-note', numeric_id=102, user_id=guest.id, title='游客样例', content='',
                      note_categories=[{'key': 'guest', 'weight': 100}]),
         ])
@@ -535,6 +538,8 @@ def test_note_palette_node_matches_python_aliases_and_account_scope(monkeypatch,
                 assert 'import_internal' not in keys and 'guest' not in keys
                 assert next(item for item in items if item['key'] == 'astral')['usage_count'] == 0.33
                 assert next(item for item in items if item['key'] == 'used')['usage_count'] == 0.67
+                anchor = next(item for item in items if item['key'] == 'anchor:member-anchor')
+                assert (anchor['label'], anchor['anchor_start_at']) == ('锚点样例', 12345.5)
                 assert any(item['source'] == 'legacy' and item['color'] == '#E82929' for item in items)
 
                 visitor = http(port, 'GET', path)

@@ -33,7 +33,7 @@ async def main():
             uploads = []
             conflicting_title = None
             palette_writes = []
-            merges = []
+            removed = []
             classifications = []
 
             async def note(route):
@@ -72,9 +72,10 @@ async def main():
             await page.route('**/api/upload/file', upload)
             palette_response = {'items': [
                 dict(key=key, label=label, color=color, order=order, builtin=True, source='builtin',
-                     usage_count=int(key == 'module'))
-                for order, (key, label, color) in enumerate([
-                    ('uncategorized', '未分类', None), ('project', '项目', '#7B1FA2'), ('module', '模块', '#BA68C8'),
+                     usage_count=int(key == 'module'), anchor_start_at=start_at)
+                for order, (key, label, color, start_at) in enumerate([
+                    ('uncategorized', '未分类', None, None), ('anchor:project', '项目', '#7B1FA2', timestamp - 10 * 86400),
+                    ('anchor:design', '设计', '#BA68C8', timestamp - 2 * 86400), ('module', '模块', '#BA68C8', None),
                 ])
             ]}
             async def category_palette(route):
@@ -82,13 +83,13 @@ async def main():
                     palette_writes.append(route.request.post_data_json)
                     palette_response['items'] = palette_writes[-1]['items']
                 await route.fulfill(json=palette_response)
-            async def merge_palette(route):
-                merges.append(route.request.post_data_json)
-                palette_response['items'] = [item for item in palette_response['items']
-                                             if item['key'] != merges[-1]['source_key']]
+            async def retire_palette(route):
+                assert route.request.method == 'DELETE'
+                removed.append(route.request.url.rsplit('/', 1)[1])
+                palette_response['items'] = [item for item in palette_response['items'] if item['key'] != removed[-1]]
                 await route.fulfill(json=palette_response)
             await page.route('**/api/notes/category-palette', category_palette)
-            await page.route('**/api/notes/category-palette/merge', merge_palette)
+            await page.route('**/api/notes/category-palette/module', retire_palette)
             await page.goto(BASE + FIXTURE['PATH'], wait_until='commit')
             await page.get_by_role('button', name=data['title'], exact=True).click(timeout=30_000)
             panel = page.get_by_role('region', name='节点正文', exact=True)
@@ -172,45 +173,56 @@ async def main():
             category = panel.get_by_role('button', name=re.compile('^分类：'))
             palette = panel.get_by_role('dialog', name='分类', exact=True)
             await category.press('Enter')
+            await expect(palette.get_by_role('button', name='模块', exact=True)).to_have_count(0)
+            await expect(palette.get_by_role('group', name='选择类别').get_by_role('button')).to_have_text(['设计', '项目'])
             async with page.expect_response(saved):
                 await palette.get_by_role('button', name='项目', exact=True).click()
-            assert saves[-1]['note_categories'] == [{'key': 'project', 'weight': 100}]
+            assert saves[-1]['note_categories'] == [{'key': 'anchor:project', 'weight': 100}]
             await category.press('Enter')
+            project_options = palette.get_by_role('combobox', name='项目的分类').locator('option')
+            await expect(project_options).to_have_text(['设计', '项目'])
             await palette.get_by_role('button', name='添加分类').click()
             async with page.expect_response(saved):
-                await palette.get_by_role('button', name='模块', exact=True).click()
+                await palette.get_by_role('button', name='设计', exact=True).click()
             project_weight = palette.get_by_role('spinbutton', name='项目的权重')
             await project_weight.fill('40')
             async with page.expect_response(saved):
                 await project_weight.press('Enter')
-            assert {'key': 'project', 'weight': 40} in saves[-1]['note_categories']
+            assert {'key': 'anchor:project', 'weight': 40} in saves[-1]['note_categories']
             async with page.expect_response(saved):
-                await palette.get_by_role('button', name='移除模块').click()
-            assert saves[-1]['note_categories'] == [{'key': 'project', 'weight': 40}]
+                await palette.get_by_role('button', name='移除设计').click()
+            assert saves[-1]['note_categories'] == [{'key': 'anchor:project', 'weight': 40}]
             await palette.get_by_role('button', name='管理分类').click()
             manager = page.get_by_role('dialog', name='管理分类', exact=True)
-            await manager.get_by_role('button', name='新增分类').click()
-            await manager.get_by_role('textbox', name='分类名称').last.fill('验证分类')
-            await manager.get_by_role('button', name='选择 验证分类 的颜色并查看映射').click()
-            picker = manager.get_by_role('dialog', name='选择 验证分类 的颜色并查看映射')
+            await expect(manager.get_by_role('button', name='新增分类')).to_have_count(0)
+            await expect(manager.get_by_role('button', name='删除 项目')).to_have_count(0)
+            await expect(manager.get_by_role('combobox', name=re.compile('合并到其他分类'))).to_have_count(0)
+            assert await manager.locator('input[value="项目"]').get_attribute('readonly') is not None
+            for width in (1180, 500):
+                await page.set_viewport_size({'width': width, 'height': 800})
+                columns = await manager.locator('.note-category-manager-row').evaluate_all(
+                    '(rows) => rows.map(row => [...row.children].map(el => el.getBoundingClientRect().left))')
+                assert all(column == columns[0] for column in columns), columns
+            await page.set_viewport_size({'width': 1180, 'height': 800})
+            await manager.get_by_role('button', name='选择 模块 的颜色并查看映射').click()
+            picker = manager.get_by_role('dialog', name='选择 模块 的颜色并查看映射')
             await expect(picker.get_by_role('searchbox')).to_be_focused()
             await picker.get_by_role('searchbox').press('Escape')
             await expect(picker).to_be_hidden()
             await manager.get_by_role('button', name='保存', exact=True).click()
             await expect(manager).to_be_hidden()
-            assert any(item['label'] == '验证分类' for item in palette_writes[-1]['items'])
+            assert any(item['key'] == 'module' for item in palette_writes[-1]['items'])
 
             await category.click()
             await palette.get_by_role('button', name='管理分类').click()
-            merge_select = manager.get_by_role('combobox', name='将 模块 合并到其他分类')
-            await merge_select.select_option('project')
-            merge_confirmation = page.get_by_role('dialog', name='合并分类', exact=True)
-            await merge_confirmation.get_by_role('button', name='取消').click()
-            assert not merges
-            await merge_select.select_option('project')
-            await merge_confirmation.get_by_role('button', name='确认合并').click()
+            await manager.get_by_role('button', name='移除旧分类 模块').click()
+            confirmation = page.get_by_role('dialog', name='移除旧分类', exact=True)
+            await confirmation.get_by_role('button', name='取消').click()
+            assert not removed
+            await manager.get_by_role('button', name='移除旧分类 模块').click()
+            await confirmation.get_by_role('button', name='确认移除').click()
             await expect(manager).to_be_hidden()
-            assert merges == [{'source_key': 'module', 'target_key': 'project'}]
+            assert removed == ['module']
 
             await panel.get_by_role('button', name='分类:', exact=True).click()
             help_dialog = page.get_by_role('dialog', name='节点维度说明')

@@ -1,3 +1,5 @@
+import pytest
+
 from backend.models import NoteNode
 
 
@@ -232,6 +234,34 @@ def test_update_note_form_preserves_uncategorized_default(client, auth_user):
     assert payload["primary_category"] == "uncategorized"
 
 
+def test_legacy_mixed_uncategorized_can_be_read_and_replaced(client, session, auth_user):
+    uncategorized = {"key": "uncategorized", "weight": 100}
+    module = {"key": "module", "weight": 60}
+    mixed = NoteNode(id="mixed-uncategorized", numeric_id=8815, user_id=auth_user.id, title="Mixed categories",
+                     note_categories=[uncategorized, module], primary_category="uncategorized",
+                     note_types=[uncategorized, module], node_type="uncategorized")
+    session.add(mixed)
+    session.commit()
+
+    path = "/api/notes/8815"
+    observed = client.get(path).json()
+    assert observed["note_categories"] == [module]
+    assert observed["primary_category"] == "module"
+    items = {item["key"]: item for item in client.get("/api/notes/category-palette").json()["items"]}
+    assert items["uncategorized"]["usage_count"] == 0
+    assert items["module"]["usage_count"] == 0.6
+
+    replacement = {"key": "project", "weight": 60}
+    update = {"note_categories": [uncategorized, replacement], "primary_category": "project",
+              "note_types": [replacement], "node_type": "project"}
+    response = client.put(path, json={**update, "base_version": observed["version"],
+                                      "expected_fields": {field: observed[field] for field in update}})
+    assert response.status_code == 200, response.text
+    assert response.json()["note_categories"] == [replacement]
+    session.refresh(mixed)
+    assert (mixed.note_categories, mixed.primary_category) == ([replacement], "project")
+
+
 def test_update_note_title_preserves_uncategorized_default(client, auth_user):
     create_response = client.post(
         "/api/notes/",
@@ -406,3 +436,137 @@ def test_note_type_palette_delete_check_short_circuits_by_key(client, session, a
     free = client.get("/api/notes/category-palette/free-category/can-delete")
     assert free.status_code == 200
     assert free.json()["can_delete"] is True
+
+
+def test_remove_virtual_category_detaches_active_and_trashed_notes(client, session, auth_user):
+    key = "legacy_color_67c23a"
+    anchor = {"key": "anchor:project", "weight": 60}
+    virtual = {"key": key, "weight": 100}
+    single = NoteNode(id="legacy-only", user_id=auth_user.id, title="原笔记", content="正文",
+                      primary_category=key, note_categories=[virtual], color="#67C23A", version=5)
+    mixed = NoteNode(id="legacy-mixed", user_id=auth_user.id, title="回收站笔记", deleted_at=10,
+                     primary_category=key, note_categories=[virtual, anchor], version=3)
+    session.add_all([single, mixed])
+    session.commit()
+
+    before = client.get("/api/notes/category-palette").json()["items"]
+    assert any(item["key"] == key for item in before)
+    response = client.delete(f"/api/notes/category-palette/{key}")
+    assert response.status_code == 200, response.text
+    assert not any(item["key"] == key for item in response.json()["items"])
+    session.refresh(single)
+    session.refresh(mixed)
+    assert single.primary_category == "uncategorized"
+    assert (single.title, single.content, single.deleted_at, single.version) == ("原笔记", "正文", None, 6)
+    assert mixed.note_categories == [anchor]
+    assert (mixed.primary_category, mixed.deleted_at, mixed.version) == ("anchor:project", 10, 4)
+
+    # Older palette drafts and legacy color discovery must not revive it.
+    stale_save = client.put("/api/notes/category-palette", json={"items": before})
+    assert stale_save.status_code == 200, stale_save.text
+    assert not any(item["key"] == key for item in stale_save.json()["items"])
+    assert client.delete(f"/api/notes/category-palette/{key}").status_code == 200
+    assert client.delete("/api/notes/category-palette/anchor:project").status_code == 400
+
+
+def test_anchor_palette_refresh_replaces_old_placeholders_and_preserves_custom_color(client, session, auth_user):
+    from backend.core.notes.anchor_category import ensure_anchor_category_palette, refresh_anchor_category_colors
+    from backend.core.notes.semantics import build_note_category_palette_setting_key
+    from backend.models import AppSetting
+
+    owner = auth_user.id
+    anchors = [
+        NoteNode(id=key, user_id=owner, title=key, weight=2, custom_fields=fields)
+        for key, fields in [
+            ("old-gray", [["__anchor_rgb", "dict", {"r": 26, "g": 26, "b": 51}]]),
+            ("custom", [["__anchor_rgb", "dict", {"r": 60, "g": 120, "b": 180}]]),
+            ("pending", []),
+        ]
+    ]
+    palette = AppSetting(key=build_note_category_palette_setting_key(owner), value={"items": [
+        {"key": "anchor:old-gray", "label": "旧名", "color": "#606266", "order": 1},
+        {"key": "anchor:custom", "label": "定制", "color": "#128451", "order": 2},
+    ]})
+    session.add_all([*anchors, palette])
+    session.commit()
+    assert refresh_anchor_category_colors(session.get_bind(), user_id=owner) == 1
+    session.expire_all()
+    ensure_anchor_category_palette(session, anchors[-1])
+    session.commit()
+
+    def get_colors():
+        return {item["key"]: (item["color"], item["label"])
+                for item in client.get("/api/notes/category-palette").json()["items"]}
+
+    colors = get_colors()
+    assert colors["anchor:old-gray"] == ("#262673", "old-gray")
+    assert colors["anchor:custom"] == ("#128451", "custom")
+    assert len(set(bytes.fromhex(colors["anchor:pending"][0][1:]))) > 1
+    anchors[-1].custom_fields = [["__anchor_rgb", "dict", {"r": 191, "g": 38, "b": 26}]]
+    ensure_anchor_category_palette(session, anchors[-1])
+    session.commit()
+    assert get_colors()["anchor:pending"][0] == "#BF261A"
+    assert refresh_anchor_category_colors(session.get_bind(), user_id=owner) == 0
+
+
+def test_anchor_category_follows_note_lifecycle(client, session, auth_user, monkeypatch):
+    from backend.core.notes import anchor_category
+
+    monkeypatch.setattr(anchor_category, "enqueue_anchor_color_generation", lambda *a: None)
+    monkeypatch.setattr(anchor_category, "enqueue_anchor_sweep", lambda *a: None)
+    monkeypatch.setattr(anchor_category, "enqueue_anchor_category_assign", lambda *a: None)
+    a = NoteNode(id="duty-anchor", numeric_id=8811, user_id=auth_user.id, title="锚点原名", weight=2)
+    key = f"anchor:{a.id}"
+    child_fields = {"user_id": auth_user.id, "weight": 1, "note_categories": [{"key": key, "weight": 100}],
+                    "primary_category": key}
+    b = NoteNode(id="anchor-child-b", numeric_id=8812, title="保留关联", **child_fields)
+    c = NoteNode(id="anchor-child-c", numeric_id=8813, title="手动替换", **child_fields)
+    session.add_all([a, b, c])
+    anchor_category.register_anchor_as_category(session, a)
+    session.commit()
+
+    def palette():
+        return {item["key"]: item["label"] for item in client.get("/api/notes/category-palette").json()["items"]}
+
+    def note(ref):
+        response = client.get(f"/api/notes/{ref}")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def put(ref, **fields):
+        response = client.put(f"/api/notes/{ref}", json=fields)
+        assert response.status_code == 200, response.text
+
+    put(8811, title="锚点新名")
+    assert palette()[key] == "锚点新名"
+    assert note(8812)["primary_category"] == key
+    assert client.get(f"/api/notes/category-palette/{key}/can-delete").json() == {"can_delete": False}
+    assert client.post("/api/notes/category-palette/merge", json={
+        "source_key": key, "target_key": "uncategorized",
+    }).status_code == 400
+
+    response = client.put("/api/note-docs/8811", json={"weight": 1})
+    assert response.status_code == 200, response.text
+    assert key not in palette()
+    assert note(8812)["primary_category"] == note(8813)["primary_category"] == "uncategorized"
+    assert client.put("/api/notes/8813", json={"note_categories": [{"key": key, "weight": 100}]}).status_code == 409
+    put(8813, note_categories=[{"key": "general", "weight": 100}])
+    put(8812, title="改标题不清掉关联")
+    response = client.post("/api/notes/batch-update", json={"ids": [8811], "patch": {"weight": 2}})
+    assert response.status_code == 200, response.text
+    assert palette()[key] == "锚点新名"
+    assert note(8812)["primary_category"] == key
+    assert note(8813)["primary_category"] == "general"
+
+    put(8811, weight=0)
+    assert client.delete("/api/notes/8811").status_code == 200
+    assert client.post("/api/notes/8811/restore").status_code == 200
+    put(8811, weight=2)
+    assert key in palette()
+    child = note(8812)
+    assert child["primary_category"] == "uncategorized"
+    assert not any(row[0] == anchor_category.DORMANT_ANCHORS_FIELD for row in child["custom_fields"])
+    session.expire_all()
+    monkeypatch.setattr(anchor_category, "_ask_qwen_match", lambda *_: pytest.fail("已清理的关联不能自动匹配回来"))
+    assert anchor_category.assign_anchor_category_for_child(session, session.get(NoteNode, b.id)) is None
+    session.rollback()

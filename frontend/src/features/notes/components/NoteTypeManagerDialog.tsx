@@ -1,12 +1,13 @@
 import React, { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { mergeNoteCategoryPaletteItem } from '@/api/noteTypes'
+import { removeVirtualNoteCategory } from '@/api/noteTypes'
 import { StandardColorPicker } from '@/features/color-tools/components/StandardColorPicker'
 import { fromHex, getReadableTextColor, resolveMappedStandardColorInfo } from '@/features/color-tools/colorToolkit'
 import { useControlledSortable } from '@/utils/useControlledSortable'
 import {
-  createCustomNoteType, ensureNoteTypePaletteLoaded, getDefaultNodeTypeConfig, getEditableNoteTypePaletteItems,
+  ensureNoteTypePaletteLoaded, getDefaultNodeTypeConfig, getEditableNoteTypePaletteItems,
   NOTE_CATEGORY_UNCATEGORIZED, normalizeNodeColor, saveNoteTypePalette, type NoteTypePaletteItem,
 } from '../nodeConfig'
+import { isVirtualNoteCategory } from '../noteSemantics'
 import { NoteDialog } from './NoteDialog'
 
 const isUncategorized = (item: NoteTypePaletteItem) => item.key === NOTE_CATEGORY_UNCATEGORIZED
@@ -19,12 +20,11 @@ function ordered(items: NoteTypePaletteItem[]) {
 
 export function NoteTypeManagerDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
   const [draft, setDraft] = useState<NoteTypePaletteItem[]>([])
-  const [persistedKeys, setPersistedKeys] = useState(new Set<string>())
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [merge, setMerge] = useState<{ source: NoteTypePaletteItem; target: NoteTypePaletteItem }>()
+  const [removing, setRemoving] = useState<NoteTypePaletteItem>()
   const list = useRef<HTMLDivElement>(null)
   const mounted = useRef(false)
   const writing = useRef(false)
@@ -38,7 +38,6 @@ export function NoteTypeManagerDialog({ onClose, onSaved }: { onClose: () => voi
       if (!mounted.current) return
       const data = getEditableNoteTypePaletteItems()
       setDraft(data.map(item => ({ ...item })))
-      setPersistedKeys(new Set(data.map(item => item.key)))
       setLoaded(true)
     } catch {
       if (mounted.current) setError('加载分类配置失败')
@@ -96,22 +95,23 @@ export function NoteTypeManagerDialog({ onClose, onSaved }: { onClose: () => voi
     const labels = new Set<string>()
     for (const item of normalized) {
       const key = item.label.toLocaleLowerCase('zh-Hans-CN')
-      if (!key || labels.has(key)) {
+      if (!item.key.startsWith('anchor:') && (!key || labels.has(key))) {
         setError(key ? `分类名称不能重复：${item.label}` : '分类名称不能为空')
         return
       }
-      labels.add(key)
+      if (!item.key.startsWith('anchor:')) labels.add(key)
     }
     void write(() => saveNoteTypePalette(normalized), '分类配置已保存', '保存分类配置失败')
   }
 
-  function confirmMerge() {
-    if (!merge || writing.current) return
-    setMerge(undefined)
+  function confirmRemoval() {
+    if (!removing || writing.current) return
+    const key = removing.key
+    setRemoving(undefined)
     void write(async () => {
-      await mergeNoteCategoryPaletteItem(merge.source.key, merge.target.key)
-      await ensureNoteTypePaletteLoaded(true).catch(error => console.warn('分类已合并，刷新配置失败', error))
-    }, '分类已合并', '合并分类失败')
+      await removeVirtualNoteCategory(key)
+      await ensureNoteTypePaletteLoaded(true).catch(error => console.warn('旧分类已移除，刷新配置失败', error))
+    }, '旧分类已移除', '移除旧分类失败')
   }
 
   const disabled = !loaded || loading || busy
@@ -123,10 +123,7 @@ export function NoteTypeManagerDialog({ onClose, onSaved }: { onClose: () => voi
       </button>
     </>}>
       <div className="note-category-manager-toolbar">
-        <button type="button" className="note-dialog-button" disabled={disabled} onClick={() => {
-          setDraft(current => [...current, createCustomNoteType(`新分类${current.length + 1}`)])
-        }}>新增分类</button>
-        <span>拖拽调整顺序。名称不能重复。</span>
+        <span>锚点分类的名称和可用状态随笔记变化。</span>
       </div>
       {loading && <p role="status">正在加载分类…</p>}
       {error && <p role="alert" className="note-category-manager-error">{error}</p>}
@@ -134,31 +131,29 @@ export function NoteTypeManagerDialog({ onClose, onSaved }: { onClose: () => voi
       <div className="note-category-manager-list" ref={list}>
         {items.map((item, index) => <CategoryRow key={item.key} item={item}
           index={index} count={items.length} disabled={disabled} move={move}
-          targets={items.filter(target => target.key !== item.key && persistedKeys.has(target.key))}
           patch={patch => patchItem(item.key, patch)}
-          onMerge={target => setMerge({ source: item, target })}
           onRemove={() => {
             if (writing.current || isUncategorized(item)) return
-            if (hasUsage(item)) setError('该分类已被文档使用。可以先合并到其他分类，再删除。')
-            else setDraft(current => current.filter(entry => entry.key !== item.key))
+            if (isVirtualNoteCategory(item.key)) setRemoving(item)
           }} />)}
       </div>
     </NoteDialog>
-    {merge && <NoteDialog title="合并分类" onClose={() => setMerge(undefined)} actions={<>
-      <button type="button" className="note-dialog-button" onClick={() => setMerge(undefined)}>取消</button>
-      <button type="button" className="note-dialog-button is-primary" onClick={confirmMerge}>确认合并</button>
+    {removing && <NoteDialog title="移除旧分类" onClose={() => setRemoving(undefined)} actions={<>
+      <button type="button" className="note-dialog-button" onClick={() => setRemoving(undefined)}>取消</button>
+      <button type="button" className="note-dialog-button is-primary" onClick={confirmRemoval}>确认移除</button>
     </>}>
-      <p>把“{merge.source.label}”合并到“{merge.target.label}”后，已有文档会改用目标分类和颜色。</p>
+      <p>移除「{removing.label}」会解除所有笔记与它的绑定。没有其他分类的笔记会回到「未分类」，笔记本身会保留。</p>
     </NoteDialog>}
   </>
 }
 
-function CategoryRow({ item, index, count, disabled, targets, patch, onMerge, onRemove, move }: {
-  item: NoteTypePaletteItem; index: number; count: number; disabled: boolean; targets: NoteTypePaletteItem[]
-  patch: (update: Partial<NoteTypePaletteItem>) => void; onMerge: (target: NoteTypePaletteItem) => void
+function CategoryRow({ item, index, count, disabled, patch, onRemove, move }: {
+  item: NoteTypePaletteItem; index: number; count: number; disabled: boolean
+  patch: (update: Partial<NoteTypePaletteItem>) => void
   onRemove: () => void; move: (from: number, to: number) => void
 }) {
   const pinned = isUncategorized(item)
+  const virtual = isVirtualNoteCategory(item.key)
   const usage = hasUsage(item) ? `已绑定 ${Math.ceil(Number(item.usageCount))}` : '未绑定'
   const color = pinned ? undefined : colorOf(item)
   const mapped = color && resolveMappedStandardColorInfo(color, { range: 2, method: 'cie76' })
@@ -169,29 +164,22 @@ function CategoryRow({ item, index, count, disabled, targets, patch, onMerge, on
         event.preventDefault()
         move(index, index + (event.key === 'ArrowUp' ? -1 : 1))
       }}>⠿</button>
-    <span className={`note-category-usage${hasUsage(item) ? ' is-used' : ''}`} title={usage}>{usage}</span>
-    <input value={item.label} placeholder="分类名称" aria-label="分类名称" onChange={event => patch({ label: event.target.value })}
+    <span className={`note-category-usage${hasUsage(item) ? ' is-used' : ''}`} title={virtual ? `旧分类 · ${usage}` : usage}>{virtual ? '旧 · ' : ''}{usage}</span>
+    <input value={item.label} placeholder="分类名称" aria-label="分类名称" title={item.label}
+      onChange={event => patch({ label: event.target.value })} readOnly={!virtual}
       disabled={disabled || pinned} style={color ? { backgroundColor: color, color: getReadableTextColor(fromHex(color)) } : undefined} />
     {color && mapped ? <StandardColorPicker value={color} onChange={value => patch({ color: value })} disabled={disabled}
       label={`选择 ${item.label} 的颜色并查看映射`}
       title={`当前颜色：${color}；最接近标准色：${mapped.mappedColor.displayName} · ${mapped.mappedColor.hex}；距离 ${mapped.distance.toFixed(2)}`}
       className="note-category-color" style={{ '--picker-color': color } as CSSProperties}>
       <span>{mapped.mappedColor.displayName}</span>
-    </StandardColorPicker> : <small>无颜色</small>}
+    </StandardColorPicker> : <small className="note-category-color-empty">无颜色</small>}
     <input value={item.description || ''} placeholder="分类说明" aria-label="分类说明"
       title={item.description || '分类说明，用于提升 AI 自动分类准确性'} disabled={disabled || pinned}
       onChange={event => patch({ description: event.target.value })} />
-    <div className="note-category-row-actions">
-      <select aria-label={`将 ${item.label} 合并到其他分类`} value=""
-        disabled={disabled || pinned || !hasUsage(item) || !targets.length} onChange={event => {
-          const target = targets.find(entry => entry.key === event.target.value)
-          if (target) onMerge(target)
-        }}>
-        <option value="" disabled>并</option>
-        {targets.map(target => <option key={target.key} value={target.key}>合并到 {target.label}</option>)}
-      </select>
-      <button type="button" className="note-dialog-button" aria-label={`删除 ${item.label}`} disabled={disabled || pinned}
-        onClick={onRemove}>删</button>
-    </div>
+    <div className="note-category-row-actions">{virtual &&
+      <button type="button" className="note-dialog-button" aria-label={`移除旧分类 ${item.label}`}
+        disabled={disabled} onClick={onRemove}>移除</button>
+    }</div>
   </div>
 }

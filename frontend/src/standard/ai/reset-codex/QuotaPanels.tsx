@@ -154,8 +154,9 @@ export function QuotaPanels({ snapshots, now }: {
       </section>
     </div>
     <section className="codex-quota-panel">
-      <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text} />
-      {origin?.text && <div className="codex-quota-row"><span>美元钱包</span><span className="codex-quota-value">{origin.text}</span></div>}
+      <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text}>
+        {origin?.text && <span className="codex-quota-value">{origin.text}</span>}
+      </QuotaHeader>
       <p>每天 00:00（北京时间）自动检查{origin?.observed_at ? ` · 上次成功 ${beijingTime(origin.observed_at * 1000)}` : ''}</p>
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
     </section>

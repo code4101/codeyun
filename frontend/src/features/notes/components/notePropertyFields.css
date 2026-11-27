@@ -9,8 +9,28 @@
 .note-property-label { color: var(--el-text-color-secondary, #7b8492); }
 .note-progress-field { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; }
 .note-progress-field .is-discarded .inline-property-value { text-decoration: line-through; }
-.progress-presets-trigger { width: 20px; height: 24px; padding: 0; border: 0; background: transparent; color: var(--el-text-color-secondary, #7b8492); cursor: pointer; }
-.progress-presets-trigger:hover { color: var(--el-color-primary, #409eff); }
+.note-property-chevron {
+  display: block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background: currentColor;
+  opacity: .75;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='m2 3.5 3 3 3-3' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.progress-presets {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--el-text-color-secondary, #7b8492);
+}
+.progress-presets > * { grid-area: 1 / 1; }
+.progress-presets > .note-property-chevron { pointer-events: none; }
+.progress-presets-trigger { appearance: none; width: 18px; height: 22px; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.progress-presets:hover, .progress-presets:focus-within { color: var(--el-color-primary, #409eff); }
+@media (forced-colors: active) {
+  .note-property-chevron { forced-color-adjust: none; background: ButtonText; }
+}
 .note-form-selector { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .note-form-selector .note-property-label { flex: none; white-space: nowrap; font-size: 12px; }
 .note-form-trigger, .note-form-options button { display: flex; align-items: center; gap: 4px; min-width: 0; box-sizing: border-box; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; color: var(--el-text-color-primary, #303133); background: var(--el-bg-color, #fff); cursor: pointer; font: inherit; font-size: 12px; white-space: nowrap; }

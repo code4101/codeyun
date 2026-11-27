@@ -15,7 +15,8 @@ def isolated_runtime(monkeypatch):
     monkeypatch.setattr(notes, 'resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test',
         'base_url': 'https://example.invalid', 'api_key': 'test', 'extra_providers': []})
     monkeypatch.setattr(notes, 'chat_with_provider', lambda **kw: {'content': json.dumps({'groups': [
-        {'members': [b['key']]} for b in json.loads(kw['messages'][0]['content'])]})})
+        {'members': [b['key']], 'keep_separate': True, 'reason': '独立的修改已经验收'}
+        for b in json.loads(kw['messages'][0]['content'])]})})
 
 
 def source():
@@ -92,7 +93,8 @@ def test_separate_major_tasks_cannot_be_forced_into_one_bucket():
 
 def test_shared_folder_does_not_force_aggregation():
     blocks = drafted_blocks()
-    assert len(apply_grouping_plan(blocks, [{'members': [b['block_key']]} for b in blocks])) == 2
+    separate = [{'members': [b['block_key']], 'keep_separate': True, 'reason': '各自有独立的验收结果'} for b in blocks]
+    assert len(apply_grouping_plan(blocks, separate)) == 2
 
 
 def test_default_state_labels_are_omitted_but_exceptions_and_facts_remain():
@@ -198,6 +200,79 @@ def test_generation_failure_keeps_old_day_intact(session, monkeypatch):
     session.expire_all()
     assert session.get(NoteNode, 'old').deleted_at is None
     assert len(session.exec(select(NoteNode).where(NoteNode.user_id == user.id)).all()) == 2
+
+
+def test_regroup_stored_reports_previews_and_archives_within_requested_day(session, monkeypatch):
+    user, manual, _ = setup_user_and_reports(session)
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_source', lambda *a, **kw: source())
+    monkeypatch.setattr(notes, '_draft_codex_diary_blocks_in_batches', draft)
+    bind = session.get_bind()
+    run = notes.rebuild_lingnet_diary_day(bind, user_id=user.id, date='2026-11-13')
+    versions = {str(n['id']): n['version'] for n in run['created_notes']}
+    group = notes.StoredDiaryRegroup(date='2026-11-13', target_id=next(iter(versions)), versions=versions)
+    with pytest.raises(ValueError, match='范围|日期'):
+        notes.regroup_stored_diary_reports(bind, user_id=user.id, start_date='2026-12-01', end_date='2027-01-01', groups=[group], apply=True)
+    inputs = dict(user_id=user.id, start_date='2026-11-01', end_date='2026-12-01', groups=[group])
+    preview = notes.regroup_stored_diary_reports(bind, **inputs)
+    assert preview == notes.regroup_stored_diary_reports(bind, **inputs, apply=True)
+    session.expire_all()
+    active = session.exec(select(NoteNode).where(NoteNode.user_id == user.id, NoteNode.deleted_at.is_(None))).all()
+    assert {n.title for n in active} == {manual.title, '零散事项'}
+    recap = next(n for n in active if n.title == '零散事项')
+    assert '/codex/s1' in recap.content and '/codex/s2' in recap.content
+    assert session.get(NoteNode, manual.id).content == '保留手写正文'
+
+
+def test_daily_import_collects_short_unrelated_items_and_keeps_independent_results(session, monkeypatch):
+    user, _, _ = setup_user_and_reports(session)
+    data = source()
+    source_series, source_turn = data['series'][0], data['turn_records'][0]
+    data['series'][1]['folder_name'] = '运维'
+    data['turn_records'][0]['end_at'] = source_turn['start_at'] + 11 * 60
+    for key, title, duration in [('s3', '线上故障止损', 7 * 60), ('s4', '长耗时验收', 31 * 60)]:
+        series_id = f'mf:codex:{key}'
+        data['series'].append({**source_series, 'id': series_id, 'session_id': key, 'title': title, 'source_session_ids': [key]})
+        data['turn_records'].append({**source_turn, 'logical_session_id': series_id, 'thread_id': key, 'thread_title': title,
+                                     'record_key': series_id, 'source_message_ids': [series_id],
+                                     'end_at': source_turn['start_at'] + duration})
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_source', lambda *a, **kw: data.copy())
+    monkeypatch.setattr(notes, '_draft_codex_diary_blocks_in_batches', draft)
+    seen_group_titles = []
+    protect_short_result = True
+
+    def model(**kwargs):
+        payload = json.loads(kwargs['messages'][0]['content'])
+        if isinstance(payload, dict):
+            assert all(item['title'] != '零散事项' for item in payload['entries'])
+            return {'content': json.dumps({'matches': {item['key']: None for item in payload['entries']}})}
+        seen_group_titles.append({item['title'] for item in payload})
+        return {'content': json.dumps({'groups': [
+            {'members': [item['key']], 'keep_separate': protect_short_result and item['title'] == '线上故障止损',
+             'reason': '独立处理了线上故障'} for item in payload
+        ]})}
+
+    monkeypatch.setattr(notes, 'chat_with_provider', model)
+    result = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date=data['date'])
+    assert result['status'] == 'completed', result.get('error_message')
+    assert result['result']['grouping']['short_item_count'] == 2
+    by_title = {item['title']: item for item in result['created_notes']}
+    assert set(by_title) == {'零散事项', '线上故障止损', '长耗时验收'}
+    recap = by_title['零散事项']
+    assert recap['primary_category'] == 'uncategorized'
+    for title, source_suffix in [('星图日记', '/codex/s1'), ('pgraph', '/codex/s2')]:
+        assert f'<li>{title}：六条正文加载及显示已核验</li>' in recap['content']
+        assert source_suffix in recap['content']
+    fields = {field[0]: field[2] for field in recap['custom_fields']}
+    assert fields[SOURCE_FIELD]['source_session_ids'] == ['s1', 's2']
+
+    elevated = session.exec(select(NoteNode).where(NoteNode.numeric_id == by_title['线上故障止损']['id'])).one()
+    elevated.weight = 2
+    session.commit()
+    protect_short_result = False
+    again = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date=data['date'])
+    assert again['status'] == 'completed', again.get('error_message')
+    assert set(again['created_note_ids']) == set(result['created_note_ids'])
+    assert '线上故障止损' not in seen_group_titles[-1]
 
 
 def test_label_repair_changes_only_generated_reports_in_requested_dates(session):

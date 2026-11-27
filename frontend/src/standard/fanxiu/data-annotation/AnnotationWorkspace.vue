@@ -4,177 +4,12 @@
       <div class="workspace">
         <div class="viewer-pane">
           <div class="live-workspace">
-            <div
-              ref="liveViewportRef"
-              class="live-viewport"
-              :class="liveViewportClasses"
-              :style="liveCanvasStyle"
-              @wheel="handleLiveWheel"
-              @mousedown.capture="handleLiveViewportMouseDown"
-            >
-              <div class="live-stage-workspace" :style="liveCanvasStyle">
-                <div
-                  ref="imageWrapRef"
-                  class="image-wrap"
-                  :class="{ 'is-control-enabled': controlEnabled }"
-                  :style="liveContentStyle"
-                >
-                  <img
-                    v-if="streamEnabled && liveImageUrl"
-                    ref="streamImageRef"
-                    class="stream-image"
-                    :src="liveImageUrl"
-                    :style="liveCanvasStyle"
-                    alt="凡修云手机窗口"
-                    draggable="false"
-                    @load="handleImageLoad"
-                    @error="handleStreamError"
-                  />
-                  <div v-else class="paused-placeholder">{{ placeholderText }}</div>
-                  <canvas
-                    ref="overlayCanvasRef"
-                    class="overlay-canvas"
-                    @pointerdown="handlePointerDown"
-                    @pointermove="handlePointerMove"
-                    @pointerup="handlePointerUp"
-                    @pointerleave="handlePointerLeave"
-                    v-context-menu.prevent="handleContextMenu"
-                  />
-                  <div v-if="streamError" class="stream-error">{{ streamError }}</div>
-                </div>
-              </div>
-            </div>
+            <div ref="liveSurfaceTarget" style="display: contents"></div>
 
             <aside class="annotation-panel" :style="annotationPanelStyle">
-              <div class="annotation-panel-head">
-                <div class="annotation-panel-actions">
-                  <el-select
-                    v-model="assetTreeViewMode"
-                    class="asset-view-select"
-                    size="small"
-                    aria-label="资产树视图"
-                  >
-                    <el-option
-                      v-for="option in assetTreeViewModeOptions"
-                      :key="option.value"
-                      :label="option.label"
-                      :value="option.value"
-                    />
-                  </el-select>
-                  <el-input
-                    v-if="assetTreeViewMode !== 'recognitionOps'"
-                    v-model="assetFrameSearchText"
-                    class="asset-frame-search"
-                    size="small"
-                    placeholder="编号/名称"
-                    clearable
-                    :prefix-icon="Search"
-                    @keyup.enter="searchAssetFrame"
-                  />
-                  <el-button
-                    v-if="assetTreeViewMode !== 'recognitionOps'"
-                    size="small"
-                    :icon="Fold"
-                    title="全部折叠"
-                    aria-label="全部折叠资产树"
-                    :disabled="!hasExpandedAssetTreeNodes"
-                    @click="collapseAssetTree"
-                  />
-                  <el-button
-                    v-if="assetTreeViewMode !== 'recognitionOps'"
-                    size="small"
-                    :icon="Aim"
-                    title="对齐凡修信息窗当前场景"
-                    aria-label="对齐凡修信息窗当前场景"
-                    :loading="alignCurrentSceneLoading"
-                    :disabled="!selectedEntryId"
-                    @click="alignAssetTreeToCurrentScene"
-                  />
-                  <el-button
-                    v-if="assetTreeViewMode === 'business'"
-                    size="small"
-                    :icon="FolderAdd"
-                    title="新建分组"
-                    aria-label="新建分组"
-                    @click="addAssetFolder"
-                  />
-                  <el-button
-                    v-if="assetTreeViewMode !== 'recognitionOps'"
-                    size="small"
-                    :icon="Picture"
-                    title="保存当前帧"
-                    aria-label="保存当前帧"
-                    :loading="saveFrameLoading"
-                    :disabled="!selectedEntryId"
-                    @click="saveCurrentFrame"
-                  />
-                  <el-button
-                    v-if="assetTreeViewMode !== 'recognitionOps'"
-                    size="small"
-                    :type="burstCaptureRunning ? 'primary' : 'default'"
-                    title="连拍管理"
-                    aria-label="连拍管理"
-                    :disabled="!selectedEntryId"
-                    @click="openBurstDialog"
-                  >
-                    {{ burstCaptureRunning ? '连拍中' : '连拍' }}
-                  </el-button>
-                  <div v-if="assetTreeViewMode === 'recognitionOps'" class="recognition-ops-toolbar">
-                    <span>{{ recognitionOpsMatrixText }}</span>
-                    <el-button
-                      size="small"
-                      plain
-                      :loading="recognitionOpsLoading || recognitionOpsRecomputing"
-                      :disabled="!selectedEntryId || recognitionOpsRecomputing"
-                      :title="recognitionOpsCacheMissing ? '生成当前资产树的识别矩阵' : '按当前资产树签名重算识别矩阵'"
-                      @click="loadRecognitionOps(true)"
-                    >
-                      {{ recognitionOpsRecomputing ? '重算中' : recognitionOpsCacheMissing ? '生成矩阵' : '重算脏节点' }}
-                    </el-button>
-                  </div>
-                </div>
-              </div>
+              <div ref="assetToolbarTarget" style="display: contents"></div>
 
-              <div v-if="assetTreeViewMode !== 'recognitionOps'" ref="assetTreeScrollRef" class="asset-tree-scroll">
-                <el-tree
-                  ref="assetTreeRef"
-                  class="asset-tree"
-                  :data="assetTreeDisplayData"
-                  :props="assetTreeProps"
-                  node-key="id"
-                  :default-expanded-keys="assetTreeDefaultExpandedKeys"
-                  :auto-expand-parent="false"
-                  highlight-current
-                  :draggable="assetTreeViewMode === 'business'"
-                  :expand-on-click-node="false"
-                  :current-node-key="selectedAssetId"
-                  :allow-drop="allowAssetDrop"
-                  :filter-node-method="filterAssetTreeNode"
-                  @keydown="handleAssetTreeDirectionKey"
-                  @node-click="selectAssetNode"
-                  @node-drop="handleAssetNodeDrop"
-                  @node-expand="node => setAssetNodeExpanded(node.id, true)"
-                  @node-collapse="node => setAssetNodeExpanded(node.id, false)"
-                  v-context-menu="{ selector: '.el-tree-node__content' }"
-                  @node-contextmenu="openAssetContextMenu"
-                >
-                  <template #default="{ data }">
-                    <span
-                      class="asset-tree-node"
-                      :class="assetTreeNodeClasses(data)"
-                      :title="assetTreeNodeTitle(data)"
-                      @dblclick.stop="renameDisplayAssetNode(data)"
-                    >
-                      <el-icon v-if="data.type === 'folder'"><Folder /></el-icon>
-                      <span v-else class="asset-node-id">{{ assetImageIdMark(data) }}</span>
-                      <span
-                        class="asset-node-title"
-                        :style="data.type === 'image' ? frameLayerStyle(inferredFrameLayer(data)) : undefined"
-                      >{{ data.title }}</span>
-                    </span>
-                  </template>
-                </el-tree>
-              </div>
+              <div v-if="assetTreeViewMode !== 'recognitionOps'" ref="assetTreeScrollRef" class="asset-tree-scroll"></div>
                 <div v-else class="recognition-ops-panel">
                   <div v-if="recognitionOpsError" class="recognition-ops-error">{{ recognitionOpsError }}</div>
                   <div v-else-if="recognitionOpsLoading && !recognitionOpsReport" class="recognition-ops-empty">计算中</div>
@@ -186,24 +21,7 @@
                       识别矩阵未生成；下方仍显示运行中已留存的问题
                     </div>
                     <div class="recognition-ops-tree-wrap">
-                      <el-tree
-                        class="recognition-ops-tree"
-                        :data="recognitionOpsTreeData"
-                        node-key="id"
-                        default-expand-all
-                        :expand-on-click-node="false"
-                        @node-click="handleRecognitionOpsNodeClick"
-                      >
-                        <template #default="{ data }">
-                          <span
-                            class="recognition-ops-node"
-                            :class="{ 'is-issue': data.type === 'issue', 'is-selected': data.issueId === selectedRecognitionOpsIssueId }"
-                            :title="data.label"
-                          >
-                            {{ data.label }}
-                          </span>
-                        </template>
-                      </el-tree>
+                      <div ref="recognitionOpsTreeTarget" style="display: contents"></div>
                       <div v-if="!recognitionOpsReport?.summary.issue_count" class="recognition-ops-empty">暂无异常</div>
                     </div>
                 </template>
@@ -232,527 +50,20 @@
           </div>
 
           <section class="annotation-workbench">
-            <div class="annotation-workbench-head">
-              <div class="annotation-title-tools">
-                <span>{{ selectedRecognitionOpsIssue?.label || selectedImageTitleText }}</span>
-                <div v-if="selectedImageNode" class="shape-jump-field scene-parent-field">
-                  <span>继承</span>
-                  <el-input
-                    v-model="selectedSceneParentIds"
-                    size="small"
-                    placeholder="424, 34"
-                    title="逗号分隔多个要继承的场景编号"
-                    @blur="normalizeSelectedSceneParentIds"
-                  />
-                </div>
-                <el-checkbox v-if="selectedImageNode" v-model="globalOcclusionMaskEnabled" size="small">
-                  遮挡
-                </el-checkbox>
-                <button
-                  v-if="selectedImageNode"
-                  type="button"
-                  class="image-compare-trigger"
-                  title="图片对比"
-                  aria-label="图片对比"
-                  @click="openImageCompareDialog"
-                >
-                  图片对比
-                </button>
-                <button
-                  v-if="selectedImageUsesJpegFrame"
-                  type="button"
-                  class="jpeg-frame-reset-hint"
-                  title="JPG 有压缩损失，建议用当前画面重置为 PNG 帧"
-                  @click="resetSelectedAssetFrameFromHint"
-                >
-                  JPG，建议重置 PNG
-                </button>
-              </div>
-            </div>
+            <div ref="workbenchDetailsTarget" style="display: contents"></div>
 
-            <div v-if="selectedRecognitionOpsIssue?.incident" class="navigation-incident-detail">
-              <div v-if="navigationIncidentLoading" class="annotation-empty">加载复盘证据</div>
-              <div v-else-if="navigationIncidentError" class="recognition-ops-error">{{ navigationIncidentError }}</div>
-              <template v-else-if="selectedNavigationIncident">
-                <div class="navigation-incident-facts">
-                  <span>{{ navigationIncidentStatusLabel(selectedNavigationIncident.status) }}</span>
-                  <span>目标 #{{ selectedNavigationIncident.target_scene_id ?? '?' }}</span>
-                  <span>{{ selectedNavigationIncident.elapsed_seconds ?? 0 }} 秒</span>
-                  <span v-if="selectedNavigationIncident.context?.task">{{ selectedNavigationIncident.context.task }}</span>
-                  <span v-if="selectedNavigationIncident.context?.cell_id">
-                    {{ selectedNavigationIncident.context.cell_id }}
-                  </span>
-                  <span v-if="selectedNavigationIncident.context?.kernel_generation !== null && selectedNavigationIncident.context?.kernel_generation !== undefined">
-                    Kernel {{ selectedNavigationIncident.context.kernel_generation }}
-                  </span>
-                </div>
-                <div class="navigation-incident-trigger">
-                  {{ navigationIncidentRecordText(selectedNavigationIncident.trigger, 'label') || '导航停滞' }}
-                </div>
-                <div class="navigation-incident-timeline-wrap">
-                  <table class="navigation-incident-timeline">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>识别</th>
-                        <th>动作</th>
-                        <th>真实落点</th>
-                        <th>画面变化</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr
-                        v-for="item in selectedNavigationIncident.timeline"
-                        :key="item.index"
-                        :class="{ 'is-selected': item.index === selectedNavigationTimelineIndex }"
-                        @click="selectedNavigationTimelineIndex = item.index"
-                      >
-                        <td>{{ item.index }}</td>
-                        <td>{{ navigationIncidentSceneText(item.recognized_scene_id, item.recognized_score) }}</td>
-                        <td>{{ item.kind === 'fallback' ? '#424[返回]' : `#${item.source_scene_id ?? '?'}[${item.shape_title || '?'}]` }}</td>
-                        <td>{{ navigationIncidentSceneText(item.landing_scene_id, item.landing_score) }}</td>
-                        <td>{{ item.frame_similarity === null || item.frame_similarity === undefined ? '--' : `${item.frame_similarity}%` }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div v-if="selectedNavigationTimelineItem" class="navigation-incident-frame-pair">
-                  <figure>
-                    <figcaption>动作前真实帧</figcaption>
-                    <img
-                      v-if="navigationIncidentFrameUrl(selectedNavigationTimelineItem.before_frame)"
-                      :src="navigationIncidentFrameUrl(selectedNavigationTimelineItem.before_frame)"
-                      alt="动作前真实帧"
-                    />
-                    <div v-else class="navigation-incident-frame-empty">未保存</div>
-                  </figure>
-                  <figure>
-                    <figcaption>动作后真实帧</figcaption>
-                    <img
-                      v-if="navigationIncidentFrameUrl(selectedNavigationTimelineItem.after_frame)"
-                      :src="navigationIncidentFrameUrl(selectedNavigationTimelineItem.after_frame)"
-                      alt="动作后真实帧"
-                    />
-                    <div v-else class="navigation-incident-frame-empty">未保存</div>
-                  </figure>
-                  <div class="navigation-incident-step-detail">
-                    <span v-if="selectedNavigationTimelineItem.point">
-                      点击 ({{ selectedNavigationTimelineItem.point[0] }}, {{ selectedNavigationTimelineItem.point[1] }})；
-                    </span>
-                    {{ selectedNavigationTimelineItem.reason || '无动作选择说明' }}
-                  </div>
-                </div>
-                <details v-if="selectedNavigationIncident.diagnostic" class="navigation-incident-diagnostic">
-                  <summary>识别候选与 OCR 证据</summary>
-                  <div v-if="navigationIncidentIdentityCrops.length" class="navigation-incident-crops">
-                    <figure v-for="crop in navigationIncidentIdentityCrops" :key="crop.path">
-                      <img :src="navigationIncidentFrameUrl(crop.path)" :alt="crop.shape_title || '场景身份裁剪'" />
-                      <figcaption>#{{ crop.scene_id ?? '?' }} {{ crop.shape_title || '场景身份' }}</figcaption>
-                    </figure>
-                  </div>
-                  <pre>{{ navigationIncidentDiagnosticText }}</pre>
-                </details>
-              </template>
-            </div>
-
-            <div v-else-if="selectedRecognitionOpsIssue?.ambiguity" class="navigation-incident-detail">
-              <div v-if="recognitionAmbiguityLoading" class="annotation-empty">加载并列样本</div>
-              <div v-else-if="recognitionAmbiguityError" class="recognition-ops-error">{{ recognitionAmbiguityError }}</div>
-              <template v-else-if="selectedRecognitionAmbiguity">
-                <div class="navigation-incident-facts">
-                  <span>Layer {{ selectedRecognitionAmbiguity.layer }}</span>
-                  <span>{{ selectedRecognitionAmbiguity.occurrence_count }} 次</span>
-                  <span>{{ selectedRecognitionAmbiguity.distinct_frame_count }} 张不同画面</span>
-                  <span>首次 {{ selectedRecognitionAmbiguity.first_seen_at.replace('T', ' ') }}</span>
-                  <span>最近 {{ selectedRecognitionAmbiguity.last_seen_at.replace('T', ' ') }}</span>
-                  <el-button
-                    size="small"
-                    plain
-                    :loading="recognitionAmbiguityRecomputing"
-                    @click="loadRecognitionAmbiguity(selectedRecognitionAmbiguity.signature, true)"
-                  >按当前资产重算</el-button>
-                </div>
-                <div class="navigation-incident-trigger">
-                  并列候选 {{ selectedRecognitionAmbiguity.tied_scene_ids.map(id => `#${id}`).join(' / ') }}；
-                  临时选择 {{ recognitionAmbiguitySelectionText || '无' }}
-                </div>
-                <div v-if="selectedRecognitionAmbiguity.sample_frames.length" class="navigation-incident-crops recognition-ambiguity-frames">
-                  <figure v-for="frame in selectedRecognitionAmbiguity.sample_frames" :key="frame.sha256">
-                    <img :src="recognitionAmbiguityFrameUrl(frame.path)" alt="识别并列现场原帧" />
-                    <figcaption>
-                      {{ frame.captured_at?.replace('T', ' ') || '现场原帧' }}
-                      · {{ frame.fallback_scene_id ? `临时 #${frame.fallback_scene_id}` : '未解决' }}
-                    </figcaption>
-                  </figure>
-                </div>
-                <details v-if="selectedRecognitionAmbiguity.recompute" class="navigation-incident-diagnostic">
-                  <summary>当前资产重算结果</summary>
-                  <pre>{{ JSON.stringify(selectedRecognitionAmbiguity.recompute, null, 2) }}</pre>
-                </details>
-              </template>
-            </div>
-
-            <div v-else-if="selectedImageNode" class="annotation-editor">
+            <div v-if="!selectedRecognitionOpsIssue?.incident && !selectedRecognitionOpsIssue?.ambiguity && selectedImageNode" class="annotation-editor">
               <div class="annotation-main-row">
-                <div
-                  ref="screenshotViewportRef"
-                  class="screenshot-preview annotation-preview"
-                  :class="screenshotViewportClasses"
-                  :style="annotationCanvasStyle"
-                  @wheel="handleScreenshotWheel"
-                  @mousedown.capture="handleScreenshotViewportMouseDown"
-                >
-                  <div class="screenshot-workspace" :style="annotationCanvasStyle">
-                    <div
-                      ref="annotationCanvasRef"
-                      class="screenshot-image-wrap annotation-image-wrap"
-                      :style="annotationContentStyle"
-                      @pointerdown="startShapeDraft"
-                    >
-                      <img
-                        v-if="selectedImagePreviewUrl"
-                        class="screenshot-image annotation-image"
-                        :src="selectedImagePreviewUrl"
-                        :style="annotationCanvasStyle"
-                        :alt="selectedImageNode.title"
-                        draggable="false"
-                        @error="recoverSelectedImagePreview"
-                      />
-                      <div
-                        v-else
-                        class="empty-image-surface"
-                        :class="{ 'is-missing': selectedImagePreviewMissing }"
-                        @click.stop="retrySelectedImagePreview"
-                      >
-                        <span>{{ selectedImagePlaceholderText }}</span>
-                      </div>
-                      <div
-                        v-for="shape in occlusionOverlayShapes"
-                        :key="'occlusion-' + shape.id"
-                        class="annotation-occlusion-mask"
-                        :style="shapeBoxStyle(shape)"
-                      />
-                      <div
-                        v-for="shape in annotationShapes"
-                        :key="shape.id"
-                        class="annotation-shape"
-                        :class="{
-                          'is-active': isShapeSelected(shape.id),
-                          'is-locked': isShapeLocked(shape),
-                          'is-scene-identity': isSceneIdentityShape(shape),
-                        }"
-                        :style="shapeBoxStyle(shape)"
-                        @pointerdown.stop="startShapeMove($event, shape.id)"
-                        v-context-menu.prevent.stop="($event: MouseEvent) => (openShapeContextMenu($event, shape.id))"
-                      >
-                        <button
-                          v-if="!isShapeLocked(shape)"
-                          type="button"
-                          class="shape-corner-handle is-top-left"
-                          title="拖拽调整左上角"
-                          aria-label="拖拽调整左上角"
-                          @pointerdown.stop="startShapeResize($event, shape.id, 'top-left')"
-                        />
-                        <button
-                          v-if="!isShapeLocked(shape)"
-                          type="button"
-                          class="shape-corner-handle is-bottom-right"
-                          title="拖拽调整右下角"
-                          aria-label="拖拽调整右下角"
-                          @pointerdown.stop="startShapeResize($event, shape.id, 'bottom-right')"
-                        />
-                      </div>
-                      <div
-                        v-if="shapeDraftBox"
-                        class="annotation-shape is-draft"
-                        :style="shapeBoxStyle(shapeDraftBox)"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <div ref="screenshotSurfaceTarget" style="display: contents"></div>
 
-                <div class="shape-tree-scroll" :style="annotationPanelStyle">
-                  <el-tree
-                    ref="shapeTreeRef"
-                    class="shape-tree"
-                    :data="selectedImageShapes"
-                    :props="shapeTreeProps"
-                    node-key="id"
-                    :default-expanded-keys="expandedShapeNodeIds"
-                    :auto-expand-parent="false"
-                    highlight-current
-                    draggable
-                    :current-node-key="selectedShapeId"
-                    @node-click="handleShapeTreeNodeClick"
-                    @node-expand="node => setShapeNodeExpanded(node.id, true)"
-                    @node-collapse="node => setShapeNodeExpanded(node.id, false)"
-                    @node-contextmenu="openShapeTreeContextMenu"
-                    v-context-menu
-                    @contextmenu.prevent="openShapeTreeBlankContextMenu"
-                  >
-                    <template #default="{ data }">
-                      <span
-                        class="shape-tree-node"
-                        :class="{
-                          'is-group': data.kind === 'group',
-                          'is-selected': isShapeSelected(data.id),
-                          'is-scene-identity': data.kind !== 'group' && isSceneIdentityShape(data),
-                          'is-ocr-suggested': data.kind !== 'group' && isShapeOcrSuggested(data),
-                        }"
-                        :title="shapeOcrSuggestionTitle(data)"
-                      >
-                        {{ data.title || 'shape' }}
-                      </span>
-                    </template>
-                  </el-tree>
-                </div>
+                <div ref="shapeTreeTarget" class="shape-tree-scroll" :style="annotationPanelStyle"></div>
 
-                <div
-                  v-if="shapeContextMenu.visible"
-                  class="asset-context-menu shape-context-menu"
-                  :style="{ left: `${shapeContextMenu.x}px`, top: `${shapeContextMenu.y}px` }"
-                  @click.stop
-                  @contextmenu.prevent
-                >
-                  <button type="button" :disabled="!selectedShapeCopyCount" @click="copySelectedShapes">
-                    复制
-                  </button>
-                  <button type="button" :disabled="!copiedShapes.length || !selectedImageNode" @click="pasteCopiedShapes">
-                    粘贴
-                  </button>
-                  <button type="button" class="is-danger" :disabled="!selectedShapeCopyCount" @click="deleteShapeFromContextMenu">
-                    删除
-                  </button>
-                </div>
               </div>
 
-    <div v-if="selectedShape" class="shape-fields">
-                <el-input v-model="selectedShape.title" size="small" placeholder="标题" />
-                <div v-if="selectedShape.kind !== 'group'" class="shape-detect-row">
-                  <span class="shape-action-group">
-                    <button
-                      type="button"
-                      class="shape-condition-toggle"
-                      :class="'is-' + selectedShapeSceneIdentityRole"
-                      :title="shapeMatchRoleTitle('scene', selectedShapeSceneIdentityRole)"
-                      :aria-label="shapeMatchRoleTitle('scene', selectedShapeSceneIdentityRole)"
-                      @click="cycleSelectedShapeSceneIdentityRole"
-                    >
-                      {{ shapeMatchRoleLabel(selectedShapeSceneIdentityRole) }}
-                    </button>
-                    <span>场景标识</span>
-                  </span>
-                  <div class="shape-jump-field">
-                    <span>场景跳转</span>
-                    <button type="button" class="shape-inline-help" title="查看场景跳转说明" aria-label="查看场景跳转说明" @click="showSceneJumpHelp">
-                      ?
-                    </button>
-                    <el-input
-                      v-model="selectedShape.sceneJumpTarget"
-                      size="small"
-                      placeholder="17(3),18,-1"
-                      @blur="normalizeSelectedShapeSceneJumpTarget"
-                    />
-                  </div>
-                  <div class="shape-jump-field">
-                    <el-popover placement="bottom-start" :width="310" trigger="click">
-                      <template #reference>
-                        <button type="button" class="shape-load-config-label">
-                          窗口加载方向
-                        </button>
-                      </template>
-                      <div class="shape-load-config">
-                        <div class="shape-load-config-row">
-                          <span>步进</span>
-                          <el-segmented
-                            v-model="selectedShapeLoadMode"
-                            :options="[
-                              { label: '连续', value: 'continuous' },
-                              { label: '整页（卡片）', value: 'paged' },
-                            ]"
-                            size="small"
-                          />
-                        </div>
-                        <div class="shape-load-config-row">
-                          <span>边界</span>
-                          <el-segmented
-                            v-model="selectedShapeLoadBoundary"
-                            :options="[
-                              { label: '有限', value: 'bounded' },
-                              { label: '循环', value: 'cyclic' },
-                            ]"
-                            size="small"
-                          />
-                        </div>
-                        <div class="shape-load-config-row">
-                          <span>初始位置</span>
-                          <el-segmented
-                            v-model="selectedShapeLoadInitialPosition"
-                            :options="[
-                              { label: '起始端', value: 'start' },
-                              { label: '未知', value: 'unknown' },
-                            ]"
-                            size="small"
-                          />
-                        </div>
-                      </div>
-                    </el-popover>
-                    <el-select v-model="selectedShape.loadDirection" class="shape-direction-select" size="small">
-                      <el-option label="无" value="none" />
-                      <el-option label="↑" value="up" />
-                      <el-option label="↓" value="down" />
-                      <el-option label="←" value="left" />
-                      <el-option label="→" value="right" />
-                    </el-select>
-                  </div>
-                  <el-checkbox v-model="selectedShape.floating">
-                    浮动
-                  </el-checkbox>
-                  <el-checkbox v-model="selectedShape.locked">
-                    锁定
-                  </el-checkbox>
-                  <span class="shape-row-break" aria-hidden="true" />
-                  <div class="shape-jump-field shape-pixel-tolerance-field">
-                    <button
-                      type="button"
-                      class="shape-condition-toggle"
-                      :class="'is-' + selectedShapeImageMatchRole"
-                      :title="shapeMatchRoleTitle('image', selectedShapeImageMatchRole)"
-                      :aria-label="shapeMatchRoleTitle('image', selectedShapeImageMatchRole)"
-                      @click="cycleSelectedShapeMatchRole('image')"
-                    >
-                      {{ shapeMatchRoleLabel(selectedShapeImageMatchRole) }}
-                    </button>
-                    <span>图像</span>
-                    <span>像素容差</span>
-                    <el-input-number
-                      v-model="selectedShape.pixelTolerance"
-                      class="shape-pixel-tolerance-input"
-                      size="small"
-                      :min="0"
-                      :max="255"
-                      :step="1"
-                      :controls="false"
-                    />
-                  </div>
-                  <div class="shape-action-group">
-                    <el-checkbox v-model="selectedShape.maskEnabled" title="启用抠图" aria-label="启用抠图" />
-                    <el-button size="small" :disabled="!selectedShape" @click="openShapeMaskDialog('image')">
-                      抠图
-                    </el-button>
-                  </div>
-                  <div class="shape-action-group">
-                    <el-checkbox v-model="selectedShape.toleranceEnabled" title="启用容差" aria-label="启用容差" />
-                    <el-button size="small" :disabled="!selectedShape" @click="openShapeToleranceDialog">
-                      容差
-                    </el-button>
-                  </div>
-                  <div class="shape-action-group">
-                    <el-checkbox v-model="selectedShape.discriminatorEnabled" title="启用区分" aria-label="启用区分" />
-                    <el-button size="small" :disabled="!selectedShape" @click="openShapeDiscriminatorDialog">
-                      区分
-                    </el-button>
-                  </div>
-                  <div class="shape-action-group shape-jitter-config">
-                    <el-checkbox v-model="selectedShape.jitterEnabled" title="启用抖动校正" aria-label="启用抖动校正">
-                      抖动
-                    </el-checkbox>
-                    <el-input-number
-                      v-if="selectedShape.jitterEnabled"
-                      v-model="selectedShape.jitterRadius"
-                      class="shape-jitter-radius-input"
-                      size="small"
-                      :min="1"
-                      :max="12"
-                      :step="1"
-                      :controls="false"
-                    />
-                  </div>
-                  <span class="shape-row-break" aria-hidden="true" />
-                  <div class="shape-action-group shape-ocr-config">
-                    <button
-                      type="button"
-                      class="shape-condition-toggle"
-                      :class="'is-' + selectedShapeOcrMatchRole"
-                      :title="shapeMatchRoleTitle('ocr', selectedShapeOcrMatchRole)"
-                      :aria-label="shapeMatchRoleTitle('ocr', selectedShapeOcrMatchRole)"
-                      @click="cycleSelectedShapeMatchRole('ocr')"
-                    >
-                      {{ shapeMatchRoleLabel(selectedShapeOcrMatchRole) }}
-                    </button>
-                    <span>
-                      OCR
-                    </span>
-                    <el-input
-                      v-model="selectedShape.ocrText"
-                      class="shape-ocr-text-input"
-                      size="small"
-                      placeholder="文本"
-                    />
-                    <el-select v-model="selectedShape.ocrMatchMode" class="shape-ocr-mode-select" size="small">
-                      <el-option label="包含" value="contains" />
-                      <el-option label="等于" value="exact" />
-                      <el-option label="通配符" value="wildcard" />
-                      <el-option label="正则" value="regex" />
-                    </el-select>
-                    <el-select
-                      v-if="selectedShapeShowsOcrMaskControls"
-                      v-model="selectedShape.ocrMaskMode"
-                      class="shape-ocr-mask-mode-select"
-                      size="small"
-                      title="OCR抠图策略"
-                    >
-                      <el-option label="继承区域" value="inherit-envelope" />
-                      <el-option label="OCR专用" value="custom" />
-                      <el-option label="不用抠图" value="off" />
-                      <el-option label="原始抠图" value="raw-alpha" />
-                    </el-select>
-                    <el-button
-                      v-if="selectedShapeShowsOcrMaskControls && selectedShape.ocrMaskMode === 'custom'"
-                      size="small"
-                      :disabled="!selectedShape"
-                      @click="openShapeMaskDialog('ocr')"
-                    >
-                      OCR抠图
-                    </el-button>
-                  </div>
-                </div>
-                <div v-if="selectedShape.kind !== 'group'" class="shape-detect-row">
-                  <div class="shape-action-group shape-detect-group">
-                    <el-button
-                      size="small"
-                      :type="shapeDetectingId === selectedShape.id ? 'primary' : 'default'"
-                      :disabled="!canDetectSelectedShape"
-                      @click="detectSelectedShape"
-                    >
-                      {{ shapeDetectingId === selectedShape.id ? (shapeDetectStopRequestedRef ? '停止中' : '停止') : '检测' }}
-                    </el-button>
-                    <el-checkbox v-model="shapeDetectLoopEnabled" size="small">
-                      循环
-                    </el-checkbox>
-                    <span v-if="selectedShapeDetectResult" class="shape-detect-result">
-                      {{ selectedShapeDetectResult }}
-                    </span>
-                    <el-button
-                      v-if="selectedShapeDetectDebug"
-                      size="small"
-                      plain
-                      @click="openShapeDetectDebugDialog"
-                    >
-                      调试
-                    </el-button>
-                  </div>
-                </div>
-                <el-input
-                  v-model="selectedShape.description"
-                  type="textarea"
-                  :autosize="{ minRows: 4 }"
-                  placeholder="说明"
-                />
-              </div>
+              <div v-if="selectedShape" ref="shapeInspectorTarget" style="display: contents"></div>
             </div>
 
-            <div v-else class="annotation-empty">选择一个图片节点后编辑标注</div>
+            <div v-else-if="!selectedRecognitionOpsIssue?.incident && !selectedRecognitionOpsIssue?.ambiguity" class="annotation-empty">选择一个图片节点后编辑标注</div>
 
             <div v-if="selectedSceneRelationGraphVisible" ref="sceneGraphHost" class="scene-relation-host" />
           </section>
@@ -769,315 +80,6 @@
 
 
     </section>
-    <el-dialog
-      v-model="shapeMaskDialogVisible"
-      class="shape-mask-dialog"
-      width="780px"
-      append-to-body
-      @closed="stopShapeMaskSampling"
-    >
-      <template #header>
-        <div class="shape-dialog-head">
-          <span>{{ shapeMaskTarget === 'ocr' ? 'OCR专用抠图' : '方框抠图' }}</span>
-          <button type="button" class="shape-help-button" title="查看说明" aria-label="查看抠图说明" @click="showShapeMaskHelp">
-            ?
-          </button>
-        </div>
-      </template>
-      <div class="shape-mask-tool">
-        <div class="shape-mask-previews">
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">当前直播</div>
-            <img v-if="shapeMaskLivePreviewUrl" :src="shapeMaskLivePreviewUrl" alt="当前直播" />
-            <div v-else class="shape-mask-empty">等待抠图</div>
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">抠图结果</div>
-            <img v-if="shapeMaskResultPreviewUrl" :src="shapeMaskResultPreviewUrl" alt="抠图结果" />
-            <div v-else class="shape-mask-empty">等待抠图</div>
-          </div>
-        </div>
-        <div class="shape-mask-controls">
-          <div class="shape-mask-control-row">
-            <el-select v-model="shapeMaskCaptureMode" class="shape-mask-select is-capture" size="small" @change="pauseShapeMaskSampling">
-              <el-option label="单帧" value="single" />
-              <el-option label="连拍" value="burst" />
-            </el-select>
-            <el-select v-model="shapeMaskAlgorithm" class="shape-mask-select is-algorithm" size="small" @change="pauseShapeMaskSampling">
-              <el-option label="差异抠图" value="difference" />
-              <el-option label="连通抠图" value="background" />
-              <el-option label="AI抠图" value="ai" />
-            </el-select>
-            <el-button size="small" @click="resetShapeMaskSampling">重置</el-button>
-            <span class="shape-mask-frame-count">已取 {{ shapeMaskFrameCount }} 帧</span>
-          </div>
-          <div class="shape-mask-control-row">
-            <el-button
-              size="small"
-              :type="shapeMaskRunning ? 'default' : 'primary'"
-              :loading="shapeMaskAiRunning"
-              plain
-              @click="runSelectedShapeMaskMode"
-            >
-              {{ shapeMaskRunning ? '暂停' : (shapeMaskAlgorithm === 'ai' || shapeMaskCaptureMode === 'single' ? '执行' : '开始') }}
-            </el-button>
-            <el-button size="small" @click="toggleShapeMaskManualEditor">
-              手动编辑
-            </el-button>
-            <div v-if="shapeMaskAlgorithm === 'difference'" class="shape-mask-slider">
-              <span>阈值 {{ shapeMaskThreshold }}</span>
-              <el-slider v-model="shapeMaskThreshold" :min="0" :max="120" :step="1" @input="refreshShapeMaskPreview" />
-            </div>
-            <button
-              type="button"
-              class="shape-help-button is-inline"
-              title="查看抠图说明"
-              aria-label="查看抠图说明"
-              @click="showShapeMaskCleanHelp"
-            >
-              ?
-            </button>
-          </div>
-          <div v-if="shapeMaskManualVisible" class="shape-mask-manual">
-            <div class="shape-mask-manual-toolbar">
-              <el-select v-model="shapeMaskManualTool" class="shape-mask-select is-manual-tool" size="small">
-                <el-option label="擦除" value="erase" />
-                <el-option label="恢复" value="restore" />
-              </el-select>
-              <div class="shape-mask-slider is-brush">
-                <span>画笔 {{ shapeMaskManualBrushSize }}</span>
-                <el-slider v-model="shapeMaskManualBrushSize" :min="1" :max="40" :step="1" />
-              </div>
-              <el-button size="small" :disabled="!shapeMaskManualUndoStack.length" @click="undoShapeMaskManual">撤销</el-button>
-              <el-button size="small" :disabled="!shapeMaskManualRedoStack.length" @click="redoShapeMaskManual">重做</el-button>
-            </div>
-            <div
-              ref="shapeMaskManualCanvasWrapRef"
-              class="shape-mask-manual-canvas-wrap"
-              :class="{
-                'is-pan-ready': screenshotSpacePressed && !shapeMaskManualPanState,
-                'is-panning': Boolean(shapeMaskManualPanState),
-              }"
-              @wheel="handleShapeMaskManualWheel"
-            >
-              <canvas
-                ref="shapeMaskManualCanvasRef"
-                class="shape-mask-manual-canvas"
-                @pointerdown="handleShapeMaskManualPointerDown"
-                @pointermove="handleShapeMaskManualPointerMove"
-                @pointerup="handleShapeMaskManualPointerUp"
-                @pointercancel="handleShapeMaskManualPointerUp"
-                @pointerleave="handleShapeMaskManualPointerUp"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="shapeMaskDialogVisible = false">关闭</el-button>
-        <el-button type="primary" :disabled="!shapeMaskAlphaDataUrl" @click="saveShapeMaskAndClose">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="shapeToleranceDialogVisible"
-      class="shape-mask-dialog"
-      width="780px"
-      append-to-body
-      @closed="stopShapeToleranceSampling"
-    >
-      <template #header>
-        <div class="shape-dialog-head">
-          <span>方框容差</span>
-          <button type="button" class="shape-help-button" title="查看说明" aria-label="查看容差说明" @click="showShapeToleranceHelp">
-            ?
-          </button>
-        </div>
-      </template>
-      <div class="shape-mask-tool">
-        <div class="shape-mask-previews">
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">最小值</div>
-            <img v-if="shapeToleranceMinPreviewUrl" :src="shapeToleranceMinPreviewUrl" alt="最小值" />
-            <div v-else class="shape-mask-empty">等待采样</div>
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">最大值</div>
-            <img v-if="shapeToleranceMaxPreviewUrl" :src="shapeToleranceMaxPreviewUrl" alt="最大值" />
-            <div v-else class="shape-mask-empty">等待采样</div>
-          </div>
-        </div>
-        <div class="shape-mask-controls">
-          <span>采样 {{ shapeToleranceFrameCount }} 帧</span>
-          <el-button size="small" type="primary" plain :disabled="shapeToleranceRunning" @click="startShapeToleranceSampling">
-            开始
-          </el-button>
-          <el-button size="small" :disabled="!shapeToleranceRunning" @click="pauseShapeToleranceSampling">
-            暂停
-          </el-button>
-          <el-button size="small" @click="resetShapeToleranceSampling">重置</el-button>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="shapeToleranceDialogVisible = false">关闭</el-button>
-        <el-button type="primary" :disabled="!shapeToleranceMinPreviewUrl || !shapeToleranceMaxPreviewUrl" @click="saveShapeToleranceAndClose">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="shapeDiscriminatorDialogVisible"
-      class="shape-mask-dialog"
-      width="920px"
-      append-to-body
-      @closed="stopShapeDiscriminatorSampling"
-    >
-      <template #header>
-        <div class="shape-dialog-head">
-          <span>方框区分</span>
-          <button type="button" class="shape-help-button" title="查看说明" aria-label="查看区分说明" @click="showShapeDiscriminatorHelp">
-            ?
-          </button>
-        </div>
-      </template>
-      <div class="shape-mask-tool">
-        <div class="shape-mask-controls">
-          <div class="shape-jump-field">
-            <span>组名</span>
-            <el-input v-model="shapeDiscriminatorGroupTitle" size="small" placeholder="区分组" />
-          </div>
-          <el-checkbox v-model="shapeDiscriminatorSyncBox">同步框选</el-checkbox>
-        </div>
-        <div class="shape-mask-controls">
-          <div class="shape-jump-field">
-            <span>添加状态</span>
-            <el-input-number
-              v-model="shapeDiscriminatorNewImageId"
-              size="small"
-              :min="0"
-              :controls="false"
-              placeholder="图片ID"
-            />
-          </div>
-          <el-select
-            v-model="shapeDiscriminatorNewShapeId"
-            class="shape-discriminator-shape-select"
-            size="small"
-            placeholder="选择 shape"
-            :disabled="!shapeDiscriminatorNewImageId || !shapeDiscriminatorCandidateShapes.length"
-          >
-            <el-option
-              v-for="candidate in shapeDiscriminatorCandidateShapes"
-              :key="candidate.shape.id"
-              :label="candidate.label"
-              :value="candidate.shape.id"
-            />
-          </el-select>
-          <el-button size="small" @click="addShapeDiscriminatorMember">添加</el-button>
-          <el-button size="small" @click="resetShapeDiscriminator">刷新</el-button>
-          <el-button size="small" type="primary" plain :disabled="shapeDiscriminatorRunning || !shapeDiscriminatorReady" @click="startShapeDiscriminatorSampling">
-            开始
-          </el-button>
-          <el-button size="small" :disabled="!shapeDiscriminatorRunning" @click="pauseShapeDiscriminatorSampling">
-            暂停
-          </el-button>
-          <span v-if="shapeDiscriminatorResultText" class="shape-detect-result">
-            {{ shapeDiscriminatorResultText }}
-          </span>
-        </div>
-        <div class="shape-discriminator-members">
-          <div
-            v-for="member in shapeDiscriminatorMembers"
-            :key="member.shapeId"
-            class="shape-discriminator-member"
-          >
-            <span>#{{ member.imageId }}</span>
-            <el-input v-model="member.label" size="small" placeholder="状态名" />
-            <button
-              type="button"
-              class="shape-discriminator-remove"
-              title="删除状态"
-              aria-label="删除状态"
-              @click="removeShapeDiscriminatorMember(member.shapeId)"
-            >
-              -
-            </button>
-          </div>
-        </div>
-        <div class="shape-mask-previews is-three">
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">当前状态</div>
-            <img v-if="shapeDiscriminatorSourcePreviewUrl" :src="shapeDiscriminatorSourcePreviewUrl" alt="当前图" />
-            <div v-else class="shape-mask-empty">等待配置</div>
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">成员状态</div>
-            <img v-if="shapeDiscriminatorTargetPreviewUrl" :src="shapeDiscriminatorTargetPreviewUrl" alt="对照图" />
-            <div v-else class="shape-mask-empty">等待配置</div>
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">差异权重</div>
-            <img v-if="shapeDiscriminatorWeightPreviewUrl" :src="shapeDiscriminatorWeightPreviewUrl" alt="差异权重" />
-            <div v-else class="shape-mask-empty">等待配置</div>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="shapeDiscriminatorDialogVisible = false">关闭</el-button>
-        <el-button type="primary" :disabled="!shapeDiscriminatorReady" @click="saveShapeDiscriminatorAndClose">
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="shapeDetectDebugDialogVisible"
-      class="shape-detect-debug-dialog"
-      title="匹配调试"
-      width="860px"
-      append-to-body
-      top="8vh"
-    >
-      <div v-if="shapeDetectDebugCurrent" class="shape-detect-debug">
-        <div class="shape-detect-debug-stats">
-          <span>相似度 {{ shapeDetectDebugCurrent.similarity }}%</span>
-          <span>容差 {{ shapeDetectDebugCurrent.pixel_tolerance }}</span>
-          <span>有效 {{ shapeDetectDebugCurrent.effective_pixel_count }}</span>
-          <span>命中 {{ shapeDetectDebugCurrent.matched_pixel_count }}</span>
-          <span>错配 {{ shapeDetectDebugCurrent.unmatched_pixel_count }}</span>
-          <span>遮罩 {{ Math.round(shapeDetectDebugCurrent.mask_coverage * 100) }}%</span>
-        </div>
-        <div class="shape-detect-debug-images">
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">参考遮罩</div>
-            <img
-              v-if="shapeDetectDebugCurrent.reference_masked_data_url"
-              :src="shapeDetectDebugCurrent.reference_masked_data_url"
-              alt="参考遮罩"
-            />
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">当前遮罩</div>
-            <img
-              v-if="shapeDetectDebugCurrent.current_masked_data_url"
-              :src="shapeDetectDebugCurrent.current_masked_data_url"
-              alt="当前遮罩"
-            />
-          </div>
-          <div class="shape-mask-preview">
-            <div class="shape-mask-label">错配热力</div>
-            <img
-              v-if="shapeDetectDebugCurrent.mismatch_heatmap_data_url"
-              :src="shapeDetectDebugCurrent.mismatch_heatmap_data_url"
-              alt="错配热力"
-            />
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button type="primary" @click="shapeDetectDebugDialogVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -1087,15 +89,7 @@ import type { BrowserQuery } from '@/router/resolveCompatibility';
 import { ElMessage, ElMessageBox as SharedMessageBox } from 'element-plus';
 import type { Edge, Node } from '@xyflow/react';
 import type { RoutedGraphEdgeData } from '@/components/RoutedGraphEdge';
-import {
-  Aim,
-  Fold,
-  Folder,
-  FolderAdd,
-  Picture,
-  Search,
-  Setting,
-} from '@element-plus/icons-vue';
+import { Setting } from '@element-plus/icons-vue';
 import Sortable from 'sortablejs';
 import { createAsyncFrameSampler } from '@/utils/asyncFrameSampler';
 import { createLatestRequest } from '@/utils/latestRequest';
@@ -1138,7 +132,6 @@ import {
   type FanxiuDataAnnotationNavigationIncident,
   type FanxiuDataAnnotationRecognitionAmbiguitySummary,
   type FanxiuDataAnnotationSaveFrameResponse,
-  type FanxiuDataAnnotationNavigationIncidentTimelineItem,
   type FanxiuDataAnnotationRecognitionOpsIssue,
   type FanxiuDataAnnotationRecognitionOpsResponse,
   type FanxiuDataAnnotationMacroAnnotateResponse,
@@ -1181,10 +174,22 @@ import {
 import type { Device } from '@/api/deviceEntries';
 import type { AnnotationBurstPanel, AnnotationControls, AnnotationImageCompare, AnnotationMode, AnnotationSceneGraph, SceneRelationTab } from './annotationControls';
 import type { GameMacroConfig } from './gameMacroConfig';
+import type { ShapeToleranceRange, ShapeToleranceRequest } from './shapeTolerance';
+import type { ShapeRecognitionPanel } from './shapeRecognitionPanel';
+import type { LiveAnnotationSurface } from './LiveAnnotationViewport';
+import type { ScreenshotAnnotationSurface, ShapeCorner } from './ScreenshotAnnotationViewport';
+import type { AnnotationWorkbenchDetailsSurface } from './AnnotationWorkbenchDetails';
+import type { AnnotationAssetToolbarSurface, AssetTreeViewMode } from './AnnotationAssetToolbar';
+import type { AnnotationAssetRow, AnnotationAssetTreeSurface } from './AnnotationAssetTree';
+import type { AnnotationRecognitionTreeSurface, AnnotationShapeRow, AnnotationShapeTreeSurface } from './AnnotationDetailTrees';
+import { moveAnnotationTreeNode, type TreeDropPosition } from './annotationTreeOrder';
+import type { ShapeInspectorSurface, ShapeMatchRole, ShapeOcrMaskMode, ShapeOcrMatchMode } from './shapeInspector';
+import type { ShapeMaskAlgorithm, ShapeMaskCaptureMode, ShapeMaskManualTool, ShapeMaskPanel, ShapeMaskTarget } from './shapeMaskPanel';
+import { imageDataToDataUrl } from './annotationImageData';
+import './shapeSampling.css';
 import { useSortableList } from '@/utils/useSortableList';
 import {
   buildRecognitionOpsTree,
-  formatAmbiguitySelectionCounts,
   type RecognitionOpsTreeNode,
 } from './recognitionOpsModel';
 
@@ -1403,11 +408,7 @@ interface VisualMacroUiState {
   pseudoOutputTab?: PseudoOutputTab;
 }
 
-type ShapeMatchRole = 'off' | 'optional' | 'required';
 type FrameLayer = 1 | 2 | 3;
-type ShapeOcrMatchMode = 'contains' | 'exact' | 'wildcard' | 'regex';
-type ShapeOcrMaskMode = 'inherit-envelope' | 'custom' | 'off' | 'raw-alpha';
-type AssetTreeViewMode = 'business' | 'scene' | 'recognitionOps';
 
 type GameMacroPendingJump = {
   imageId: string;
@@ -1432,6 +433,17 @@ const props = defineProps<{
   reportSceneGraph: (graph: AnnotationSceneGraph | null) => void;
   reportBurstPanel: (panel: AnnotationBurstPanel | null) => void;
   openImageCompare: (request: AnnotationImageCompare) => void;
+  openShapeTolerance: (request: ShapeToleranceRequest) => void;
+  reportShapeMask: (panel: ShapeMaskPanel | null) => void;
+  reportShapeRecognition: (panel: ShapeRecognitionPanel | null) => void;
+  reportLiveSurface: (surface: LiveAnnotationSurface | null) => void;
+  reportScreenshotSurface: (surface: ScreenshotAnnotationSurface | null) => void;
+  reportWorkbenchDetails: (surface: AnnotationWorkbenchDetailsSurface | null) => void;
+  reportAssetToolbar: (surface: AnnotationAssetToolbarSurface | null) => void;
+  reportAssetTree: (surface: AnnotationAssetTreeSurface | null) => void;
+  reportShapeTree: (surface: AnnotationShapeTreeSurface | null) => void;
+  reportShapeInspector: (surface: ShapeInspectorSurface | null) => void;
+  reportRecognitionTree: (surface: AnnotationRecognitionTreeSurface | null) => void;
 }>();
 let openDialogs = 0;
 async function scopedDialog<T>(open: () => Promise<T>) {
@@ -1629,6 +641,8 @@ const pseudoExecutionResult = ref('');
 
 const streamImageRef = ref<HTMLImageElement | null>(null);
 const imageWrapRef = ref<HTMLDivElement | null>(null);
+const liveSurfaceTarget = ref<HTMLDivElement | null>(null);
+const screenshotSurfaceTarget = ref<HTMLDivElement | null>(null);
 const liveViewportRef = ref<HTMLDivElement | null>(null);
 const overlayCanvasRef = ref<HTMLCanvasElement | null>(null);
 const screenshotImageRef = ref<HTMLImageElement | null>(null);
@@ -1651,7 +665,6 @@ const draftBox = ref<OverlayBox | null>(null);
 const controlClickState = ref<ControlClickState | null>(null);
 const livePanState = ref<ScreenshotPanState | null>(null);
 
-let resizeObserver: ResizeObserver | null = null;
 let pollTimer: number | null = null;
 let serviceStatusRequestInFlight = false;
 let serviceStatusLastLoadedAt = 0;
@@ -1823,10 +836,6 @@ const screenshotContentStyle = computed(() => ({
   ...screenshotCanvasStyle.value,
   transformOrigin: '0 0',
   transform: `translate(${screenshotPanX.value}px, ${screenshotPanY.value}px) scale(${screenshotZoomPercent.value / 100})`,
-}));
-const screenshotViewportClasses = computed(() => ({
-  'is-pan-ready': screenshotSpacePressed.value && !screenshotPanState.value,
-  'is-panning': Boolean(screenshotPanState.value),
 }));
 const placeholderText = computed(() => {
   if (!selectedEntryId.value) return '选择设备';
@@ -4566,7 +3575,6 @@ const setWindowViewModeOff = async () => {
   streamToken.value = '';
   streamTokenExpiresAt.value = 0;
   revokeAdbFrameUrl();
-  if (streamImageRef.value) streamImageRef.value.src = '';
   await nextTick(syncCanvas);
 };
 
@@ -5875,6 +4883,14 @@ const handlePointerUp = (event: PointerEvent) => {
   finishDraft();
 };
 
+const cancelLivePointer = (event: PointerEvent) => {
+  if (controlClickState.value?.pointerId === event.pointerId) controlClickState.value = null;
+  if (draftState.value?.pointerId !== event.pointerId) return;
+  draftState.value = null;
+  draftBox.value = null;
+  drawOverlay();
+};
+
 const handlePointerLeave = (event: PointerEvent) => {
   if (controlClickState.value?.pointerId === event.pointerId) {
     return;
@@ -6362,6 +5378,8 @@ const handleWindowBlur = () => {
   screenshotSpacePressed.value = false;
   stopLivePan();
   stopScreenshotPan();
+  cancelShapeDraft();
+  finishShapeDrag();
   shapeMaskManualPointer.value = null;
   shapeMaskManualPanState.value = null;
 };
@@ -6437,8 +5455,6 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', flushAssetTreeWhenHidden);
   window.addEventListener('click', closeAssetContextMenu);
   window.addEventListener('click', closeShapeContextMenu);
-  resizeObserver = new ResizeObserver(syncCanvas);
-  if (imageWrapRef.value) resizeObserver.observe(imageWrapRef.value);
 
   applyWindowConfig();
   if (selectedEntryId.value) {
@@ -6477,18 +5493,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', closeShapeContextMenu);
   stopLivePan();
   stopScreenshotPan();
-  stopShapeMaskSampling();
-  stopShapeToleranceSampling();
-  stopShapeDiscriminatorSampling();
+  closeShapeMaskDialog();
+  closeShapeDiscriminatorDialog();
   stopSchedulerTaskPolling();
   stopRecognitionOpsPolling();
   cancelShapeDraft();
   finishShapeDrag();
-  resizeObserver?.disconnect();
   revokeAdbFrameUrl();
   releaseAssetImagePreviewUrls();
   releaseBurstPreviewUrls();
-  if (streamImageRef.value) streamImageRef.value.src = '';
   revokeScreenshotImageUrl();
   clearMatchResults();
 });
@@ -6522,7 +5535,7 @@ type DataAnnotationShape = {
   locked?: boolean;
   floating?: boolean;
   jitterEnabled?: boolean;
-  jitterRadius?: number;
+  jitterRadius?: number | null;
   isSceneIdentity?: boolean;
   sceneIdentityRole?: ShapeMatchRole;
   sceneJumpTarget?: string;
@@ -6531,7 +5544,7 @@ type DataAnnotationShape = {
   loadBoundary?: 'bounded' | 'cyclic';
   loadInitialPosition?: 'start' | 'unknown';
   imageMatchRole?: ShapeMatchRole;
-  pixelTolerance?: number;
+  pixelTolerance?: number | null;
   ocrMatchRole?: ShapeMatchRole;
   ocrEnabled?: boolean;
   ocrText?: string;
@@ -6557,13 +5570,6 @@ type ShapeAlphaMask = {
   width: number;
   height: number;
   dataUrl: string;
-};
-
-type ShapeToleranceRange = {
-  width: number;
-  height: number;
-  minDataUrl: string;
-  maxDataUrl: string;
 };
 
 type ShapeDiscriminator = {
@@ -6621,6 +5627,8 @@ type SceneGraphEdgeData = RoutedGraphEdgeData & {
 
 type ShapeDragState = {
   pointerId: number;
+  captureOwner: HTMLElement;
+  imageId: string;
   shapeId: string;
   mode: 'move' | 'top-left' | 'bottom-right';
   startClientX: number;
@@ -6630,6 +5638,8 @@ type ShapeDragState = {
 
 type ShapeDraftState = {
   pointerId: number;
+  captureOwner: HTMLElement;
+  imageId: string;
   startX: number;
   startY: number;
   rect: DOMRect;
@@ -6779,7 +5789,6 @@ const shapeDraftBox = ref<DataAnnotationShape | null>(null);
 const shapeDetectingId = ref<string | null>(null);
 const shapeDetectResults = ref<Record<string, string>>({});
 const shapeDetectDebugByShapeId = ref<Record<string, FanxiuGameWindow2MatchDebug>>({});
-const shapeDetectDebugDialogVisible = ref(false);
 const shapeDetectDebugCurrent = ref<FanxiuGameWindow2MatchDebug | null>(null);
 const shapeDetectLiveBoxes = ref<FanxiuGameWindow2MatchBox[]>([]);
 const shapeDetectSeq = ref(0);
@@ -6788,14 +5797,13 @@ const shapeDetectLoopEnabled = ref(false);
 let shapeDetectStopRequested = false;
 let shapeDetectAbortController: AbortController | null = null;
 const shapeMaskDialogVisible = ref(false);
+const shapeMaskManualSpacePressed = ref(false);
+let shapeMaskLifetime: AbortController | null = null;
+let shapeMaskEditedShape: DataAnnotationShape | null = null;
 const shapeMaskInitialization = createLatestRequest();
-type ShapeMaskTarget = 'image' | 'ocr';
 const shapeMaskTarget = ref<ShapeMaskTarget>('image');
 const shapeMaskFrameCount = ref(0);
 const shapeMaskThreshold = ref(36);
-type ShapeMaskCaptureMode = 'single' | 'burst';
-type ShapeMaskAlgorithm = 'difference' | 'background' | 'ai';
-type ShapeMaskManualTool = 'erase' | 'restore';
 const shapeMaskCaptureMode = ref<ShapeMaskCaptureMode>('single');
 const shapeMaskAlgorithm = ref<ShapeMaskAlgorithm>('difference');
 const shapeMaskLivePreviewUrl = ref('');
@@ -6833,18 +5841,6 @@ const shapeMaskStats = ref<{
   baseAlpha: Uint8ClampedArray | null;
   reference: ImageData | null;
 } | null>(null);
-const shapeToleranceDialogVisible = ref(false);
-const shapeToleranceInitialization = createLatestRequest();
-const shapeToleranceFrameCount = ref(0);
-const shapeToleranceMinPreviewUrl = ref('');
-const shapeToleranceMaxPreviewUrl = ref('');
-const shapeToleranceRunning = ref(false);
-const shapeToleranceStats = ref<{
-  width: number;
-  height: number;
-  min: Uint8ClampedArray;
-  max: Uint8ClampedArray;
-} | null>(null);
 const shapeDiscriminatorDialogVisible = ref(false);
 const shapeDiscriminatorInitialization = createLatestRequest();
 const shapeDiscriminatorGroupId = ref<string | null>(null);
@@ -6879,41 +5875,21 @@ const assetContextMenu = ref({
   y: 0,
   nodeId: '',
 });
-type AnnotationTreeNodeHandle = {
-  data?: DataAnnotationAssetNode | DataAnnotationShape;
-  expanded?: boolean;
-  expand?: () => void;
-  collapse?: () => void;
-};
-type AnnotationTreeRef = {
-  getNode: (key: string) => AnnotationTreeNodeHandle | null;
-  setCurrentKey?: (key: string | null) => void;
-  filter?: (value: string) => void;
-};
-const assetTreeRef = ref<AnnotationTreeRef | null>(null);
+const workbenchDetailsTarget = ref<HTMLDivElement | null>(null);
+const assetToolbarTarget = ref<HTMLDivElement | null>(null);
 const assetTreeScrollRef = ref<HTMLElement | null>(null);
-const shapeTreeRef = ref<AnnotationTreeRef | null>(null);
+const assetTreeFocusRequest = shallowRef<{ id: string } | null>(null);
+const shapeTreeTarget = ref<HTMLDivElement | null>(null);
+const shapeInspectorTarget = ref<HTMLDivElement | null>(null);
+const shapeTreeFocusRequest = shallowRef<{ id: string; imageId: string } | null>(null);
+const recognitionOpsTreeTarget = ref<HTMLDivElement | null>(null);
 const shapeContextMenu = ref({
   visible: false,
   x: 0,
   y: 0,
   shapeId: '',
 });
-const assetTreeProps = {
-  children: 'children',
-  label: 'title',
-};
 const LAYER_TREE_ROOT_IDS = ['__frame_layer_1__', '__frame_layer_2__', '__frame_layer_3__'] as const;
-const assetTreeViewModeOptions: Array<{ label: string; value: AssetTreeViewMode }> = [
-  { label: '资产树', value: 'business' },
-  { label: '识别层', value: 'scene' },
-  { label: '识别运维', value: 'recognitionOps' },
-];
-const shapeTreeProps = {
-  children: 'children',
-  label: 'title',
-};
-
 type DataAnnotationUiState = {
   selectedAssetId?: string | null;
   selectedShapeId?: string | null;
@@ -7011,19 +5987,6 @@ const normalizeShapeOcrMaskMode = (value: unknown): ShapeOcrMaskMode => (
 );
 
 const SHAPE_MATCH_ROLE_ORDER: ShapeMatchRole[] = ['off', 'required', 'optional'];
-const shapeMatchRoleLabel = (role: ShapeMatchRole) => ({
-  off: '关',
-  optional: '定',
-  required: '必',
-}[role]);
-const shapeMatchRoleTitle = (kind: 'image' | 'ocr' | 'scene', role: ShapeMatchRole) => {
-  const name = kind === 'image' ? '图像' : (kind === 'ocr' ? 'OCR' : '场景标识');
-  return {
-    off: `${name}：不要求`,
-    optional: `${name}：命中即定`,
-    required: `${name}：必须命中`,
-  }[role];
-};
 const nextShapeMatchRole = (role: ShapeMatchRole) => {
   const current = normalizeShapeMatchRole(role);
   const index = SHAPE_MATCH_ROLE_ORDER.indexOf(current);
@@ -7573,7 +6536,6 @@ const loadEntryAssetTree = async (entryId: string) => {
     }
     assetTreeLoadedEntryId = entryId;
     restoreDataAnnotationUiState();
-    await syncAssetTreeExpansionFromState();
     await focusImageFromRoute();
     await nextTick();
     assetTreeDirty = false;
@@ -7603,7 +6565,7 @@ const refreshEntryAssetTreeIfChanged = async () => {
     assetTreeBackendUpdatedAt.value = backendUpdatedAt;
     assetTreeBackendRevision.value = response.revision || '';
     expandedAssetNodeIds.value = filterExistingAssetNodeIds(expandedAssetNodeIds.value);
-    await syncAssetTreeExpansionFromState();
+    await nextTick();
     if (selectedAssetId.value && findAssetNode(latestTree, selectedAssetId.value)) return;
     const restoredNode = selectedKey ? findAssetNodeByMergeKey(latestTree, selectedKey) : null;
     selectedAssetId.value = restoredNode?.id ?? findFirstImageNode(latestTree)?.id ?? null;
@@ -7797,62 +6759,6 @@ const selectedRecognitionOpsIssue = computed(() => (
   selectedRecognitionOpsIssueId.value ? recognitionOpsIssueById.value.get(selectedRecognitionOpsIssueId.value) ?? null : null
 ));
 
-const selectedNavigationTimelineItem = computed<FanxiuDataAnnotationNavigationIncidentTimelineItem | null>(() => {
-  const timeline = selectedNavigationIncident.value?.timeline ?? [];
-  if (!timeline.length) return null;
-  return timeline.find((item) => item.index === selectedNavigationTimelineIndex.value) ?? timeline[0] ?? null;
-});
-
-const navigationIncidentStatusLabel = (status: string) => ({
-  recovering: '恢复中断 · 待复盘',
-  recovered_with_fallback: '#424 已恢复 · 待复盘',
-  recovered_after_stall: '重规划已恢复 · 待复盘',
-  unrecovered: '未恢复 · 待复盘',
-}[status] || `${status || '未知'} · 待复盘`);
-
-const navigationIncidentRecordText = (record: object | undefined, key: string) => (
-  String((record as Record<string, unknown> | undefined)?.[key] ?? '')
-);
-
-const navigationIncidentSceneText = (sceneId: number | null | undefined, score: number | null | undefined) => {
-  const scene = sceneId === null || sceneId === undefined ? 'unknown' : `#${sceneId}`;
-  return score === null || score === undefined ? scene : `${scene} ${Math.trunc(Number(score) || 0)}%`;
-};
-
-const navigationIncidentFrameUrl = (path: string | null | undefined) => (
-  path ? selectedNavigationIncident.value?.frame_data_urls?.[path] || '' : ''
-);
-
-const navigationIncidentDiagnosticText = computed(() => {
-  const diagnostic = selectedNavigationIncident.value?.diagnostic;
-  if (!diagnostic) return '';
-  const candidates = Array.isArray(diagnostic.candidates) ? diagnostic.candidates : [];
-  const ocrTexts = Array.isArray(diagnostic.ocr_texts) ? diagnostic.ocr_texts : [];
-  const lines: string[] = [];
-  for (const candidate of candidates) {
-    if (!candidate || typeof candidate !== 'object') continue;
-    const item = candidate as Record<string, unknown>;
-    lines.push(`#${item.scene_id ?? '?'} ${item.title ?? ''}：场景 ${item.scene_score ?? '--'}%，全图 ${item.frame_similarity ?? '--'}%`);
-    const identities = Array.isArray(item.identity_scores) ? item.identity_scores : [];
-    for (const identity of identities) {
-      if (!identity || typeof identity !== 'object') continue;
-      const shape = identity as Record<string, unknown>;
-      lines.push(`  ${shape.title ?? 'shape'} ${shape.score ?? '--'}%`);
-    }
-  }
-  if (ocrTexts.length) {
-    lines.push(`OCR：${ocrTexts.map((item) => String(item)).join(' / ')}`);
-  }
-  const suggestion = String(diagnostic.suggestion ?? '');
-  if (suggestion) lines.push(`建议：${suggestion}`);
-  return lines.join('\n') || JSON.stringify(diagnostic, null, 2);
-});
-
-const navigationIncidentIdentityCrops = computed(() => (
-  (selectedNavigationIncident.value?.frames ?? [])
-    .filter((item) => item.role === 'identity_crop' && Boolean(navigationIncidentFrameUrl(item.path)))
-));
-
 const recognitionOpsCacheMissing = computed(() => Boolean(recognitionOpsReport.value?.matrix?.cache_missing));
 const recognitionOpsRecomputing = computed(() => Boolean(recognitionOpsReport.value?.recompute?.running));
 
@@ -7860,14 +6766,6 @@ const recognitionOpsTreeData = computed<RecognitionOpsTreeNode[]>(() => buildRec
   recognitionOpsReport.value?.categories ?? [],
   recognitionOpsReport.value?.issues ?? [],
 ));
-
-const recognitionAmbiguitySelectionText = computed(() => (
-  formatAmbiguitySelectionCounts(selectedRecognitionAmbiguity.value?.selected_scene_counts ?? {})
-));
-
-const recognitionAmbiguityFrameUrl = (path: string) => (
-  selectedRecognitionAmbiguity.value?.frame_data_urls?.[path] ?? ''
-);
 
 const recognitionOpsMatrixText = computed(() => {
   const matrix = recognitionOpsReport.value?.matrix;
@@ -7964,11 +6862,11 @@ const loadRecognitionOps = async (recompute = false, silent = false) => {
   }
 };
 
-const handleRecognitionOpsNodeClick = (node: RecognitionOpsTreeNode) => {
-  if (node.type !== 'issue' || !node.issueId) return;
-  selectedRecognitionOpsIssueId.value = node.issueId;
+const selectRecognitionOpsIssue = (id: string) => {
+  const issue = recognitionOpsIssueById.value.get(id);
+  if (!issue) return;
+  selectedRecognitionOpsIssueId.value = id;
   activeSceneRelationGraphTab.value = 'recognition';
-  const issue = recognitionOpsIssueById.value.get(node.issueId);
   if (issue?.incident?.id) {
     void loadNavigationIncident(issue.incident.id);
     selectedRecognitionAmbiguity.value = null;
@@ -8583,9 +7481,7 @@ const selectSceneRelationEdge = async (edge: SceneRelationEdge) => {
   const focusImage = findAssetImageByNumericId(assetTree.value, edge.focusImageId);
   if (focusImage) {
     selectedAssetId.value = focusImage.id;
-    await nextTick();
-    assetTreeRef.value?.setCurrentKey?.(focusImage.id);
-    scrollCurrentTreeNodeIntoView('asset-tree');
+    assetTreeFocusRequest.value = { id: focusImage.id };
   }
   if (edge.focusShapeId && focusImage && findShapeById(focusImage.shapes ?? [], edge.focusShapeId)) {
     selectedShapeId.value = edge.focusShapeId;
@@ -8593,17 +7489,8 @@ const selectSceneRelationEdge = async (edge: SceneRelationEdge) => {
       ...expandedShapeNodeIds.value,
       ...collectShapeAncestorIds(focusImage.shapes ?? [], edge.focusShapeId),
     ]));
-    await nextTick();
-    shapeTreeRef.value?.setCurrentKey?.(edge.focusShapeId);
-    scrollCurrentTreeNodeIntoView('shape-tree');
+    shapeTreeFocusRequest.value = { id: edge.focusShapeId, imageId: focusImage.id };
   }
-};
-
-const assetTreeNodeClasses = (node: DataAnnotationAssetNode) => {
-  return {
-    'is-image': node.type === 'image',
-    'is-virtual': isVirtualAssetTreeNode(node),
-  };
 };
 
 const assetTreeNodeTitle = (node: DataAnnotationAssetNode) => {
@@ -8686,14 +7573,6 @@ const assetContextMenuNode = computed(() => findAssetNode(assetTree.value, asset
 const selectedImageNode = computed(() => {
   const node = selectedAssetNode.value;
   return node?.type === 'image' ? node : null;
-});
-const selectedSceneParentIds = computed({
-  get: () => selectedImageNode.value?.parentSceneIds ?? '',
-  set: (value: string) => {
-    const image = selectedImageNode.value;
-    if (!image) return;
-    image.parentSceneIds = value;
-  },
 });
 const normalizeSelectedSceneParentIds = () => {
   const image = selectedImageNode.value;
@@ -8860,49 +7739,14 @@ const hasExpandedAssetTreeNodes = computed(() => {
   return collectDisplayedAssetFolderIds().some((id) => expandedIds.has(id));
 });
 
-const collapseAssetTree = async () => {
+const collapseAssetTree = () => {
   expandedAssetNodeIds.value = [];
-  await syncAssetTreeExpansionFromState();
-};
-
-const syncAssetTreeExpansionFromState = async () => {
-  await nextTick();
-  const tree = assetTreeRef.value;
-  if (!tree) return;
-  const expandedIds = new Set(expandedAssetNodeIds.value);
-  for (const id of collectDisplayedAssetFolderIds()) {
-    const treeNode = tree.getNode(id);
-    if (!treeNode) continue;
-    const shouldExpand = expandedIds.has(id);
-    if (shouldExpand && !treeNode.expanded) {
-      treeNode.expand?.();
-    } else if (!shouldExpand && treeNode.expanded) {
-      treeNode.collapse?.();
-    }
-  }
 };
 
 const collectExpandableShapeIds = (shapes: DataAnnotationShape[]): string[] => shapes.flatMap((shape) => [
   ...((shape.children ?? []).length ? [shape.id] : []),
   ...collectExpandableShapeIds(shape.children ?? []),
 ]);
-
-const syncShapeTreeExpansionFromState = async () => {
-  await nextTick();
-  const tree = shapeTreeRef.value;
-  if (!tree) return;
-  const expandedIds = new Set(expandedShapeNodeIds.value);
-  for (const id of collectExpandableShapeIds(selectedImageShapes.value)) {
-    const treeNode = tree.getNode(id);
-    if (!treeNode) continue;
-    const shouldExpand = expandedIds.has(id);
-    if (shouldExpand && !treeNode.expanded) {
-      treeNode.expand?.();
-    } else if (!shouldExpand && treeNode.expanded) {
-      treeNode.collapse?.();
-    }
-  }
-};
 
 const restoreDataAnnotationUiState = () => {
   const state = loadDataAnnotationUiState();
@@ -8945,32 +7789,6 @@ const setShapeNodeExpanded = (id: string, expanded: boolean) => {
   expandedShapeNodeIds.value = setExpandedNodeId(expandedShapeNodeIds.value, id, expanded);
 };
 
-let assetTreeExpansionSyncQueued = false;
-const queueAssetTreeExpansionSync = () => {
-  if (assetTreeExpansionSyncQueued) return;
-  assetTreeExpansionSyncQueued = true;
-  void nextTick(async () => {
-    assetTreeExpansionSyncQueued = false;
-    await syncAssetTreeExpansionFromState();
-  });
-};
-
-let shapeTreeExpansionSyncQueued = false;
-const queueShapeTreeExpansionSync = () => {
-  if (shapeTreeExpansionSyncQueued) return;
-  shapeTreeExpansionSyncQueued = true;
-  void nextTick(async () => {
-    shapeTreeExpansionSyncQueued = false;
-    await syncShapeTreeExpansionFromState();
-  });
-};
-
-const scrollCurrentTreeNodeIntoView = (treeClass: string) => {
-  document
-    .querySelector(`.${treeClass} .el-tree-node.is-current`)
-    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-};
-
 const focusAssetImage = async (
   image: DataAnnotationAssetNode,
   options: { collapseOtherFolders?: boolean } = {},
@@ -8986,18 +7804,14 @@ const focusAssetImage = async (
     ? expandedIds
     : Array.from(new Set([...expandedAssetNodeIds.value, ...expandedIds]));
   selectedAssetId.value = image.id;
-  assetTreeRef.value?.setCurrentKey?.(image.id);
-  await syncAssetTreeExpansionFromState();
-  await nextTick();
-  scrollCurrentTreeNodeIntoView('asset-tree');
+  assetTreeFocusRequest.value = { id: image.id };
 
   expandedShapeNodeIds.value = collectExpandableShapeIds(image.shapes ?? []);
   selectedShapeId.value = flattenShapes(image.shapes ?? [])[0]?.id ?? null;
   selectedShapeIds.value = [];
   shapeSelectionAnchorId.value = selectedShapeId.value;
-  await syncShapeTreeExpansionFromState();
+  shapeTreeFocusRequest.value = selectedShapeId.value ? { id: selectedShapeId.value, imageId: image.id } : null;
   await nextTick();
-  scrollCurrentTreeNodeIntoView('shape-tree');
 };
 
 const alignAssetTreeToCurrentScene = async () => {
@@ -9058,8 +7872,7 @@ const assetNodeMatchesSearchText = (node: DataAnnotationAssetNode, needle: strin
   return texts.some((text) => String(text || '').trim().toLowerCase().replace(/^#/, '').includes(needle));
 };
 
-const filterAssetTreeNode = (value: string, data: DataAnnotationAssetNode) => {
-  const needle = normalizeAssetSearchText(value);
+const assetTreeNodeMatches = (data: DataAnnotationAssetNode, needle: string) => {
   if (!needle) return true;
   if (assetNodeMatchesSearchText(data, needle)) return true;
   return data.type === 'image' && (data.shapes ?? []).some((shape) => shapeMatchesAssetSearch(shape, needle));
@@ -9084,12 +7897,16 @@ const findFirstAssetSearchMatch = (
 const expandAssetSearchMatches = (value: string) => {
   const needle = normalizeAssetSearchText(value);
   if (!needle) return;
-  const matchedImageIds = flattenAssetImages(assetTree.value)
-    .filter((image) => assetNodeMatchesSearchText(image, needle) || (image.shapes ?? []).some((shape) => shapeMatchesAssetSearch(shape, needle)))
-    .map((image) => image.id);
-  const ancestorIds = matchedImageIds.flatMap((id) => findAssetAncestorFolderIds(assetTree.value, id) ?? []);
-  expandedAssetNodeIds.value = Array.from(new Set([...expandedAssetNodeIds.value, ...ancestorIds]));
-  void syncAssetTreeExpansionFromState();
+  const expanded = new Set(expandedAssetNodeIds.value);
+  const visit = (node: DataAnnotationAssetNode): boolean => {
+    const children = node.children ?? [];
+    let matches = assetTreeNodeMatches(node, needle);
+    for (const child of children) if (visit(child)) matches = true;
+    if (matches && children.length) expanded.add(node.id);
+    return matches;
+  };
+  assetTreeDisplayData.value.forEach(visit);
+  expandedAssetNodeIds.value = [...expanded];
 };
 
 const searchAssetFrame = async () => {
@@ -9399,12 +8216,6 @@ const collectSceneExpandedNodeIds = (selectedId: string | null) => Array.from(ne
   ...(findDisplayAssetAncestorIds(assetTreeDisplayData.value, selectedId) ?? []),
 ]));
 
-const assetTreeDefaultExpandedKeys = computed(() => (
-  assetTreeViewMode.value === 'scene'
-    ? expandedAssetNodeIds.value
-    : expandedAssetNodeIds.value
-));
-
 const shapeBoxIou = (a: DataAnnotationShape, b: DataAnnotationShape) => {
   const left = Math.max(a.x, b.x);
   const top = Math.max(a.y, b.y);
@@ -9617,7 +8428,6 @@ const openShapeDetectDebugDialog = () => {
   const debug = selectedShapeDetectDebug.value;
   if (!debug) return;
   shapeDetectDebugCurrent.value = debug;
-  shapeDetectDebugDialogVisible.value = true;
 };
 
 const detectSelectedShape = async () => {
@@ -9765,7 +8575,6 @@ const annotationContentStyle = computed(() => ({
 watch(assetTree, (value) => {
   if (typeof window === 'undefined') return;
   expandedAssetNodeIds.value = filterExistingAssetNodeIds(expandedAssetNodeIds.value);
-  queueAssetTreeExpansionSync();
   if (!assetTreeBackendHydrating.value) {
     assetTreeLocalVersion += 1;
   }
@@ -9782,10 +8591,7 @@ watch(globalOcclusionMaskEnabled, (value) => {
   window.localStorage.setItem(DATA_ANNOTATION_OCCLUSION_MASK_ENABLED_KEY, value ? 'true' : 'false');
 });
 
-watch(assetFrameSearchText, (value) => {
-  assetTreeRef.value?.filter?.(value);
-  expandAssetSearchMatches(value);
-});
+watch(assetFrameSearchText, expandAssetSearchMatches);
 
 watch(selectedEntryId, () => {
   stopRecognitionOpsPolling();
@@ -9823,11 +8629,16 @@ watch(selectedImageNode, (node, previousNode) => {
   selectedShapeIds.value = [];
   shapeSelectionAnchorId.value = selectedShapeId.value;
   expandedShapeNodeIds.value = filterExistingShapeNodeIds(expandedShapeNodeIds.value);
-  queueShapeTreeExpansionSync();
   shapeDetectResults.value = {};
   shapeDetectLiveBoxes.value = [];
   drawOverlay();
-  if (imageChanged) resetScreenshotViewState();
+  if (imageChanged) {
+    stopScreenshotPan();
+    cancelShapeDraft();
+    finishShapeDrag();
+    closeShapeContextMenu();
+    resetScreenshotViewState();
+  }
   void ensureSelectedImagePreview();
 });
 
@@ -9853,7 +8664,6 @@ watch(assetTreeViewMode, (mode) => {
     ...expandedAssetNodeIds.value,
     ...collectSceneExpandedNodeIds(selectedAssetId.value),
   ]));
-  queueAssetTreeExpansionSync();
 });
 
 watch(
@@ -9878,9 +8688,6 @@ watch(
   { deep: true },
 );
 
-watch(expandedAssetNodeIds, queueAssetTreeExpansionSync, { deep: true });
-
-watch(expandedShapeNodeIds, queueShapeTreeExpansionSync, { deep: true });
 
 watch(shapeDiscriminatorNewImageId, () => {
   const firstCandidate = shapeDiscriminatorCandidateShapes.value[0];
@@ -10563,60 +9370,12 @@ const deleteSelectedAsset = async () => {
   if (assetTreeScrollRef.value) assetTreeScrollRef.value.scrollTop = scrollTop;
 };
 
-const toggleAssetFolderNode = (id: string) => {
-  const treeNode = assetTreeRef.value?.getNode(id);
-  if (!treeNode) {
-    setAssetNodeExpanded(id, !expandedAssetNodeIds.value.includes(id));
-    return;
-  }
-  if (treeNode.expanded) {
-    setAssetNodeExpanded(id, false);
-    treeNode.collapse?.();
-  } else {
-    setAssetNodeExpanded(id, true);
-    treeNode.expand?.();
-  }
-};
-
-const isAssetTreeExpandIconClick = (event: MouseEvent | undefined) => {
-  const target = event?.target;
-  return target instanceof Element && Boolean(target.closest('.el-tree-node__expand-icon'));
-};
-
-const selectAssetNode = (node: DataAnnotationAssetNode, _treeNode?: unknown, _component?: unknown, event?: MouseEvent) => {
+const selectAssetNode = (id: string) => {
   closeAssetContextMenu();
-  const actualNode = findAssetNode(assetTree.value, node.id);
-  if (isVirtualAssetTreeNode(node) && !actualNode) {
-    if (!isAssetTreeExpandIconClick(event)) toggleAssetFolderNode(node.id);
-    return;
-  }
-  selectedAssetId.value = actualNode?.id ?? node.id;
-  if (node.type === 'folder') {
-    if (!isAssetTreeExpandIconClick(event)) toggleAssetFolderNode(node.id);
-    return;
-  }
-  void refreshEntryAssetTreeIfChanged();
-};
-
-let assetTreeDirectionKeyFrame: number | null = null;
-const handleAssetTreeDirectionKey = (event: KeyboardEvent) => {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (assetTreeDirectionKeyFrame !== null) window.cancelAnimationFrame(assetTreeDirectionKeyFrame);
-  assetTreeDirectionKeyFrame = window.requestAnimationFrame(() => {
-    assetTreeDirectionKeyFrame = null;
-    const activeElement = document.activeElement;
-    if (!(activeElement instanceof HTMLElement) || !assetTreeScrollRef.value?.contains(activeElement)) return;
-    const treeItem = activeElement.closest<HTMLElement>('[role="treeitem"]');
-    const treeNodeKey = treeItem?.dataset.key;
-    if (!treeNodeKey) return;
-    const node = assetTreeRef.value?.getNode(treeNodeKey)?.data as DataAnnotationAssetNode | undefined;
-    if (!node) return;
-    const actualNode = findAssetNode(assetTree.value, node.id);
-    if (isVirtualAssetTreeNode(node) && !actualNode) return;
-    selectedAssetId.value = actualNode?.id ?? node.id;
-    if (node.type === 'image') void refreshEntryAssetTreeIfChanged();
-  });
+  const node = findAssetNode(assetTree.value, id);
+  if (!node) return;
+  selectedAssetId.value = id;
+  if (node.type === 'image') void refreshEntryAssetTreeIfChanged();
 };
 
 const closeAssetContextMenu = () => {
@@ -10649,103 +9408,10 @@ const openAssetContextMenu = (event: MouseEvent, node: DataAnnotationAssetNode) 
   };
 };
 
-const findDisplayAssetParentId = (
-  nodes: DataAnnotationAssetNode[],
-  id: string,
-  parentId: string | null = null,
-): string | null | undefined => {
-  for (const node of nodes) {
-    if (node.id === id) return parentId;
-    const found = findDisplayAssetParentId(node.children ?? [], id, node.id);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-};
-
-const moveAssetChildWithinParent = (
-  parentId: string,
-  draggingId: string,
-  dropId: string,
-  type: 'prev' | 'next',
-) => {
-  const parent = findAssetNode(assetTree.value, parentId);
-  const siblings = parent?.children;
-  if (!Array.isArray(siblings)) return;
-  const sourceIndex = siblings.findIndex((item) => item.id === draggingId);
-  const targetIndex = siblings.findIndex((item) => item.id === dropId);
-  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
-  const [item] = siblings.splice(sourceIndex, 1);
-  const nextTargetIndex = siblings.findIndex((candidate) => candidate.id === dropId);
-  siblings.splice(type === 'prev' ? nextTargetIndex : nextTargetIndex + 1, 0, item);
-};
-
-const isAssetDescendantOf = (
-  nodes: DataAnnotationAssetNode[],
-  childId: string,
-  ancestorId: string,
-): boolean => {
-  const ancestor = findAssetNode(nodes, ancestorId);
-  if (!ancestor) return false;
-  return Boolean(findAssetNode(ancestor.children ?? [], childId));
-};
-
-const moveAssetImageIntoParentImage = (draggingId: string, parentId: string) => {
-  if (draggingId === parentId || isAssetDescendantOf(assetTree.value, parentId, draggingId)) return false;
-  const parent = findAssetNode(assetTree.value, parentId);
-  if (parent?.type !== 'image') return false;
-  const sourceSiblings = findAssetParentChildren(assetTree.value, draggingId);
-  if (!sourceSiblings) return false;
-  const sourceIndex = sourceSiblings.findIndex((item) => item.id === draggingId);
-  if (sourceIndex < 0) return false;
-  const [item] = sourceSiblings.splice(sourceIndex, 1);
-  parent.children = parent.children ?? [];
-  parent.children.push(item);
-  return true;
-};
-
-const allowAssetDrop = (
-  draggingNode: { data?: DataAnnotationAssetNode },
-  dropNode: { data?: DataAnnotationAssetNode },
-  type: 'prev' | 'inner' | 'next',
-) => {
+const moveAssetNode = (sourceId: string, targetId: string, position: TreeDropPosition) => {
   if (assetTreeViewMode.value === 'business') {
-    return !isVirtualAssetTreeNode(draggingNode.data) && !isVirtualAssetTreeNode(dropNode.data);
+    moveAnnotationTreeNode(assetTree.value, sourceId, targetId, position);
   }
-  if (assetTreeViewMode.value !== 'scene') return false;
-  const dragging = draggingNode.data;
-  const drop = dropNode.data;
-  if (!dragging || !drop || dragging.type !== 'image' || drop.type !== 'image') return false;
-  if (type === 'inner') {
-    return dragging.id !== drop.id && !isAssetDescendantOf(assetTree.value, drop.id, dragging.id);
-  }
-  const draggingParentId = findDisplayAssetParentId(assetTreeDisplayData.value, dragging.id);
-  const dropParentId = findDisplayAssetParentId(assetTreeDisplayData.value, drop.id);
-  if (!draggingParentId || draggingParentId !== dropParentId) return false;
-  return Boolean(findAssetNode(assetTree.value, draggingParentId));
-};
-
-const handleAssetNodeDrop = (
-  draggingNode: { data?: DataAnnotationAssetNode },
-  dropNode: { data?: DataAnnotationAssetNode },
-  type: 'before' | 'after' | 'inner',
-) => {
-  if (assetTreeViewMode.value !== 'scene') return;
-  const dragging = draggingNode.data;
-  const drop = dropNode.data;
-  if (!dragging || !drop || dragging.type !== 'image' || drop.type !== 'image') return;
-  if (type === 'inner') {
-    if (!moveAssetImageIntoParentImage(dragging.id, drop.id)) return;
-    assetTree.value = [...assetTree.value];
-    selectedAssetId.value = dragging.id;
-    return;
-  }
-  const dropType = type === 'before' ? 'prev' : (type === 'after' ? 'next' : null);
-  if (!dropType) return;
-  const parentId = findDisplayAssetParentId(assetTreeDisplayData.value, drop.id);
-  if (!parentId || parentId !== findDisplayAssetParentId(assetTreeDisplayData.value, dragging.id)) return;
-  moveAssetChildWithinParent(parentId, dragging.id, drop.id, dropType);
-  assetTree.value = [...assetTree.value];
-  selectedAssetId.value = dragging.id;
 };
 
 const deleteAssetFromContextMenu = async () => {
@@ -10934,15 +9600,6 @@ const selectShape = (id: string | null, event?: MouseEvent) => {
   shapeSelectionAnchorId.value = id;
 };
 
-const handleShapeTreeNodeClick = (
-  data: DataAnnotationShape,
-  _node: unknown,
-  _component: unknown,
-  event?: MouseEvent,
-) => {
-  selectShape(data.id, event);
-};
-
 const copySelectedShapes = () => {
   const targets = selectedShapeRoots();
   if (!targets.length) return;
@@ -10989,13 +9646,11 @@ const openShapeContextMenu = (event: MouseEvent, shapeId: string) => {
   };
 };
 
-const openShapeTreeContextMenu = (event: MouseEvent, data: DataAnnotationShape) => {
-  openShapeContextMenu(event, data.id);
-};
-
-const openShapeTreeBlankContextMenu = (event: MouseEvent) => {
-  const target = event.target as HTMLElement | null;
-  if (target?.closest('.el-tree-node')) return;
+const openShapeTreeContextMenu = (event: MouseEvent, shapeId: string | null) => {
+  if (shapeId) {
+    openShapeContextMenu(event, shapeId);
+    return;
+  }
   shapeContextMenu.value = {
     visible: true,
     x: event.clientX,
@@ -11313,16 +9968,6 @@ const captureLiveShapeImageData = async (width: number, height: number) => {
   return cropImageDataUrlByShape(currentFrameDataUrl, shape, width, height);
 };
 
-const imageDataToDataUrl = (imageData: ImageData) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = imageData.width;
-  canvas.height = imageData.height;
-  const context = canvas.getContext('2d');
-  if (!context) return '';
-  context.putImageData(imageData, 0, 0);
-  return canvas.toDataURL('image/png');
-};
-
 const refreshShapeMaskPreview = () => {
   const stats = shapeMaskStats.value;
   if (!stats?.reference) return;
@@ -11530,7 +10175,7 @@ const paintShapeMaskManualLine = (from: { x: number; y: number }, to: { x: numbe
 
 const handleShapeMaskManualPointerDown = (event: PointerEvent) => {
   const wrap = shapeMaskManualCanvasWrapRef.value;
-  const shouldPan = event.button === 1 || (event.button === 0 && screenshotSpacePressed.value);
+  const shouldPan = event.button === 1 || (event.button === 0 && shapeMaskManualSpacePressed.value);
   if (shouldPan && wrap) {
     event.preventDefault();
     shapeMaskManualPanState.value = {
@@ -11576,16 +10221,17 @@ const handleShapeMaskManualPointerMove = (event: PointerEvent) => {
 };
 
 const handleShapeMaskManualPointerUp = (event: PointerEvent) => {
+  const canvas = shapeMaskManualCanvasRef.value;
   const panState = shapeMaskManualPanState.value;
   if (panState && panState.pointerId === event.pointerId) {
     shapeMaskManualPanState.value = null;
-    shapeMaskManualCanvasRef.value?.releasePointerCapture(event.pointerId);
+    if (canvas?.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     return;
   }
   const state = shapeMaskManualPointer.value;
   if (!state || state.pointerId !== event.pointerId) return;
   shapeMaskManualPointer.value = null;
-  shapeMaskManualCanvasRef.value?.releasePointerCapture(event.pointerId);
+  if (canvas?.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
 };
 
 const undoShapeMaskManual = () => {
@@ -11911,6 +10557,12 @@ const updateShapeMaskLivePreview = async () => {
   shapeMaskLivePreviewUrl.value = imageDataToDataUrl(frame);
 };
 
+const notifyShapeMaskError = (error: unknown) => {
+  if (!shapeMaskDialogVisible.value || props.signal.aborted) return;
+  const appendTo = document.querySelector<HTMLElement>('dialog[data-annotation-dialog="shape-mask"][open]') ?? undefined;
+  ElMessage({ type: 'error', message: getErrorMessage(error), appendTo });
+};
+
 const shapeMaskLivePreviewSampler = createAsyncFrameSampler({
   active: () => shapeMaskDialogVisible.value && !!shapeMaskStats.value,
   read: async () => {
@@ -11924,7 +10576,7 @@ const shapeMaskLivePreviewSampler = createAsyncFrameSampler({
       shapeMaskLivePreviewUrl.value = imageDataToDataUrl(frame);
     }
   },
-  onError: (error) => ElMessage.error(getErrorMessage(error)),
+  onError: (error) => notifyShapeMaskError(error),
 });
 
 const stopShapeMaskLivePreview = () => shapeMaskLivePreviewSampler.stop();
@@ -11941,7 +10593,7 @@ const shapeMaskSampler = createAsyncFrameSampler({
   },
   onError: (error) => {
     shapeMaskRunning.value = false;
-    ElMessage.error(getErrorMessage(error));
+    notifyShapeMaskError(error);
   },
 });
 
@@ -11967,7 +10619,7 @@ const initializeShapeMaskSampling = async (useExistingMask: boolean) => {
   const shape = selectedShape.value;
   const image = selectedImageNode.value;
   const size = getSelectedShapePixelSize();
-  if (!shape || !image || !size) return;
+  if (!shape || shape !== shapeMaskEditedShape || !image || !size) return;
   const imageDataUrl = await getAssetImageDataUrl(image);
   if (!imageDataUrl) return;
   const reference = await cropImageDataUrlByShape(imageDataUrl, shape, size.width, size.height);
@@ -12043,10 +10695,11 @@ const runShapeMaskSingleFrame = async () => {
 };
 
 const runShapeMaskAi = async () => {
-  if (shapeMaskAiRunning.value) return;
+  const lifetime = shapeMaskLifetime;
+  if (!lifetime || shapeMaskAiRunning.value) return;
   if (!shapeMaskStats.value && !await initializeShapeMaskSampling(true)) return;
   const stats = shapeMaskStats.value;
-  if (!stats?.reference) return;
+  if (!stats?.reference || lifetime.signal.aborted || shapeMaskAiRunning.value) return;
   pauseShapeMaskSampling();
   shapeMaskAiRunning.value = true;
   try {
@@ -12057,7 +10710,7 @@ const runShapeMaskAi = async () => {
       model: 'isnet-general-use',
       alpha_matting: false,
       post_process_mask: true,
-    });
+    }, lifetime.signal);
     const alpha = await loadAlphaMaskDataUrl(response.alpha_mask_data_url, stats.width, stats.height);
     if (!shapeMaskDialogVisible.value || shapeMaskStats.value !== stats) return;
     if (!alpha) throw new Error('AI 抠图没有返回有效 alpha');
@@ -12066,9 +10719,9 @@ const runShapeMaskAi = async () => {
       shapeMaskResultPreviewUrl.value = response.result_data_url;
     }
   } catch (error) {
-    ElMessage.error(getErrorMessage(error));
+    if (!lifetime.signal.aborted) notifyShapeMaskError(error);
   } finally {
-    shapeMaskAiRunning.value = false;
+    if (shapeMaskLifetime === lifetime) shapeMaskAiRunning.value = false;
   }
 };
 
@@ -12089,23 +10742,42 @@ const runSelectedShapeMaskMode = async () => {
   await startShapeMaskSampling();
 };
 
-const openShapeMaskDialog = async (target: ShapeMaskTarget = 'image') => {
-  if (!selectedShape.value || selectedShape.value.kind === 'group') return;
+const closeShapeMaskDialog = () => {
+  shapeMaskDialogVisible.value = false;
+  shapeMaskLifetime?.abort();
+  shapeMaskLifetime = null;
+  shapeMaskEditedShape = null;
+  shapeMaskAiRunning.value = false;
+  shapeMaskManualSpacePressed.value = false;
+  shapeMaskStats.value = null;
+  stopShapeMaskSampling();
+};
+
+const openShapeMaskDialog = (target: ShapeMaskTarget = 'image') => {
+  const shape = selectedShape.value;
+  if (!shape || shape.kind === 'group' || shapeMaskDialogVisible.value || props.signal.aborted) return;
+  shapeMaskEditedShape = shape;
+  shapeMaskLifetime = new AbortController();
   shapeMaskTarget.value = target;
+  shapeMaskLivePreviewUrl.value = '';
+  shapeMaskResultPreviewUrl.value = '';
+  shapeMaskAlphaDataUrl.value = '';
+  shapeMaskFrameCount.value = 0;
+  shapeMaskManualUndoStack.value = [];
+  shapeMaskManualRedoStack.value = [];
   shapeMaskDialogVisible.value = true;
-  await nextTick();
-  await initializeShapeMaskSampling(true);
+  void initializeShapeMaskSampling(true).catch(notifyShapeMaskError);
 };
 
 const saveShapeMaskAndClose = () => {
   const shape = selectedShape.value;
   const stats = shapeMaskStats.value;
-  if (!shape || !stats || !shapeMaskAlphaDataUrl.value) return;
+  if (!shape || shape !== shapeMaskEditedShape || !stats || !shapeMaskAlphaDataUrl.value) return;
   if (shapeMaskTarget.value === 'ocr') {
     if (shapeMaskResetToEmpty.value || isFullShapeMaskAlpha(stats.baseAlpha)) {
       shape.ocrMask = null;
       shape.ocrMaskMode = 'inherit-envelope';
-      shapeMaskDialogVisible.value = false;
+      closeShapeMaskDialog();
       return;
     }
     shape.ocrMask = {
@@ -12114,13 +10786,13 @@ const saveShapeMaskAndClose = () => {
       dataUrl: shapeMaskAlphaDataUrl.value,
     };
     shape.ocrMaskMode = 'custom';
-    shapeMaskDialogVisible.value = false;
+    closeShapeMaskDialog();
     return;
   }
   if (shapeMaskResetToEmpty.value || isFullShapeMaskAlpha(stats.baseAlpha)) {
     shape.alphaMask = null;
     shape.maskEnabled = false;
-    shapeMaskDialogVisible.value = false;
+    closeShapeMaskDialog();
     return;
   }
   shape.alphaMask = {
@@ -12129,135 +10801,45 @@ const saveShapeMaskAndClose = () => {
     dataUrl: shapeMaskAlphaDataUrl.value,
   };
   shape.maskEnabled = true;
-  shapeMaskDialogVisible.value = false;
+  closeShapeMaskDialog();
 };
 
-const toleranceStatsToImageData = (data: Uint8ClampedArray, width: number, height: number) => {
-  const image = new ImageData(width, height);
-  const total = width * height;
-  for (let index = 0; index < total; index += 1) {
-    const sourceOffset = index * 3;
-    const targetOffset = index * 4;
-    image.data[targetOffset] = data[sourceOffset];
-    image.data[targetOffset + 1] = data[sourceOffset + 1];
-    image.data[targetOffset + 2] = data[sourceOffset + 2];
-    image.data[targetOffset + 3] = 255;
-  }
-  return image;
-};
-
-const refreshShapeTolerancePreview = () => {
-  const stats = shapeToleranceStats.value;
-  if (!stats) return;
-  shapeToleranceMinPreviewUrl.value = imageDataToDataUrl(toleranceStatsToImageData(stats.min, stats.width, stats.height));
-  shapeToleranceMaxPreviewUrl.value = imageDataToDataUrl(toleranceStatsToImageData(stats.max, stats.width, stats.height));
-};
-
-const updateShapeToleranceStats = (frame: ImageData) => {
-  const stats = shapeToleranceStats.value;
-  if (!stats) return;
-  const total = stats.width * stats.height;
-  for (let index = 0; index < total; index += 1) {
-    const sourceOffset = index * 4;
-    const targetOffset = index * 3;
-    stats.min[targetOffset] = Math.min(stats.min[targetOffset], frame.data[sourceOffset]);
-    stats.min[targetOffset + 1] = Math.min(stats.min[targetOffset + 1], frame.data[sourceOffset + 1]);
-    stats.min[targetOffset + 2] = Math.min(stats.min[targetOffset + 2], frame.data[sourceOffset + 2]);
-    stats.max[targetOffset] = Math.max(stats.max[targetOffset], frame.data[sourceOffset]);
-    stats.max[targetOffset + 1] = Math.max(stats.max[targetOffset + 1], frame.data[sourceOffset + 1]);
-    stats.max[targetOffset + 2] = Math.max(stats.max[targetOffset + 2], frame.data[sourceOffset + 2]);
-  }
-  shapeToleranceFrameCount.value += 1;
-  if (shapeToleranceFrameCount.value % 5 === 1) refreshShapeTolerancePreview();
-};
-
-const shapeToleranceSampler = createAsyncFrameSampler({
-  active: () => shapeToleranceDialogVisible.value && !!shapeToleranceStats.value && shapeToleranceRunning.value,
-  read: async () => {
-    const state = shapeToleranceStats.value;
-    const frame = state ? await captureLiveShapeImageData(state.width, state.height) : null;
-    return { state, frame };
-  },
-  accept: ({ state, frame }) => {
-    if (frame && state === shapeToleranceStats.value) updateShapeToleranceStats(frame);
-  },
-  onError: (error) => {
-    shapeToleranceRunning.value = false;
-    ElMessage.error(getErrorMessage(error));
-  },
-});
-
-const pauseShapeToleranceSampling = () => {
-  shapeToleranceInitialization.invalidate();
-  shapeToleranceRunning.value = false;
-  shapeToleranceSampler.stop();
-};
-
-const stopShapeToleranceSampling = pauseShapeToleranceSampling;
-
-const resetShapeToleranceSampling = async () => {
-  pauseShapeToleranceSampling();
-  const isLatest = shapeToleranceInitialization.begin();
-  shapeToleranceStats.value = null;
+const openShapeToleranceDialog = () => {
   const image = selectedImageNode.value;
   const shape = selectedShape.value;
-  const size = getSelectedShapePixelSize();
-  if (!image || !size) return;
-  const imageDataUrl = await getAssetImageDataUrl(image);
-  if (!imageDataUrl) return;
-  const reference = await cropImageDataUrlByShape(imageDataUrl, shape, size.width, size.height);
-  if (!reference) return;
-  const total = size.width * size.height;
-  const min = new Uint8ClampedArray(total * 3);
-  const max = new Uint8ClampedArray(total * 3);
-  for (let index = 0; index < total; index += 1) {
-    const sourceOffset = index * 4;
-    const targetOffset = index * 3;
-    min[targetOffset] = reference.data[sourceOffset];
-    min[targetOffset + 1] = reference.data[sourceOffset + 1];
-    min[targetOffset + 2] = reference.data[sourceOffset + 2];
-    max[targetOffset] = reference.data[sourceOffset];
-    max[targetOffset + 1] = reference.data[sourceOffset + 1];
-    max[targetOffset + 2] = reference.data[sourceOffset + 2];
-  }
-  if (!isLatest() || !shapeToleranceDialogVisible.value || selectedShape.value !== shape) return false;
-  shapeToleranceFrameCount.value = 0;
-  shapeToleranceStats.value = {
-    width: size.width,
-    height: size.height,
-    min,
-    max,
-  };
-  refreshShapeTolerancePreview();
-  return true;
-};
+  if (!image || !shape || shape.kind === 'group' || props.signal.aborted) return;
 
-const startShapeToleranceSampling = async () => {
-  if (!shapeToleranceStats.value && !await resetShapeToleranceSampling()) return;
-  if (!shapeToleranceStats.value || shapeToleranceRunning.value) return;
-  shapeToleranceRunning.value = true;
-  shapeToleranceSampler.start();
-};
-
-const openShapeToleranceDialog = async () => {
-  if (!selectedShape.value || selectedShape.value.kind === 'group') return;
-  shapeToleranceDialogVisible.value = true;
-  await nextTick();
-  await resetShapeToleranceSampling();
-};
-
-const saveShapeToleranceAndClose = () => {
-  const shape = selectedShape.value;
-  const stats = shapeToleranceStats.value;
-  if (!shape || !stats || !shapeToleranceMinPreviewUrl.value || !shapeToleranceMaxPreviewUrl.value) return;
-  shape.toleranceRange = {
-    width: stats.width,
-    height: stats.height,
-    minDataUrl: shapeToleranceMinPreviewUrl.value,
-    maxDataUrl: shapeToleranceMaxPreviewUrl.value,
-  };
-  shape.toleranceEnabled = true;
-  shapeToleranceDialogVisible.value = false;
+  const active = () => !props.signal.aborted && selectedImageNode.value === image && selectedShape.value === shape;
+  props.openShapeTolerance({
+    async readReference() {
+      if (!active()) return null;
+      const size = getSelectedShapePixelSize();
+      if (!size) return null;
+      try {
+        const source = await getAssetImageDataUrl(image);
+        if (!source || !active()) return null;
+        const reference = await cropImageDataUrlByShape(source, shape, size.width, size.height);
+        return active() ? reference : null;
+      } catch (error) {
+        throw new Error(getErrorMessage(error));
+      }
+    },
+    async readFrame(width, height) {
+      if (!active()) return null;
+      try {
+        const frame = await captureLiveShapeImageData(width, height);
+        return active() ? frame : null;
+      } catch (error) {
+        throw new Error(getErrorMessage(error));
+      }
+    },
+    save(range) {
+      if (!active()) return false;
+      shape.toleranceRange = range;
+      shape.toleranceEnabled = true;
+      return true;
+    },
+  });
 };
 
 const buildDiscriminatorWeightPreview = (weights: Float32Array, width: number, height: number) => {
@@ -12354,12 +10936,18 @@ const selectShapeDiscriminatorCandidate = (shape: DataAnnotationShape, label: st
   return shape;
 };
 
+const notifyShapeDiscriminator = (error: unknown, type: 'error' | 'warning' = 'error') => {
+  if (!shapeDiscriminatorDialogVisible.value || props.signal.aborted) return;
+  const appendTo = document.querySelector<HTMLElement>('dialog[data-annotation-dialog="shape-discriminator"][open]') ?? undefined;
+  ElMessage({ type, message: typeof error === 'string' ? error : getErrorMessage(error), appendTo });
+};
+
 const addShapeDiscriminatorMember = () => {
   const imageId = shapeDiscriminatorNewImageId.value;
   if (imageId === null) return;
   const image = findAssetImageByNumericId(assetTree.value, imageId);
   if (!image) {
-    ElMessage.warning(`没有找到 #${imageId}`);
+    notifyShapeDiscriminator(`没有找到 #${imageId}`, 'warning');
     return;
   }
   ensureDiscriminatorCurrentMember();
@@ -12379,12 +10967,12 @@ const addShapeDiscriminatorMember = () => {
   shape.discriminatorValue = label;
   shapeDiscriminatorNewImageId.value = null;
   shapeDiscriminatorNewShapeId.value = '';
-  void resetShapeDiscriminator();
+  void resetShapeDiscriminator().catch(notifyShapeDiscriminator);
 };
 
 const removeShapeDiscriminatorMember = (shapeId: string) => {
   shapeDiscriminatorMembers.value = shapeDiscriminatorMembers.value.filter((member) => member.shapeId !== shapeId);
-  void resetShapeDiscriminator();
+  void resetShapeDiscriminator().catch(notifyShapeDiscriminator);
 };
 
 const resetShapeDiscriminator = async () => {
@@ -12467,7 +11055,7 @@ const shapeDiscriminatorSampler = createAsyncFrameSampler({
   },
   onError: (error) => {
     shapeDiscriminatorRunning.value = false;
-    ElMessage.error(getErrorMessage(error));
+    notifyShapeDiscriminator(error);
   },
 });
 
@@ -12477,7 +11065,11 @@ const pauseShapeDiscriminatorSampling = () => {
   shapeDiscriminatorSampler.stop();
 };
 
-const stopShapeDiscriminatorSampling = pauseShapeDiscriminatorSampling;
+const closeShapeDiscriminatorDialog = () => {
+  shapeDiscriminatorDialogVisible.value = false;
+  pauseShapeDiscriminatorSampling();
+  shapeDiscriminatorState.value = null;
+};
 
 const startShapeDiscriminatorSampling = async () => {
   if (!shapeDiscriminatorState.value && !await resetShapeDiscriminator()) return;
@@ -12488,7 +11080,7 @@ const startShapeDiscriminatorSampling = async () => {
 
 const openShapeDiscriminatorDialog = async () => {
   const shape = selectedShape.value;
-  if (!shape || shape.kind === 'group') return;
+  if (!shape || shape.kind === 'group' || props.signal.aborted) return;
   const imageId = assetNumericImageId(selectedImageNode.value as DataAnnotationAssetNode);
   let group = shape.discriminatorGroupId
     ? discriminatorGroups.value.find((item) => item.id === shape.discriminatorGroupId) ?? null
@@ -12520,7 +11112,7 @@ const openShapeDiscriminatorDialog = async () => {
   shapeDiscriminatorNewShapeId.value = '';
   shapeDiscriminatorDialogVisible.value = true;
   await nextTick();
-  await resetShapeDiscriminator();
+  await resetShapeDiscriminator().catch(notifyShapeDiscriminator);
 };
 
 const saveShapeDiscriminatorAndClose = () => {
@@ -12555,7 +11147,7 @@ const saveShapeDiscriminatorAndClose = () => {
   }
   shape.discriminatorEnabled = true;
   shape.discriminatorGroupId = group.id;
-  shapeDiscriminatorDialogVisible.value = false;
+  closeShapeDiscriminatorDialog();
 };
 
 const helpSectionHtml = (title: string, lines: string[]) => (
@@ -12572,112 +11164,6 @@ const showStructuredHelp = (title: string, sections: Array<{ title: string; line
       customClass: 'data-annotation-help-message',
     },
   ).catch(() => {});
-};
-
-const showShapeMaskHelp = () => {
-  showStructuredHelp('方框抠图说明', [
-    {
-      title: '1. 适用场景',
-      lines: ['背景持续变化，但前景锚点本身稳定。'],
-    },
-    {
-      title: '2. 计算机制',
-      lines: [
-        '单帧/连拍只决定取几帧；差异抠图/连通抠图只决定怎么生成 alpha。',
-        '差异抠图按参考图和当前帧差异、连拍波动来扣动态背景；阈值越小，扣除越严格。',
-        'AI抠图调用后端 rembg 模型生成 alpha，适合颜色复杂但主体相对明确的图标。',
-      ],
-    },
-    {
-      title: '3. 检测效果',
-      lines: [
-        '保存后，透明像素会被跳过，不参与相似度计算。',
-        '连通抠图从边缘背景开始扩散，清掉与边缘连通且颜色相近的区域；两种算法都只更新预览，保存后才写入 shape。',
-      ],
-    },
-  ]);
-};
-
-const showShapeMaskCleanHelp = () => {
-  showStructuredHelp('连通抠图说明', [
-    {
-      title: '1. 它做什么',
-      lines: ['从方框边缘开始找背景，把与边缘连通且颜色相近的区域设为透明。'],
-    },
-    {
-      title: '2. 适用场景',
-      lines: ['图标、文字、按钮叠在复杂背景上时使用，例如大地图、日常入口这类局部锚点。'],
-    },
-    {
-      title: '3. 注意事项',
-      lines: [
-        '单帧会立即计算一次；连拍会持续采样，直到再次点击暂停。',
-        '连通抠图基于当前参考图和已有 alpha 生成结果，不依赖差异阈值。',
-        '如果目标本身和背景颜色太接近，可能需要保存前手动检查抠图结果。',
-      ],
-    },
-  ]);
-};
-
-const showShapeToleranceHelp = () => {
-  showStructuredHelp('方框容差说明', [
-    {
-      title: '1. 适用场景',
-      lines: ['同一个目标区域本身存在灯光、特效、轻微抖动。'],
-    },
-    {
-      title: '2. 数据结构',
-      lines: ['开始后持续采样直播画面，为每个像素记录 RGB 最小值图和最大值图。'],
-    },
-    {
-      title: '3. 检测机制',
-      lines: [
-        '当前像素落在最小值和最大值范围内时，误差记为 0。',
-        '超出范围时，只计算超出的部分。',
-      ],
-    },
-    {
-      title: '4. 组合关系',
-      lines: ['可与抠图同时使用：抠图跳过不可靠背景，容差兼容仍要参与匹配的正常波动。'],
-    },
-  ]);
-};
-
-const showShapeDiscriminatorHelp = () => {
-  showStructuredHelp('方框区分说明', [
-    {
-      title: '1. 适用场景',
-      lines: ['多张图里的同一 shape 位置很像，但存在极小状态差异。'],
-    },
-    {
-      title: '2. 区分组',
-      lines: [
-        '一个区分组可以包含两个或多个状态。',
-        '各状态应尽量绑定同一位置、同一尺寸的 shape。',
-      ],
-    },
-    {
-      title: '3. 差异权重',
-      lines: [
-        '系统比较各状态在同一 shape 区域里的差异，生成差异权重图。',
-        '越亮的像素越能区分状态，检测时权重越高。',
-      ],
-    },
-    {
-      title: '4. 抠图关系',
-      lines: [
-        '区分会引入各状态自己的抠图 alpha。',
-        '透明区域只对所属状态跳过，不会把所有状态强行取交集。',
-      ],
-    },
-    {
-      title: '5. 实时判断',
-      lines: [
-        '开始后实时截取直播区域，计算更接近哪个状态，并显示各状态误差和差距。',
-        '它判断的是“更像哪个状态”，不是“像不像某一张静态图”。',
-      ],
-    },
-  ]);
 };
 
 const showShapeLoadDirectionHelp = () => {
@@ -12867,6 +11353,10 @@ const clampShapeBox = (shape: DataAnnotationShape) => {
   shape.y = Math.min(Math.max(shape.y, 0), 1 - shape.h);
 };
 
+const releaseShapePointer = (captureOwner: HTMLElement, pointerId: number) => {
+  if (captureOwner.hasPointerCapture(pointerId)) captureOwner.releasePointerCapture(pointerId);
+};
+
 const updateShapeDraft = (event: PointerEvent) => {
   const state = shapeDraftState.value;
   const point = getAnnotationPoint(event, state?.rect);
@@ -12880,19 +11370,8 @@ const finishShapeDraft = (event: PointerEvent) => {
   updateShapeDraft(event);
   const draft = shapeDraftBox.value;
   const image = selectedImageNode.value;
-  shapeDraftState.value = null;
-  shapeDraftBox.value = null;
-  window.removeEventListener('pointermove', updateShapeDraft);
-  window.removeEventListener('pointerup', finishShapeDraft);
-  window.removeEventListener('pointercancel', cancelShapeDraft);
-  try {
-    annotationCanvasRef.value?.releasePointerCapture(event.pointerId);
-  } catch {
-    // Pointer capture may already be released by the browser.
-  }
-  if (!draft || !image) {
-    return;
-  }
+  cancelShapeDraft(event);
+  if (!draft || !image || image.id !== state.imageId) return;
   image.shapes ??= [];
   const shape: DataAnnotationShape = {
     ...draft,
@@ -12932,24 +11411,32 @@ const finishShapeDraft = (event: PointerEvent) => {
   selectedShapeId.value = shape.id;
 };
 
-const cancelShapeDraft = () => {
+const cancelShapeDraft = (event?: PointerEvent) => {
+  const state = shapeDraftState.value;
+  if (!state || (event && event.pointerId !== state.pointerId)) return;
   shapeDraftState.value = null;
   shapeDraftBox.value = null;
   window.removeEventListener('pointermove', updateShapeDraft);
   window.removeEventListener('pointerup', finishShapeDraft);
   window.removeEventListener('pointercancel', cancelShapeDraft);
+  releaseShapePointer(state.captureOwner, state.pointerId);
 };
 
 const startShapeDraft = (event: PointerEvent) => {
-  if (event.button !== 0 || !selectedImageNode.value || shapeDragState.value || screenshotSpacePressed.value || screenshotPanState.value) return;
+  const image = selectedImageNode.value;
+  const captureOwner = annotationCanvasRef.value;
+  if (event.button !== 0 || !image || !captureOwner || shapeDraftState.value || shapeDragState.value
+    || screenshotSpacePressed.value || screenshotPanState.value) return;
   const rect = getAnnotationRect();
   const point = getAnnotationPoint(event, rect);
   if (!point) return;
   event.preventDefault();
   event.stopPropagation();
-  annotationCanvasRef.value?.setPointerCapture(event.pointerId);
+  captureOwner.setPointerCapture(event.pointerId);
   shapeDraftState.value = {
     pointerId: event.pointerId,
+    captureOwner,
+    imageId: image.id,
     startX: point.x,
     startY: point.y,
     rect: rect as DOMRect,
@@ -12960,13 +11447,18 @@ const startShapeDraft = (event: PointerEvent) => {
   window.addEventListener('pointercancel', cancelShapeDraft);
 };
 
-const startShapeDrag = (event: PointerEvent, shapeId: string, mode: ShapeDragState['mode']) => {
+const startShapeDrag = (event: PointerEvent, shapeId: string, mode: ShapeDragState['mode'], captureOwner: HTMLElement) => {
+  const image = selectedImageNode.value;
+  if (!image || event.button !== 0 || shapeDraftState.value || shapeDragState.value
+    || screenshotSpacePressed.value || screenshotPanState.value) return;
   const shape = findShapeById(selectedImageShapes.value, shapeId);
   if (!shape || isShapeLocked(shape)) return;
   selectedShapeId.value = shapeId;
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  captureOwner.setPointerCapture(event.pointerId);
   shapeDragState.value = {
     pointerId: event.pointerId,
+    captureOwner,
+    imageId: image.id,
     shapeId,
     mode,
     startClientX: event.clientX,
@@ -12979,7 +11471,8 @@ const startShapeDrag = (event: PointerEvent, shapeId: string, mode: ShapeDragSta
     },
   };
   window.addEventListener('pointermove', moveShapeDrag);
-  window.addEventListener('pointerup', finishShapeDrag, { once: true });
+  window.addEventListener('pointerup', finishShapeDrag);
+  window.addEventListener('pointercancel', finishShapeDrag);
 };
 
 const pickShapeAtPoint = (point: { x: number; y: number }, fallbackShapeId: string) => {
@@ -13048,24 +11541,24 @@ const pickShapeCornerHitAtPoint = (point: { x: number; y: number }) => {
   return hit ? { shapeId: hit.shape.id, mode: hit.mode } : null;
 };
 
-const startShapeMove = (event: PointerEvent, shapeId: string) => {
+const startShapeMove = (event: PointerEvent, shapeId: string, captureOwner: HTMLElement) => {
   const point = getAnnotationPoint(event);
   const cornerHit = point ? pickShapeCornerHitAtPoint(point) : null;
   if (cornerHit) {
-    startShapeDrag(event, cornerHit.shapeId, cornerHit.mode);
+    startShapeDrag(event, cornerHit.shapeId, cornerHit.mode, captureOwner);
     return;
   }
-  startShapeDrag(event, point ? pickShapeAtPoint(point, shapeId) : shapeId, 'move');
+  startShapeDrag(event, point ? pickShapeAtPoint(point, shapeId) : shapeId, 'move', captureOwner);
 };
-const startShapeResize = (event: PointerEvent, shapeId: string, mode: Extract<ShapeDragState['mode'], 'top-left' | 'bottom-right'>) => {
+const startShapeResize = (event: PointerEvent, shapeId: string, mode: ShapeCorner, captureOwner: HTMLElement) => {
   const point = getAnnotationPoint(event);
-  startShapeDrag(event, point ? pickShapeCornerAtPoint(point, shapeId, mode) : shapeId, mode);
+  startShapeDrag(event, point ? pickShapeCornerAtPoint(point, shapeId, mode) : shapeId, mode, captureOwner);
 };
 
 const moveShapeDrag = (event: PointerEvent) => {
   const state = shapeDragState.value;
   const canvas = annotationCanvasRef.value;
-  if (!state || state.pointerId !== event.pointerId || !canvas) return;
+  if (!state || state.pointerId !== event.pointerId || !canvas || selectedImageNode.value?.id !== state.imageId) return;
   const shape = findShapeById(selectedImageShapes.value, state.shapeId);
   if (!shape) return;
   const rect = canvas.getBoundingClientRect();
@@ -13091,14 +11584,369 @@ const moveShapeDrag = (event: PointerEvent) => {
   }
 };
 
-const finishShapeDrag = () => {
+const finishShapeDrag = (event?: PointerEvent) => {
+  const state = shapeDragState.value;
+  if (!state || (event && event.pointerId !== state.pointerId)) return;
   window.removeEventListener('pointermove', moveShapeDrag);
+  window.removeEventListener('pointerup', finishShapeDrag);
+  window.removeEventListener('pointercancel', finishShapeDrag);
   shapeDragState.value = null;
+  releaseShapePointer(state.captureOwner, state.pointerId);
 };
 
 const whileMounted = <T,>(action: (value: T) => void) => (value: T) => {
   if (!props.signal.aborted) action(value);
 };
+
+const screenshotSurfaceActions = {
+  bind: (viewport: HTMLDivElement | null, wrap: HTMLDivElement | null) => {
+    if (props.signal.aborted) return;
+    if (!viewport) {
+      stopScreenshotPan();
+      cancelShapeDraft();
+      finishShapeDrag();
+      closeShapeContextMenu();
+    }
+    screenshotViewportRef.value = viewport;
+    annotationCanvasRef.value = wrap;
+  },
+  wheel: whileMounted(handleScreenshotWheel),
+  mouseDown: whileMounted(handleScreenshotViewportMouseDown),
+  startDraft: whileMounted(startShapeDraft),
+  startMove: (event: PointerEvent, id: string, handle: HTMLElement) => {
+    if (!props.signal.aborted) startShapeMove(event, id, handle);
+  },
+  startResize: (event: PointerEvent, id: string, corner: ShapeCorner, handle: HTMLElement) => {
+    if (!props.signal.aborted) startShapeResize(event, id, corner, handle);
+  },
+  contextMenu: (event: MouseEvent, id: string) => {
+    if (!props.signal.aborted) openShapeContextMenu(event, id);
+  },
+  recoverImage: (id: string, source: string) => {
+    if (!props.signal.aborted && selectedImageNode.value?.id === id && selectedImagePreviewUrl.value === source) {
+      recoverSelectedImagePreview();
+    }
+  },
+  retryImage: whileMounted<void>(retrySelectedImagePreview),
+  copy: whileMounted<void>(copySelectedShapes),
+  paste: whileMounted<void>(pasteCopiedShapes),
+  remove: whileMounted<void>(deleteShapeFromContextMenu),
+};
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = screenshotSurfaceTarget.value;
+  const image = selectedImageNode.value;
+  const menu = shapeContextMenu.value;
+  props.reportScreenshotSurface(target && image ? {
+    ...screenshotSurfaceActions,
+    target,
+    imageId: image.id,
+    title: image.title,
+    source: selectedImagePreviewUrl.value,
+    missing: selectedImagePreviewMissing.value,
+    placeholder: selectedImagePlaceholderText.value,
+    size: annotationCanvasStyle.value,
+    content: annotationContentStyle.value,
+    panReady: screenshotSpacePressed.value,
+    panning: Boolean(screenshotPanState.value),
+    occlusion: occlusionOverlayShapes.value.map(shape => ({ id: shape.id, box: shapeBoxStyle(shape) })),
+    shapes: annotationShapes.value.map(shape => ({
+      id: shape.id,
+      box: shapeBoxStyle(shape),
+      active: isShapeSelected(shape.id),
+      locked: isShapeLocked(shape),
+      sceneIdentity: isSceneIdentityShape(shape),
+    })),
+    draft: shapeDraftBox.value ? shapeBoxStyle(shapeDraftBox.value) : null,
+    menu: menu.visible ? {
+      x: menu.x,
+      y: menu.y,
+      canCopy: Boolean(selectedShapeCopyCount.value),
+      canPaste: copiedShapes.value.length > 0,
+    } : null,
+  } : null);
+}, { flush: 'post' });
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = workbenchDetailsTarget.value;
+  if (!target) {
+    props.reportWorkbenchDetails(null);
+    return;
+  }
+  const image = selectedImageNode.value;
+  const issue = selectedRecognitionOpsIssue.value;
+  const forImage = <T,>(action: (value: T) => void) => whileMounted((value: T) => {
+    if (selectedImageNode.value === image) action(value);
+  });
+  const selectTimelineIndex = (index: number) => {
+    if (selectedRecognitionOpsIssueId.value === issue?.id) selectedNavigationTimelineIndex.value = index;
+  };
+  const signature = issue?.ambiguity?.signature;
+  props.reportWorkbenchDetails({
+    target,
+    title: issue?.label || selectedImageTitleText.value,
+    image: image && {
+      id: image.id,
+      parentIds: image.parentSceneIds ?? '',
+      occlusion: globalOcclusionMaskEnabled.value,
+      jpeg: selectedImageUsesJpegFrame.value,
+      setParentIds: forImage((value: string) => { image.parentSceneIds = value; }),
+      normalizeParentIds: forImage<void>(normalizeSelectedSceneParentIds),
+      setOcclusion: forImage((value: boolean) => { globalOcclusionMaskEnabled.value = value; }),
+      compare: forImage<void>(openImageCompareDialog),
+      resetFrame: forImage<void>(resetSelectedAssetFrameFromHint),
+    },
+    evidence: issue?.incident ? {
+      kind: 'incident',
+      loading: navigationIncidentLoading.value,
+      error: navigationIncidentError.value,
+      record: selectedNavigationIncident.value,
+      index: selectedNavigationTimelineIndex.value,
+      select: whileMounted(selectTimelineIndex),
+    } : issue?.ambiguity ? {
+      kind: 'ambiguity',
+      loading: recognitionAmbiguityLoading.value,
+      error: recognitionAmbiguityError.value,
+      record: selectedRecognitionAmbiguity.value,
+      recomputing: recognitionAmbiguityRecomputing.value,
+      recompute: whileMounted<void>(() => {
+        if (signature && selectedRecognitionOpsIssue.value?.ambiguity?.signature === signature) {
+          void loadRecognitionAmbiguity(signature, true);
+        }
+      }),
+    } : null,
+  });
+}, { flush: 'post' });
+
+const assetToolbarActions = {
+  setMode: whileMounted((mode: AssetTreeViewMode) => { assetTreeViewMode.value = mode; }),
+  setSearchText: whileMounted((text: string) => { assetFrameSearchText.value = text; }),
+  search: whileMounted<void>(searchAssetFrame),
+  collapse: whileMounted<void>(collapseAssetTree),
+  align: whileMounted<void>(alignAssetTreeToCurrentScene),
+  addFolder: whileMounted<void>(addAssetFolder),
+  saveFrame: whileMounted<void>(saveCurrentFrame),
+  openBurst: whileMounted<void>(openBurstDialog),
+  recompute: whileMounted<void>(() => { void loadRecognitionOps(true); }),
+};
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = assetToolbarTarget.value;
+  props.reportAssetToolbar(target ? {
+    ...assetToolbarActions,
+    target,
+    mode: assetTreeViewMode.value,
+    searchText: assetFrameSearchText.value,
+    canCollapse: hasExpandedAssetTreeNodes.value,
+    hasDevice: Boolean(selectedEntryId.value),
+    aligning: alignCurrentSceneLoading.value,
+    saving: saveFrameLoading.value,
+    burstRunning: burstCaptureRunning.value,
+    matrix: {
+      text: recognitionOpsMatrixText.value,
+      loading: recognitionOpsLoading.value,
+      recomputing: recognitionOpsRecomputing.value,
+      missing: recognitionOpsCacheMissing.value,
+    },
+  } : null);
+}, { flush: 'post' });
+
+const assetTreeActions = {
+  select: whileMounted(selectAssetNode),
+  rename: whileMounted((id: string) => {
+    const node = findAssetNode(assetTreeDisplayData.value, id);
+    if (node) renameDisplayAssetNode(node);
+  }),
+  expand: (id: string, expanded: boolean) => {
+    if (!props.signal.aborted) setAssetNodeExpanded(id, expanded);
+  },
+  contextMenu: (event: MouseEvent, id: string | null) => {
+    if (props.signal.aborted || id === null) return;
+    const node = findAssetNode(assetTreeDisplayData.value, id);
+    if (node) openAssetContextMenu(event, node);
+  },
+  drop: (sourceId: string, targetId: string, position: TreeDropPosition) => {
+    if (!props.signal.aborted) moveAssetNode(sourceId, targetId, position);
+  },
+};
+
+const describeAssetRows = (
+  nodes: DataAnnotationAssetNode[], search: string, expanded: ReadonlySet<string>,
+): AnnotationAssetRow[] => nodes.map(node => ({
+  id: node.id,
+  title: node.title,
+  tip: assetTreeNodeTitle(node),
+  type: node.type,
+  mark: node.type === 'image' ? assetImageIdMark(node) : undefined,
+  titleStyle: node.type === 'image' ? frameLayerStyle(inferredFrameLayer(node)) : undefined,
+  matches: assetTreeNodeMatches(node, search),
+  expanded: expanded.has(node.id),
+  toggleOnSelect: node.type === 'folder',
+  children: describeAssetRows(node.children ?? [], search, expanded),
+}));
+
+const assetRows = computed(() => describeAssetRows(
+  assetTreeDisplayData.value, normalizeAssetSearchText(assetFrameSearchText.value), new Set(expandedAssetNodeIds.value),
+));
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = assetTreeScrollRef.value;
+  props.reportAssetTree(target ? {
+    ...assetTreeActions,
+    target,
+    rows: assetRows.value,
+    selectedId: selectedAssetId.value,
+    focusRequest: assetTreeFocusRequest.value,
+    drop: assetTreeViewMode.value === 'business' ? assetTreeActions.drop : undefined,
+  } : null);
+}, { flush: 'post' });
+
+const shapeTreeActions = {
+  select: (id: string, event?: MouseEvent) => {
+    if (!props.signal.aborted) selectShape(id, event);
+  },
+  expand: (id: string, expanded: boolean) => {
+    if (!props.signal.aborted) setShapeNodeExpanded(id, expanded);
+  },
+  contextMenu: (event: MouseEvent, id: string | null) => {
+    if (!props.signal.aborted) openShapeTreeContextMenu(event, id);
+  },
+  drop: (sourceId: string, targetId: string, position: TreeDropPosition) => {
+    if (!props.signal.aborted) moveAnnotationTreeNode(selectedImageShapes.value, sourceId, targetId, position);
+  },
+};
+
+const describeShapeRows = (shapes: DataAnnotationShape[], expanded: ReadonlySet<string>): AnnotationShapeRow[] => (
+  shapes.map(shape => {
+    const group = shape.kind === 'group';
+    const children = describeShapeRows(shape.children ?? [], expanded);
+    return {
+      id: shape.id,
+      title: shape.title || 'shape',
+      tip: shapeOcrSuggestionTitle(shape),
+      children,
+      expanded: expanded.has(shape.id),
+      toggleOnSelect: children.length > 0,
+      className: [
+        'shape-tree-node',
+        group && 'is-group',
+        isShapeSelected(shape.id) && 'is-selected',
+        !group && isSceneIdentityShape(shape) && 'is-scene-identity',
+        !group && isShapeOcrSuggested(shape) && 'is-ocr-suggested',
+      ].filter(Boolean).join(' '),
+    };
+  })
+);
+
+const shapeRows = computed(() => describeShapeRows(selectedImageShapes.value, new Set(expandedShapeNodeIds.value)));
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = shapeTreeTarget.value;
+  const image = selectedImageNode.value;
+  const focusRequest = shapeTreeFocusRequest.value;
+  props.reportShapeTree(target && image ? {
+    ...shapeTreeActions,
+    target,
+    imageId: image.id,
+    rows: shapeRows.value,
+    selectedId: selectedShapeId.value,
+    focusRequest: focusRequest?.imageId === image.id ? focusRequest : null,
+  } : null);
+}, { flush: 'post' });
+
+const selectRecognitionTreeIssue = whileMounted(selectRecognitionOpsIssue);
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = recognitionOpsTreeTarget.value;
+  props.reportRecognitionTree(target ? {
+    target,
+    rows: recognitionOpsTreeData.value,
+    selectedIssueId: selectedRecognitionOpsIssueId.value,
+    selectIssue: selectRecognitionTreeIssue,
+  } : null);
+}, { flush: 'post' });
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = shapeInspectorTarget.value;
+  const shape = selectedShape.value;
+  const image = selectedImageNode.value;
+  if (!target || !shape || !image) {
+    props.reportShapeInspector(null);
+    return;
+  }
+  // Delayed events from an old inspector must never edit the newly selected shape.
+  const guard = <Args extends unknown[]>(action: (...args: Args) => void) => (...args: Args) => {
+    if (!props.signal.aborted && selectedImageNode.value?.id === image.id && selectedShape.value?.id === shape.id) {
+      action(...args);
+    }
+  };
+  const surface: ShapeInspectorSurface = {
+    target,
+    shapeId: shape.id,
+    imageId: image.id,
+    group: !isDrawableShape(shape),
+    values: {
+      title: shape.title,
+      description: shape.description,
+      sceneJumpTarget: shape.sceneJumpTarget ?? '',
+      loadDirection: shape.loadDirection ?? 'none',
+      loadMode: selectedShapeLoadMode.value,
+      loadBoundary: selectedShapeLoadBoundary.value,
+      loadInitialPosition: selectedShapeLoadInitialPosition.value,
+      floating: Boolean(shape.floating),
+      locked: Boolean(shape.locked),
+      pixelTolerance: shape.pixelTolerance === undefined ? normalizeShapePixelTolerance(undefined) : shape.pixelTolerance,
+      maskEnabled: Boolean(shape.maskEnabled),
+      toleranceEnabled: Boolean(shape.toleranceEnabled),
+      discriminatorEnabled: Boolean(shape.discriminatorEnabled),
+      jitterEnabled: Boolean(shape.jitterEnabled),
+      jitterRadius: shape.jitterRadius === undefined ? normalizeShapeJitterRadius(undefined) : shape.jitterRadius,
+      ocrText: shape.ocrText ?? '',
+      ocrMatchMode: normalizeShapeOcrMatchMode(shape.ocrMatchMode),
+      ocrMaskMode: normalizeShapeOcrMaskMode(shape.ocrMaskMode),
+    },
+    roles: {
+      scene: selectedShapeSceneIdentityRole.value,
+      image: selectedShapeImageMatchRole.value,
+      ocr: selectedShapeOcrMatchRole.value,
+    },
+    showOcrMaskControls: selectedShapeShowsOcrMaskControls.value,
+    detection: {
+      active: shapeDetectingId.value === shape.id,
+      stopping: shapeDetectStopRequestedRef.value,
+      available: canDetectSelectedShape.value,
+      loop: shapeDetectLoopEnabled.value,
+      result: selectedShapeDetectResult.value,
+      hasDebug: Boolean(selectedShapeDetectDebug.value),
+    },
+    edit: guard(({ loadMode, loadBoundary, loadInitialPosition, ...fields }) => {
+      Object.assign(selectedShape.value!, fields);
+      if (loadMode) selectedShapeLoadMode.value = loadMode;
+      if (loadBoundary) selectedShapeLoadBoundary.value = loadBoundary;
+      if (loadInitialPosition) selectedShapeLoadInitialPosition.value = loadInitialPosition;
+    }),
+    normalizeJump: guard(normalizeSelectedShapeSceneJumpTarget),
+    cycleRole: guard((kind) => {
+      if (kind === 'scene') cycleSelectedShapeSceneIdentityRole();
+      else cycleSelectedShapeMatchRole(kind);
+    }),
+    jumpHelp: guard(showSceneJumpHelp),
+    openMask: guard(openShapeMaskDialog),
+    openTolerance: guard(openShapeToleranceDialog),
+    openDiscriminator: guard(openShapeDiscriminatorDialog),
+    detect: guard(() => { void detectSelectedShape(); }),
+    setDetectionLoop: guard((enabled) => { shapeDetectLoopEnabled.value = enabled; }),
+    openDebug: guard(openShapeDetectDebugDialog),
+  };
+  props.reportShapeInspector(surface);
+}, { flush: 'post' });
+
 const toolbarActions = {
   setMode: whileMounted((next: AnnotationMode) => {
     if (next === windowViewMode.value) return;
@@ -13151,6 +11999,139 @@ const burstActions = {
   toggleSelection: whileMounted(toggleBurstFrameSelection),
   changePage: whileMounted(handleBurstPageChange),
 };
+
+const liveSurfaceActions = {
+  bind: (viewport: HTMLDivElement | null, wrap: HTMLDivElement | null, canvas: HTMLCanvasElement | null) => {
+    if (props.signal.aborted) return;
+    liveViewportRef.value = viewport;
+    imageWrapRef.value = wrap;
+    overlayCanvasRef.value = canvas;
+  },
+  bindImage: whileMounted((image: HTMLImageElement | null) => { streamImageRef.value = image; }),
+  layout: whileMounted<void>(() => { clampLivePan(); syncCanvas(); }),
+  wheel: whileMounted(handleLiveWheel),
+  mouseDown: whileMounted(handleLiveViewportMouseDown),
+  contextMenu: whileMounted(handleContextMenu),
+  pointerDown: whileMounted(handlePointerDown),
+  pointerMove: whileMounted(handlePointerMove),
+  pointerUp: whileMounted(handlePointerUp),
+  pointerCancel: whileMounted(cancelLivePointer),
+  pointerLeave: whileMounted(handlePointerLeave),
+  load: whileMounted<void>(handleImageLoad),
+  fail: whileMounted<void>(handleStreamError),
+};
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = liveSurfaceTarget.value;
+  props.reportLiveSurface(target ? {
+    target,
+    size: liveCanvasStyle.value,
+    content: liveContentStyle.value,
+    panReady: liveViewportClasses.value['is-pan-ready'],
+    panning: liveViewportClasses.value['is-panning'],
+    control: controlEnabled.value,
+    source: streamEnabled.value ? liveImageUrl.value : '',
+    placeholder: placeholderText.value,
+    error: streamError.value,
+    ...liveSurfaceActions,
+  } : null);
+}, { flush: 'post' });
+
+const discriminatorActions = {
+  close: whileMounted<void>(closeShapeDiscriminatorDialog),
+  save: whileMounted<void>(saveShapeDiscriminatorAndClose),
+  add: whileMounted<void>(addShapeDiscriminatorMember),
+  refresh: whileMounted<void>(() => { void resetShapeDiscriminator().catch(notifyShapeDiscriminator); }),
+  start: whileMounted<void>(() => { void startShapeDiscriminatorSampling().catch(notifyShapeDiscriminator); }),
+  pause: whileMounted<void>(pauseShapeDiscriminatorSampling),
+  remove: whileMounted(removeShapeDiscriminatorMember),
+  setTitle: whileMounted((value: string) => { shapeDiscriminatorGroupTitle.value = value; }),
+  setSync: whileMounted((value: boolean) => { shapeDiscriminatorSyncBox.value = value; }),
+  setImage: whileMounted((value: number | null) => {
+    shapeDiscriminatorNewImageId.value = value !== null && Number.isFinite(value) ? Math.max(0, Math.round(value)) : null;
+  }),
+  setShape: whileMounted((value: string) => { shapeDiscriminatorNewShapeId.value = value; }),
+  setLabel: (id: string, value: string) => {
+    if (props.signal.aborted) return;
+    const member = shapeDiscriminatorMembers.value.find(item => item.shapeId === id);
+    if (member) member.label = value;
+  },
+};
+const closeShapeDebug = whileMounted<void>(() => { shapeDetectDebugCurrent.value = null; });
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const result = shapeDetectDebugCurrent.value;
+  if (result) {
+    props.reportShapeRecognition({ kind: 'debug', result, close: closeShapeDebug });
+    return;
+  }
+  props.reportShapeRecognition(shapeDiscriminatorDialogVisible.value ? {
+    kind: 'discriminator',
+    title: shapeDiscriminatorGroupTitle.value,
+    sync: shapeDiscriminatorSyncBox.value,
+    imageId: shapeDiscriminatorNewImageId.value,
+    shapeId: shapeDiscriminatorNewShapeId.value,
+    candidates: shapeDiscriminatorCandidateShapes.value.map(candidate => ({ id: candidate.shape.id, label: candidate.label })),
+    members: shapeDiscriminatorMembers.value.map(member => ({ ...member })),
+    ready: shapeDiscriminatorReady.value,
+    running: shapeDiscriminatorRunning.value,
+    text: shapeDiscriminatorResultText.value,
+    previews: [shapeDiscriminatorSourcePreviewUrl.value, shapeDiscriminatorTargetPreviewUrl.value, shapeDiscriminatorWeightPreviewUrl.value],
+    ...discriminatorActions,
+  } : null);
+}, { flush: 'post' });
+
+const shapeMaskActions = {
+  setCapture: whileMounted((value: ShapeMaskCaptureMode) => { shapeMaskCaptureMode.value = value; pauseShapeMaskSampling(); }),
+  setAlgorithm: whileMounted((value: ShapeMaskAlgorithm) => { shapeMaskAlgorithm.value = value; pauseShapeMaskSampling(); }),
+  setTool: whileMounted((value: ShapeMaskManualTool) => { shapeMaskManualTool.value = value; }),
+  setThreshold: whileMounted((value: number) => { shapeMaskThreshold.value = value; refreshShapeMaskPreview(); }),
+  setBrush: whileMounted((value: number) => { shapeMaskManualBrushSize.value = value; }),
+  setSpace: whileMounted((value: boolean) => { shapeMaskManualSpacePressed.value = value; }),
+  bindCanvas: (wrap: HTMLDivElement | null, canvas: HTMLCanvasElement | null) => {
+    if (props.signal.aborted) return;
+    shapeMaskManualCanvasWrapRef.value = wrap;
+    shapeMaskManualCanvasRef.value = canvas;
+    if (canvas) renderShapeMaskManualCanvas();
+  },
+  close: whileMounted<void>(closeShapeMaskDialog),
+  save: whileMounted<void>(saveShapeMaskAndClose),
+  reset: whileMounted<void>(() => { void resetShapeMaskSampling().catch(notifyShapeMaskError); }),
+  run: whileMounted<void>(() => { void runSelectedShapeMaskMode().catch(notifyShapeMaskError); }),
+  toggleManual: whileMounted<void>(() => { void toggleShapeMaskManualEditor().catch(notifyShapeMaskError); }),
+  undo: whileMounted<void>(undoShapeMaskManual),
+  redo: whileMounted<void>(redoShapeMaskManual),
+  wheel: whileMounted(handleShapeMaskManualWheel),
+  pointerDown: whileMounted(handleShapeMaskManualPointerDown),
+  pointerMove: whileMounted(handleShapeMaskManualPointerMove),
+  pointerUp: whileMounted(handleShapeMaskManualPointerUp),
+};
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  props.reportShapeMask(shapeMaskDialogVisible.value ? {
+    target: shapeMaskTarget.value,
+    capture: shapeMaskCaptureMode.value,
+    algorithm: shapeMaskAlgorithm.value,
+    tool: shapeMaskManualTool.value,
+    frames: shapeMaskFrameCount.value,
+    threshold: shapeMaskThreshold.value,
+    brush: shapeMaskManualBrushSize.value,
+    live: shapeMaskLivePreviewUrl.value,
+    result: shapeMaskResultPreviewUrl.value,
+    running: shapeMaskRunning.value,
+    aiRunning: shapeMaskAiRunning.value,
+    manual: shapeMaskManualVisible.value,
+    space: shapeMaskManualSpacePressed.value,
+    panning: !!shapeMaskManualPanState.value,
+    canSave: !!shapeMaskStats.value && !!shapeMaskAlphaDataUrl.value,
+    canUndo: !!shapeMaskManualUndoStack.value.length,
+    canRedo: !!shapeMaskManualRedoStack.value.length,
+    ...shapeMaskActions,
+  } : null);
+}, { flush: 'post' });
 
 watchEffect(() => {
   if (props.signal.aborted) return;
@@ -13460,77 +12441,6 @@ defineExpose({
   align-items: flex-start;
   gap: 14px;
   width: 100%;
-}
-
-.live-viewport {
-  flex: 0 0 auto;
-  overflow: hidden;
-  overscroll-behavior: contain;
-  border: 1px solid #d1d5db;
-}
-
-.live-viewport.is-pan-ready,
-.live-viewport.is-pan-ready * {
-  cursor: grab !important;
-}
-
-.live-viewport.is-panning,
-.live-viewport.is-panning * {
-  cursor: grabbing !important;
-  user-select: none;
-}
-
-.live-stage-workspace {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.image-wrap {
-  position: relative;
-  flex: 0 0 auto;
-  display: block;
-  line-height: 0;
-  background: #111827;
-  transform-origin: 0 0;
-}
-
-.stream-image {
-  display: block;
-  object-fit: fill;
-  user-select: none;
-}
-
-.paused-placeholder {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  color: #9ca3af;
-  background: #111827;
-}
-
-.overlay-canvas {
-  position: absolute;
-  inset: 0;
-  cursor: default;
-  pointer-events: none;
-  touch-action: none;
-}
-
-.image-wrap.is-control-enabled .overlay-canvas {
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.stream-error {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  line-height: 1.4;
-  padding: 8px 10px;
-  color: #fef2f2;
-  background: rgba(185, 28, 28, 0.88);
-  border-radius: 4px;
 }
 
 .code-panel {
@@ -14237,43 +13147,6 @@ defineExpose({
   cursor: not-allowed;
 }
 
-.screenshot-preview {
-  flex: 0 0 auto;
-  overflow: hidden;
-  overscroll-behavior: contain;
-  border: 1px solid #d1d5db;
-}
-
-.screenshot-preview.is-pan-ready,
-.screenshot-preview.is-pan-ready * {
-  cursor: grab !important;
-}
-
-.screenshot-preview.is-panning,
-.screenshot-preview.is-panning * {
-  cursor: grabbing !important;
-  user-select: none;
-}
-
-.screenshot-workspace {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.screenshot-image-wrap {
-  position: relative;
-  display: block;
-  line-height: 0;
-  background: #111827;
-  transform-origin: 0 0;
-}
-
-.screenshot-image {
-  display: block;
-  object-fit: fill;
-  user-select: none;
-}
-
 .screenshot-image-placeholder {
   width: 360px;
   height: 640px;
@@ -14843,11 +13716,6 @@ defineExpose({
     align-items: flex-start;
   }
 
-  .stream-image,
-  .paused-placeholder {
-    max-width: calc(100vw - 32px);
-  }
-
   .code-panel {
     width: calc(100vw - 32px);
     min-width: 0;
@@ -14889,119 +13757,12 @@ defineExpose({
   min-height: 0;
 }
 
-.annotation-panel-head,
-.annotation-workbench-head {
-  min-height: 40px;
-  padding: 8px 10px;
-  border-bottom: 1px solid #ebeef5;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.annotation-panel-head {
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.annotation-panel-actions {
-  display: inline-flex;
-  flex: 1 1 240px;
-  width: auto;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.recognition-ops-toolbar {
-  display: inline-flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: #606266;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.asset-view-select {
-  width: 82px;
-  flex: 0 0 auto;
-}
-
-.asset-frame-search {
-  width: 96px;
-}
-
-.asset-frame-search :deep(.el-input__inner) {
-  font-variant-numeric: tabular-nums;
-}
-
-.annotation-title-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.image-compare-trigger {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #fff;
-  color: #409eff;
-  font-size: 12px;
-  line-height: 22px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.image-compare-trigger:hover {
-  border-color: #409eff;
-  background: #ecf5ff;
-}
-
-.image-compare-trigger:disabled {
-  color: #a8abb2;
-  border-color: #e4e7ed;
-  background: #f5f7fa;
-  cursor: not-allowed;
-}
-
-.jpeg-frame-reset-hint {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid #f3d19e;
-  border-radius: 4px;
-  background: #fdf6ec;
-  color: #b88230;
-  font-size: 12px;
-  line-height: 22px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.jpeg-frame-reset-hint:hover {
-  border-color: #e6a23c;
-  color: #a16a1b;
-}
-
 .asset-tree-scroll {
   flex: 1 1 auto;
   min-height: 0;
   padding: 6px 8px;
   overflow-x: auto;
   overflow-y: scroll;
-}
-
-.asset-tree {
-  min-width: max-content;
 }
 
 .recognition-ops-panel {
@@ -15025,29 +13786,6 @@ defineExpose({
   font-size: 12px;
 }
 
-.recognition-ops-tree {
-  min-width: max-content;
-}
-
-.recognition-ops-node {
-  display: inline-block;
-  max-width: 360px;
-  overflow: hidden;
-  color: #303133;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recognition-ops-node.is-issue {
-  color: #606266;
-  font-weight: 400;
-}
-
-.recognition-ops-node.is-selected {
-  color: #1677ff;
-  font-weight: 600;
-}
-
 .recognition-ops-empty,
 .recognition-ops-error {
   padding: 10px 4px;
@@ -15057,195 +13795,6 @@ defineExpose({
 
 .recognition-ops-error {
   color: #c45656;
-}
-
-.navigation-incident-detail {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 10px 12px;
-  overflow: auto;
-}
-
-.navigation-incident-facts {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  color: #606266;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.navigation-incident-facts > span:first-child {
-  color: #c45656;
-  font-weight: 600;
-}
-
-.navigation-incident-trigger {
-  margin-top: 8px;
-  color: #303133;
-  font-size: 13px;
-}
-
-.navigation-incident-timeline-wrap {
-  max-width: 100%;
-  margin-top: 10px;
-  overflow: auto;
-}
-
-.navigation-incident-timeline {
-  width: max-content;
-  max-width: 100%;
-  border-collapse: collapse;
-  color: #303133;
-  font-size: 12px;
-}
-
-.navigation-incident-timeline th,
-.navigation-incident-timeline td {
-  padding: 6px 10px;
-  border-bottom: 1px solid #ebeef5;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.navigation-incident-timeline th {
-  color: #606266;
-  font-weight: 600;
-  background: #f5f7fa;
-}
-
-.navigation-incident-timeline tbody tr {
-  cursor: pointer;
-}
-
-.navigation-incident-timeline tbody tr:hover,
-.navigation-incident-timeline tbody tr.is-selected {
-  background: #ecf5ff;
-}
-
-.navigation-incident-frame-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 360px));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.navigation-incident-frame-pair figure {
-  margin: 0;
-}
-
-.navigation-incident-frame-pair figcaption {
-  margin-bottom: 5px;
-  color: #606266;
-  font-size: 12px;
-}
-
-.navigation-incident-frame-pair img,
-.navigation-incident-frame-empty {
-  display: block;
-  width: 100%;
-  aspect-ratio: 9 / 16;
-  border: 1px solid #dcdfe6;
-  background: #f5f7fa;
-  object-fit: contain;
-}
-
-.navigation-incident-frame-empty {
-  display: grid;
-  place-items: center;
-  color: #909399;
-  font-size: 12px;
-}
-
-.navigation-incident-step-detail {
-  grid-column: 1 / -1;
-  color: #606266;
-  font-size: 12px;
-}
-
-.navigation-incident-diagnostic {
-  margin-top: 12px;
-  color: #606266;
-  font-size: 12px;
-}
-
-.navigation-incident-diagnostic pre {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  overflow: auto;
-  color: #303133;
-  font-family: inherit;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  background: #f5f7fa;
-}
-
-.navigation-incident-crops {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.navigation-incident-crops figure {
-  width: max-content;
-  max-width: 180px;
-  margin: 0;
-}
-
-.navigation-incident-crops img {
-  display: block;
-  max-width: 180px;
-  max-height: 120px;
-  border: 1px solid #dcdfe6;
-  object-fit: contain;
-}
-
-.navigation-incident-crops figcaption {
-  margin-top: 3px;
-  overflow: hidden;
-  color: #606266;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recognition-ambiguity-frames figure,
-.recognition-ambiguity-frames img {
-  max-width: 260px;
-}
-
-.recognition-ambiguity-frames img {
-  max-height: 460px;
-}
-
-@media (max-width: 900px) {
-  .navigation-incident-frame-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.asset-tree-node {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 4px;
-  min-width: 0;
-  border-left: 3px solid transparent;
-  border-radius: 4px;
-}
-
-.asset-node-id {
-  flex: 0 0 auto;
-  min-width: 28px;
-  color: #909399;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.asset-node-title {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 
 .asset-node-relation-badge {
@@ -15287,10 +13836,6 @@ defineExpose({
 
 .asset-context-menu button.is-danger {
   color: #dc2626;
-}
-
-.shape-context-menu {
-  min-width: 72px;
 }
 
 .scene-edge-column {
@@ -15399,119 +13944,6 @@ defineExpose({
   cursor: crosshair;
 }
 
-.annotation-image {
-  pointer-events: none;
-}
-
-.annotation-preview {
-  align-self: start;
-}
-
-.annotation-image-wrap {
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-}
-
-.empty-image-surface {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #909399;
-  font-size: 13px;
-  background: #f8fafc;
-  pointer-events: none;
-}
-
-.empty-image-surface.is-missing {
-  color: #b45309;
-  cursor: pointer;
-  pointer-events: auto;
-  background:
-    repeating-linear-gradient(
-      45deg,
-      rgba(245, 158, 11, 0.08) 0,
-      rgba(245, 158, 11, 0.08) 12px,
-      rgba(255, 255, 255, 0.82) 12px,
-      rgba(255, 255, 255, 0.82) 24px
-    ),
-    #fffbeb;
-}
-
-.annotation-shape {
-  position: absolute;
-  border: 2px solid #409eff;
-  color: #409eff;
-  background: transparent;
-  box-sizing: border-box;
-  cursor: move;
-  overflow: visible;
-}
-
-.annotation-shape.is-active {
-  border-color: #e6a23c;
-  color: #e6a23c;
-}
-
-.annotation-shape.is-scene-identity {
-  border-color: #f56c6c;
-  color: #f56c6c;
-  background: rgba(245, 108, 108, 0.1);
-}
-
-.annotation-shape.is-scene-identity.is-active {
-  border-color: #d93026;
-  color: #d93026;
-  background: rgba(217, 48, 38, 0.14);
-}
-
-.annotation-shape.is-locked {
-  pointer-events: none;
-  border-style: dashed;
-  opacity: 0.72;
-}
-
-.annotation-shape.is-draft {
-  border-color: #e6a23c;
-  background: rgba(230, 162, 60, 0.12);
-  color: transparent;
-  pointer-events: none;
-}
-
-.annotation-occlusion-mask {
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-  background: rgba(245, 108, 108, 0.24);
-  border: 1px dashed rgba(220, 38, 38, 0.75);
-  box-sizing: border-box;
-}
-
-.shape-corner-handle {
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  background: #fff;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-.shape-corner-handle.is-top-left {
-  left: -5px;
-  top: -5px;
-  cursor: nwse-resize;
-}
-
-.shape-corner-handle.is-bottom-right {
-  right: -5px;
-  bottom: -5px;
-  cursor: nwse-resize;
-}
-
 .shape-tree-scroll {
   flex: 1 1 0;
   min-width: 320px;
@@ -15519,577 +13951,6 @@ defineExpose({
   overflow-x: auto;
   overflow-y: scroll;
   border: 1px solid #ebeef5;
-}
-
-.shape-tree {
-  min-width: 100%;
-}
-
-.shape-tree :deep(.el-tree__empty-block) {
-  min-width: 100%;
-}
-
-.shape-tree-node.is-group {
-  font-weight: 600;
-  color: #303133;
-}
-
-.shape-tree-node {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.shape-tree-node.is-selected {
-  color: #409eff;
-}
-
-.shape-tree-node.is-scene-identity {
-  color: #d93026;
-}
-
-.shape-tree-node.is-ocr-suggested {
-  text-decoration-line: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-
-.shape-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid #ebeef5;
-}
-
-.shape-detect-row {
-  display: flex;
-  align-items: center;
-  gap: 10px 14px;
-  min-height: 24px;
-  flex-wrap: wrap;
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-}
-
-.shape-action-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-}
-
-.shape-condition-toggle {
-  display: inline-grid;
-  width: 18px;
-  height: 18px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid #dcdfe6;
-  background: #fff;
-  color: #909399;
-  font-size: 12px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.shape-condition-toggle.is-optional {
-  border-color: #409eff;
-  color: #409eff;
-  background: #ecf5ff;
-}
-
-.shape-condition-toggle.is-required {
-  border-color: #67c23a;
-  color: #fff;
-  background: #67c23a;
-}
-
-.shape-detect-row :deep(.el-checkbox) {
-  height: 24px;
-  margin-right: 0;
-  --el-checkbox-font-size: 12px;
-}
-
-.shape-detect-row :deep(.el-checkbox__label) {
-  padding-left: 6px;
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-  line-height: 24px;
-}
-
-.shape-detect-row :deep(.el-checkbox__inner) {
-  width: 14px;
-  height: 14px;
-}
-
-.shape-detect-row :deep(.el-button--small) {
-  height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-
-.shape-detect-row :deep(.el-input--small .el-input__wrapper),
-.shape-detect-row :deep(.el-input-number--small .el-input__wrapper),
-.shape-detect-row :deep(.el-select--small .el-select__wrapper) {
-  min-height: 24px;
-  height: 24px;
-  font-size: 12px;
-}
-
-.shape-jump-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-  line-height: 1;
-}
-
-.shape-jump-field span {
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.shape-inline-help {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 1px solid #cdd6e1;
-  border-radius: 50%;
-  background: #fff;
-  color: #8a96a3;
-  font-size: 11px;
-  line-height: 14px;
-  cursor: pointer;
-}
-
-.shape-inline-help:hover {
-  color: #409eff;
-  border-color: #409eff;
-}
-
-.shape-jump-field .el-input-number {
-  width: 84px;
-}
-
-.shape-jump-field .shape-pixel-tolerance-input {
-  width: 38px;
-}
-
-.shape-jump-field .shape-pixel-tolerance-input :deep(.el-input__wrapper) {
-  padding: 0 4px;
-}
-
-.shape-jump-field .shape-pixel-tolerance-input :deep(.el-input__inner) {
-  padding: 0;
-  text-align: center;
-}
-
-.shape-ocr-config {
-  gap: 6px;
-}
-
-.shape-ocr-text-input {
-  width: 160px;
-}
-
-.shape-ocr-mode-select {
-  width: 72px;
-}
-
-.shape-ocr-mask-mode-select {
-  width: 94px;
-}
-
-.shape-jitter-config {
-  gap: 4px;
-}
-
-.shape-jitter-radius-input {
-  width: 34px;
-}
-
-.shape-jitter-radius-input :deep(.el-input__wrapper) {
-  padding: 0 4px;
-}
-
-.shape-jitter-radius-input :deep(.el-input__inner) {
-  padding: 0;
-  text-align: center;
-}
-
-.shape-row-break {
-  flex-basis: 100%;
-  width: 0;
-  height: 0;
-}
-
-.shape-jump-field .shape-direction-select {
-  width: 44px;
-}
-
-.shape-load-config-label {
-  padding: 0;
-  border: 0;
-  border-bottom: 1px dotted var(--el-border-color);
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-  line-height: 20px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.shape-load-config {
-  display: grid;
-  gap: 10px;
-}
-
-.shape-load-config-row {
-  display: grid;
-  grid-template-columns: 56px max-content;
-  align-items: center;
-  gap: 8px;
-}
-
-.shape-load-config-row > span {
-  color: var(--el-text-color-secondary);
-  white-space: nowrap;
-}
-
-.shape-load-config p {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.scene-parent-field :deep(.el-input) {
-  width: 112px;
-}
-
-.shape-jump-field :deep(.el-input__wrapper) {
-  height: 24px;
-  min-height: 24px;
-}
-
-.shape-jump-field :deep(.el-input__inner) {
-  height: 22px;
-  line-height: 22px;
-  font-size: 12px;
-}
-
-.shape-jump-field :deep(.el-select__wrapper) {
-  min-height: 24px;
-  height: 24px;
-  font-size: 12px;
-}
-
-.shape-jump-field :deep(.el-select__placeholder),
-.shape-jump-field :deep(.el-select__selected-item) {
-  font-size: 12px;
-}
-
-.shape-detect-group {
-  min-height: 24px;
-}
-
-.shape-detect-result {
-  color: #606266;
-  font-size: 12px;
-}
-
-.shape-detect-debug {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.shape-detect-debug-stats {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  color: var(--el-text-color-regular);
-  font-size: 12px;
-}
-
-.shape-detect-debug-stats span {
-  white-space: nowrap;
-}
-
-.shape-detect-debug-images {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.shape-dialog-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.shape-help-button {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid #cdd6e1;
-  border-radius: 50%;
-  background: #fff;
-  color: #8a96a3;
-  font-size: 12px;
-  line-height: 16px;
-  cursor: pointer;
-}
-
-.shape-help-button:hover {
-  color: #409eff;
-  border-color: #409eff;
-}
-
-.shape-help-button.is-inline {
-  flex: 0 0 auto;
-  margin-left: -8px;
-}
-
-.shape-mask-tool {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.shape-mask-previews {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.shape-mask-previews.is-three {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.shape-discriminator-shape-select {
-  width: 210px;
-}
-
-.shape-discriminator-members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.shape-discriminator-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  border: 1px solid #dcdfe6;
-  background: #fff;
-}
-
-.shape-discriminator-member > span {
-  color: #909399;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.shape-discriminator-member .el-input {
-  width: 110px;
-}
-
-.shape-discriminator-remove {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #dc2626;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.shape-discriminator-remove:hover {
-  background: #fef2f2;
-  border-color: #fecaca;
-}
-
-.shape-mask-preview {
-  min-height: 220px;
-  border: 1px solid #dcdfe6;
-  background:
-    linear-gradient(45deg, #f2f3f5 25%, transparent 25%),
-    linear-gradient(-45deg, #f2f3f5 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #f2f3f5 75%),
-    linear-gradient(-45deg, transparent 75%, #f2f3f5 75%);
-  background-color: #fff;
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  background-size: 16px 16px;
-}
-
-.shape-mask-label {
-  padding: 6px 8px;
-  border-bottom: 1px solid #dcdfe6;
-  background: #fff;
-  font-size: 12px;
-  color: #606266;
-}
-
-.shape-mask-preview img {
-  display: block;
-  max-width: 100%;
-  max-height: 360px;
-  margin: 0 auto;
-  object-fit: contain;
-}
-
-.shape-mask-empty {
-  height: 180px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #909399;
-  font-size: 12px;
-}
-
-.shape-mask-controls {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.shape-mask-control-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 24px;
-}
-
-.shape-mask-frame-count {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-.shape-mask-select {
-  flex: 0 0 auto;
-}
-
-.shape-mask-select.is-capture {
-  width: 76px;
-}
-
-.shape-mask-select.is-algorithm {
-  width: 112px;
-}
-
-.shape-mask-select.is-manual-tool {
-  width: 78px;
-}
-
-.shape-mask-slider {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 300px;
-  width: 300px;
-}
-
-.shape-mask-slider span {
-  flex: 0 0 56px;
-  white-space: nowrap;
-}
-
-.shape-mask-slider .el-slider {
-  flex: 1;
-  min-width: 0;
-}
-
-.shape-mask-slider.is-brush {
-  flex-basis: 220px;
-  width: 220px;
-}
-
-.shape-mask-manual {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.shape-mask-manual-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
-
-.shape-mask-manual-canvas-wrap {
-  max-width: 100%;
-  max-height: 320px;
-  overflow: auto;
-  border: 1px solid #dcdfe6;
-  background-color: #fff;
-  background-image:
-    linear-gradient(45deg, #f1f3f5 25%, transparent 25%),
-    linear-gradient(-45deg, #f1f3f5 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #f1f3f5 75%),
-    linear-gradient(-45deg, transparent 75%, #f1f3f5 75%);
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  background-size: 16px 16px;
-}
-
-.shape-mask-manual-canvas-wrap.is-pan-ready,
-.shape-mask-manual-canvas-wrap.is-pan-ready * {
-  cursor: grab;
-}
-
-.shape-mask-manual-canvas-wrap.is-panning,
-.shape-mask-manual-canvas-wrap.is-panning * {
-  cursor: grabbing;
-}
-
-.shape-mask-manual-canvas {
-  display: block;
-  cursor: crosshair;
-}
-
-:global(.data-annotation-help-message) {
-  width: min(520px, calc(100vw - 32px));
-}
-
-:global(.data-annotation-help) {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  color: #303133;
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-:global(.data-annotation-help-section) {
-  margin: 0;
-}
-
-:global(.data-annotation-help-section h4) {
-  margin: 0 0 4px;
-  color: #1f2937;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-:global(.data-annotation-help-section p) {
-  margin: 0;
-  color: #606266;
 }
 
 .annotation-empty {

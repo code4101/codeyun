@@ -40,12 +40,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlmodel import Session, select
+from sqlalchemy import String, cast
+from sqlmodel import Session, or_, select
 
 from backend.core.ai.chat import chat_with_provider, OllamaClientError
 from backend.core.settings import get_settings
 from backend.models import AppSetting, NoteNode
-from backend.core.notes.semantics import build_note_category_palette_setting_key
+from backend.core.notes.semantics import NOTE_CATEGORY_UNCATEGORIZED, build_note_category_palette_setting_key, normalize_note_categories
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,9 @@ ANCHOR_CATEGORY_PREFIX = "anchor:"
 VIRTUAL_CATEGORY_PREFIX = "virtual:"
 ANCHOR_RGB_FIELD = "__anchor_rgb"
 ANCHOR_CATEGORY_KEY_FIELD = "__anchor_category_key"
+DORMANT_ANCHORS_FIELD = "__dormant_anchor_categories"
+MANUAL_CATEGORY_FIELD = "__anchor_category_manual"
+LEGACY_ANCHOR_PLACEHOLDER = "#606266"
 
 RELAY_WINDOW_SECONDS = 30 * 24 * 3600          # 30 calendar days
 FORWARD_PENALTY = 2.0                           # future anchors cost twice
@@ -88,6 +92,121 @@ def _set_custom_field(note: NoteNode, key: str, value: Any) -> None:
             return
     rows.append([key, type(value).__name__, value])
     note.custom_fields = rows
+
+
+def _remove_anchor_fields(fields: list, *keys: str) -> list:
+    return [row for row in fields if (
+        row.get("key") if isinstance(row, dict) else row[0] if isinstance(row, (list, tuple)) and row else None
+    ) not in keys]
+
+
+def preserve_anchor_category_metadata(note: NoteNode, updates: dict, *, explicit: bool) -> None:
+    """Only a category edit can override a saved anchor relationship."""
+    if not explicit and "custom_fields" not in updates:
+        return
+    managed = [DORMANT_ANCHORS_FIELD, MANUAL_CATEGORY_FIELD]
+    if explicit:
+        managed.extend((ANCHOR_CATEGORY_KEY_FIELD, MATCH_CACHE_FIELD))
+        if int(note.weight or 0) < 2:
+            managed.append(ANCHOR_RGB_FIELD)
+    fields = _remove_anchor_fields(list(updates.get("custom_fields", note.custom_fields) or []), *managed)
+    if explicit:
+        fields.append([MANUAL_CATEGORY_FIELD, "boolean", True])
+    else:
+        for key in managed:
+            if (value := _get_custom_field(note, key)) is not None:
+                fields.append([key, type(value).__name__, value])
+    updates["custom_fields"] = fields
+
+
+def _apply_anchor_taxonomy(note: NoteNode, categories: list) -> None:
+    from backend.core.notes.mutations import _build_legacy_fields_from_taxonomy, append_note_history
+
+    fields = _build_legacy_fields_from_taxonomy(
+        categories, NOTE_CATEGORY_UNCATEGORIZED, note.note_form, note.note_scene or note.note_kind,
+    )
+    append_note_history(note, fields, int(time.time()))
+    for field, value in fields.items():
+        setattr(note, field, value)
+
+
+def validate_anchor_assignments(session: Session, user_id: int, categories: list) -> None:
+    """Reject stale selection of a deleted or demoted anchor."""
+    from fastapi import HTTPException
+
+    ids = {item["key"].removeprefix(ANCHOR_CATEGORY_PREFIX) for item in categories
+           if item["key"].startswith(ANCHOR_CATEGORY_PREFIX)}
+    if not ids:
+        return
+    active = set(session.exec(select(NoteNode.id).where(
+        NoteNode.user_id == user_id, NoteNode.id.in_(ids), NoteNode.weight >= 2,
+        or_(NoteNode.deleted_at.is_(None), NoteNode.deleted_at <= 0),
+    )).all())
+    if ids - active:
+        raise HTTPException(status_code=409, detail="锚点分类已失效，请重新选择")
+
+
+def stage_anchor_lifecycle(session: Session, anchor: NoteNode, *, active: bool, deleted: bool = False) -> list[NoteNode]:
+    """Update dependent categories in the same transaction as the anchor change."""
+    key = f"{ANCHOR_CATEGORY_PREFIX}{anchor.id}"
+    if active:
+        register_anchor_as_category(session, anchor)
+    else:
+        categories = normalize_note_categories(anchor.note_categories, anchor.primary_category)
+        if any(item["key"] == key for item in categories):
+            _apply_anchor_taxonomy(anchor, [item for item in categories if item["key"] != key])
+        if deleted:
+            row = session.get(AppSetting, build_note_category_palette_setting_key(anchor.user_id))
+            if row is not None and isinstance(row.value, dict):
+                row.value = {**row.value, "items": [item for item in row.value.get("items", []) if item.get("key") != key]}
+                row.updated_at = time.time()
+                session.add(row)
+
+    dependents = session.exec(select(NoteNode).where(NoteNode.user_id == anchor.user_id, NoteNode.id != anchor.id,
+        or_(NoteNode.primary_category == key, cast(NoteNode.note_categories, String).contains(key),
+            cast(NoteNode.custom_fields, String).contains(key)))).all()
+    changed = []
+    for child in dependents:
+        categories = normalize_note_categories(child.note_categories, child.primary_category)
+        category = next((item for item in categories if item["key"] == key), None)
+        dormant = dict(_get_custom_field(child, DORMANT_ANCHORS_FIELD) or {})
+        matched = _get_custom_field(child, ANCHOR_CATEGORY_KEY_FIELD) == key
+        match_cache = _load_match_cache(child) if deleted else {}
+        if active:
+            if key not in dormant:
+                continue
+            if category is None:
+                categories = [item for item in categories if item["key"] != NOTE_CATEGORY_UNCATEGORIZED]
+                categories.append({"key": key, "weight": dormant[key]})
+            del dormant[key]
+        elif category or key in dormant or matched or (deleted and match_cache.get(key)):
+            categories = [item for item in categories if item["key"] != key]
+            if deleted:
+                was_linked = bool(category or key in dormant or matched)
+                dormant.pop(key, None)
+                if matched:
+                    child.custom_fields = _remove_anchor_fields(child.custom_fields or [], ANCHOR_CATEGORY_KEY_FIELD)
+                if was_linked:
+                    # Restoring the original note must not reapply an old automatic match.
+                    match_cache[key] = False
+                    _save_match_cache(child, match_cache)
+                elif match_cache.pop(key, None) is not None:
+                    _save_match_cache(child, match_cache)
+            elif category or matched:
+                dormant[key] = category["weight"] if category else 100
+            if int(child.weight or 0) < 2 and (category or matched):
+                child.custom_fields = _remove_anchor_fields(child.custom_fields or [], ANCHOR_RGB_FIELD)
+        else:
+            continue
+        child.custom_fields = _remove_anchor_fields(child.custom_fields or [], DORMANT_ANCHORS_FIELD)
+        if dormant:
+            _set_custom_field(child, DORMANT_ANCHORS_FIELD, dormant)
+        _apply_anchor_taxonomy(child, categories)
+        child.version = max(int(child.version or 1), 1) + 1
+        child.updated_at = time.time()
+        session.add(child)
+        changed.append(child)
+    return changed
 
 
 def _note_text_snippet(note: NoteNode, max_chars: int = 400) -> str:
@@ -295,11 +414,17 @@ def assign_anchor_category_for_child(
     """
     if int(child.weight or 0) != 1:
         return None
+    if (_get_custom_field(child, MANUAL_CATEGORY_FIELD) or _get_custom_field(child, DORMANT_ANCHORS_FIELD)):
+        return None
 
     existing = _get_custom_field(child, ANCHOR_CATEGORY_KEY_FIELD)
     if existing and not force:
         return str(existing)
+    if not force and any(item["key"].startswith(ANCHOR_CATEGORY_PREFIX)
+                         for item in normalize_note_categories(child.note_categories, child.primary_category)):
+        return None
 
+    version = int(child.version or 1)
     child_snippet = _note_text_snippet(child)
     cache = _load_match_cache(child)
     candidates = _build_candidate_queue(session, child, child.user_id)
@@ -317,35 +442,27 @@ def assign_anchor_category_for_child(
             matched_key = cand.category_key
             break
 
+    from backend.core.notes.mutations import claim_note_version
+
+    # AI runs outside the write transaction. A manual edit made in the meantime wins.
+    if not claim_note_version(session, child, version):
+        return None
+    child.version = version + 1
+    child.updated_at = time.time()
+    if matched_key:
+        anchor = session.get(NoteNode, matched_key.removeprefix(ANCHOR_CATEGORY_PREFIX), populate_existing=True)
+        if anchor is None or anchor.user_id != child.user_id or anchor.deleted_at or int(anchor.weight or 0) < 2:
+            cache.pop(matched_key, None)
+            matched_key = None
+        else:
+            ensure_anchor_category_palette(session, anchor)
+            cats = [c for c in normalize_note_categories(child.note_categories, child.primary_category)
+                    if c["key"] != NOTE_CATEGORY_UNCATEGORIZED and not c["key"].startswith(ANCHOR_CATEGORY_PREFIX)]
+            _apply_anchor_taxonomy(child, [{"key": matched_key, "weight": 100}, *cats])
+            child.custom_fields = _remove_anchor_fields(child.custom_fields or [], ANCHOR_RGB_FIELD)
+
     _save_match_cache(child, cache)
     _set_custom_field(child, ANCHOR_CATEGORY_KEY_FIELD, matched_key)
-
-    if matched_key:
-        # Child inherits p's primary_category (not a new anchor: key).
-        # This way if the user later relabels p's category, child auto-follows.
-        anchor_id = matched_key[len(ANCHOR_CATEGORY_PREFIX):]
-        anchor = session.get(NoteNode, anchor_id)
-        inherited_category = None
-        if anchor is not None:
-            inherited_category = anchor.primary_category or matched_key
-            # Copy anchor's RGB snapshot onto child so frontend derives c1 locally.
-            rgb = _get_custom_field(anchor, ANCHOR_RGB_FIELD)
-            if rgb is not None:
-                _set_custom_field(child, ANCHOR_RGB_FIELD, rgb)
-        else:
-            inherited_category = matched_key
-
-        from backend.core.notes.semantics import NOTE_TYPE_WEIGHT_DEFAULT
-        cats = [c for c in (child.note_categories or [])
-                if not str(c.get("key", "")).startswith(ANCHOR_CATEGORY_PREFIX)]
-        cats.append({"key": inherited_category, "weight": NOTE_TYPE_WEIGHT_DEFAULT})
-        child.note_categories = cats
-        child.primary_category = inherited_category
-
-    from sqlalchemy.orm.attributes import flag_modified
-    flag_modified(child, "custom_fields")
-    flag_modified(child, "note_categories")
-
     return matched_key
 
 
@@ -415,21 +532,37 @@ def _darken_to_contrast(r: int, g: int, b: int, min_contrast: float) -> str:
     return f"#{rr:02x}{gg:02x}{bb:02x}"
 
 
-def derive_anchor_c0_hex(rgb: dict[str, int]) -> str:
+def _anchor_hue(key: str) -> float:
+    """FNV-1a maps an anchor ID to a stable hue, independently of saturation."""
+    value = 2166136261
+    for byte in key.encode("utf-8"):
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return (value % 360) / 360
+
+
+def _anchor_placeholder_color(key: str) -> str:
+    return _darken_to_contrast(*_hsl_to_rgb(_anchor_hue(key), 0.65, 0.40), 4.5)
+
+
+def derive_anchor_c0_hex(rgb: dict[str, int], *, key: str = "") -> str:
     """Compute the c0 foreground color from stored RGB scores (Python mirror of TS logic)."""
     r, g, b = rgb.get("r", 25), rgb.get("g", 25), rgb.get("b", 25)
     h, s, raw_l = _rgb_to_hsl(r, g, b)
-    s0 = max(s, 0.45)
-    l0 = min(max(raw_l, 0.20), 0.45)
+    if s < 0.15 and key:
+        h = _anchor_hue(key)
+    s0 = max(s, 0.50)
+    l0 = min(max(raw_l, 0.30), 0.45)
     rr, gg, bb = _hsl_to_rgb(h, s0, l0)
     return _darken_to_contrast(rr, gg, bb, 4.5)
 
 
-def derive_anchor_c2_hex(rgb: dict[str, int]) -> str:
+def derive_anchor_c2_hex(rgb: dict[str, int], *, key: str = "") -> str:
     """Compute c2 background tint."""
     r, g, b = rgb.get("r", 25), rgb.get("g", 25), rgb.get("b", 25)
     h, s, _ = _rgb_to_hsl(r, g, b)
-    rr, gg, bb = _hsl_to_rgb(h, min(s * 0.40, 0.20), 0.94)
+    if s < 0.15 and key:
+        h = _anchor_hue(key)
+    rr, gg, bb = _hsl_to_rgb(h, max(0.20, min(s * 0.40, 0.32)), 0.94)
     return f"#{rr:02x}{gg:02x}{bb:02x}"
 
 
@@ -446,21 +579,14 @@ def register_anchor_as_category(session: Session, anchor: NoteNode) -> bool:
 
     anchor_key = f"{ANCHOR_CATEGORY_PREFIX}{anchor.id}"
 
-    # Already registered.
+    # The palette label is projected from the live anchor title on read.
     if anchor.primary_category == anchor_key:
+        ensure_anchor_category_palette(session, anchor)
         return False
-
-    anchor.primary_category = anchor_key
-    # Ensure note_categories also reflects this.
-    from backend.core.notes.semantics import NOTE_TYPE_WEIGHT_DEFAULT
-    cats = [c for c in (anchor.note_categories or [])
-            if str(c.get("key", "")) != anchor_key]
-    cats.append({"key": anchor_key, "weight": NOTE_TYPE_WEIGHT_DEFAULT})
-    anchor.note_categories = cats
-
+    categories = [item for item in normalize_note_categories(anchor.note_categories, anchor.primary_category)
+                  if item["key"] not in (anchor_key, NOTE_CATEGORY_UNCATEGORIZED)]
+    _apply_anchor_taxonomy(anchor, [{"key": anchor_key, "weight": 100}, *categories])
     ensure_anchor_category_palette(session, anchor)
-    from sqlalchemy.orm.attributes import flag_modified
-    flag_modified(anchor, "note_categories")
     return True
 
 
@@ -468,10 +594,8 @@ def ensure_anchor_category_palette(session: Session, anchor: NoteNode) -> str:
     """Expose an anchor's title as a category without editing the source note."""
     anchor_key = f"{ANCHOR_CATEGORY_PREFIX}{anchor.id}"
     rgb = _get_custom_field(anchor, ANCHOR_RGB_FIELD)
-    if rgb:
-        c0 = derive_anchor_c0_hex(rgb)
-    else:
-        c0 = "#606266"
+    placeholder = _anchor_placeholder_color(anchor_key)
+    c0 = derive_anchor_c0_hex(rgb, key=anchor_key) if rgb else placeholder
 
     # Add palette entry for this user.
     palette_key = build_note_category_palette_setting_key(int(anchor.user_id))
@@ -479,26 +603,49 @@ def ensure_anchor_category_palette(session: Session, anchor: NoteNode) -> str:
     if row is None:
         row = AppSetting(key=palette_key, value={"items": []})
     items: list[dict] = list((row.value or {}).get("items", []))
-    if any(item.get("key") == anchor_key for item in items):
-        return anchor_key
-    items.append({
-        "key": anchor_key,
-        "label": (anchor.title or "").strip() or anchor_key,
-        "color": c0,
-        "description": "",
-        "order": 500,
-        "builtin": False,
-        "source": "custom",
-        "generated_from_color": None,
-        "usage_count": 0,
-    })
-    row.value = {"items": items}
+    index = next((i for i, item in enumerate(items) if item.get("key") == anchor_key), None)
+    if index is not None:
+        existing_color = str(items[index].get("color") or "").lower()
+        if existing_color == c0 or existing_color not in ("", LEGACY_ANCHOR_PLACEHOLDER, placeholder):
+            return anchor_key
+        items[index] = {**items[index], "color": c0}
+    else:
+        items.append({
+            "key": anchor_key,
+            "label": (anchor.title or "").strip() or anchor_key,
+            "color": c0,
+            "description": "",
+            "order": 500,
+            "builtin": False,
+            "source": "custom",
+            "generated_from_color": None,
+            "usage_count": 0,
+        })
+    row.value = {**(row.value or {}), "items": items}
     row.updated_at = time.time()
     session.add(row)
 
     from sqlalchemy.orm.attributes import flag_modified
     flag_modified(row, "value")
     return anchor_key
+
+
+def refresh_anchor_category_colors(db_bind: Any, *, user_id: int) -> int:
+    """Refresh old gray placeholders from their anchors without touching note data."""
+    with Session(db_bind) as session:
+        row = session.get(AppSetting, build_note_category_palette_setting_key(user_id))
+        palette = (row.value or {}).get("items", []) if row else []
+        ids = {item["key"].removeprefix(ANCHOR_CATEGORY_PREFIX) for item in palette
+               if item["key"].startswith(ANCHOR_CATEGORY_PREFIX)
+               and str(item.get("color") or "").lower() == LEGACY_ANCHOR_PLACEHOLDER}
+        if not ids:
+            return 0
+        anchors = session.exec(select(NoteNode).where(NoteNode.user_id == user_id, NoteNode.id.in_(ids),
+            NoteNode.deleted_at.is_(None), NoteNode.weight >= 2)).all()
+        for anchor in anchors:
+            ensure_anchor_category_palette(session, anchor)
+        session.commit()
+        return len(anchors)
 
 
 
@@ -553,9 +700,10 @@ def _sweep_unmatched_children_near_anchor(
                 continue  # already matched — leave it alone
             try:
                 assign_anchor_category_for_child(session, child)
+                session.commit()
             except Exception as exc:
+                session.rollback()
                 logger.warning("sweep match failed for child %s: %s", child.id, exc)
-        session.commit()
 
 
 def enqueue_anchor_sweep(anchor_id: str, user_id: int, db_bind: Any) -> None:
@@ -580,10 +728,9 @@ def enqueue_anchor_category_assign(note_id: str, user_id: int, db_bind: Any) -> 
                 return
             try:
                 assign_anchor_category_for_child(session, child)
-                child.updated_at = time.time()
-                session.add(child)
                 session.commit()
             except Exception as exc:
+                session.rollback()
                 logger.warning("background assign failed for %s: %s", nid, exc)
 
     from backend.core.jobs.executor import background_task_queue
@@ -605,6 +752,7 @@ def enqueue_anchor_color_generation(anchor_id: str, db_bind: Any) -> None:
                 return
             changed = generate_anchor_color_field(session, anchor)
             if changed:
+                ensure_anchor_category_palette(session, anchor)
                 anchor.updated_at = time.time()
                 session.add(anchor)
                 session.commit()

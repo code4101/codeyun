@@ -8,7 +8,7 @@
 /* Chromium gives standard scrollbar properties precedence over its pseudo-elements. */
 @supports selector(::-webkit-scrollbar) {
   @media (forced-colors: none) {
-    .horizontal-toolbar { scrollbar-width: auto; scrollbar-color: auto; }
+    .horizontal-toolbar:not([hidden]) { scrollbar-width: auto; scrollbar-color: auto; }
     .horizontal-toolbar::-webkit-scrollbar { height: 4px; }
     .horizontal-toolbar::-webkit-scrollbar-button { display: none; }
     .horizontal-toolbar::-webkit-scrollbar-track { background: transparent; }

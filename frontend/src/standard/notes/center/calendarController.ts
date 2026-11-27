@@ -9,6 +9,7 @@ import {
 import { selectCalendarRepresentatives } from './selectCalendarRepresentatives';
 import { compactCalendarDay, type CompactDayPlan, type CompactPlacement } from './compactCalendarLayout';
 import { getCalendarWeightStyleLevel, getCalendarWeightVisual, normalizeCalendarWeightStyleStarts, type CalendarScale, type CalendarWeightStyleStarts } from './calendarWeightStyle';
+import { getAnchorRgbFromCustomFields } from '@/features/color-tools/noteAnchorColor';
 import { createCalendarDayComparator, defaultCalendarDaySort, type CalendarDaySortRule } from './calendarDaySort';
 import {
   type NoteNode,
@@ -31,7 +32,10 @@ import {
 } from '@/api/noteRepository';
 import { noteWorkspaceOwner } from '@/features/notes/noteWorkspaceTabs';
 import { Solar, HolidayUtil } from 'lunar-javascript';
-import { ensureNoteTypePaletteLoaded, getNodeTheme, getOrderedNodeTypes, getOrderedNoteForms, NOTE_CATEGORY_UNCATEGORIZED } from '@/features/notes/nodeConfig';
+import {
+  derivePrimaryNodeType, ensureNoteTypePaletteLoaded, getNodeTheme, getNodeTypeConfig, getOrderedNodeTypes,
+  getOrderedNoteForms, normalizeNoteTypeAssignments, NOTE_CATEGORY_UNCATEGORIZED, resolveNoteTypesColor,
+} from '@/features/notes/nodeConfig';
 import type { CalendarWorkspaceModel } from './calendarWorkspaceModel';
 import { calendarEraStart, calendarEraEnd, calendarVolumeRanges, createCalendarViewState, dateFromTuple } from './calendarViewState';
 import type { CalendarCardEntry } from './CalendarNoteCard';
@@ -684,6 +688,7 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
       rawNote.note_categories,
       rawNote.completion_progress_expr ?? null,
       rawNote.weight ?? 0,
+      getAnchorRgbFromCustomFields(rawNote.custom_fields),
       notePaletteRenderSignature(),
       presentation().settings?.nodeStyles?.category,
       weightStyleStart(),
@@ -707,18 +712,31 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
 
     const progress = parseNoteProgress(rawNote.completion_progress_expr);
     const category = rawNote.primary_category || NOTE_CATEGORY_UNCATEGORIZED;
-    const theme = presentation().settings?.nodeStyles?.category === false
-      ? null
-      : getNodeTheme(category, null, rawNote.note_categories);
-    const level = getCalendarWeightStyleLevel(Number(rawNote.weight ?? 0), weightStyleStart());
+    const weight = Number(rawNote.weight ?? 0);
+    const categoryEnabled = presentation().settings?.nodeStyles?.category !== false;
+    const level = getCalendarWeightStyleLevel(weight, weightStyleStart());
+    let anchorKey: string | undefined;
+    let categoryColor: string | undefined;
+    if (categoryEnabled && weight >= 2) {
+      const ownKey = `anchor:${key}`;
+      if (palette().items[ownKey]) {
+        anchorKey = ownKey;
+        categoryColor = getNodeTypeConfig(ownKey).baseColor;
+      } else {
+        const theme = getNodeTheme(category, null, rawNote.note_categories);
+        if (!theme.colorless) categoryColor = theme.baseColor;
+      }
+    } else if (categoryEnabled && weight === 1) {
+      const anchors = normalizeNoteTypeAssignments(rawNote.note_categories, category).filter(assignment =>
+        assignment.weight > 0 && assignment.key.startsWith('anchor:') && palette().items[assignment.key]);
+      if (anchors.length) {
+        anchorKey = derivePrimaryNodeType(anchors);
+        categoryColor = resolveNoteTypesColor(anchors) ?? undefined;
+      }
+    }
     const meta: NoteRenderMeta = {
       signature,
-      visual: getCalendarWeightVisual(
-        level,
-        theme && !theme.colorless ? theme.baseColor : undefined,
-        Number(rawNote.weight ?? 0),
-        rawNote.custom_fields ?? null,
-      ),
+      visual: getCalendarWeightVisual(level, categoryColor, weight, categoryEnabled ? rawNote.custom_fields ?? null : null, anchorKey),
       progress,
     };
     noteRenderMetaCache.set(key, meta);
