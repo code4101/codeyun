@@ -1,0 +1,50 @@
+.lingnet-chat { flex: 1; min-width: 0; min-height: 0; width: 100%; max-width: 100%; display: flex; background: #fff; box-sizing: border-box; }
+.lingnet-chat .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+/* 版式左对齐：贴侧栏排，只限宽不居中 */
+/* 滚动区撑满到右缘（滚动条、提问竖轴贴着分隔线），里面的消息限宽靠左 */
+.lingnet-chat .messages { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 0; box-sizing: border-box; }
+.lingnet-chat .messages.loading-history { position: relative; }
+/* 完整消息自带操作栏留白；仅过程等无操作栏的内容保留段间距。 */
+.lingnet-chat .messages > :not(.msg):not(.sticky-prompt):not(.prompt-rail):not(:last-child) { margin-bottom: 2px; }
+.lingnet-chat .messages > :not(.prompt-rail) { min-width: 0; max-width: min(888px, 100%); box-sizing: border-box; }
+/* 长链接、路径、代码这类断不开的串在窄屏会把整列撑宽、右边被滚动条盖住：允许任意处折行 */
+.lingnet-chat .messages { overflow-wrap: anywhere; }
+.lingnet-chat .messages pre { overflow-x: auto; overflow-wrap: normal; }
+/* 图片、表格跟着栏宽压缩；表格自己横向滚动，不把整个对话区撑出横向滚动条 */
+.lingnet-chat .messages img, .lingnet-chat .messages video { max-width: 100%; height: auto; }
+.lingnet-chat .messages table { display: block; max-width: 100%; overflow-x: auto; }
+/* 消息多了会超出可视高度，竖向 flex 默认会压缩子项（工具卡片被压到只剩边框），一律保持原高、交给滚动。 */
+.lingnet-chat .messages > * { flex-shrink: 0; }
+.lingnet-chat .welcome { color: #606266; max-width: 520px; }
+.lingnet-chat .welcome h2 { color: #303133; }
+.lingnet-chat .welcome code { background: #f4f4f5; padding: 1px 5px; border-radius: 4px; }
+/* 折叠的过程：一行灰字加分隔线，展开后中间文字照常显示，工具调用是灰色单行。 */
+.lingnet-chat .composer { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 6px 16px 16px; max-width: min(920px, 100%); box-sizing: border-box; }
+.lingnet-chat .composer-extras { display: flex; flex-direction: column; gap: 8px; min-height: 0; max-height: min(28vh, var(--composer-text-limit, 1000px)); overflow: auto; }
+.lingnet-chat .composer-extras:not(:has(> :not(.queue), > .queue > :not(.lingnet-session-triggers-host), .session-triggers)) { display: none; }
+.lingnet-chat .composer-extras > * { flex-shrink: 0; }
+.lingnet-chat .composer-editor { position: relative; min-width: 0; border-radius: 20px; background: #fff; padding: 8px 12px 10px; box-shadow: 0 0 0 1px #e5e6eb, 0 4px 16px rgba(15, 23, 42, .06); }
+.lingnet-chat .composer-editor:focus-within { box-shadow: 0 0 0 1px #c9cdd4, 0 6px 20px rgba(15, 23, 42, .09); }
+.lingnet-chat .composer:has(.composer-editor.resized) { flex-shrink: 1; min-height: 0; }
+.lingnet-chat .composer:has(.composer-editor.resized) .composer-extras { flex: 0 2 auto; }
+.lingnet-chat .composer-editor.resized { display: flex; flex-direction: column; min-height: 0; }
+.lingnet-chat .composer-editor.resized .composer-controls { flex: none; }
+.lingnet-chat .composer-controls { display: flex; align-items: flex-end; gap: 4px; }
+.lingnet-chat .composer-toolbar { --composer-gap: 2px; --composer-control-padding: 8px; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--composer-gap); }
+.lingnet-chat .composer-toolbar[data-composer-compact] { --composer-gap: 0px; --composer-control-padding: 3px; }
+.lingnet-chat .model-picks { display: flex; flex: 1 1 auto; min-width: 0; justify-content: flex-end; align-items: center; gap: var(--composer-gap); }
+.lingnet-chat .model-picks > .model-configuration { flex: none; min-width: 0; }
+.lingnet-chat .composer .channel .provider, .lingnet-chat .composer .channel .model-name { flex: none; text-overflow: clip; }
+.lingnet-chat .composer .cwd { padding-inline: var(--composer-control-padding); text-overflow: clip; }
+.lingnet-chat .composer.dragging { background: #ecf5ff; outline: 2px dashed #409eff; outline-offset: -6px; }
+@media (max-width: 768px) {
+  .lingnet-chat { --composer-text-limit: max(38px, calc(var(--chat-visible-height, 100vh) * .34)); }
+  .lingnet-chat .messages { padding-block: clamp(0px, calc((var(--chat-visible-height, 100vh) - 165px) * .25), 16px); }
+  .lingnet-chat .composer { flex: 0 1 auto; min-height: 0; padding: 6px 12px 8px; }
+  .lingnet-chat .composer-extras { flex: 0 2 auto; }
+  /* Reserve one input line and the touch target before allocating space to extras. */
+  .lingnet-chat .composer-editor { display: flex; flex-direction: column; min-height: 100px; box-sizing: border-box; }
+  .lingnet-chat .composer-controls { flex: none; }
+}
+.lingnet-chat .queue { display: flex; flex-direction: column; gap: 2px; margin: 0 14px 6px; }
+.lingnet-chat .local-queue { display: flex; flex-direction: column; gap: 2px; max-height: 30vh; overflow-y: auto; }

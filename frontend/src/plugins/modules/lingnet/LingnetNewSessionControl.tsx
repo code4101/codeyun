@@ -68,13 +68,15 @@ export default function LingnetNewSessionControl({ choice, backends, active = tr
     setOpen(false)
     anchor.current?.focus({ preventScroll: true })
   }
+  function dismissOnEscape(event: React.KeyboardEvent) {
+    if (event.key !== 'Escape') return false
+    event.preventDefault()
+    event.stopPropagation()
+    closeAndFocus()
+    return true
+  }
   function menuKey(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      closeAndFocus()
-      return
-    }
+    if (dismissOnEscape(event)) return
     if (event.key === 'Tab') {
       closeAndFocus()
       return
@@ -91,6 +93,7 @@ export default function LingnetNewSessionControl({ choice, backends, active = tr
 
   return <span ref={root} className={`new-session${selected ? ` ai-${selected.id}` : ''}`}
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+    onKeyDown={event => { if (visible) dismissOnEscape(event) }}
     onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu() }}>
     <button type="button" className="new-session-create" disabled={!active || !selected}
       title={selected ? `新建 ${selected.label} 会话；右侧箭头切换类型` : '暂无可用的会话类型'}

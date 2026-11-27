@@ -15,8 +15,9 @@ from filelock import FileLock
 
 from backend.core.runtime.lingnet2_quota import shared_codex_quota
 from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observations
+from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, PRODUCTION_BINDING
-from backend.core.runtime.lingnet_cutover import candidate_service_lock, candidate_workspace, hold_marker
+from backend.core.runtime.lingnet_cutover import candidate_launch_settings, candidate_service_lock, hold_marker
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -70,16 +71,23 @@ def main() -> None:
     with FileLock(str(lock), timeout=0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import CodeYunHost
 
-        settings['LINGNET2_DATA_DIR'] = str(candidate_workspace(root) if options.candidate else data / 'workspace')
+        workspace = data / 'workspace'
+        if options.candidate:
+            workspace, additions = candidate_launch_settings(root, settings)
+            settings.update(additions)
+        settings['LINGNET2_DATA_DIR'] = str(workspace)
         settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if options.candidate else '0'
         if options.candidate:
             settings['LINGNET2_ACL_REHEARSAL_ISSUER'] = PRODUCTION_BINDING['issuer']
-        with shared_codex_quota(settings, Path.home() / ".codex") as quota, \
-                shared_trigger_observations(CodeYunHost().maintenance_observation) as observers:
-            settings.update(quota)
-            settings.update(observers)
-            result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
-                               stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+            settings['LINGNET2_SHARED_AGENT_HOME'] = str(Path.home())
+        with shared_legacy_suppliers(settings) as suppliers:
+            settings.update(suppliers)
+            with shared_codex_quota(settings, Path.home() / ".codex") as quota, \
+                    shared_trigger_observations(CodeYunHost().maintenance_observation) as observers:
+                settings.update(quota)
+                settings.update(observers)
+                result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
+                                   stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     raise SystemExit(result.returncode)
 
 

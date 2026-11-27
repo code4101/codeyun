@@ -1,0 +1,63 @@
+.lingnet-message-host { display: contents; }
+.lingnet-chat .messages > .lingnet-message-host > .lingnet-message-item {
+  min-width: 0; max-width: min(888px, 100%); box-sizing: border-box; flex-shrink: 0;
+}
+.terminal .messages > .lingnet-message-host > .lingnet-message-item { max-width: 920px; flex-shrink: 0; }
+:is(.lingnet-chat, .terminal) .messages > .lingnet-message-host:not(:last-child) > .lingnet-message-item:not(.msg) { margin-bottom: 2px; }
+.lingnet-chat .process-body > .lingnet-message-host > .lingnet-message-item { flex-shrink: 0; }
+.lingnet-message-item .attachments { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-bottom: 4px; }
+.lingnet-message-item .thumbs, .lingnet-message-item .files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 80%; }
+.lingnet-message-item .file-card { display: flex; align-items: stretch; max-width: 240px; border: 1px solid #ebeef5; border-radius: 8px; background: #fff; overflow: hidden; font-size: 13px; }
+.lingnet-message-item .file-card button { border: 0; background: transparent; font: inherit; color: #303133; cursor: pointer; }
+.lingnet-message-item .file-card button:hover { background: #f0f5ff; color: #409eff; }
+.lingnet-message-item .file-open { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px; }
+.lingnet-message-item .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lingnet-message-item .file-size { flex: none; font-size: 12px; color: #909399; }
+.lingnet-message-item .file-save { flex: none; padding: 0 8px; border-left: 1px solid #ebeef5 !important; font-size: 15px; }
+.lingnet-message-item .user-text { white-space: pre-wrap; word-break: break-word; }
+.lingnet-message-item .user-bubble {
+  box-sizing: border-box; min-width: 0; max-width: 100%; padding: 12px 16px;
+  border-radius: 8px; border-start-end-radius: 2px;
+  background: var(--el-fill-color, #f0f2f5); color: var(--el-text-color-primary, #303133);
+  font-size: 14px; line-height: 24px; overflow-wrap: anywhere;
+}
+.lingnet-message-item .user-col { display: flex; flex-direction: column; align-items: flex-end; width: fit-content; max-width: 80%; margin-left: auto; }
+.lingnet-message-item .user-col > .foot { align-self: stretch; }
+.lingnet-message-item .user-col > .foot > .feedback.end,
+.lingnet-message-item .user-col > .foot > .lingnet-message-feedback-host > .feedback.end { flex: 1 1 0; }
+/* 评论照旧靠右；只是不撑宽这一列，长评论在气泡左边处截断 */
+.lingnet-message-item .user-col .feedback .line { contain: inline-size; align-self: stretch; justify-content: flex-end; }
+.lingnet-message-item.assistant img.local-image { display: block; max-width: min(100%, 480px); max-height: 360px; margin: 4px 0; border: 1px solid #ebeef5; border-radius: 8px; cursor: zoom-in; }
+.lingnet-message-item.assistant img.local-image:not([src]) { width: 120px; height: 80px; background: #f5f7fa; }
+.lingnet-message-item.assistant .local-missing { color: #909399; font-size: 12px; cursor: pointer; }
+.lingnet-message-item.assistant { min-width: 0; font-size: 14px; line-height: 1.7; color: #303133; }
+/* 渲染器把四周 16px 内边距写死在行内样式里，正文会比工具行、思考行缩进一截；去掉，并去掉首尾段落的外边距。 */
+/* 悬停显示时间、评论和收藏：给发送的消息和一轮的最终回复留一行，平时透明；已评价、正在评论的一直显示。 */
+.lingnet-message-item .foot { display: flex; align-items: flex-start; gap: 8px; min-width: 0; min-height: 22px; margin-top: 2px; }
+.lingnet-message-item .foot.end { justify-content: flex-end; }
+.lingnet-message-item .message-action { flex: none; min-height: 24px; border: 0; border-radius: 4px; padding: 1px 5px; background: transparent; color: #606266; font: inherit; font-size: 12px; line-height: 22px; cursor: pointer; }
+.lingnet-message-item .message-action:hover, .lingnet-message-item .message-action:focus-visible { color: #2563eb; background: #eff6ff; }
+.lingnet-message-item .message-action:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (hover: none) { .lingnet-message-item .message-action { min-height: 36px; padding: 5px 8px; } }
+.lingnet-message-item .reply-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 22px; color: #909399; }
+.lingnet-message-item .steered { flex: none; font-size: 11px; line-height: 22px; color: #8c9bb0; }
+.lingnet-message-item .copy-question { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #a8abb2; cursor: pointer; }
+.lingnet-message-item .copy-question:hover { color: #606266; background: #f0f2f5; }
+.lingnet-message-item .copy-question:disabled { cursor: wait; }
+.lingnet-message-item .copy-question svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lingnet-message-item .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 22px; color: #a8abb2; }
+.lingnet-message-item .foot > .feedback, .lingnet-message-item .foot > .lingnet-message-feedback-host > .feedback { min-width: 0; }
+.lingnet-message-item .foot > .feedback.end, .lingnet-message-item .foot > .lingnet-message-feedback-host > .feedback.end { flex: 0 1 auto; }
+/* 共享操作行按子项控制；已有评论正文和选中图标可见，不让模型、价格因此常驻。 */
+.lingnet-message-item .foot :is(.bar > *, .bar > .lingnet-feedback-slot > *, .bar .lingnet-message-metric-host > span) { opacity: 0; pointer-events: none; transition: opacity .15s; }
+.lingnet-message-item.msg:hover .foot :is(.bar > *, .bar > .lingnet-feedback-slot > *, .bar .lingnet-message-metric-host > span),
+.lingnet-message-item.msg:focus-within .foot :is(.bar > *, .bar > .lingnet-feedback-slot > *, .bar .lingnet-message-metric-host > span),
+.lingnet-message-item .foot :is(.feedback.open .bar > *, .feedback.open .bar > .lingnet-feedback-slot > *, .feedback.open .bar .lingnet-message-metric-host > span, .bar > .icon.on) { opacity: 1; pointer-events: auto; }
+/* 手机等不能悬停的设备：时间、评论、收藏一直显示，和电脑悬停看到的一样 */
+@media (hover: none) { .lingnet-message-item .foot :is(.bar > *, .bar > .lingnet-feedback-slot > *, .bar .lingnet-message-metric-host > span) { opacity: 1; pointer-events: auto; } }
+.lingnet-message-item.result-line { align-self: center; font-size: 12px; color: #909399; }
+.lingnet-message-item.result-line.error { color: #f56c6c; }
+.lingnet-message-item.retry-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b1b3b8; font-size: 12px; }
+.lingnet-message-item.retry-line.api-retry { white-space: pre-wrap; overflow-wrap: anywhere; color: #8a6d3b; }
+.lingnet-message-item.retry-line.retry-failed { color: #c45656; }
+

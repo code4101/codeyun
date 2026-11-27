@@ -3,15 +3,12 @@ import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import postcss from 'postcss'
-import { parse } from '@vue/compiler-sfc'
 import { viewportUnitFallback, viewportDeclarations } from './viewportUnitFallback.test.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.CODEYUN_PLAYWRIGHT_MODULE || 'playwright')
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
-const styles = async path => parse(await read(path)).descriptor.styles.map(style => style.content).join('\n')
-const css = [await read('src/style.css'), await read('src/layout/appFrame.css'),
-  await styles('src/layout/components/WorkbenchShell.vue')].join('\n')
+const css = [await read('src/style.css'), await read('src/layout/appFrame.css')].join('\n')
 
 function legacyCss(source, removeFallback = false) {
   const root = postcss.parse(source)
@@ -82,7 +79,7 @@ test('all feature viewport expressions keep their sizes in the legacy CSS path',
 })
 
 test('window projection fills its workspace including a parent header at every viewport', async () => {
-  const source = css + '\n' + await styles('../../lingnet/lingnet/web/workbench/WorkbenchPane.vue') + '\n' + await read('src/features/devices/window-projection/windowProjection.css')
+  const source = css + '\n' + await read('src/components/docking/workbenchDock.module.css') + '\n' + await read('src/features/devices/window-projection/windowProjection.css')
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CODEYUN_CHROME_EXECUTABLE })
   try {
     const page = await browser.newPage()
@@ -90,7 +87,7 @@ test('window projection fills its workspace including a parent header at every v
       await page.setContent(`<!doctype html><style>${mode === 'legacy' ? legacyCss(source) : source}</style>
         <div id="app"><div class="common-layout"><div class="workbench-shell">
           <header style="height:40px;flex:none">父级菜单</header><div class="shell-body">
-            <section class="workbench-pane"><div class="pane-body" style="overflow:hidden">
+            <section class="pane"><div class="contentBody" style="overflow:hidden">
               <div class="projection"><header style="height:30px;flex:none">窗口</header>
                 <div class="stage"><canvas width="600" height="400"></canvas></div>
                 <footer class="status-bar">状态</footer>
@@ -99,7 +96,7 @@ test('window projection fills its workspace including a parent header at every v
         await page.setViewportSize({ width, height })
         const geometry = await page.evaluate(() => {
           const projection = document.querySelector('.projection').getBoundingClientRect()
-          const parent = document.querySelector('.pane-body').getBoundingClientRect()
+          const parent = document.querySelector('.contentBody').getBoundingClientRect()
           return { top: projection.top, bottom: projection.bottom, height: projection.height, parentHeight: parent.height }
         })
         assert.equal(geometry.top, 40)

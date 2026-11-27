@@ -1,0 +1,148 @@
+import json
+from urllib.parse import urljoin
+
+import httpx
+
+from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
+from backend.core.runtime.lingnet2_supplier_profiles import legacy_supplier_id
+
+
+def test_legacy_supplier_feed_reads_the_current_resource_and_limits_its_scope():
+    settings = {
+        'LINGNET2_CODEX_MODEL': 'gpt-5.5',
+        'LINGNET2_CODEX_LEGACY_RESOURCE': 'account:codex',
+        'LINGNET2_CODEX_SUPPLIER_TEST_MODELS': 'gpt-5.5,gpt-5.6',
+        'LINGNET2_CODEX_SUPPLIER_TEST_LEGACY_RESOURCE': 'api-test',
+    }
+    keys = iter(['test-key-first', 'test-key-second'])
+    calls = []
+
+    def resolve(harness, model, resource):
+        calls.append((harness, model, resource))
+        if resource == 'account:codex':
+            return {'resource': resource, 'provider': 'openai', 'account': True, 'model': model}
+        return {'resource': resource, 'provider': 'openai', 'account': False, 'model': 'gpt-5.5-wire',
+                'protocol': 'openai', 'base_url': 'http://127.0.0.1:8080/v1', 'key': next(keys)}
+
+    with shared_legacy_suppliers(settings, resolve) as feed, httpx.Client(trust_env=False) as client:
+        url = feed['LINGNET2_LEGACY_SUPPLIER_URL']
+        headers = {'Authorization': f"Bearer {feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']}"}
+        query = {'harness': 'codex', 'resource': 'api-test', 'model': 'gpt-5.5'}
+        assert client.get(url, params=query).status_code == 403
+        assert client.get(url, params={**query, 'harness': 'dsh'}, headers=headers).status_code == 403
+        assert client.get(url, params={**query, 'model': 'other'}, headers=headers).status_code == 403
+        assert client.get(url, params=[*query.items(), ('model', 'gpt-5.6')], headers=headers).status_code == 400
+        assert calls == []
+
+        first = client.get(url, params=query, headers=headers)
+        second = client.get(url, params=query, headers=headers)
+        assert first.status_code == second.status_code == 200
+        assert first.headers['Cache-Control'] == 'no-store'
+        assert first.json()['wireModel'] == 'gpt-5.5-wire'
+        assert first.json()['key'] == 'test-key-first'
+        assert second.json()['key'] == 'test-key-second'
+        assert first.json()['codexProviderId'] == second.json()['codexProviderId']
+
+        account = client.get(url, params={**query, 'resource': 'account:codex'}, headers=headers)
+        assert account.status_code == 200
+        assert account.json()['account'] is True
+        assert 'key' not in account.json()
+
+
+def test_managed_policy_reads_current_order_with_original_resource_ids():
+    settings = {'LINGNET2_MANAGED_SUPPLIERS': '1', 'LINGNET2_CODEX_MODEL': 'gpt-5.5',
+                'LINGNET2_CODEX_LEGACY_RESOURCE': 'first'}
+    order = ['first', 'second']
+    routes = {'gpt-5.5': order, 'gpt-new': ['first', 'second']}
+
+    def policies(harnesses):
+        assert harnesses == {'codex'}
+        return {'codex': {'model': 'gpt-5.5', 'routes': routes}}
+
+    def resolve(_harness, model, resource):
+        return {'resource': resource, 'provider': 'openai', 'account': False, 'model': model,
+                'protocol': 'openai', 'base_url': 'http://127.0.0.1:8080/v1', 'key': 'test-key'}
+
+    with shared_legacy_suppliers(settings, resolve, policies) as feed, httpx.Client(trust_env=False) as client:
+        supplier = feed['LINGNET2_LEGACY_SUPPLIER_URL']
+        url = urljoin(supplier, 'policies')
+        headers = {'Authorization': 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']}
+        assert client.get(url).status_code == 403
+        query = {'harness': 'codex', 'model': 'gpt-new', 'resource': 'first'}
+        assert client.get(supplier, params=query, headers=headers).status_code == 403
+        response = client.get(url, headers=headers)
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.json()['codex']['routes']['gpt-5.5'] == ['first', 'second']
+        assert client.get(supplier, params=query, headers=headers).status_code == 200
+        assert client.get(supplier, params={**query, 'resource': 'second'}, headers=headers).status_code == 403
+        order.reverse()
+        routes.pop('gpt-new')
+        assert client.get(url, headers=headers).json()['codex']['routes']['gpt-5.5'] == ['second', 'first']
+        assert client.get(supplier, params=query, headers=headers).status_code == 403
+
+
+def test_managed_new_provider_allows_enrolled_history_after_removing_it_from_the_matrix(tmp_path):
+    root = tmp_path / 'supplier-home'
+    settings = {'LINGNET2_MANAGED_SUPPLIERS': '1', 'LINGNET2_MANAGED_SUPPLIER_HOME': str(root),
+                'LINGNET2_CODEX_MODEL': 'gpt-5.5', 'LINGNET2_CODEX_LEGACY_RESOURCE': 'existing'}
+    routes = {'gpt-5.5': ['existing']}
+    directory = {'added': {'label': '新供应', 'models': ['gpt-5.5']}}
+
+    def policies(harnesses, *, include_suppliers):
+        assert harnesses == {'codex'} and include_suppliers
+        return {'policies': {'codex': {'model': 'gpt-5.5', 'routes': routes}}, 'suppliers': {'codex': directory}}
+
+    def resolve(_harness, model, resource):
+        return {'resource': resource, 'provider': 'openai', 'account': False, 'model': model,
+                'protocol': 'openai', 'base_url': 'http://127.0.0.1:8080/v1', 'key': 'test-added-key'}
+
+    def quota(resource):
+        return {'resource': resource, 'provider': 'openai', 'data': {'balance': 3}}
+
+    for restarting in (False, True):
+        with shared_legacy_suppliers(settings, resolve, policies, quota) as feed, httpx.Client(trust_env=False) as client:
+            url = feed['LINGNET2_LEGACY_SUPPLIER_URL']
+            headers = {'Authorization': 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']}
+            query = {'harness': 'codex', 'model': 'gpt-5.5', 'resource': 'added'}
+            quota_url = feed['LINGNET2_QUOTA_URL'].replace('{resource}', 'added')
+            assert client.get(quota_url).status_code == 403
+            assert client.get(urljoin(url, 'policies'), headers=headers).status_code == 200
+            assert client.get(url, headers=headers, params=query).status_code == (200 if restarting else 403)
+            assert client.get(quota_url, headers=headers).status_code == (200 if restarting else 410)
+            if not restarting:
+                routes['gpt-5.5'] = ['added', 'existing']
+                assert client.get(urljoin(url, 'policies'), headers=headers).status_code == 200
+                assert client.get(url, headers=headers, params=query).json()['key'] == 'test-added-key'
+                assert client.get(quota_url, headers=headers).json() == quota('added')
+                (root / 'codex' / legacy_supplier_id('added')).mkdir(parents=True)
+                routes['gpt-5.5'] = ['existing']
+            else:
+                directory.clear()
+                assert client.get(urljoin(url, 'policies'), headers=headers).status_code == 200
+                assert client.get(url, headers=headers, params=query).status_code == 403
+                assert client.get(quota_url, headers=headers).status_code == 410
+
+
+def test_agent_settings_feed_preserves_only_skill_and_memory_switches(tmp_path):
+    codex = tmp_path / '.codex'
+    codex.mkdir()
+    disabled = codex / 'skills' / 'test' / 'SKILL.md'
+    (codex / 'config.toml').write_text('[features]\nmemories = true\n'
+        '[memories]\ngenerate_memories = false\n[[skills.config]]\n'
+        f'path = {json.dumps(str(disabled))}\nenabled = false\n[env]\nDEMO_KEY = "discarded-Codex-secret"\n', encoding='utf-8')
+    claude = tmp_path / '.claude'
+    claude.mkdir()
+    (claude / 'settings.json').write_text(json.dumps({'autoMemoryEnabled': False, 'skillOverrides': {'test': 'off'},
+                                                    'env': {'DEMO_KEY': 'discarded-Claude-secret'}}), encoding='utf-8')
+    settings = {'LINGNET2_CODEX_MODEL': 'gpt-5.5', 'LINGNET2_CODEX_LEGACY_RESOURCE': 'original',
+                'LINGNET2_SHARED_AGENT_HOME': str(tmp_path)}
+    with shared_legacy_suppliers(settings, lambda *_: None) as feed, httpx.Client(trust_env=False) as client:
+        url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/agent-settings/')
+        headers = {'Authorization': 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']}
+        assert client.get(url + 'codex').status_code == 403
+        config = client.get(url + 'codex', headers=headers).raise_for_status().json()
+        assert config['memory'] == {'features.memories': True, 'memories.use_memories': True, 'memories.generate_memories': False}
+        assert len(config['disabledSkills']) == 1 and set(config) == {'memory', 'disabledSkills'}
+        assert client.get(url + 'claude', headers=headers).raise_for_status().json() == {
+            'memory': {'autoMemoryEnabled': False}, 'skillOverrides': {'test': 'off'},
+        }

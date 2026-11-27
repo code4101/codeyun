@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { FeedbackCategory, FeedbackInput, FeedbackRecord } from '@lingnet/workspaceApi'
 import { CollectionEditor } from './LingnetCollectionEditor'
@@ -32,8 +32,8 @@ interface Props {
   remove(id: string): Promise<void>
   toggleStar(): Promise<void>
   errorMessage(error: unknown): string
-  beforeSlot(node: HTMLSpanElement | null): void
-  afterSlot(node: HTMLSpanElement | null): void
+  before?: ReactNode
+  after?: ReactNode
 }
 
 export default function LingnetMessageFeedback(props: Props) {
@@ -166,7 +166,7 @@ export default function LingnetMessageFeedback(props: Props) {
 
   return <div className={classes}>
     <div className="bar">
-      <span className="lingnet-feedback-slot" ref={props.beforeSlot} />
+      <span className="lingnet-feedback-slot">{props.before}</span>
       {canWrite && <>
         <button type="button" className={`icon${openEditor || records.some(record => lineOf(record)) ? ' on' : ''}`}
           title="写一条评论" aria-label="写一条评论" disabled={busy}
@@ -187,7 +187,7 @@ export default function LingnetMessageFeedback(props: Props) {
             else if (event.key === 'Enter' || event.key === ' ') suppressClick.current = false
           }}><Icon name={quickType} /></button>}
       </>}
-      <span className="lingnet-feedback-slot" ref={props.afterSlot} />
+      <span className="lingnet-feedback-slot">{props.after}</span>
     </div>
     {menuShown && createPortal(<div className="lingnet-feedback-popover" ref={menu}>
       <div className="scope-menu" role="menu" aria-label="问题范围" onKeyDown={event => {

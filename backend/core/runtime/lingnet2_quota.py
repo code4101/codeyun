@@ -31,27 +31,22 @@ def _codex_account(home: Path) -> str | None:
         return None
 
 
-@contextmanager
-def shared_codex_quota(settings: dict[str, str], original_home: Path):
-    """Supply a read-only loopback feed for the lifespan of the launcher.
-
-    The child receives an ephemeral bearer in its environment. The HTTP feed
-    reads the existing collector output and never performs provider requests.
-    An operator-provided feed takes precedence over automatic account binding.
-    """
+def same_codex_account(settings: dict[str, str], original_home: Path) -> bool:
+    """Verify that both homes are logged into the original ChatGPT account."""
     codex_home = settings.get("LINGNET2_CODEX_HOME")
-    if settings.get("LINGNET2_QUOTA_URL") or not codex_home or any(settings.get(key) for key in (
+    if not codex_home or any(settings.get(key) for key in (
         "LINGNET2_CODEX_ENV_OPENAI_API_KEY", "LINGNET2_CODEX_ENV_OPENAI_BASE_URL",
         "LINGNET2_CODEX_ENV_CODEX_HOME",
     )):
-        yield {}
-        return
+        return False
+    original = _codex_account(original_home)
+    return original is not None and original == _codex_account(Path(codex_home))
 
-    def same_account() -> bool:
-        original = _codex_account(original_home)
-        return original is not None and original == _codex_account(Path(codex_home))
 
-    if not same_account():
+@contextmanager
+def shared_codex_quota(settings: dict[str, str], original_home: Path):
+    """Supply a read-only loopback feed for the lifespan of the launcher."""
+    if settings.get("LINGNET2_QUOTA_URL") or not same_codex_account(settings, original_home):
         yield {}
         return
 
@@ -75,7 +70,7 @@ def shared_codex_quota(settings: dict[str, str], original_home: Path):
             if url.query or unquote(url.path) != "/quota/account:codex":
                 self.send_error(404)
                 return
-            if not same_account():
+            if not same_codex_account(settings, original_home):
                 self.send_error(410)
                 return
             try:

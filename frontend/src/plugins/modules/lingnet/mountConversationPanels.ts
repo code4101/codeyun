@@ -1,7 +1,7 @@
 import { createElement, lazy, Suspense, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { defineComponent, h, onActivated, onBeforeUnmount, onDeactivated, ref, Teleport, watchPostEffect, type PropType } from 'vue'
-import type { AutoRecovery, ChatInfo, CostEstimate, Goal, LingnetApi, OutboxAttachment, OutboxItem, PermissionAnswer, PermissionRequest, QueuePlan, SessionChannel, TokenUsage } from '@lingnet/api'
+import type { AutoRecovery, ChatInfo, CostEstimate, Goal, LingnetApi, OutboxAttachment, OutboxItem, PermissionAnswer, PermissionRequest, QueuePlan, SessionChannel, TerminalDigitKey, TokenUsage } from '@lingnet/api'
 import type { QueuedMessageItem } from '@lingnet/chat/queuedMessageProps'
 import type { ComposerDraftAttachment, ComposerDraftQuote } from '@lingnet/chat/composerDraftDetails'
 import type { ComposerFieldBindings } from '@lingnet/chat/composerFieldBindings'
@@ -13,14 +13,13 @@ import type { GoalAction } from './LingnetConversationStatus'
 import type { SessionQueueApi } from './LingnetSessionQueue'
 import type { QueueControlRequest } from '@lingnet/chat/sessionQueueProps'
 import { requestErrorMessage } from '@lingnet/requestError'
-import type { ImageSize } from '@lingnet/chat/questionSize'
-import { priceDetails } from '@lingnet/chat/tokenUsage'
-import { useFeedback } from '@lingnet/chat/feedback'
-import type { FeedbackInput } from '@lingnet/workspaceApi'
-import type { MessageMenuItem, MessageMenuTarget } from '@lingnet/chat/messageMenuProps'
 import type { TerminalComposerBindings, TerminalComposerImage } from '@lingnet/chat/terminalComposerBindings'
+import type { TerminalChoice } from '@lingnet/chat/terminalChoice'
 import type { SidebarMenuContent, SidebarMenuTarget } from '@lingnet/sidebarMenu'
 import type { NewSessionControlHandle } from './LingnetNewSessionControl'
+import { transcriptProcessView } from './mountTranscriptProcess'
+import { messageItemView } from './mountMessageItem'
+import { terminalWorkspaceView } from './mountTerminalWorkspace'
 
 const QueuedMessage = lazy(() => import('./LingnetQueuedMessage'))
 const TranscriptNavigation = lazy(() => import('./LingnetTranscriptNavigation'))
@@ -42,24 +41,12 @@ const SessionTriggers = lazy(() => import('./LingnetSessionTriggers'))
 const GoalStatus = lazy(() => import('./LingnetConversationStatus').then(module => ({ default: module.LingnetGoalStatus })))
 const RunStatus = lazy(() => import('./LingnetConversationStatus').then(module => ({ default: module.LingnetRunStatus })))
 const SessionQueue = lazy(() => import('./LingnetSessionQueue'))
-const MessageMetrics = lazy(() => import('./LingnetMessageMetrics'))
-const MessageFeedback = lazy(() => import('./LingnetMessageFeedback'))
-const MessageMenu = lazy(() => import('./LingnetMessageMenu'))
-const MessageImagePreview = lazy(() => import('./LingnetMessageImagePreview'))
-const MessageImageViewer = lazy(() => import('./LingnetMessageImageViewer'))
 const HistoryEarlier = lazy(() => import('./LingnetTranscriptChrome').then(module => ({ default: module.LingnetHistoryEarlier })))
 const HistoryLoading = lazy(() => import('./LingnetTranscriptChrome').then(module => ({ default: module.LingnetHistoryLoading })))
-const MessageFailure = lazy(() => import('./LingnetTranscriptChrome').then(module => ({ default: module.LingnetMessageFailure })))
 const TerminalComposer = lazy(() => import('./LingnetTerminalComposer'))
+const TerminalApproval = lazy(() => import('./LingnetTerminalApproval'))
 const SidebarMenu = lazy(() => import('./LingnetSidebarMenu'))
 const NewSessionControl = lazy(() => import('./LingnetNewSessionControl'))
-
-function mountMessageMetric(signal: AbortSignal, render: (active: boolean) => ReactNode) {
-  const active = ref(true)
-  onActivated(() => { active.value = true })
-  onDeactivated(() => { active.value = false })
-  return mountReactPanel(signal, () => render(active.value), 'lingnet-message-metric-host', null, 'span')
-}
 
 function snapshotStep(step: RunStep): RunStep {
   if (step.kind === 'thinking') return { ...step }
@@ -88,6 +75,26 @@ export function conversationPanels(
   getUserId: () => number | undefined,
 ) {
   return {
+    transcriptProcess: transcriptProcessView(signal),
+    messageItem: messageItemView(signal),
+    terminalView: terminalWorkspaceView(signal),
+    terminalApproval: defineComponent({
+      props: {
+        sessionId: { type: String, required: true },
+        screen: { type: String, required: true },
+        revision: { type: Number, required: true },
+        choice: { type: Object as PropType<TerminalChoice | null>, default: null },
+      },
+      emits: ['answer'],
+      setup(props, { emit }) {
+        return mountReactPanel(signal, () => {
+          const { sessionId, screen, revision, choice } = props
+          return createElement(TerminalApproval, { screen, revision, choice, answer: (key: TerminalDigitKey) => {
+            if (!signal.aborted && props.sessionId === sessionId) emit('answer', sessionId, key)
+          } })
+        }, 'lingnet-terminal-approval-host', null)
+      },
+    }),
     newSessionControl: defineComponent({
       props: {
         modelValue: { type: String, default: '' },
@@ -150,124 +157,6 @@ export function conversationPanels(
     historyLoading: defineComponent({
       setup() {
         return mountReactPanel(signal, () => createElement(HistoryLoading), 'lingnet-history-loading-host', null)
-      },
-    }),
-    messageFailure: defineComponent({
-      props: { text: { type: String, required: true } },
-      setup(props) {
-        return mountReactPanel(signal, () => createElement(MessageFailure, { text: props.text }), 'lingnet-message-failure-host', null)
-      },
-    }),
-    messageImagePreview: defineComponent({
-      props: { src: { type: String, required: true }, index: { type: Number, required: true }, label: String },
-      emits: ['open', 'load'],
-      setup(props, { emit }) {
-        const active = ref(true)
-        onActivated(() => { active.value = true })
-        onDeactivated(() => { active.value = false })
-        return mountReactPanel(signal, () => createElement(MessageImagePreview, {
-          ...props, active: active.value,
-          open: () => { if (active.value && !signal.aborted) emit('open') },
-          loaded: (src: string, size: ImageSize) => { if (!signal.aborted) emit('load', src, size) },
-        }), 'lingnet-message-image-host', null, 'span')
-      },
-    }),
-    messageImageViewer: defineComponent({
-      props: { images: { type: Array as PropType<string[]>, required: true }, first: { type: Number, required: true }, copying: Boolean },
-      emits: ['close', 'copy', 'download', 'menu'],
-      setup(props, { emit }) {
-        return mountReactPanel(signal, () => createElement(MessageImageViewer, {
-          ...props, images: [...props.images],
-          close: () => emit('close'),
-          copy: (index: number) => { if (!signal.aborted) emit('copy', index) },
-          download: (index: number) => { if (!signal.aborted) emit('download', index) },
-          menu: (event: MouseEvent) => { if (!signal.aborted) emit('menu', event) },
-        }), 'lingnet-message-viewer-host', null)
-      },
-    }),
-    messageMenu: defineComponent({
-      props: {
-        target: { type: Object as PropType<MessageMenuTarget>, required: true },
-        items: { type: Array as PropType<MessageMenuItem[]>, required: true },
-      },
-      emits: ['choose', 'close'],
-      setup(props, { emit }) {
-        const close = () => emit('close')
-        return mountReactPanel(signal, () => {
-          const { target } = props
-          return createElement(MessageMenu, {
-            target, items: props.items.map(item => ({ ...item })), close,
-            choose: (command: string) => { if (!signal.aborted) emit('choose', target.kind, command) },
-          })
-        }, 'lingnet-message-menu-host', null)
-      },
-    }),
-    messageFeedback: defineComponent({
-      props: {
-        mid: String, align: String as PropType<'start' | 'end'>,
-        role: String as PropType<'user' | 'assistant'>,
-      },
-      setup(props, { slots }) {
-        const feedback = useFeedback()
-        const before = ref<HTMLSpanElement>()
-        const after = ref<HTMLSpanElement>()
-        const active = ref(true)
-        onActivated(() => { active.value = true })
-        onDeactivated(() => { active.value = false })
-        const editorApi = {
-          feedbackTags: api.feedbackTags,
-          addFeedbackCategory: (label: string) => feedback!.addCategory(label),
-        }
-        const beforeSlot = (node: HTMLSpanElement | null) => { before.value = node ?? undefined }
-        const afterSlot = (node: HTMLSpanElement | null) => { after.value = node ?? undefined }
-        const panel = mountReactPanel(signal, () => {
-          const mid = props.mid
-          const session = feedback?.sessionId.value
-          const records = mid ? feedback?.records.value.get(mid) ?? [] : []
-          async function write(action: (id: string) => Promise<void>) {
-            if (!active.value || signal.aborted || !mid || !session || feedback?.sessionId.value !== session || props.mid !== mid) {
-              throw new Error('当前消息不可编辑')
-            }
-            await action(mid)
-          }
-          return createElement(MessageFeedback, {
-            key: JSON.stringify([session, mid, props.role]),
-            api: editorApi, signal, active: active.value, enabled: !!(mid && session),
-            align: props.align, role: props.role, beforeSlot, afterSlot,
-            records: records.map(record => ({ ...record, categories: [...record.categories], derived: [...record.derived] })),
-            categories: feedback?.categories.value.map(category => ({ ...category })) ?? [],
-            starred: !!(mid && feedback?.starred.value.has(mid)),
-            errorMessage: requestErrorMessage,
-            save: (input: FeedbackInput, id?: string) => write(message => feedback!.save(message, input, id)),
-            remove: (id: string) => write(message => feedback!.remove(message, id)),
-            toggleStar: () => write(message => feedback!.toggleStar(message)),
-          })
-        }, 'lingnet-message-feedback-host', null)
-        return () => [panel(),
-          before.value && slots.before ? h(Teleport, { to: before.value }, slots.before()) : null,
-          after.value && slots.default ? h(Teleport, { to: after.value }, slots.default()) : null,
-        ]
-      },
-    }),
-    messagePrice: defineComponent({
-      props: { label: { type: String, required: true }, tokens: Object as PropType<TokenUsage>, cost: Object as PropType<CostEstimate | null> },
-      setup(props) {
-        // Keep tracking the same reactive exchange-rate quote used by the inline label.
-        return mountMessageMetric(signal, active => createElement(MessageMetrics, {
-          active, metrics: { kind: 'price', label: props.label, detail: priceDetails(props.tokens, props.cost) },
-        }))
-      },
-    }),
-    questionSize: defineComponent({
-      props: {
-        text: { type: String, required: true }, images: { type: Array as PropType<(ImageSize | undefined)[]>, required: true },
-        files: { type: Number, required: true },
-      },
-      setup(props) {
-        return mountMessageMetric(signal, active => createElement(MessageMetrics, {
-          active, metrics: { kind: 'question', text: props.text, files: props.files,
-            images: props.images.map(size => size && { ...size }) },
-        }))
       },
     }),
     sessionQueue: defineComponent({

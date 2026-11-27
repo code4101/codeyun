@@ -116,6 +116,14 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'lingnet-number-format')
           continue
         }
+        // Conversation controls also use these helpers from React-only pages.
+        // Keep their chunk separate from Vue's message and conversation adapters.
+        if (['overflowTitle.ts', 'longPress.ts', 'chat/modelConfiguration.ts', 'chat/time.ts', 'chat/toolSummary.ts',
+          'chat/subagents.ts', 'chat/turnStyle.ts']
+          .some(file => logicalKey(module) === '/lingnet/lingnet/web/' + file)) {
+          assignments.set(module, 'lingnet-conversation-helpers')
+          continue
+        }
         if (['src/layout/AppGate.tsx', 'src/layout/renderMainFrame.ts'].some(file => module === root + file)) {
           assignments.set(module, 'react-shell')
           continue
@@ -171,23 +179,16 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, named('component-', sfc))
           continue
         }
-        const element = module.match(/\/node_modules\/element-plus\/es\/([^/]+)(?:\/([^/]+))?/)
-        if (element) assignments.set(module, element[1] === 'components' ? `el-${element[2]}` : `el-${element[1]}`)
-        else if (/\/node_modules\/(?:lodash-es|lodash)\//.test(module)) assignments.set(module, 'lodash')
-        else if (/\/node_modules\/@element-plus\/icons-vue\//.test(module)) assignments.set(module, 'ui-icons')
+        if (/\/node_modules\/(?:lodash-es|lodash)\//.test(module)) assignments.set(module, 'lodash')
         else if (/\/node_modules\/dayjs\//.test(module)) assignments.set(module, 'dayjs')
         else {
-          // Shared third-party helpers need an explicit owner too. Otherwise
-          // Rollup can put @vueuse's isClient in el-hooks while el-utils imports
-          // it, creating a chunk cycle absent from the source module graph.
           // Limit ownership to UI helpers. Grouping every package also pulls
           // dynamically imported engines (for example Mermaid) into startup.
           const packageName = module.match(/\/node_modules\/(@vueuse\/(?:core|shared)|@floating-ui\/[^/]+|@popperjs\/core|@ctrl\/tinycolor)\//)?.[1]
           if (packageName) assignments.set(module, 'vendor-' + packageName.replace(/[@/]/g, '-'))
         }
       }
-      // Component libraries have cycles (select/option, tooltip/popper). Keep
-      // each cycle together so splitting cannot change initialization order.
+      // Keep source module cycles together so splitting cannot change initialization order.
       const edges = new Map<string, Set<string>>()
       for (const [module, owner] of assignments) {
         const targets = edges.get(owner) ?? new Set<string>()

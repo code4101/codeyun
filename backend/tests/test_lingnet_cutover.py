@@ -135,6 +135,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
 
     from lingnet import migration_copy
     from backend.core.access import auth
+    from backend.core.runtime.lingnet_service import BASE as legacy_origin
     from backend.plugins.modules.lingnet import CodeYunHost, PRODUCTION_IDENTITY_PATH
 
     monkeypatch.setattr(cutover, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
@@ -172,9 +173,27 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     change_manifest_on_verify = False
     archive_audience = 'codeyun'
     fixture_manifest = b'{"mode":"native-takeover"}'
+    route_bytes = b'{"fixture":"combinations"}\n'
+    source_route_bytes = route_bytes
+    combos = tmp_path / 'observed-combo.json'
+    combos.write_bytes(route_bytes)
+    supplier_plan = tmp_path / 'observed-suppliers.json'
+    supplier_plan.write_text('{}', encoding='utf-8')
+    managed_env = {'LINGNET2_DSH_SUPPLIER_TEST_LEGACY_RESOURCE': 'original-dsh'}
+    installed_profiles = b'{"fixture":"managed-suppliers"}'
+
+    def stage_profiles(directory, settings, env):
+        assert settings == {'LINGNET2_CODEX_HOME': 'runner-home'}
+        assert env['LINGNET2_LEGACY_URL'] == legacy_origin
+        (directory / cutover.SUPPLIER_PROFILES).write_bytes(installed_profiles)
+        (directory / 'combinations.json').write_bytes(route_bytes)
+        (directory / 'supplier-mapping.json').write_bytes(b'{}')
+        return managed_env, {}
+
+    monkeypatch.setattr(cutover, '_stage_supplier_profiles', stage_profiles)
 
     def recover(command, *args, env):
-        assert env['LINGNET2_LEGACY_URL'] == 'http://127.0.0.1:19377'
+        assert env['LINGNET2_LEGACY_URL'] == (legacy_origin if command == 'stage-legacy-combinations' else 'http://127.0.0.1:19377')
         assert env['LINGNET2_LEGACY_TOKEN'] == env['LINGNET2_TARGET_ADMIN_TOKEN'] == 'fixture'
         assert env['LINGNET2_LEGACY_DOCUMENT_TOKEN_OWNER'] == env['LINGNET2_LEGACY_CARD_TOKEN_OWNER'] == 'fixture'
         assert env['LINGNET2_CODEX_HOME'] == 'runner-home'
@@ -184,6 +203,10 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
             return saved
         if command == 'stage-legacy-directory':
             assert args[1] == '--stopped-source' and args[5] == captured / 'legacy'
+            if len(args) > 6:
+                assert args[6:] == ('--supplier-mapping', args[0].parent / 'supplier-mapping.json', '--combinations',
+                                    args[0].parent / 'combinations.json', '--combination-source', legacy_origin)
+                assert args[9].read_bytes() == route_bytes
             return {'archivedSessions': 12}
         if command == 'stage-legacy-acl':
             assert json.loads(args[1].read_text(encoding='utf-8')) == plan
@@ -191,6 +214,8 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
         if command == 'stage-legacy-hosted-takeover':
             assert args[4] == captured / 'native'
             assert args[5] == '--goal-source'
+            if args[1].parent.name == 'managed-suppliers':
+                assert all(env.get(key) == value for key, value in managed_env.items())
             args[1].mkdir()
             (args[1] / 'legacy-hosted-takeover.json').write_bytes(fixture_manifest)
         if command == 'verify-legacy-hosted-takeover':
@@ -200,12 +225,14 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
             if restart_on_verify:
                 observed['native'] = '5' * 32
             return verified
+        if command == 'stage-legacy-combinations':
+            args[1].write_bytes(source_route_bytes)
         return {}
 
     monkeypatch.setattr(cutover, '_recovery', recover)
 
-    def prepare(name, mirror='http://127.0.0.1:19377'):
-        return cutover.prepare_cutover(captured, tmp_path / name, Path(sys.executable), mirror, mapping)
+    def prepare(name, mirror='http://127.0.0.1:19377', **kwargs):
+        return cutover.prepare_cutover(captured, tmp_path / name, Path(sys.executable), mirror, mapping, **kwargs)
 
     with pytest.raises(ValueError, match='回环'):
         prepare('remote', 'https://example.com')
@@ -215,6 +242,17 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     assert json.loads((tmp_path / 'admitted' / 'prepared.json').read_text(encoding='utf-8')) == result
     assert operations == ['verify', 'stage-legacy-directory', 'stage-legacy-acl',
                           'stage-legacy-hosted-takeover', 'verify-legacy-hosted-takeover']
+    with_suppliers = {'supplier_mapping': supplier_plan, 'combinations': combos}
+    sealed = prepare('with-suppliers', **with_suppliers)
+    assert sealed['combinationSha256'] == sha256(route_bytes).hexdigest()
+    assert (tmp_path / 'with-suppliers' / 'combinations.json').read_bytes() == route_bytes
+    managed = prepare('managed-suppliers', reuse_suppliers=True)
+    assert managed['supplierProfilesSha256'] == sha256(installed_profiles).hexdigest()
+    assert managed['combinationSha256'] == sha256(route_bytes).hexdigest()
+    source_route_bytes = b'{}'
+    with pytest.raises(RuntimeError, match='组合路由或映射在停写验封期间变化'):
+        prepare('routing-drift', **with_suppliers)
+    assert not (tmp_path / 'routing-drift' / 'prepared.json').exists()
     operations.clear()
     saved['sha256'] = '9' * 64
     with pytest.raises(RuntimeError, match='二代备份与捕获清单不匹配'):
@@ -249,6 +287,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+    from lingnet.config import ConfigStore
+    from lingnet.server import Service
     from starlette.responses import JSONResponse, StreamingResponse
 
     from backend.core.access import auth
@@ -268,6 +308,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     workspace.mkdir(parents=True)
     manifest = workspace / 'legacy-hosted-takeover.json'
     manifest.write_text(json.dumps({'target': gateway.PRODUCTION_BINDING}), encoding='utf-8')
+    combination = directory / 'combinations.json'
+    combination.write_bytes(b'{"fixture":"policy"}')
     holds = {'legacy': 'a' * 32, 'native': 'b' * 32}
     instances = {'legacy': '1' * 32, 'native': '2' * 32}
     backup = '3' * 64
@@ -275,12 +317,50 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     prepared = {'format': 'codeyun-lingnet-cutover-prepared-v1', 'holds': holds, 'instances': instances,
                 'legacyCopyId': '4' * 32, 'nativeBackupSha256': backup,
                 'candidateManifestSha256': sha256(manifest.read_bytes()).hexdigest(),
+                'combinationSha256': sha256(combination.read_bytes()).hexdigest(),
                 'verification': {**report, **dict.fromkeys(('completeDirectory', 'stoppedDeliveryMatches',
                                                            'stoppedSourceMatches', 'stoppedPrivateScopeComplete'), True)}}
     seal = directory / 'prepared.json'
     seal.write_text(json.dumps(prepared), encoding='utf-8')
     for side, hold_id in holds.items():
         cutover.hold_marker(side).write_text(hold_id, encoding='ascii')
+    legacy_home = tmp_path / 'legacy'
+    legacy_home.mkdir()
+    legacy = Service(legacy_home, detached_chats=False, migration_hold=cutover.hold_marker('legacy'),
+                     allow_held_write=cutover.allow_shared_lingnet_write)
+    agent_home = tmp_path / 'agent-home'
+    skill_file = agent_home / '.codex' / 'skills' / 'fixture-skill' / 'SKILL.md'
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text('---\nname: fixture-skill\n---\nOriginal skill\n', encoding='utf-8')
+    memory_file = agent_home / '.codex' / 'AGENTS.md'
+    memory_file.write_text('Original instruction\n', encoding='utf-8')
+    monkeypatch.setattr(legacy.lingnet.node.skills, 'home', agent_home)
+    monkeypatch.setattr(legacy.lingnet.node.memories, 'home', agent_home)
+    legacy_browser = TestClient(legacy.app)
+    legacy_headers = {'Authorization': f'Bearer {ConfigStore(legacy_home).admin_token()}'}
+    combos_path = '/api/lingnet/admin/combos'
+    layout = combos_path + '/layout/harnesses'
+    save_layout = {'order': ['api', 'opencode', 'codex']}
+    skills_path = '/api/lingnet/admin/skills'
+    memories_path = '/api/lingnet/admin/memories'
+    skills = legacy_browser.get(skills_path, headers=legacy_headers).raise_for_status().json()
+    skill = next(item for item in skills if item['name'] == 'fixture-skill')
+    memories = legacy_browser.get(memories_path, headers=legacy_headers).raise_for_status().json()
+    instruction = next(item for agent in memories['agents'] for group in agent['groups'] for item in group['items']
+                       if Path(item['path']) == memory_file)
+    edit_skill = f"{skills_path}/{skill['id']}/file"
+    edit_memory = f"{memories_path}/{instruction['id']}/file"
+    switch_memory = memories_path + '/switches/features.memories'
+    skill_edit = {'name': 'SKILL.md', 'text': '---\nname: fixture-skill\n---\nEdited skill\n'}
+    memory_edit = {'text': 'Edited instruction\n'}
+    assert legacy_browser.put(edit_skill, headers=legacy_headers, json=skill_edit).status_code == 503
+    assert legacy_browser.put(edit_memory, headers=legacy_headers, json=memory_edit).status_code == 503
+
+    def verify_probe(model, harness, resource, *, force):
+        return {'model': model, 'harness': harness, 'resource': resource, 'forced': force}
+
+    monkeypatch.setattr(legacy.lingnet.node.combos, 'probe_combo', verify_probe)
+    assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).status_code == 503
     marker = cutover.hold_marker('candidate')
     scope = '5' * 64
     observed_workspace = scope
@@ -321,9 +401,15 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     assert base['LINGNET2_DATA_DIR'] == str(production / 'workspace')
     assert base['LINGNET2_PORT'] == '8793'
     assert base['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '0'
+    assert 'LINGNET2_COMBINATION_FILE' not in base
 
     switch_on_stream = False
     first_owner = cutover.arm_takeover(directory)['candidateHoldId']
+    confirmed = combination.read_bytes()
+    combination.write_bytes(b'{}')
+    with pytest.raises(ValueError, match='组合候选与已验封'):
+        cutover.candidate_workspace(tmp_path)
+    combination.write_bytes(confirmed)
 
     async def proxy(request, origin):
         if request.url.path.endswith('/events'):
@@ -357,7 +443,9 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert candidate['LINGNET2_PORT'] == '8795'
         assert candidate['LINGNET2_MIGRATION_HOLD_FILE'] == str(marker)
         assert candidate['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '1'
+        assert candidate['LINGNET2_COMBINATION_FILE'] == str(combination)
         assert candidate['LINGNET2_ACL_REHEARSAL_ISSUER'] == 'codeyun'
+        assert candidate['LINGNET2_SHARED_AGENT_HOME'] == str(Path.home())
 
         running = True
         observed_workspace = '6' * 64
@@ -367,6 +455,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         observed_workspace = scope
         switch_on_stream = True
         assert browser.get('/api/lingnet2/api/events').text == 'data: current\n\n'
+        assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).status_code == 503
         assert browser.get(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
         assert browser.post(endpoint).status_code == 503
         assert browser.get('/api/lingnet-host/release').json()['revision'] == sha256(seal.read_bytes()).hexdigest()[:16]
@@ -390,7 +479,117 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert browser.post(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
+        assert legacy_browser.put(edit_skill, json=skill_edit).status_code == 401
+        assert legacy_browser.put(edit_memory, json=memory_edit).status_code == 401
+        assert legacy_browser.put(edit_skill, headers=legacy_headers, json=skill_edit).status_code == 200
+        assert legacy_browser.put(edit_memory, headers=legacy_headers, json=memory_edit).status_code == 200
+        assert legacy_browser.put(switch_memory, headers=legacy_headers, json={'enabled': True}).status_code == 200
+        assert legacy_browser.put(edit_skill.removesuffix('/file') + '/enabled', headers=legacy_headers,
+                                  json={'enabled': False}).json()['enabled'] is False
+        assert skill_file.read_text(encoding='utf-8') == skill_edit['text']
+        assert memory_file.read_text(encoding='utf-8') == memory_edit['text']
+        assert legacy_browser.put(layout, json=save_layout).status_code == 401
+        assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).json() == {'ok': True}
+        view = legacy_browser.get(combos_path, headers=legacy_headers).json()
+        assert view['layout']['harnesses'] == save_layout['order']
+        for harness in ('api', 'opencode'):
+            probe = {'model': 'gpt-local-test', 'harness': harness, 'resource': 'isolated-test'}
+            result = legacy_browser.post(combos_path + '/try', headers=legacy_headers, json={**probe, 'force': True})
+            assert result.json() == {**probe, 'forced': True}
+        assert legacy_browser.post('/api/lingnet/admin/chat/codex/runs', headers=legacy_headers, json={}).status_code == 503
+        assert legacy_browser.put('/api/lingnet/admin/node', headers=legacy_headers, json={}).status_code == 503
+        assert not cutover.allow_shared_lingnet_write(layout, '0' * 32)
+        assert not cutover.allow_shared_lingnet_write(combos_path + '/../node', holds['legacy'])
+        marker.write_text(second_owner, encoding='ascii')
+        assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).status_code == 503
+        assert legacy_browser.put(edit_memory, headers=legacy_headers, json=memory_edit).status_code == 503
+        marker.unlink()
+        seal.write_bytes(selected + b'\n')
+        assert legacy_browser.put(layout, headers=legacy_headers, json=save_layout).status_code == 503
+        assert legacy_browser.put(edit_skill, headers=legacy_headers, json=skill_edit).status_code == 503
+        seal.write_bytes(selected)
         assert all(cutover.hold_marker(side).read_text() == hold_id for side, hold_id in holds.items())
         assert cutover.candidate_workspace(tmp_path) == workspace
         with pytest.raises(RuntimeError, match='需按回切流程'):
             cutover.change_takeover('abort', second_owner)
+
+
+def test_account_input_preserves_roles_and_private_owner_and_refuses_drift(tmp_path, monkeypatch):
+    import httpx
+    from lingnet import personal_cards_export
+    from backend.core.access import auth
+    from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
+    from backend.plugins.modules.lingnet import CodeYunHost
+
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'fixture'})
+    monkeypatch.setattr(CodeYunHost, 'lingnet_dir', lambda _: tmp_path / 'legacy')
+    private = {'scopes': [{'owner': '1', 'ai': 'codex', 'id': 'owned', 'memos': 1, 'excerpts': 2, 'documents': 1}]}
+    monkeypatch.setattr(personal_cards_export, 'export_private_scope', lambda source: private)
+    catalog_reads = 0
+    drift = False
+
+    def request(req):
+        nonlocal catalog_reads
+        assert req.headers.get('Authorization') == 'Bearer fixture'
+        path = req.url.path
+        if path.endswith('/production-identity'):
+            data = {'id': '1', 'name': 'Owner', 'superuser': True, 'issuer': 'codeyun'}
+        elif path.endswith('/sessions'):
+            catalog_reads += 1
+            data = {'viewer': {'id': '1', 'superuser': True}, 'folders': [{'id': 'shared'}],
+                    'users': [{'id': '1', 'superuser': True, 'name': 'owner'}, {'id': '2', 'superuser': False},
+                              {'id': '3', 'superuser': False}]}
+        elif path.endswith('/shared/permissions'):
+            data = {'id': 'shared', 'owner': '1', 'permissions': {'manage': ['1'], 'read': [],
+                    'edit': ['3' if drift and catalog_reads % 2 == 0 else '2']}, 'configured': True}
+        else:
+            data = {'id': path.rsplit('/', 1)[1], 'issuer': 'codeyun', 'exists': True, 'active': True, 'canonical': True}
+        return httpx.Response(200, json=data)
+
+    client = httpx.Client
+    monkeypatch.setattr(cutover.httpx, 'Client', lambda **options: client(transport=httpx.MockTransport(request), **options))
+    target = tmp_path / 'inputs'
+    assert cutover.prepare_cutover_accounts(target) == {'folderCount': 1, 'rosterCount': 3, 'mappedAccounts': 2,
+                                                        'memos': 1, 'excerpts': 2, 'documents': 1}
+    plan = json.loads((target / 'mapping.json').read_text(encoding='utf-8'))
+    assert plan == {'target': PRODUCTION_BINDING, 'accounts': [{'source': '1', 'target': '1'}, {'source': '2', 'target': '2'}],
+                    'superuserOnly': [], 'privateCards': [{'source': '1', 'sessions': [{'ai': 'codex', 'id': 'owned'}]}],
+                    'privateDocuments': [{'source': '1', 'tokenEnv': 'LINGNET2_LEGACY_DOCUMENT_TOKEN_OWNER',
+                                          'sessions': [{'ai': 'codex', 'id': 'owned'}]}]}
+    assert json.loads((target / 'accounts.json').read_text(encoding='utf-8')) == [
+        {'id': '1', 'superuser': True}, {'id': '2', 'superuser': False}, {'id': '3', 'superuser': False}]
+    drift = True
+    with pytest.raises(RuntimeError, match='采集期间变化'):
+        cutover.prepare_cutover_accounts(tmp_path / 'drifted')
+    assert not (tmp_path / 'drifted').exists()
+
+
+def test_serve_mirror_isolated_home_is_tied_to_captured_source(tmp_path, monkeypatch):
+    from lingnet import migration_copy
+    from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
+    from backend.core.services import launcher
+
+    source = tmp_path / 'legacy'
+    source.mkdir()
+    roster = tmp_path / 'accounts.json'
+    roster.write_text('[]', encoding='utf-8')
+    copied = {'mode': 'stopped-copy', 'copy_id': 'a' * 32, 'sourceRuntimeInstance': 'b' * 32}
+    seal = {'format': 'codeyun-lingnet-cutover-capture-v1', 'legacyCopyId': copied['copy_id'],
+            'instances': {'legacy': copied['sourceRuntimeInstance']}}
+    (tmp_path / 'capture.json').write_text(json.dumps(seal), encoding='utf-8')
+    monkeypatch.setattr(migration_copy, 'read_migration_copy', lambda root: copied if root == source else pytest.fail('wrong copy'))
+    calls = []
+    monkeypatch.setattr(launcher, 'run_quiet', lambda command, **kwargs: calls.append((command, kwargs)))
+    cutover.serve_cutover_mirror(tmp_path, roster, 8796)
+    command, settings = calls.pop()
+    assert command[1:] == ['-m', 'lingnet', '--data-dir', str(source), 'serve-migration-mirror', '--port', '8796',
+                           '--host-identity', PRODUCTION_BINDING['verifier'], '--host-issuer', 'codeyun',
+                           '--host-accounts', str(roster)]
+    home = source / 'runner-home'
+    assert settings['env']['HOME'] == settings['env']['USERPROFILE'] == str(home)
+    for variable, runner in (('CODEX_HOME', '.codex'), ('CLAUDE_CONFIG_DIR', '.claude'), ('DSH_HOME', '.dsh')):
+        assert settings['env'][variable] == str(home / runner)
+    copied['copy_id'] = 'c' * 32
+    with pytest.raises(RuntimeError, match='捕获清单不符'):
+        cutover.serve_cutover_mirror(tmp_path, roster, 8796)
+    assert not calls

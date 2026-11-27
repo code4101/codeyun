@@ -1,24 +1,22 @@
 import { API_KEY, createApi } from '@lingnet/api'
 import { createChatAttachmentsApi } from '@lingnet/chatAttachmentsApi'
-import ChatView from '@lingnet/chat/ChatView.vue'
+import type { ChatViewHandle } from '@lingnet/chat/chatSessionController'
 import type { MessageAction, MessageActionRequest } from '@lingnet/chat/messageActions'
 import { SESSION_DOCUMENT_PANELS } from '@lingnet/sessionDocumentPanels'
+import { UI_FEEDBACK } from '@lingnet/uiFeedback'
 import { createApp, h, provide, shallowRef, type InjectionKey } from 'vue'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import type { AccountSession } from '@/features/account/accountSession'
 import { createLingnetBinding } from '@/plugins/modules/lingnet/lingnetBinding'
 import { conversationPanels } from '@/plugins/modules/lingnet/mountConversationPanels'
+import { chatWorkspaceView } from '@/plugins/modules/lingnet/mountChatWorkspace'
+import { createLingnetUiFeedback } from '@/plugins/modules/lingnet/lingnetUiFeedback'
 import type { PaperChatSession, PaperChatSnapshot } from './paperChatSession'
 import '@/directives/contextMenu.css'
-import 'element-plus/theme-chalk/base.css'
 
 function createPaperChatApi(account: AccountSession, signal: AbortSignal) {
   const binding = createLingnetBinding(account, signal)
   return { ...createApi(binding), ...createChatAttachmentsApi(binding, signal) }
-}
-
-interface ConversationView {
-  addQuote(quote: { text: string; source: string }): Promise<void>
 }
 
 interface ViewProps {
@@ -38,9 +36,11 @@ export function mountPaperReading(
 ) {
   signal.throwIfAborted()
   const api = createPaperChatApi(account, signal)
+  const uiFeedback = createLingnetUiFeedback(signal)
+  const ChatView = chatWorkspaceView(signal)
 
   const props = shallowRef(initial)
-  const chat = shallowRef<ConversationView | null>(null)
+  const chat = shallowRef<ChatViewHandle | null>(null)
   const app = createApp({
     setup() {
       provide(API_KEY, api)
@@ -55,6 +55,7 @@ export function mountPaperReading(
       }
     },
   })
+  app.provide(UI_FEEDBACK, uiFeedback)
   // The shared chat consumes these slots independently. Paper has no session sidebar.
   app.provide(SESSION_DOCUMENT_PANELS as InjectionKey<ReturnType<typeof conversationPanels>>,
     conversationPanels(api, signal, () => account.getSnapshot().user?.id))
@@ -63,6 +64,6 @@ export function mountPaperReading(
   return {
     update(next: ViewProps) { props.value = next },
     quote(text: string, source: string) { void chat.value?.addQuote({ text: text.slice(0, 4000), source }) },
-    unmount() { app.unmount() },
+    unmount() { uiFeedback.dispose(); app.unmount() },
   }
 }

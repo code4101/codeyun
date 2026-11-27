@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test, { after } from 'node:test'
 import { build } from 'esbuild'
-import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
-// Exercise the production script and its actual textarea bindings. Child panels
-// and toolbar layout are outside this input-transaction regression fixture.
+// Exercise the shared session controller's native textarea bindings in isolation.
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const filename = path.resolve(frontend, '../../lingnet/lingnet/web/chat/ChatView.vue')
+const chatSource = path.resolve(frontend, '../../lingnet/lingnet/web/chat')
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'https://composer.test/', pretendToBeVisual: true })
 for (const name of ['window', 'document', 'Element', 'HTMLElement', 'HTMLTextAreaElement', 'SVGElement', 'Node', 'localStorage']) {
   Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] })
@@ -44,30 +41,41 @@ globalThis.__lingnetComposerApi = {
 }
 
 const compiled = await build({
-  entryPoints: [filename], bundle: true, write: false, format: 'esm', platform: 'node',
+  stdin: { resolveDir: chatSource, contents: `
+    import { defineComponent, h } from 'vue'
+    import { useChatSession } from './chatSessionController'
+    export default defineComponent({
+      props: ['sessionId', 'info'],
+      setup(props) {
+        const state = useChatSession(props, () => {})
+        const bindings = state.composerFieldBindings
+        let current
+        let detach
+        const attach = field => {
+          if (current === field) return
+          detach?.()
+          current = field
+          detach = field ? bindings.attach(field) : undefined
+        }
+        return () => h('div', { ref: state.chatRoot }, [h('textarea', {
+          ref: attach, disabled: state.restoringDraft.value,
+          onInput: bindings.input, onKeydown: bindings.keydown, onPaste: bindings.paste,
+          onCompositionstart: bindings.compositionStart, onCompositionend: bindings.compositionEnd,
+        })])
+      },
+    })
+  ` }, bundle: true, write: false, format: 'esm', platform: 'node',
+  loader: { '.css': 'empty' },
   nodePaths: [path.join(frontend, 'node_modules')],
   plugins: [{ name: 'real-lingnet-composer', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onResolve({ filter: /^(element-plus|vue-element-plus-x\/styles\/index\.css|x-markdown-vue\/style)$/ }, ({ path: request }) => ({ path: request, namespace: 'composer-fixture' }))
     builder.onResolve({ filter: /(^|\/)api$/ }, () => ({ path: 'api', namespace: 'composer-fixture' }))
     builder.onResolve({ filter: /\/composerShrink$/ }, () => ({ path: 'layout', namespace: 'composer-fixture' }))
     builder.onLoad({ filter: /.*/, namespace: 'composer-fixture' }, ({ path: request }) => ({
       contents: request === 'api' ? 'export const useApi = () => globalThis.__lingnetComposerApi; export const errorMessage = error => String(error);'
-        : request === 'layout' ? 'import { ref } from "vue"; export const usePriorityShrink = () => ref(false);'
-          : request === 'element-plus' ? 'export const ElMessage = { error() {}, info() {}, warning() {}, success() {} }; export const ElMessageBox = { confirm: async () => {} };'
-            : '',
+        : 'import { ref } from "vue"; export const usePriorityShrink = () => ref(false);',
       loader: 'js',
     }))
-    builder.onLoad({ filter: /\.vue$/ }, async ({ path: sourceFile }) => {
-      if (path.resolve(sourceFile) !== filename) return { contents: 'export default { render: () => null }', loader: 'js' }
-      const { descriptor } = parse(await readFile(sourceFile, 'utf8'), { filename: sourceFile })
-      const field = descriptor.template.content.match(/<textarea\b[^>]*ref="composerField"[\s\S]*?\/>/)
-      assert.ok(field, 'the fixture must mount the real production composer field')
-      // Reparse so the compiler's template AST contains precisely the original
-      // field, while the entire unmodified production setup script still runs.
-      const fixture = parse(`<script setup lang="ts">${descriptor.scriptSetup.content}</script><template>${field[0]}</template>`, { filename: sourceFile }).descriptor
-      return { contents: compileScript(fixture, { id: sourceFile, inlineTemplate: true }).content, loader: 'ts' }
-    })
   } }],
 })
 const { default: ChatView } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)

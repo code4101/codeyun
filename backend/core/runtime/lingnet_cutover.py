@@ -6,15 +6,18 @@ from hashlib import sha256
 import os
 import re
 import shutil
+import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-from urllib.parse import urlsplit
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
 from filelock import FileLock
 
+from backend.core.runtime.lingnet2_supplier_profiles import FILENAME as SUPPLIER_PROFILES, MAX_BYTES as SUPPLIER_LIMIT
+from backend.core.runtime.lingnet2_supplier_profiles import supplier_profile_settings, supplier_profiles
 from backend.core.settings import get_settings
 
 
@@ -154,7 +157,7 @@ def read_takeover_selection(data: Path) -> dict | None:
     return value
 
 
-def _prepared_candidate(directory: Path) -> tuple[dict, bytes]:
+def _prepared_candidate(directory: Path) -> tuple[dict, bytes, bytes | None]:
     seal = _read_bounded(directory / 'prepared.json', 64 * 1024)
     prepared = json.loads(seal)
     if not isinstance(prepared, dict):
@@ -172,27 +175,58 @@ def _prepared_candidate(directory: Path) -> tuple[dict, bytes]:
     manifest = _read_bounded(directory / 'workspace' / 'legacy-hosted-takeover.json', 64 * 1024)
     if sha256(manifest).hexdigest() != prepared.get('candidateManifestSha256'):
         raise ValueError('交接候选清单与验封摘要不符')
-    return prepared, seal
+    combination = directory / 'combinations.json'
+    digest = prepared.get('combinationSha256')
+    if digest is not None or os.path.lexists(combination):
+        if not _digest(digest, 64) or combination.is_symlink() or sha256(_read_bounded(combination, 4 * 1024**2)).hexdigest() != digest:
+            raise ValueError('组合候选与已验封的运行配置不符')
+    profile_file = directory / SUPPLIER_PROFILES
+    profile_digest = prepared.get('supplierProfilesSha256')
+    profile_bytes = None
+    if profile_digest is not None or os.path.lexists(profile_file):
+        if not _digest(profile_digest, 64) or digest is None or profile_file.is_symlink():
+            raise ValueError('供应候选与已验封的运行配置不符')
+        profile_bytes = _read_bounded(profile_file, SUPPLIER_LIMIT)
+        if sha256(profile_bytes).hexdigest() != profile_digest:
+            raise ValueError('供应候选与已验封的运行配置不符')
+    return prepared, seal, profile_bytes
 
 
-def _selected_candidate(selection: dict) -> tuple[Path, dict]:
+def _selected_candidate(selection: dict) -> tuple[Path, dict, bytes | None]:
     directory = Path(selection['prepared']).resolve(strict=True)
-    prepared, sealed = _prepared_candidate(directory)
+    prepared, sealed, profiles = _prepared_candidate(directory)
     if sha256(sealed).hexdigest() != selection['preparedSha256']:
         raise ValueError('登记后的交接凭据已变化')
-    return directory / 'workspace', prepared
+    return directory / 'workspace', prepared, profiles
 
 
-def candidate_workspace(data: Path) -> Path:
-    """Resolve the operator-registered workspace for the separate production launcher slot."""
+def _registered_candidate(data: Path) -> tuple[Path, dict, bytes | None]:
     selection = read_takeover_selection(data)
     if not selection:
         raise RuntimeError('尚未登记灵网接管候选')
     marker = hold_marker('candidate', data)
     if selection['state'] != 'live' and _read_bounded(marker, 64).decode('ascii') != selection['candidateHoldId']:
         raise RuntimeError('候选启动前须确认自己的停派编号')
-    workspace, _ = _selected_candidate(selection)
-    return workspace
+    return _selected_candidate(selection)
+
+
+def candidate_workspace(data: Path) -> Path:
+    """Resolve the operator-registered workspace for the separate production launcher slot."""
+    return _registered_candidate(data)[0]
+
+
+def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Path, dict]:
+    """Apply exactly the sealed supplier profiles used to prove the candidate's native threads."""
+    workspace, prepared, profiles = _registered_candidate(data)
+    additions = {}
+    if profiles is not None:
+        additions, _ = supplier_profile_settings(json.loads(profiles), settings, workspace.parent)
+        if any(key.endswith('_LEGACY_RESOURCE') for key in additions):
+            additions['LINGNET2_MANAGED_SUPPLIERS'] = '1'
+            additions['LINGNET2_MANAGED_SUPPLIER_HOME'] = str(workspace.parent / 'supplier-home')
+    if 'combinationSha256' in prepared:
+        additions['LINGNET2_COMBINATION_FILE'] = str(workspace.parent / 'combinations.json')
+    return workspace, additions
 
 
 @contextmanager
@@ -205,6 +239,36 @@ def _takeover_locks(data: Path):
 
 def _write_selection(data: Path, selection: dict) -> None:
     _publish(_selection_path(data), json.dumps(selection).encode('utf-8'))
+
+
+def allow_shared_lingnet_write(path: str, hold_id: str) -> bool:
+    """Keep the original shared configuration writable after the conversation handover."""
+    from backend.core.runtime.lingnet2_service import release_mode
+
+    suffix = path.removeprefix('/api/lingnet/admin/')
+    if suffix == path or any(part in ('.', '..') for part in suffix.split('/')):
+        return False
+    shared_configuration = (suffix.startswith('combos/') or re.fullmatch(
+        r'(?:skills|memories)/[^/]+/(?:enabled|file)|memories/switches/[^/]+', suffix))
+    if not shared_configuration:
+        return False
+    data = get_settings().data_dir
+    try:
+        selection = read_takeover_selection(data)
+        if not selection or selection['state'] != 'live' or release_mode() != 'primary':
+            return False
+        try:
+            hold_marker('candidate', data).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            return False
+        seal = _read_bounded(Path(selection['prepared']) / 'prepared.json', 64 * 1024)
+        if sha256(seal).hexdigest() != selection['preparedSha256']:
+            return False
+        return json.loads(seal)['holds']['legacy'] == hold_id
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def _require_original_holds(prepared: dict) -> None:
@@ -221,7 +285,7 @@ def arm_takeover(directory: Path) -> dict:
 
     data = get_settings().data_dir
     directory = directory.resolve(strict=True)
-    prepared, sealed = _prepared_candidate(directory)
+    prepared, sealed, _ = _prepared_candidate(directory)
     workspace = directory / 'workspace'
     if workspace.resolve(strict=True) != workspace:
         raise ValueError('候选工作区路径已被重定向')
@@ -274,7 +338,7 @@ def change_takeover(action: str, hold_id: str) -> dict:
             raise RuntimeError('候选须先登记、再切换读取、最后放行写入')
         if release_mode() != 'primary':
             raise RuntimeError('原会话入口尚未指向灵网二代')
-        _, prepared = _selected_candidate(selection)
+        _, prepared, _ = _selected_candidate(selection)
         _require_original_holds(prepared)
         observed = hold_status('candidate')
         if observed.get('workspace') != selection['workspace']:
@@ -293,6 +357,116 @@ def change_takeover(action: str, hold_id: str) -> dict:
         if action == 'open':
             marker.unlink()
         return {'state': state}
+
+
+def _codeyun_account(value: str) -> bool:
+    return isinstance(value, str) and re.fullmatch(r'[1-9]\d{0,18}', value, re.ASCII) is not None and int(value) < 2**63
+
+
+def _legacy_account_inputs(client: httpx.Client, identity_url: str) -> tuple[dict, list, dict]:
+    identity = client.get(identity_url).raise_for_status().json()
+    catalog = client.get('/api/lingnet/admin/sessions').raise_for_status().json()
+    viewer = catalog.get('viewer') or {}
+    if (identity.get('issuer') != 'codeyun' or identity.get('superuser') is not True or
+            viewer.get('id') != identity.get('id') or viewer.get('superuser') is not True):
+        raise RuntimeError('新旧入口须识别为同一个 CodeYun 管理账号')
+    users = {row['id']: row.get('superuser') for row in catalog['users']}
+    if len(users) != len(catalog['users']) or not all(_codeyun_account(key) and type(value) is bool for key, value in users.items()):
+        raise RuntimeError('旧版会话目录账号名单无效')
+    acls = {}
+    for row in catalog['folders']:
+        folder = row['id']
+        acl = client.get('/api/lingnet/admin/sessions/folders/' + quote(folder, safe='') + '/permissions').raise_for_status().json()
+        if (acl.get('id') != folder or type(acl.get('configured')) is not bool or folder in acls or
+                (not acl['configured'] and acl.get('default_audience') != 'codeyun')):
+            raise RuntimeError('分组访问范围无法从一代取得完整证据')
+        permissions = acl.get('permissions')
+        if not isinstance(permissions, dict) or not all(isinstance(permissions.get(role), list) for role in ('manage', 'edit', 'read')):
+            raise RuntimeError('一代分组权限名单无效')
+        acls[folder] = {key: acl.get(key) for key in ('owner', 'permissions', 'configured', 'default_audience')}
+    return identity, [{'id': key, 'superuser': users[key]} for key in sorted(users)], acls
+
+
+def prepare_cutover_accounts(destination: Path) -> dict:
+    """Export same-host identity mappings and the mirror roster without storing session tokens."""
+    from lingnet.personal_cards_export import export_private_scope
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
+    from backend.plugins.modules.lingnet import CodeYunHost
+
+    target = destination.parent.resolve(strict=True) / destination.name
+    if target.exists():
+        raise FileExistsError('迁移账号输入目录已存在')
+    identity_url = PRODUCTION_BINDING['verifier']
+    source = CodeYunHost().lingnet_dir()
+    verifier = urlsplit(identity_url)
+    token = create_local_owner_session(username='code4101', expires_minutes=10)['access_token']
+    with httpx.Client(base_url=f'{verifier.scheme}://{verifier.netloc}', trust_env=False, timeout=15,
+                      headers={'Authorization': f'Bearer {token}'}) as client:
+        identity, roster, folders = _legacy_account_inputs(client, identity_url)
+        private = export_private_scope(source)
+        ids = {acl['owner'] for acl in folders.values() if acl['owner']}
+        for acl in folders.values():
+            for role in ('manage', 'edit', 'read'):
+                ids.update(acl['permissions'][role])
+        cards, documents = {}, []
+        counts = dict.fromkeys(('memos', 'excerpts', 'documents'), 0)
+        for scope in private['scopes']:
+            actor = scope['owner']
+            ids.add(actor)
+            session = {'ai': scope['ai'], 'id': scope['id']}
+            if scope['memos'] or scope['excerpts']:
+                cards.setdefault(actor, []).append(session)
+            if scope['documents']:
+                if actor != identity['id']:
+                    raise RuntimeError('其他账号的私人文件引用需要该账号的已核验迁移映射')
+                documents.append(session)
+            for key in counts:
+                counts[key] += scope[key]
+        known = {row['id'] for row in roster}
+        for account in sorted(ids):
+            if account not in known or not _codeyun_account(account):
+                raise RuntimeError('原权限或私人记录指定了不能映射的账号')
+            access = client.get(identity_url + '/accounts/' + account).raise_for_status().json()
+            if (access.get('issuer') != 'codeyun' or access.get('id') != account or
+                    not all(access.get(key) is True for key in ('exists', 'active', 'canonical'))):
+                raise RuntimeError('旧权限账号未通过原入口准入核验')
+        if _legacy_account_inputs(client, identity_url) != (identity, roster, folders) or export_private_scope(source) != private:
+            raise RuntimeError('账号、分组权限或私人范围在采集期间变化，请重新采集')
+    mapping = {'target': PRODUCTION_BINDING, 'accounts': [{'source': key, 'target': key} for key in sorted(ids)],
+               'superuserOnly': [], 'privateCards': [{'source': key, 'sessions': cards[key]} for key in sorted(cards)]}
+    if documents:
+        mapping['privateDocuments'] = [{'source': identity['id'], 'tokenEnv': 'LINGNET2_LEGACY_DOCUMENT_TOKEN_OWNER', 'sessions': documents}]
+    with TemporaryDirectory(dir=target.parent, prefix='lingnet-inputs-') as temporary:
+        bundle = Path(temporary) / 'inputs'
+        bundle.mkdir()
+        for name, result in (('accounts.json', roster), ('mapping.json', mapping)):
+            (bundle / name).write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
+        bundle.rename(target)
+    return {'folderCount': len(folders), 'rosterCount': len(roster), 'mappedAccounts': len(ids), **counts}
+
+
+def serve_cutover_mirror(capture: Path, roster: Path, port: int) -> None:
+    """Launch the captured old workspace on a private runner home with production account identity."""
+    from lingnet.migration_copy import read_migration_copy
+    from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
+    from backend.core.services.launcher import run_quiet
+
+    root = capture.resolve(strict=True)
+    expected = _read_object(root / 'capture.json', 64 * 1024)
+    source = root / 'legacy'
+    copied = read_migration_copy(source)
+    if (expected.get('format') != 'codeyun-lingnet-cutover-capture-v1' or copied.get('mode') != 'stopped-copy' or
+            copied.get('copy_id') != expected.get('legacyCopyId') or
+            not _digest(copied.get('sourceRuntimeInstance'), 32) or
+            copied['sourceRuntimeInstance'] != (expected.get('instances') or {}).get('legacy')):
+        raise RuntimeError('停写镜像与交接捕获清单不符')
+    home = source / 'runner-home'
+    env = {**os.environ, 'HOME': str(home), 'USERPROFILE': str(home), 'CODEX_HOME': str(home / '.codex'),
+           'CLAUDE_CONFIG_DIR': str(home / '.claude'), 'DSH_HOME': str(home / '.dsh')}
+    run_quiet([sys.executable, '-m', 'lingnet', '--data-dir', str(source), 'serve-migration-mirror', '--port', str(port),
+               '--host-identity', PRODUCTION_BINDING['verifier'], '--host-issuer', PRODUCTION_BINDING['issuer'],
+               '--host-accounts', str(roster.resolve(strict=True))], env=env, check=True)
 
 
 def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_from: Path | None = None) -> dict:
@@ -354,13 +528,77 @@ def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_fro
         return result
 
 
+def _runtime_settings() -> dict[str, str]:
+    runtime = _read_object(get_settings().data_dir / 'lingnet2' / 'runtime.json', 1024 * 1024)
+    if any(not key.startswith('LINGNET2_') or not isinstance(value, str) for key, value in runtime.items()):
+        raise ValueError('灵网二代运行配置无效')
+    return runtime
+
+
+def _stage_supplier_profiles(directory: Path, runtime: dict, legacy_env: dict) -> tuple[dict, dict]:
+    from lingnet import Lingnet
+    from lingnet.model_identity import canonical_model
+    from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers, verify_legacy_supplier_pairs
+    from backend.plugins.modules.lingnet import CodeYunHost
+
+    evidence = _recovery('audit-legacy-combinations', env=legacy_env)
+    lingnet = Lingnet(CodeYunHost())
+    resources, error = lingnet.node.combos.resources()
+    if error:
+        raise RuntimeError('无法读取一代实际供应配置')
+    capabilities = {ai: {canonical_model(row['id']): row['efforts'] for row in chat.models()
+                        if row.get('efforts_known', True) and isinstance(row.get('efforts'), list)}
+                    for ai, chat in lingnet.chats.items()}
+    profile = supplier_profiles(evidence, runtime, resources, capabilities)
+    additions, mapping = supplier_profile_settings(profile, runtime, directory, create=True)
+    pairs = verify_legacy_supplier_pairs(additions, lingnet.node.combos.runtime_channel)
+    _publish(directory / SUPPLIER_PROFILES, json.dumps(profile, ensure_ascii=False).encode('utf-8'))
+    mapped = directory / 'supplier-mapping.json'
+    _publish(mapped, json.dumps(mapping, ensure_ascii=False).encode('utf-8'))
+    combinations = directory / 'combinations.json'
+    candidate_env = {**legacy_env, **additions}
+    staged = _recovery('stage-legacy-combinations', mapped, combinations, env=candidate_env)
+    expected = {ai: {'model': policy['model'],
+                     'routes': {model: [mapping[ai][resource] for resource in ids] for model, ids in policy['routes'].items()}}
+                for ai, policy in evidence['source'].items()}
+    actual = _read_object(combinations, 4 * 1024**2)['payload']['policies']
+    if (staged.get('sourceDigest') != profile['sourceDigest'] or actual != expected or
+            any(staged.get(field) != evidence.get(field) for field in ('sharedCombosHarnesses', 'blockedModels',
+                                                                       'emptyHarnesses', 'unsupportedHarnesses'))):
+        raise RuntimeError('一代搭配在绑定运行器期间发生变化')
+    managed = {'LINGNET2_MANAGED_SUPPLIERS': '1', 'LINGNET2_MANAGED_SUPPLIER_HOME': str(directory / 'supplier-home')} if pairs else {}
+    with shared_legacy_suppliers({**runtime, **additions, **managed}, lingnet.node.combos.runtime_channel,
+                                 lingnet.node.combos.runtime_combination_policies) as feed:
+        loaded = _recovery('verify-legacy-combinations', combinations, '--runtime', env={**candidate_env, **managed, **feed})
+    if loaded != staged:
+        raise RuntimeError('二代运行器未能加载已核对的供应顺序')
+    return additions, {**staged, 'profileCount': sum(len(rows) for rows in mapping.values()), 'supplierModelPairs': pairs}
+
+
+def verify_cutover_suppliers() -> dict:
+    """Rehearse the managed supplier binding against the active origin without changing either runtime."""
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet_service import BASE, runtime_health
+    from backend.core.temp_paths import codeyun_temp_root
+
+    if not runtime_health():
+        raise RuntimeError('无法核验一代生产服务身份')
+    runtime = _runtime_settings()
+    env = {**os.environ, **runtime, 'LINGNET2_LEGACY_URL': BASE,
+           'LINGNET2_LEGACY_TOKEN': create_local_owner_session(username='code4101', expires_minutes=5)['access_token']}
+    with TemporaryDirectory(dir=codeyun_temp_root('lingnet2'), prefix='shared-supplier-proof-') as temporary:
+        _, report = _stage_supplier_profiles(Path(temporary).resolve(), runtime, env)
+        return report
+
+
 def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirror: str, mapping: Path, *,
                     supplier_mapping: Path | None = None, combinations: Path | None = None,
-                    checkpoints: Path | None = None) -> dict:
+                    checkpoints: Path | None = None, reuse_suppliers: bool = False) -> dict:
     """Build and verify a production candidate while the exact captured sources remain held."""
     from lingnet.migration_copy import read_migration_copy
     from backend.core.access.auth import create_local_owner_session
     from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
+    from backend.core.runtime.lingnet_service import BASE as legacy_origin
     from backend.plugins.modules.lingnet import CodeYunHost
 
     address = urlsplit(mirror)
@@ -369,6 +607,8 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         raise ValueError('一代停写镜像须使用带端口的回环 HTTP 源站')
     if bool(supplier_mapping) != bool(combinations):
         raise ValueError('供应映射和组合候选须同时提供')
+    if reuse_suppliers and supplier_mapping:
+        raise ValueError('直接复用原供应与手动供应映射只能选一项')
     mapping = mapping.resolve(strict=True)
     permissions = _read_object(mapping, 1024 * 1024)
     if permissions.get('target') != PRODUCTION_BINDING:
@@ -391,12 +631,10 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
             not re.fullmatch(r'[a-f0-9]{64}', str(expected.get('nativeBackupSha256')))):
         raise ValueError('交接捕获清单无效')
     legacy_copy, native_backup = root / 'legacy', root / 'native'
-    runtime = _read_object(service_data / 'runtime.json', 1024 * 1024)
-    if any(not key.startswith('LINGNET2_') or not isinstance(value, str) for key, value in runtime.items()):
-        raise ValueError('灵网二代运行配置无效')
+    runtime = _runtime_settings()
     python = legacy_python.resolve(strict=True)
-    suppliers = ['--supplier-mapping', supplier_mapping.resolve(strict=True),
-                 '--combinations', combinations.resolve(strict=True)] if supplier_mapping and combinations else []
+    combination_bytes = _read_bounded(combinations.resolve(strict=True), 4 * 1024**2) if combinations else None
+    supplier_bytes = _read_bounded(supplier_mapping.resolve(strict=True), 256 * 1024) if supplier_mapping else None
     checkpoint_args = ['--native-checkpoints', checkpoints.resolve(strict=True)] if checkpoints else []
     token = create_local_owner_session(username='code4101', expires_minutes=120)['access_token']
     env = {**os.environ, **runtime, 'LINGNET2_LEGACY_URL': mirror, 'LINGNET2_LEGACY_TOKEN': token,
@@ -427,6 +665,23 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
             raise RuntimeError('二代备份与捕获清单不匹配')
         target.mkdir(mode=0o700)
         batch, acl, native = target / 'batch', target / 'acl', target / 'workspace'
+        staged_combinations = target / 'combinations.json'
+        mapped_suppliers = target / 'supplier-mapping.json'
+        suppliers = []
+        profile_bytes = None
+        if reuse_suppliers:
+            additions, _ = _stage_supplier_profiles(target, runtime, {**env, 'LINGNET2_LEGACY_URL': legacy_origin})
+            env.update(additions)
+            combination_bytes = _read_bounded(staged_combinations, 4 * 1024**2)
+            supplier_bytes = _read_bounded(mapped_suppliers, 256 * 1024)
+            profile_bytes = _read_bounded(target / SUPPLIER_PROFILES, SUPPLIER_LIMIT)
+            check_holds()
+        elif combination_bytes is not None and supplier_bytes is not None:
+            staged_combinations.write_bytes(combination_bytes)
+            mapped_suppliers.write_bytes(supplier_bytes)
+        if combination_bytes is not None:
+            suppliers = ['--supplier-mapping', mapped_suppliers, '--combinations', staged_combinations,
+                         '--combination-source', legacy_origin]
         mapped_accounts = target / 'mapping.json'
         with mapped_accounts.open('x', encoding='utf-8') as file:
             json.dump(permissions, file, ensure_ascii=False)
@@ -453,12 +708,26 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         if (not all(verified.get(key) is True for key in required) or verified.get('issuer') != 'codeyun' or
                 verified.get('existingNativeBackupSha256') != expected['nativeBackupSha256'] or not verified.get('goals')):
             raise RuntimeError('全量接管验封缺少一代、权限、目标或现有二代的核对证据')
+        if suppliers:
+            with TemporaryDirectory(dir=target, prefix='combination-check-') as temporary:
+                checked = Path(temporary) / 'combinations.json'
+                _recovery('stage-legacy-combinations', mapped_suppliers, checked, env={**env, 'LINGNET2_LEGACY_URL': legacy_origin})
+                if (_read_bounded(staged_combinations, 4 * 1024**2) != combination_bytes or
+                        _read_bounded(checked, 4 * 1024**2) != combination_bytes or
+                        _read_bounded(mapped_suppliers, 256 * 1024) != supplier_bytes):
+                    raise RuntimeError('旧版有效组合路由或映射在停写验封期间变化')
         with manifest.open('rb') as file:
             if file.read(len(candidate_manifest) + 1) != candidate_manifest:
                 raise RuntimeError('原生接管清单在验封期间变化')
         result = {'format': 'codeyun-lingnet-cutover-prepared-v1', 'holds': holds, 'instances': instances,
                   'legacyCopyId': expected['legacyCopyId'], 'nativeBackupSha256': expected['nativeBackupSha256'],
                   'candidateManifestSha256': sha256(candidate_manifest).hexdigest(), 'verification': verified}
+        if combination_bytes is not None:
+            result['combinationSha256'] = sha256(combination_bytes).hexdigest()
+        if profile_bytes is not None:
+            if _read_bounded(target / SUPPLIER_PROFILES, SUPPLIER_LIMIT) != profile_bytes:
+                raise RuntimeError('供应候选在历史线程验封期间变化')
+            result['supplierProfilesSha256'] = sha256(profile_bytes).hexdigest()
         check_holds()
         _publish(target / 'prepared.json', json.dumps(result).encode('utf-8'))
         return result

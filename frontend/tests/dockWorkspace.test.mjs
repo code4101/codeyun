@@ -9,10 +9,10 @@ import { createRenderer, defineComponent, h, nextTick, onMounted, onUnmounted, r
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const vueURL = pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href
-// Compile the real SFCs, then use Vue's host renderer to verify component lifetime and UI events.
+// Compile the standalone Lingnet view and exercise its lifecycle through Vue's host renderer.
 // This deliberately does not claim pixel/layout verification in a real browser.
 const compiled = await build({
-  stdin: { contents: "export { default as Workspace } from './src/components/docking/DockWorkspace.vue'; export { useDockLayout } from './src/components/docking/useDockLayout.ts'", resolveDir: frontend },
+  stdin: { contents: "export { default as Workspace } from '../../lingnet/lingnet/web/standalone/workbench/DockWorkspace.vue'; export { useDockLayout } from './src/components/docking/useDockLayout.ts'", resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node',
   loader: { '.png': 'dataurl' },
   plugins: [{ name: 'vue-test', setup(builder) {

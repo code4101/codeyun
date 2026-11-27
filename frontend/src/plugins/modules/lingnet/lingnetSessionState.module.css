@@ -1,0 +1,33 @@
+/* 右侧共用一列，时间、审批、未读和运行中沿用相同对齐。 */
+.state {
+  flex: none;
+  min-width: 34px;
+  white-space: nowrap;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ai, #a8abb2);
+}
+.state[data-closed=true] { opacity: .55; }
+.state :global(.counts) { margin-inline-end: 5px; color: #6b7280; }
+.state :global(.memo-count) { color: #b42318; }
+.state :global(.queue-count) { color: #946000; }
+.state :global(.offline) { color: #909399; }
+.state :global(.unseen), .state :global(.failed) {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #f56c6c;
+}
+.state :global(.unseen) { background: #409eff; }
+.state :global(.badge) { min-width: 14px; padding: 0 4px; border-radius: 7px; background: #f56c6c; color: #fff; font-size: 10px; line-height: 14px; text-align: center; }
+.state :global(.spin) { width: 11px; height: 11px; animation: spin 4s linear infinite; }
+.state :global(.spin) circle { fill: none; stroke: var(--ai, #409eff); stroke-width: 1.5; }
+.state :global(.ask) { width: 7px; height: 7px; border-radius: 50%; background: #f56c6c; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes spin { to { transform: rotate(360deg); } }

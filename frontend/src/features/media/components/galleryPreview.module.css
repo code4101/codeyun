@@ -260,4 +260,3 @@
 .close:hover { color: #409eff; }
 .close:focus-visible { outline: 1px solid #409eff; outline-offset: -14px; border-radius: 50%; }
 .close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.15; }
-.previewDialog :global(.el-message) { position: absolute; }

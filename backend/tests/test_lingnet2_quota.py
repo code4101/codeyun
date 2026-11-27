@@ -5,6 +5,7 @@ import httpx
 
 from backend.core.ai.providers import quota
 from backend.core.runtime.lingnet2_quota import shared_codex_quota
+from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 
 
 def _account(home: Path, account_id: str) -> None:
@@ -42,3 +43,21 @@ def test_custom_provider_never_borrows_the_chatgpt_snapshot(tmp_path):
     (new / "config.toml").write_text('model_provider = "custom"\n', encoding="utf-8")
     with shared_codex_quota({"LINGNET2_CODEX_HOME": str(new)}, old) as feed:
         assert feed == {}
+
+
+def test_managed_quota_rechecks_account_even_when_the_provider_id_is_unchanged(tmp_path, monkeypatch):
+    old, new = tmp_path / '.codex', tmp_path / 'runner'
+    _account(old, 'same-account')
+    _account(new, 'same-account')
+    monkeypatch.setattr(Path, 'home', classmethod(lambda _: tmp_path))
+    settings = {'LINGNET2_CODEX_HOME': str(new), 'LINGNET2_CODEX_LEGACY_RESOURCE': 'account:codex',
+                'LINGNET2_CODEX_MODEL': 'gpt-5.5', 'LINGNET2_MANAGED_SUPPLIERS': '1',
+                'LINGNET2_MANAGED_SUPPLIER_HOME': str(tmp_path / 'suppliers')}
+    snapshot = {'resource': 'account:codex', 'data': {'balance': 3}}
+    with shared_legacy_suppliers(settings, lambda *_: None, lambda *_: None, lambda _: snapshot) as feed:
+        url = feed['LINGNET2_QUOTA_URL'].format(resource='account%3Acodex')
+        headers = {'Authorization': 'Bearer ' + feed['LINGNET2_QUOTA_TOKEN']}
+        with httpx.Client(trust_env=False) as client:
+            assert client.get(url, headers=headers).json() == snapshot
+            _account(new, 'changed-account')
+            assert client.get(url, headers=headers).status_code == 410

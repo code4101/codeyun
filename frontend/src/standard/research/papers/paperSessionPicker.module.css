@@ -76,29 +76,10 @@
 }
 .option:hover, .option[data-active=true], .option[aria-selected=true] { background: #f5f7fa; }
 .option[aria-selected=true] { color: #409eff; font-weight: 700; }
-.option[aria-selected=true] .status { font-weight: 700; }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 34px;
-  color: var(--ai, #a8abb2);
-  font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.status[data-closed=true] { opacity: .55; }
-.counts { margin-inline-end: 5px; color: #6b7280; }
-.memoCount { color: #b42318; }
-.queueCount { color: #946000; }
-.failed, .unseen, .waiting { width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: #f56c6c; }
-.unseen { background: #409eff; }
-.waiting { margin: 0; animation: pulse 1.2s ease-in-out infinite; }
-.unread { min-width: 14px; padding: 0 4px; border-radius: 7px; background: #f56c6c; color: #fff; font-size: 10px; line-height: 14px; text-align: center; }
-.spin { width: 11px; height: 11px; fill: none; stroke: var(--ai, #409eff); stroke-width: 1.5; animation: spin 4s linear infinite; }
+.option :global(.state) { font-weight: 400; line-height: normal; }
+.option[aria-selected=true] :global(.state) { font-weight: 700; }
 .empty { margin: 0; padding: 10px 0; color: #909399; text-align: center; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .spin, .waiting { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .option :global(.state) :is(:global(.spin), :global(.ask)) { animation: none; }
+}

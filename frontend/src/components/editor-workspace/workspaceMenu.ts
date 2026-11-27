@@ -20,7 +20,7 @@
  * - ../docking/WorkbenchDock.tsx / workbenchDockState.ts：活动栏、工具停靠与分栏布局。
  * - ../resource-explorer/ResourceExplorerView.tsx：可复用资源目录树。
  * - 布局模型与几何计算来自 ../lingnet/lingnet/web/workbench/ 的共享实现
- *   （路径相对 CodeYun 仓库根目录）；DockWorkspace.vue 转接仍在使用的 Vue 渲染器。
+ *   （路径相对 CodeYun 仓库根目录）。独立灵网的 Vue 停靠视图保存在其 standalone/workbench。
  * - ../../standard/library/library/ReaderWorkspace.tsx：图书馆的业务装配入口。
  * - ../../plugins/modules/project-graph/GraphWorkspace.tsx：PG 的业务装配入口。
  *

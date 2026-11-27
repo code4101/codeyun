@@ -1,11 +1,8 @@
 import { createRequire } from 'node:module'
 import { defineConfig, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import Components from 'unplugin-vue-components/vite'
-import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileViewerRenderers } from '@file-viewer/vite-plugin'
 import path from 'path'
-import { existsSync, readdirSync } from 'node:fs'
 import { offlineLibraryPlugin } from './tooling/offlineLibraryPlugin'
 import { viewportUnitFallback } from './tooling/viewportUnitFallback'
 import { publicViewportFallback } from './tooling/publicViewportFallback'
@@ -25,17 +22,9 @@ if (lingnet2Target && (!explicitLoopback(lingnet2Target) || !explicitLoopback(pr
 const lingnetWeb = path.resolve(__dirname, process.env.CODEYUN_LINGNET_WEB || '../../lingnet/lingnet/web')
 const lingnetStandalone = normalizePath(path.join(lingnetWeb, 'standalone'))
 
-// 自动导入的组件样式不在源码 import 扫描中。启动时一次性预构建，避免切换
-// 到尚未访问的页面时反复优化依赖，导致已转换模块中的 hash 过期（504）。
 const { lingnetVersionPlugin } = createRequire(import.meta.url)(path.join(lingnetWeb, 'build-version.cjs'))
 
-const elementPlusComponents = path.resolve(__dirname, 'node_modules/element-plus/es/components')
-const elementPlusStyles = readdirSync(elementPlusComponents).filter(name =>
-  existsSync(path.join(elementPlusComponents, name, 'style/css.mjs')),
-).map(name => `element-plus/es/components/${name}/style/css`)
-
 const devOptimizedDeps = [
-  '@element-plus/icons-vue',
   '@file-viewer/preset-lite',
   '@file-viewer/preset-office',
   '@file-viewer/renderer-archive',
@@ -51,9 +40,6 @@ const devOptimizedDeps = [
   'echarts/components',
   'echarts/core',
   'echarts/renderers',
-  'element-plus',
-  'element-plus/es', // ElementPlusResolver uses this ID in lazy Vue chunks.
-  ...elementPlusStyles,
   'handsontable',
   'hyperformula',
   'javascript-lp-solver',
@@ -97,19 +83,6 @@ export default defineConfig(({ command, mode }) => ({
       copyAssets: { mode: 'build' },
       missingRenderer: 'warn',
     }),
-    Components({
-      // Only the regular dev server owns the generated declaration file.
-      dts: command === 'serve' && !lingnet2Target ? 'src/components.d.ts' : false,
-      // The remaining Vue tools import their own components. Only Element Plus
-      // template components and directives still need automatic resolution.
-      dirs: [],
-      resolvers: [
-        ElementPlusResolver({
-          importStyle: 'css',
-          directives: true,
-        }),
-      ],
-    }),
   ],
   resolve: {
     alias: {
@@ -121,9 +94,11 @@ export default defineConfig(({ command, mode }) => ({
       '#lingnet-message-menu-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageMenuView.ts'),
       '#lingnet-message-image-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageImageViews.ts'),
       '#lingnet-conversation-chrome-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneConversationViews.ts'),
+      '#lingnet-session-panels-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneSessionPanelViews.ts'),
+      '#lingnet-ui-feedback-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneUiFeedback.ts'),
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['vue', 'element-plus', 'mermaid', 'echarts', 'zrender'],
+    dedupe: ['vue', 'mermaid', 'echarts', 'zrender'],
   },
   build: {
     manifest: true,

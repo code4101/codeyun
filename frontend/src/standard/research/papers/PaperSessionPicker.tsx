@@ -1,9 +1,9 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Session } from '@lingnet/api'
-import { shortStamp } from '@lingnet/chat/time'
 import type { PaperChatSnapshot } from './paperChatSession'
 import LingnetNewSessionControl from '@/plugins/modules/lingnet/LingnetNewSessionControl'
+import { LingnetSessionState } from '@/plugins/modules/lingnet/LingnetSessionState'
 import '@lingnet/harnessColors.css'
 import styles from './paperSessionPicker.module.css'
 
@@ -14,31 +14,6 @@ function Chevron() {
   return <svg className={styles.chevron} viewBox="0 0 16 16" aria-hidden="true">
     <path d="m4.5 6.25 3.5 3.5 3.5-3.5" />
   </svg>
-}
-
-function SessionStatus({ item }: { item: Session }) {
-  const running = item.status === 'busy' || item.status === 'shell'
-  const radius = 4.25
-  const segment = (Math.PI * radius / Math.max(1, item.agents ?? 1)).toFixed(2)
-  const rate = item.tokens_per_sec ?? 0
-  let tokens = 20
-  if (running) {
-    try { tokens = Number(localStorage.getItem('lingnet:sessions:spin-tokens')) || tokens } catch { /* Storage can be unavailable. */ }
-  }
-  const duration = rate > 0 ? Math.min(4, Math.max(.3, tokens / rate)) : 4
-  return <span className={styles.status} data-closed={item.status === 'closed'}>
-    {!!(item.memo_count || item.queue_count) && <span className={styles.counts}
-      title={item.memo_count ? `${item.memo_count} 条备忘，${item.queue_count ?? 0} 条排队任务` : `${item.queue_count} 条排队任务`}>
-      {!!item.memo_count && <><span className={styles.memoCount}>{item.memo_count}</span>/</>}
-      <span className={styles.queueCount}>{item.queue_count ?? 0}</span>
-    </span>}
-    {running ? <svg className={styles.spin} viewBox="0 0 12 12" aria-label="运行中" style={{ animationDuration: `${duration}s` }}>
-      <circle cx="6" cy="6" r={radius} strokeDasharray={`${segment} ${segment}`} />
-    </svg> : item.status === 'waiting' ? <span className={styles.waiting} aria-label="等待审批" />
-      : item.unread ? <span className={styles.unread}>{item.unread}</span>
-        : <>{item.failed ? <span className={styles.failed} aria-label="运行中断" />
-          : item.unseen && <span className={styles.unseen} aria-label="有未读回复" />}{shortStamp(item.updated_at)}</>}
-  </span>
 }
 
 export function PaperSessionPicker({ state, pick, startNew }: {
@@ -165,7 +140,7 @@ export function PaperSessionPicker({ state, pick, startNew }: {
             aria-selected={item === selected} data-active={key === hovered}
             className={`${styles.option} ai-${item.ai}`} title={item.name || item.id}
             onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
-            <span className={styles.name}>{titleOf(item)}</span><SessionStatus item={item} />
+            <span className={styles.name}>{titleOf(item)}</span><LingnetSessionState item={item} />
           </div>
         })}
       </div>)}

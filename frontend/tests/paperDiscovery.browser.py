@@ -1073,7 +1073,8 @@ async def main():
                     await page.close()
                 if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
                     return
-            if phase := os.environ.get("PAPER_COMPOSER_CAPTURE"):
+            workspace_phase = os.environ.get("PAPER_CHAT_WORKSPACE_CAPTURE")
+            if phase := workspace_phase or os.environ.get("PAPER_COMPOSER_CAPTURE"):
                 folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-controls"
                 folder.mkdir(parents=True, exist_ok=True)
                 for width in (1440, 390):
@@ -1115,6 +1116,12 @@ async def main():
                     await page.evaluate("window.reportFixtureContext(0, 82000, 100000)")
                     ring = page.get_by_role("img", name="上下文窗口 8.2万/10万 （82%）")
                     await expect(ring).to_be_visible()
+                    if workspace_phase:
+                        workspace = Path(os.environ["TEMP"]) / "codeyun" / "lingnet-chat-workspace"
+                        workspace.mkdir(parents=True, exist_ok=True)
+                        await page.locator('.lingnet-chat:visible').screenshot(path=workspace / f"{phase}-paper-{width}.png", animations="disabled")
+                        await page.close()
+                        continue
                     await ring.hover()
                     await expect(page.get_by_text("8.2万/10万 （82%）", exact=True)).to_be_visible()
                     await page.screenshot(path=folder / f"{phase}-context-{width}.png", animations="disabled")

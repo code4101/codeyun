@@ -941,12 +941,38 @@ test('Lingnet native session features load on demand without Vue dependencies', 
   }
 })
 
-test('Element Plus utilities and icons do not introduce a static chunk cycle', () => {
-  const utilities = Object.keys(manifest).find(key => /^_el-utils-/.test(key))
-  const icons = Object.keys(manifest).find(key => /^_ui-icons-/.test(key))
-  if (utilities && icons) {
-    assert.ok(!staticFiles([utilities]).has(manifest[icons].file)
-      || !staticFiles([icons]).has(manifest[utilities].file), 'utilities and icons must evaluate without a chunk cycle')
+test('Lingnet session panels load React and exclude their standalone Vue implementations', () => {
+  const panels = ['SessionDocuments', 'Skills', 'Memory', 'SessionMemos', 'SessionExcerpts',
+    'SessionInfo', 'SideQuestions', 'DeviceMessages']
+  const deferred = staticFiles([lingnetPanels], { includeDynamic: true })
+  const immediate = staticFiles([lingnetPanels])
+  for (const name of panels) {
+    const entry = Object.keys(manifest).find(key => manifest[key].name === `Lingnet${name}` && manifest[key].isDynamicEntry)
+    assert.ok(entry, name)
+    assert.ok(deferred.has(manifest[entry].file), name)
+    assert.ok(!immediate.has(manifest[entry].file), name)
+    for (const file of staticFiles([entry], { includeDynamic: true })) {
+      assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i, name)
+    }
+  }
+  const archived = /\/(?:SessionDocumentsPanel|SkillsPanel|MemoryPanel|SessionMemosPanel|SessionExcerptsPanel|SessionContextPanel|SessionAgentsPanel|BtwPanel|MessagesPanel|DirectoryBrowser|MarkdownDoc|MarkdownOutline|DirTree)(?:-[^/]+)?\.(?:vue|js)$/
+  for (const [key, asset] of Object.entries(manifest)) {
+    assert.doesNotMatch(key, /\/standalone\/session-panels\//)
+    assert.doesNotMatch(key, archived)
+    assert.doesNotMatch(asset.file, archived)
+  }
+})
+
+test('CodeYun embeds React conversation feedback without shipping Element Plus', async () => {
+  for (const [key, asset] of Object.entries(manifest)) {
+    assert.doesNotMatch([key, asset.name, asset.file].join(' '), /element-plus|(?:^|[\s/_])el-[^/\s]+\.js/i)
+  }
+  const { runtime_dependencies } = JSON.parse(await readFile(new URL('lingnet-version.json', dist), 'utf8'))
+  assert.ok(!Object.hasOwn(runtime_dependencies, 'element-plus'))
+  for (const entry of [lingnetPanels, paperReading]) {
+    const css = [...staticFiles([entry])].filter(file => file.endsWith('.css'))
+    const styles = await Promise.all(css.map(file => readFile(new URL(file, dist), 'utf8')))
+    assert.ok(styles.some(style => style.includes('.lingnet-feedback-notice')), entry)
   }
 })
 
@@ -1044,10 +1070,40 @@ test('Lingnet and paper conversations keep archived Vue controls out of producti
     assert.doesNotMatch(key, /\/standalone\/conversation\//)
     assert.doesNotMatch(key, archived)
     assert.doesNotMatch(asset.file, archived)
+    assert.doesNotMatch(key, /\/SessionState\.vue$/)
+    assert.doesNotMatch(key, /\/standalone\/workbench\/|\/(?:DockWorkspace|DockRegion|DockIcon|DockToolMenu|WorkbenchPane)\.vue$/)
+    assert.doesNotMatch(key, /\/(?:ChevronIcon|TranscriptProcess|TerminalApproval)\.vue$/)
+    assert.doesNotMatch(key, /\/(?:ChatView|FolderPermissionIcon|MessageItem|SessionsPanel|TerminalView)\.vue$/)
   }
   for (const file of staticFiles([lingnetPanels, paperReading], { includeDynamic: true })) {
     assert.doesNotMatch(file, /\/el-(?:alert|loading)[-.]/)
   }
+  assert.ok([...staticFiles([lingnetPanels])].some(file => /\/reader-dock-[^/]+\.js$/.test(file)))
+})
+
+test('web and paper conversations load the React workspace and message card styles', async () => {
+  for (const surface of [lingnetPanels, paperReading]) {
+    const graph = staticFiles([surface], { includeDynamic: true })
+    const styles = await Promise.all([...graph].filter(file => file.endsWith('.css'))
+      .map(file => readFile(new URL(file, dist), 'utf8')))
+    assert.ok(styles.some(style => style.includes('.lingnet-message-item')), surface)
+    assert.ok(styles.some(style => style.includes('.lingnet-chat .composer-editor')), surface)
+  }
+})
+
+test('conversation folding and terminal confirmation use the React transcript controls', async () => {
+  for (const surface of [lingnetPanels, paperReading]) {
+    const graph = staticFiles([surface], { includeDynamic: true })
+    const styles = await Promise.all([...graph].filter(file => file.endsWith('.css'))
+      .map(file => readFile(new URL(file, dist), 'utf8')))
+    assert.ok(styles.some(style => style.includes('.lingnet-transcript-process')), surface)
+  }
+  const terminalApproval = 'src/plugins/modules/lingnet/LingnetTerminalApproval.tsx'
+  const terminal = manifest[terminalApproval]
+  assert.ok(terminal?.isDynamicEntry)
+  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(terminal.file))
+  assert.ok(!staticFiles([lingnetPanels]).has(terminal.file))
+  for (const file of staticFiles([terminalApproval])) assert.doesNotMatch(file, /\/(?:vue-runtime|pinia|element-plus)-/)
 })
 
 test('Lingnet sidebar dialogs load React without the standalone Vue dialogs', () => {
@@ -1158,6 +1214,12 @@ test('the paper conversation picker loads separately from the shared Vue convers
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperSessionPicker))
   assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[paperSessionPicker].file))
   const selectorChunk = manifest[paperSessionPicker].file
+  const sessionState = Object.keys(manifest).find(key => manifest[key].name === 'LingnetSessionState')
+  assert.ok(manifest[sessionState]?.file)
+  assert.ok(staticFiles([paperSessionPicker]).has(manifest[sessionState].file))
+  const workspace = 'src/plugins/modules/lingnet/mountSessionsWorkspace.tsx'
+  assert.ok(manifest[lingnetPanels].dynamicImports?.includes(workspace))
+  assert.ok(staticFiles([workspace]).has(manifest[sessionState].file))
   assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(selectorChunk))
   for (const file of [...staticFiles([paperReadingWorkspace]), ...staticFiles([paperSessionPicker], { includeDynamic: true })]) {
     assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)

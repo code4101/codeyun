@@ -15,6 +15,7 @@ def shared_contract(version: dict) -> dict:
     """Compare the UI and dependencies present in both hosts."""
     runtime = dict(version["runtime_dependencies"])
     runtime.pop("x-markdown-vue", None)
+    runtime.pop("element-plus", None)
     return {
         "schema_version": version["schema_version"],
         "source_sha256": version["source_sha256"],
