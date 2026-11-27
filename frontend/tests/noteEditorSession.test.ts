@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { NoteNode } from '../src/api/notes'
+import type { NoteNode } from '../src/api/noteRepository'
 import { createNoteEditorSession, type NoteEditorOptions } from '../src/features/notes/noteEditorSession'
 
 test('editor callbacks from an earlier session cannot edit a reopened document', async () => {
@@ -9,16 +9,17 @@ test('editor callbacks from an earlier session cannot edit a reopened document',
     version: 1, weight: 1, private_level: 0, can_edit: true,
     created_at: 1, updated_at: 1, start_at: 1,
   }
-  const writes: Array<{ id: string; title?: string }> = []
+  const writes: Array<{ id: number; title?: string }> = []
+  const drafts: number[] = []
   const options: NoteEditorOptions = {
     modelValue: note,
     onSave: async (updated, patch) => {
-      writes.push({ id: String(updated.id), title: patch?.title })
+      writes.push({ id: updated.id, title: patch?.title })
       return updated
     },
   }
   const session = createNoteEditorSession(options, {
-    onUpdate() {}, onSaved() {}, onDraft() {}, onDirty() {}, onEditBody() {}, onViewChange() {},
+    onUpdate() {}, onSaved() {}, onDraft(draft) { drafts.push(draft.id) }, onDirty() {}, onEditBody() {}, onViewChange() {},
     notice() {}, chooseConflict: async () => false,
   })
   const view = () => session.getView({ categories: [], onCategoryOpen() {}, onCategoryHelp() {}, onCategoryManage() {} })
@@ -41,7 +42,8 @@ test('editor callbacks from an earlier session cannot edit a reopened document',
 
     view().title!.onChange('本次编辑')
     assert.equal(await session.flush(), true)
-    assert.deepEqual(writes, [{ id: '10', title: '本次编辑' }])
+    assert.deepEqual(drafts, [10])
+    assert.deepEqual(writes, [{ id: 10, title: '本次编辑' }])
   } finally {
     session.dispose()
   }

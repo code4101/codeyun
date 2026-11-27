@@ -1,42 +1,18 @@
-/** Real Vue + native PG + isolated API acceptance. No production documents.
+/** Real React + native PG + isolated API acceptance. No production documents.
  * node gallery-smoke.cjs <server.json> <upstream> <playwright-module> <temp-output>
  */
 const assert = require('node:assert/strict'), fs = require('node:fs/promises'), path = require('node:path');
-const { createRequire } = require('node:module'), { pathToFileURL } = require('node:url');
+const { createRequire } = require('node:module');
+const { startWorkspaceFixture, waitForGraphCollaboration } = require('./workspace-fixture.cjs');
 const [manifest, upstream, playwrightModule, output] = process.argv.slice(2);
-const root = path.resolve(__dirname, '../../frontend');
-const frontendRequire = createRequire(path.join(root, 'package.json'));
+const frontendRequire = createRequire(path.resolve(__dirname, '../../frontend/package.json'));
 const upstreamRequire = createRequire(path.resolve(upstream, 'app/package.json'));
 const { ZipReader, ZipWriter, Uint8ArrayReader, Uint8ArrayWriter } = upstreamRequire('@zip.js/zip.js');
 const { decode } = upstreamRequire('@msgpack/msgpack');
 
 async function main() {
-  console.log('Starting isolated gallery acceptance');
-  await fs.mkdir(output, { recursive: true });
-  const { url } = JSON.parse(await fs.readFile(manifest, 'utf8'));
-  const tokens = await fetch(url + '/fixture/sessions').then(r => r.json());
-  const { createServer, build } = await import(pathToFileURL(frontendRequire.resolve('vite')).href);
-  const vue = (await import(pathToFileURL(frontendRequire.resolve('@vitejs/plugin-vue')).href)).default;
-  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';
-  import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/style.css';import '/src/standard/library/library/readerTheme.css';
-  import GraphWorkspace from '/src/plugins/modules/project-graph/GraphWorkspace.vue';import {useUserStore} from '/src/store/userStore.ts';
-  import {contextMenuDirective} from '/src/directives/contextMenu.ts';import '/src/directives/contextMenu.css';
-  const user=Number(new URLSearchParams(location.search).get('user')||1),tokens=await fetch('/fixture/sessions').then(r=>r.json());
-  const app=createApp({render:()=>h(RouterView)}),pinia=createPinia();app.use(pinia);const store=useUserStore();store.setTokens(tokens[user],null);store.user={id:user,username:'test'+user,nickname:'测试用户'+user,is_superuser:false};
-  app.use(ElementPlus);app.directive('context-menu',contextMenuDirective);const router=createRouter({history:createWebHistory(),routes:[{path:'/fixture-gallery',component:GraphWorkspace}]});app.use(router);await router.isReady();app.mount('#app');`;
-  await build({ configFile: false, root, publicDir: path.join(root, 'public'), logLevel: 'error', define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-    plugins: [vue(), { name: 'gallery-host', resolveId(id) { if (id.endsWith('virtual:gallery-host')) return '\0gallery-host'; }, load(id) { if (id === '\0gallery-host') return source; } }],
-    resolve: { alias: { '@': path.join(root, 'src') } }, build: { copyPublicDir: false, target: 'esnext', outDir: path.join(output, 'bundle'), emptyOutDir: false, lib: { entry: 'virtual:gallery-host', formats: ['es'], fileName: 'workspace' } } });
-  const vite = await createServer({ configFile: false, root, publicDir: path.join(root, 'public'), cacheDir: path.join(output, 'vite-cache'), logLevel: 'error',
-    optimizeDeps: { entries: [] }, resolve: { alias: { '@': path.join(root, 'src') } },
-    plugins: [{ name: 'gallery-acceptance', configureServer(server) { server.middlewares.use(async (req, res, next) => {
-      if (req.url === '/workspace.js' || req.url === '/workspace.css') { res.setHeader('Content-Type', req.url.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(await fs.readFile(path.join(output, 'bundle', req.url.slice(1)))); return; }
-      if (req.url?.startsWith('/fixture-gallery')) { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html><meta charset="utf-8"><style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><link rel="stylesheet" href="/workspace.css"><script type="module" src="/workspace.js"></script></html>'); return; }
-      next();
-    }); } }], server: { host: '127.0.0.1', port: 19849, strictPort: true, proxy: { '/api': { target: url, ws: true }, '/fixture/sessions': url } } });
-  await vite.listen();
-  const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
-  console.log('Gallery workspace served at ' + origin);
+  const fixture = await startWorkspaceFixture(manifest, output);
+  const { url, tokens, origin } = fixture;
   const { chromium } = require(playwrightModule), browser = await chromium.launch({ channel: 'chrome', headless: true });
   console.log('Isolated Chrome launched');
   const errors = [], pages = [], checks = [];
@@ -45,6 +21,19 @@ async function main() {
     const value = await response.json(); assert.ok(response.ok, JSON.stringify(value)); return value;
   }
   const frame = page => page.frames().find(f => f.url().includes('embed.html'));
+  const bodyText = '任务 A 的正文也应随子图保留';
+  const documentId = node => {
+    assert.equal(node.details?.[0]?.type, 'codeyun-document-ref');
+    return node.details[0].id;
+  };
+  async function assertBody(id) {
+    const response = await fetch(`${url}/api/note-docs/${id}`, { headers: { Authorization: 'Bearer ' + tokens[1] } });
+    assert.ok(response.ok, await response.clone().text());
+    assert.ok((await response.json()).content.includes(bodyText));
+  }
+  function stashSelected(page) {
+    return page.getByRole('button', { name: '收纳选中到待办', exact: true }).click();
+  }
   async function open(rid, user = 1) {
     const context = await browser.newContext({ viewport: { width: 1520, height: 980 } }), page = await context.newPage(); pages.push(page);
     page.on('pageerror', e => errors.push(String(e)));
@@ -104,16 +93,30 @@ async function main() {
   try {
     const title = '图库验收-' + Date.now(), rid = (await api('', 'POST', { title })).id;
     const owner = await open(rid);
+    const savedGraph = owner.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(`/${rid}/content`));
     await frame(owner).locator('canvas').dblclick({ position: { x: 420, y: 320 } });
     await frame(owner).locator('textarea').fill('跨天推进的任务 A'); await owner.keyboard.press('Escape');
-    await owner.locator('.gallery-tool .selection').waitFor();
+    const saved = await savedGraph;
+    assert.ok(saved.ok(), await saved.text());
     await owner.getByRole('button', { name: '正文', exact: true }).click({ modifiers: ['Control'] });
-    const body = owner.frameLocator('iframe[title="Plate 正文编辑器"]').locator('[contenteditable=true]');
-    await body.waitFor({ timeout: 45000 }); await body.click(); await body.pressSequentially('任务 A 的正文也应随子图保留');
-    await owner.waitForFunction(() => window.galleryTrace.some(entry => entry.type === 'body-change' && entry.message.includes('任务 A 的正文也应随子图保留')));
-    await owner.getByRole('button', { name: '图库', exact: true }).click();
+    await owner.getByRole('button', { name: '阅读模式', exact: true }).click();
+    const body = owner.frameLocator('[data-dock-tool="details"] iframe[title="Plate 正文编辑器"]:visible').locator('[data-slate-editor][contenteditable=true]');
+    const saveBody = owner.waitForResponse(r => r.request().method() === 'POST' && /\/nodes\/[^/]+\/document$/.test(r.url()));
+    const persistBody = owner.waitForResponse(r => r.request().method() === 'PUT' && r.url().includes('/api/note-docs/')
+      && r.request().postData()?.includes(bodyText));
+    await body.pressSequentially(bodyText, { timeout: 45000 });
+    const linked = await saveBody;
+    assert.ok(linked.ok(), await linked.text());
+    const persisted = await persistBody;
+    assert.ok(persisted.ok(), await persisted.text());
+    await owner.getByRole('button', { name: '编辑模式', exact: true }).click();
+    await owner.getByRole('button', { name: '阅读模式', exact: true }).waitFor();
+    const originalDocument = documentId((await archive(rid)).stage[0]);
+    await assertBody(originalDocument);
+    const gallery = owner.locator('[data-dock-tool="gallery"]');
+    if (!await gallery.isVisible()) await owner.getByRole('button', { name: '图库', exact: true }).click();
     const beforeStoreView = await view(owner, rid);
-    // Exercise the real native drag from inside PG's iframe into the Vue gallery.
+    // Exercise the real native drag from inside PG's iframe into the React gallery.
     const canvasBox = await frame(owner).locator('canvas').boundingBox();
     const handle = { x: canvasBox.x + 500, y: canvasBox.y + 300, width: 1, height: 1 };
     const target = await owner.locator('[data-gallery-group="todo"]').boundingBox();
@@ -130,7 +133,8 @@ async function main() {
     let data = await archive(rid); assert.equal(data.stage.length, 0); assert.equal(data.items.length, 1);
     const taskId = data.items[0].objects['@order'].value[0], itemId = data.items[0].id;
     assert.equal(data.items[0].objects[taskId].text, '跨天推进的任务 A');
-    assert.ok(JSON.stringify(data.items[0].objects[taskId].details).includes('任务 A 的正文也应随子图保留'));
+    assert.equal(documentId(data.items[0].objects[taskId]), originalDocument);
+    await assertBody(originalDocument);
     checks.push('direct graph drag across iframe → gallery, stable UUID and rich body');
     // Native Ctrl+Z must restore both sides, never duplicate the object.
     await frame(owner).locator('canvas').click({ position: { x: 100, y: 100 } });
@@ -213,14 +217,15 @@ async function main() {
     await imported.keyboard.press('Control+a');
     checks.push('live placement preview and positioned take under zoom/pan; undo restores gallery geometry, redo restores drop point');
     for (let cycle = 0; cycle < 3; cycle++) {
-      await imported.locator('.gallery-tool .selection').click();
-      await imported.getByRole('group', { name: '选择收纳分组' }).getByRole('button', { name: /待办/ }).click(); await stored(imported, 1);
+      await stashSelected(imported); await stored(imported, 1);
       await imported.locator('[data-gallery-item]').hover(); await imported.locator('[data-gallery-item] .take').click(); await stored(imported, 0);
       sameView(await view(imported, importedId), beforeTakeView);
     }
     checks.push('store, drag take, repeated take and undo/redo preserve zoom and camera position');
     const restored = await archive(importedId); assert.equal(restored.stage[0].uuid, taskId); assert.equal(restored.items.length, 0);
-    assert.ok(JSON.stringify(restored.stage[0].details).includes('任务 A 的正文也应随子图保留'));
+    const importedDocument = documentId(restored.stage[0]);
+    assert.notEqual(importedDocument, originalDocument, 'portable imports bind an independent copy');
+    await assertBody(importedDocument);
     assert.deepEqual(Array.from(restored.members[assetName]), Array.from(asset));
     assert.deepEqual(Array.from(restored.members['another-module/preserved.bin']), [1, 2, 3]);
     assert.equal((await archive(rid)).items.length, 1, 'each PRG owns an independent gallery');
@@ -236,8 +241,8 @@ async function main() {
     // Real collaborative host: directory/items and movement propagate together.
     data = await archive(rid);
     await api('/' + rid + '/collaboration', 'POST', { expectedRevision: data.file.revision });
-    await owner.reload(); await owner.frameLocator('iframe[title="ProjectGraph 编辑器"]').getByRole('status').filter({ hasText: '协作已连接' }).waitFor();
-    const peer = await open(rid); await peer.frameLocator('iframe[title="ProjectGraph 编辑器"]').getByRole('status').filter({ hasText: '协作已连接' }).waitFor();
+    await owner.reload(); await waitForGraphCollaboration(owner);
+    const peer = await open(rid); await waitForGraphCollaboration(peer, 'visible');
     const ownerCanvas = await frame(owner).locator('canvas').boundingBox();
     await owner.mouse.move(ownerCanvas.x + ownerCanvas.width / 2, ownerCanvas.y + ownerCanvas.height / 2);
     await owner.mouse.wheel(0, 400); await owner.waitForTimeout(700);
@@ -257,14 +262,14 @@ async function main() {
 
     sameView(await view(owner, rid), beforeCollabTake); sameView(await view(peer, rid), beforePeerTake);
     const point = await nodePoint(owner, rid);
-    const peerTarget = await owner.locator('[data-dock-tool=gallery] .dock-tool-heading').boundingBox();
+    const peerTarget = await owner.locator('[data-dock-tool=gallery] > header').boundingBox();
     await owner.mouse.move(point.x, point.y); await owner.mouse.down();
     await owner.mouse.move(peerTarget.x + peerTarget.width / 2, peerTarget.y + peerTarget.height / 2, { steps: 24 }); await owner.mouse.up();
     await stored(owner, 1); await stored(peer, 1); await waitSaved(owner);
     await peer.screenshot({ path: path.join(output, 'gallery-collaboration.png') });
     assert.equal((await archive(rid)).items[0].objects[taskId].uuid, taskId);
     checks.push('two real collaborative windows converge on take/store');
-    await api('/' + rid + '/access', 'PUT', { userId: 2, role: 'viewer' });
+    await api('/' + rid + '/access', 'PUT', { subject: 'user', userId: 2, role: 'viewer' });
     const viewer = await open(rid, 2); await stored(viewer, 1);
     assert.equal(await viewer.locator('[data-gallery-item] .take').count(), 0);
     assert.equal(await viewer.getByRole('button', { name: '添加分组', exact: true }).isDisabled(), true);
@@ -277,7 +282,7 @@ async function main() {
     await cancelPage.waitForTimeout(1500);
     await api('/' + cancelRid + '/collaboration', 'POST', { expectedRevision: (await archive(cancelRid)).file.revision });
     await cancelPage.reload();
-    await cancelPage.frameLocator('iframe[title="ProjectGraph 编辑器"]').getByRole('status').filter({ hasText: '协作已连接' }).waitFor();
+    await waitForGraphCollaboration(cancelPage);
     const cancelCanvas = await frame(cancelPage).locator('canvas').boundingBox();
     const cancelTarget = await cancelPage.locator('[data-gallery-group=todo]').boundingBox();
     await cancelPage.waitForTimeout(1500);
@@ -296,8 +301,7 @@ async function main() {
     const cancelled = await archive(cancelRid); assert.equal(cancelled.stage.length, 1); assert.equal(cancelled.items.length, 0);
     checks.push('Escape cancels direct drag without storing or leaving a ghost');
     await frame(cancelPage).locator('canvas').click({ position: { x: 100, y: 100 } }); await cancelPage.keyboard.press('Control+a');
-    await cancelPage.locator('.gallery-tool .selection').click();
-    await cancelPage.getByRole('group', { name: '选择收纳分组' }).getByRole('button', { name: /待办/ }).click();
+    await stashSelected(cancelPage);
     await stored(cancelPage, 1); await cancelPage.waitForTimeout(1500);
     const afterCancel = await archive(cancelRid); assert.equal(afterCancel.items.length, 1); assert.equal(afterCancel.stage.length, 0);
     checks.push('cancelled collaborative gesture releases its hold; later edits still persist');
@@ -308,7 +312,7 @@ async function main() {
     if (pages[0] && !pages[0].isClosed()) console.error(await pages[0].evaluate(() => ({ busy: document.querySelector('main')?.getAttribute('aria-busy'), error: document.querySelector('.error')?.textContent, trace: window.galleryTrace?.slice(-15) })));
     if (pages[0] && !pages[0].isClosed()) await pages[0].screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
     throw error;
-  } finally { await browser.close(); await vite.close(); }
+  } finally { await browser.close(); await fixture.close(); }
 }
 const keepAlive = setInterval(() => {}, 1000);
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => clearInterval(keepAlive));

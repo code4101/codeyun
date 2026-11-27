@@ -1,6 +1,6 @@
 /** 收藏图鉴与笔记的前端契约；请求由统一 api 客户端发送。 */
 import api from '@/api';
-import type { NoteNode } from '../notes';
+import type { NoteNode } from '../noteRepository';
 import type { FanxiuGameRichTextSegment } from './catalogCommon';
 import { loadFanxiuNoteHelpers } from './noteAccess';
 

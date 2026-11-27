@@ -1,5 +1,5 @@
 import { getCompletionProgressExprFromCustomFields } from './noteProgress';
-import type { NoteNode } from '@/api/notes';
+import type { NoteNode } from '@/api/noteRepository';
 import type { NoteTypeAssignment } from './nodeConfig';
 import {
   derivePrimaryCategory,
@@ -331,30 +331,6 @@ export const applyEditableNoteSnapshot = (note: NoteNode, snapshot: EditableNote
     snapshot.note_form ?? NOTE_FORM_DEFAULT,
     note.note_scene ?? note.note_kind ?? 'note',
   ),
-  title: snapshot.title,
-  content: snapshot.content,
-  weight: snapshot.weight,
-  start_at: snapshot.start_at,
-  note_categories: cloneEditableNoteSnapshot(snapshot).note_categories,
-  primary_category: snapshot.primary_category,
-  note_form: snapshot.note_form,
-  color: snapshot.color,
-  private_level: snapshot.private_level,
-  custom_fields: cloneEditableNoteSnapshot(snapshot).custom_fields
-});
-
-export const noteSnapshotToNode = (
-  source: Partial<NoteNode> | null | undefined,
-  snapshot: EditableNoteSnapshot
-): NoteNode => ({
-  ...(source as NoteNode),
-  ...deriveLegacySemanticsFromTaxonomy(
-    snapshot.note_categories,
-    snapshot.primary_category ?? (snapshot.note_categories.length ? NOTE_CATEGORY_DEFAULT : null),
-    snapshot.note_form ?? NOTE_FORM_DEFAULT,
-    source?.note_scene ?? source?.note_kind ?? 'note',
-  ),
-  id: snapshot.id,
   title: snapshot.title,
   content: snapshot.content,
   weight: snapshot.weight,

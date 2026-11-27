@@ -1,5 +1,5 @@
 from bisect import bisect_left
-from math import ceil
+from math import ceil, isfinite
 
 from backend.core.ai import chat as ai_chat
 from backend.core.notes.queries import (
@@ -1647,6 +1647,7 @@ def _try_execute_note_calendar_summary_sql_scan(
     current_user: User,
     user_id: int,
     session: Session,
+    defer_response_projection: bool = False,
 ) -> Optional[dict[str, Any]]:
     query_request = request.query
     if query_request.executor.kind != "scan" or query_request.result.include_edges:
@@ -1790,7 +1791,6 @@ def _try_execute_note_calendar_summary_sql_scan(
             full_note_by_key[("id", str(note.get("id") or ""))] = note
 
     response_buckets: list[dict[str, Any]] = []
-    flat_nodes_by_id: dict[Any, dict[str, Any]] = {} if request.include_flat_nodes else {}
     for bucket in buckets:
         state = bucket_states[bucket.key]
         full_notes = []
@@ -1802,26 +1802,46 @@ def _try_execute_note_calendar_summary_sql_scan(
             if full_note is not None:
                 full_notes.append(full_note)
         nodes = [note_list_mapping_to_response_dict(note, current_user) for note in full_notes]
-        if request.compact:
-            for node in nodes:
-                # 进度已由序列化器计算成独立字段；仅保留代表节点排序需要的来源类别。
-                node["custom_fields"] = [field for field in node.get("custom_fields", [])
-                    if field and field[0] in {"source_kind", "__completion_progress_expr", "__anchor_rgb"}]
-                node.pop("history", None)
-        if request.include_flat_nodes:
-            for node in nodes:
-                flat_nodes_by_id[node["id"]] = node
         response_buckets.append({
             "key": bucket.key,
             "total_nodes": int(state["total_nodes"]),
             "nodes": nodes,
         })
 
-    return {
-        "buckets": response_buckets,
-        "nodes": list(flat_nodes_by_id.values()) if request.include_flat_nodes else [],
-        "total_nodes": int(total_nodes),
-    }
+    result = {"buckets": response_buckets, "nodes": [], "total_nodes": int(total_nodes)}
+    if defer_response_projection:
+        return result
+    return _project_calendar_summary_response(result, request)
+
+
+def _project_calendar_summary_response(result: dict[str, Any], request: NoteCalendarSummaryRequest) -> dict[str, Any]:
+    """Public response for direct requests, earlier gateways and oversized snapshots."""
+    flat_nodes_by_id: dict[Any, dict[str, Any]] = {}
+    for bucket in result["buckets"]:
+        for node in bucket["nodes"]:
+            if request.compact:
+                # The serializer already computes completion progress.
+                node["custom_fields"] = [
+                    field for field in node.get("custom_fields", [])
+                    if field and field[0] in {"source_kind", "__completion_progress_expr", "__anchor_rgb"}
+                ]
+                node.pop("history", None)
+            if request.include_flat_nodes:
+                flat_nodes_by_id[node["id"]] = node
+    return {**result, "nodes": list(flat_nodes_by_id.values())}
+
+
+def _calendar_summary_node_safe(value: Any) -> bool:
+    """Keep precision for legacy nested values beyond JavaScript's integer range."""
+    if isinstance(value, int):
+        return abs(value) <= 2**53 - 1
+    if isinstance(value, float):
+        return isfinite(value)
+    if isinstance(value, dict):
+        return all(_calendar_summary_node_safe(item) for item in value.values())
+    if isinstance(value, list):
+        return all(_calendar_summary_node_safe(item) for item in value)
+    return True
 
 
 def _execute_note_program(
@@ -2036,6 +2056,7 @@ def query_note_program(
 @router.post("/query-program/calendar-summary", response_model=NoteCalendarSummaryResponse)
 def query_note_calendar_summary(
     request: NoteCalendarSummaryRequest,
+    http_request: Request,
     current_user: User = Depends(get_current_active_or_guest_notes_user),
     session: Session = Depends(get_session)
 ):
@@ -2044,14 +2065,31 @@ def query_note_calendar_summary(
     do not need every matching node serialized and sent to the browser.
     """
     _normalize_note_program_public_ids(request.query, current_user, session)
+    project_in_node = _accepts_notes_snapshot(http_request, CALENDAR_SUMMARY_MEDIA_TYPE)
     result = _try_execute_note_calendar_summary_sql_scan(
         request,
         current_user=current_user,
         user_id=current_user.id,
         session=session,
+        defer_response_projection=project_in_node,
     )
     if result is None:
         raise HTTPException(status_code=400, detail="Unsupported calendar summary query")
+    if project_in_node:
+        # Apply the existing public note schema before sending the private snapshot.
+        # A legacy row that cannot be represented losslessly keeps the Python response.
+        try:
+            snapshot = NoteCalendarSummaryResponse.model_validate(result).model_dump(mode="json", exclude={"nodes"})
+            if _calendar_summary_node_safe(snapshot):
+                response = _notes_snapshot_response(
+                    {**snapshot, "compact": request.compact, "include_flat_nodes": request.include_flat_nodes},
+                    CALENDAR_SUMMARY_MEDIA_TYPE,
+                )
+                if response is not None:
+                    return response
+        except (ValueError, TypeError):
+            pass
+        return _project_calendar_summary_response(result, request)
     return result
 
 
@@ -2138,6 +2176,7 @@ def batch_update_notes(
 
 CALENDAR_WORKLOAD_MEDIA_TYPE = "application/vnd.codeyun.calendar-workload-snapshot+json"
 CALENDAR_MEMOS_MEDIA_TYPE = "application/vnd.codeyun.calendar-memos-snapshot+json"
+CALENDAR_SUMMARY_MEDIA_TYPE = "application/vnd.codeyun.calendar-summary-snapshot+json"
 NOTE_CATEGORY_PALETTE_MEDIA_TYPE = "application/vnd.codeyun.note-category-palette-snapshot+json"
 CODEX_WEEKLY_QUOTA_ACCESS_TYPE = "application/vnd.codeyun.codex-weekly-quota-access+json"
 NOTES_SNAPSHOT_MAX_BYTES = 512 * 1024

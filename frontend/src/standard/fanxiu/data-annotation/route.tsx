@@ -105,7 +105,7 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     setError('')
     void import('./mountAnnotationWorkspace').then(({ mountAnnotationWorkspace }) => {
       lifetime.signal.throwIfAborted()
-      const workspace = mountAnnotationWorkspace(target, account, entryId, devices, lastMode.current,
+      const workspace = mountAnnotationWorkspace(target, entryId, devices, lastMode.current,
         latestQuery.current, lifetime.signal, snapshot => {
           if (lifetime.signal.aborted) return
           lastMode.current = snapshot.mode

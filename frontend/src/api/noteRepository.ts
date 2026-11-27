@@ -352,7 +352,7 @@ const normalizeCalendarYearMonthMemos = (value: unknown): Record<string, string>
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
-      .filter(([key, text]) => /^\d{4}-\d{2}$/.test(key) && typeof text === 'string')
+      .filter((entry): entry is [string, string] => /^\d{4}-\d{2}$/.test(entry[0]) && typeof entry[1] === 'string')
       .map(([key, text]) => [key, text.trim()])
       .filter(([, text]) => text)
   );
@@ -362,7 +362,7 @@ const normalizeCalendarYearTitles = (value: unknown): Record<string, string> => 
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
-      .filter(([key, text]) => /^\d{4}$/.test(key) && typeof text === 'string')
+      .filter((entry): entry is [string, string] => /^\d{4}$/.test(entry[0]) && typeof entry[1] === 'string')
       .map(([key, text]) => [key, text.trim()])
       .filter(([, text]) => text)
   );
@@ -443,7 +443,7 @@ const areNoteSummaryValuesEqual = (left: unknown, right: unknown): boolean => {
 const areNoteSummariesEqual = (left: NoteNode | undefined, right: NoteNode): boolean => {
   if (!left) return false;
   return Object.entries(right).every(([key, value]) => (
-    areNoteSummaryValuesEqual((left as Record<string, unknown>)[key], value)
+    areNoteSummaryValuesEqual(left[key as keyof NoteNode], value)
   ));
 };
 
@@ -561,10 +561,12 @@ const normalizeNoteTimePointExprForApi = (value?: Partial<NoteTimePointExpr> | n
   };
 };
 
-export const normalizeNoteProgramMatcher = (value?: Partial<NoteProgramMatcher> | null): NoteProgramMatcher => {
+export const normalizeNoteProgramMatcher = (value?: Partial<NoteProgramMatcher> | null): NoteProgramMatcher & {
+  time_values: NoteTimePointExpr[];
+} => {
   const kind = value?.kind ?? 'all';
   const base = createNoteProgramMatcher(kind);
-  const normalized: NoteProgramMatcher = {
+  const normalized = {
     ...base,
     ...value,
     kind,
@@ -579,7 +581,7 @@ export const normalizeNoteProgramMatcher = (value?: Partial<NoteProgramMatcher> 
     end_month_offset: isFiniteNumber(value?.end_month_offset) ? Number(value?.end_month_offset) : base.end_month_offset,
     time_value: value?.time_value ? normalizeNoteTimePointExpr(value.time_value) : null,
     time_values: Array.isArray(value?.time_values) ? value.time_values.map(item => normalizeNoteTimePointExpr(item)) : []
-  };
+  } satisfies NoteProgramMatcher;
 
   if (normalized.kind === 'title_contains') {
     return {
@@ -1833,9 +1835,9 @@ export function createNoteRepository({ observe = state => state, onError = () =>
       if (perfEnabled) {
         markBootPerf('notes.query-program.start', {
           tabId,
-          limit: request.limit ?? null,
-          includeCustomFields: request.include_custom_fields ?? false,
-          includeEdges: request.include_edges ?? true,
+          limit: request.result?.limit ?? null,
+          includeCustomFields: request.result?.include_custom_fields ?? true,
+          includeEdges: request.result?.include_edges ?? true,
         });
       }
       const requestStartedAt = perfEnabled ? now() : 0;

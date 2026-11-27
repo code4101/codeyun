@@ -41,13 +41,6 @@ export interface RootReactRouteServices {
 
 export type ReactRouteLoader<Props = ReactRouteServices> = () => Promise<{ default: ComponentType<Props> }>
 
-declare module 'vue-router' {
-  interface RouteMeta {
-    reactRoute?: ReactRouteLoader
-    reactRootRoute?: ReactRouteLoader<RootReactRouteServices>
-  }
-}
-
 type Load<Props> = { promise: Promise<ComponentType<Props>>; view?: ComponentType<Props> }
 // Each key fixes its props, even though the cache stores both kinds of route.
 const loads = new WeakMap<object, unknown>()
@@ -73,20 +66,4 @@ export function loadedReactRoute<Props>(loader: ReactRouteLoader<Props>): Compon
   const view = (loads.get(loader) as Load<Props> | undefined)?.view
   if (!view) throw new Error('路由尚未加载完成')
   return view
-}
-
-// The router resolves assets for guards and error recovery; React owns the view.
-const placeholder = { name: 'ReactRoutePlaceholder', render: () => null }
-export function resolveReactRouteComponent<Props>(loader: ReactRouteLoader<Props>) {
-  return async () => {
-    await loadReactRoute(loader)
-    return placeholder
-  }
-}
-
-export function rootReactRoute(loader: ReactRouteLoader<RootReactRouteServices>) {
-  return {
-    component: resolveReactRouteComponent(loader),
-    meta: { requiresAuth: false, skipFeatureAccess: true, reactRootRoute: loader },
-  }
 }

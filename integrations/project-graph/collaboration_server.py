@@ -28,17 +28,19 @@ def main():
     os.environ['CODEYUN_DATABASE_URL'] = f'sqlite:///{db_path.as_posix()}'
     os.environ['CODEYUN_ENV'] = 'test'
     os.environ['SECRET_KEY'] = uuid.uuid4().hex
-    from fastapi import FastAPI
+    from fastapi import Depends, FastAPI
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
     from sqlmodel import Session
     import uvicorn
+    from backend.api.routes.notes.note_docs import router as note_docs_router
     from backend.api.routes.project_graph.project_graph import router
-    from backend.core.access.auth import create_user_access_token
+    from backend.core.access.auth import create_user_access_token, get_current_active_user
     from backend.core.collaboration.objects import ObjectHead, ObjectValue, ObjectCommit
+    from backend.core.runtime.note_documents import router as note_connections_router
     from backend.db import engine
-    from backend.models import User, GraphResource, ResourceAccessGrant, ResourceIdentity, AppSetting
-    for model in (User, GraphResource, ResourceAccessGrant, ResourceIdentity, AppSetting,
+    from backend.models import User, GraphResource, NoteEdge, NoteNode, ResourceAccessGrant, ResourceIdentity, AppSetting
+    for model in (User, GraphResource, NoteEdge, NoteNode, ResourceAccessGrant, ResourceIdentity, AppSetting,
                   ObjectHead, ObjectValue, ObjectCommit):
         model.__table__.create(engine)
     tokens = {}
@@ -67,6 +69,8 @@ def main():
                 await send(message)
             await self.application(scope, receive, faulty_send)
     app.include_router(router, prefix='/api/project-graph/files')
+    app.include_router(note_docs_router, prefix='/api/note-docs')
+    app.include_router(note_connections_router, prefix='/api/note-docs')
     @app.get('/')
     def host():
         return HTMLResponse((Path(__file__).parent / 'collaboration_host.html').read_text(encoding='utf-8'))
@@ -74,6 +78,9 @@ def main():
     def sessions():
         with Session(engine) as db:
             return {i: create_user_access_token(db.get(User, i)) for i in range(1, 33)}
+    @app.get('/api/auth/me')
+    def current_account(user: User = Depends(get_current_active_user)):
+        return {'id': user.id, 'username': user.username, 'nickname': user.nickname, 'is_superuser': user.is_superuser}
     @app.get('/api/auth/user-options')
     def user_options(q: str = '', limit: int = 30):
         return {'users': [{'id': i, 'username': f'test{i}', 'nickname': f'测试用户{i}'}

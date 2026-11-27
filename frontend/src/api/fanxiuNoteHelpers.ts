@@ -1,4 +1,4 @@
-import type { NoteNode } from './notes';
+import type { NoteNode } from './noteRepository';
 import {
   deriveLegacySemanticsFromTaxonomy,
   deriveNoteTaxonomyFromLegacy,

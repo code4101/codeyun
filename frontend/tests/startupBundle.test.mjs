@@ -577,9 +577,31 @@ test('React routes with legacy tools load their Vue components separately', () =
   }
 })
 
+test('annotation scene graph loads React Flow only when the panel opens', () => {
+  const graph = 'src/standard/fanxiu/data-annotation/VueSceneRelationGraphHost.ts'
+  assert.ok(manifest[graph]?.isDynamicEntry)
+  const immediate = staticFiles([annotationWorkspace])
+  assert.ok(!immediate.has(manifest[graph].file))
+  assert.ok(Object.values(manifest).some(chunk => immediate.has(chunk.file) && chunk.dynamicImports?.includes(graph)))
+  assert.ok(!Object.keys(manifest).some(key => /vue-flow|ElkEdge\.vue/i.test(key)))
+})
+
+test('the production bundle excludes the former Vue pager', () => {
+  assert.ok(!Object.keys(manifest).some(key => key.endsWith('/StandardPagination.vue')))
+})
+
+test('the Wiki activity note loads on demand through the React editor', () => {
+  const host = 'src/standard/fanxiu/wiki/VueActivityNoteHost.ts'
+  const catalog = staticFiles([wikiCatalog])
+  assert.ok(manifest[host]?.isDynamicEntry)
+  assert.ok(!catalog.has(manifest[host].file))
+  assert.ok(Object.values(manifest).some(chunk => catalog.has(chunk.file) && chunk.dynamicImports?.includes(host)))
+  assert.ok(!Object.keys(manifest).some(key => /\/(?:SharedNoteEditor|UniversalNoteEditor)\.vue/.test(key)))
+})
+
 test('native Wiki panels load independently without the Vue catalog', () => {
   const shellFiles = staticFiles([fanxiuWiki])
-  for (const name of ['XianyuanAtlas', 'GuideVideoCatalog', 'PlayerProfilePanel', 'AudioCatalog', 'DoupoRewardCatalog', 'DigitDoorEnhanceCatalog', 'DigitDoorLevelCatalog', 'DigitDoorCharacterCatalog', 'DoupoCharacterCatalog', 'ProtocolCatalog', 'StaticAssetCatalog', 'VisualAssetCatalog', 'LingjieCatalog', 'MailCatalog', 'StorageBagCatalog']) {
+  for (const name of ['XianyuanAtlas', 'GuideVideoCatalog', 'PlayerProfilePanel', 'AudioCatalog', 'DoupoRewardCatalog', 'DigitDoorEnhanceCatalog', 'DigitDoorLevelCatalog', 'DigitDoorCharacterCatalog', 'DoupoCharacterCatalog', 'ProtocolCatalog', 'StaticAssetCatalog', 'VisualAssetCatalog', 'LingjieCatalog', 'MailCatalog', 'StorageBagCatalog', 'ItemCatalog']) {
     const key = `src/standard/fanxiu/wiki/${name}.tsx`
     assert.ok(manifest[key]?.isDynamicEntry, key)
     assert.ok(manifest[fanxiuWiki]?.dynamicImports?.includes(key), key)
@@ -707,9 +729,12 @@ test('React sheet mount entries do not load Element Plus messages or loading dir
   }
 })
 
-test('workbook and embedded sheet entries use the host navigation without Vue Router', () => {
-  for (const entry of [sheetGrid, 'src/standard/stock/eastmoney/mountSyncSheet.ts']) {
-    assert.deepEqual([...staticFiles([entry])].filter(file => /\/vue-router-[^/]+\.js$/.test(file)), [], entry)
+test('production entries and dependencies do not include Vue Router or Pinia', async () => {
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
+  assert.ok(!Object.keys(lock.packages).some(key => /(?:^|\/)node_modules\/(?:vue-router|pinia)$/.test(key)))
+  for (const [key, chunk] of Object.entries(manifest)) {
+    assert.doesNotMatch(key, /vue-router|vue-route-registry|pinia|^src\/router\/index\.ts$/i)
+    assert.doesNotMatch(chunk.file, /vue-router|vue-route-registry|pinia/i)
   }
 })
 

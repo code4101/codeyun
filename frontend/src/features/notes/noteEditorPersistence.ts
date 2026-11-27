@@ -1,10 +1,10 @@
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { createAutoSave, type AutoSaveDraftCandidate } from '../../utils/autoSave'
 import { getSaveClientInstanceId } from '../../utils/saveMutationIdentity'
 import {
   areEditableNoteSnapshotsEqual, buildEditableNoteExpectedFields, buildEditableNotePatch,
   buildNoteDraftStorageKey, buildScopedNoteDraftStorageKey, cloneEditableNoteSnapshot,
-  createEditableNoteSnapshot, isEditableNoteSaveConflict, mergeEditableNoteDraft, noteSnapshotToNode,
+  applyEditableNoteSnapshot, createEditableNoteSnapshot, isEditableNoteSaveConflict, mergeEditableNoteDraft,
   type EditableNoteExpectedFields, type EditableNoteFieldName, type EditableNotePatch,
   type EditableNoteSaveResult, type EditableNoteSnapshot,
 } from './noteAutoSave'
@@ -112,10 +112,11 @@ export function createNoteEditorPersistence(options: Options) {
     for (let attempt = 0; attempt <= conflictRetryLimit; attempt += 1) {
       const patch = buildEditableNotePatch(candidate, baseline)
       if (!Object.keys(patch).length) return candidate
-      const result = await write(noteSnapshotToNode(source, candidate), patch, buildEditableNoteExpectedFields(patch, baseline))
+      const edited = applyEditableNoteSnapshot(source, candidate)
+      const result = await write(edited, patch, buildEditableNoteExpectedFields(patch, baseline))
       if (!isEditableNoteSaveConflict(result)) {
         const saved = result ? options.normalize(result) : null
-        const canonical = createEditableNoteSnapshot(saved ?? noteSnapshotToNode(source, candidate)) ?? candidate
+        const canonical = createEditableNoteSnapshot(saved ?? edited) ?? candidate
         if (isCurrent(session)) {
           const latest = options.getSnapshot() ?? session.autoSave.getLatestSnapshot()
           apply(session, latest && !areEditableNoteSnapshotsEqual(latest, snapshot) ? latest : canonical, saved)
@@ -154,7 +155,7 @@ export function createNoteEditorPersistence(options: Options) {
       const live = options.getSnapshot()
       if (!live || areEditableNoteSnapshotsEqual(live, snapshot)) {
         apply(session, candidate, serverNote)
-        options.onDraft(noteSnapshotToNode(serverNote, candidate))
+        options.onDraft(applyEditableNoteSnapshot(serverNote, candidate))
       }
     }
     throw new Error('当前修改暂未同步，系统将继续重试')
@@ -174,7 +175,9 @@ export function createNoteEditorPersistence(options: Options) {
       saveOnPageHide: (snapshot, baseline) => {
         if (!binding.keepalive || session.readonly) return
         const patch = buildEditableNotePatch(snapshot, baseline)
-        if (Object.keys(patch).length) binding.keepalive(noteSnapshotToNode(currentSource(session), snapshot), patch, buildEditableNoteExpectedFields(patch, baseline))
+        if (Object.keys(patch).length) {
+          binding.keepalive(applyEditableNoteSnapshot(currentSource(session), snapshot), patch, buildEditableNoteExpectedFields(patch, baseline))
+        }
       },
     }, { statusChanged: notifyDirty })
     const session: Session = { id: String(note.id), key, note, readonly: readOnly, autoSave, recovery: null,

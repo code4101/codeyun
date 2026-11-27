@@ -56,8 +56,22 @@ AUTHOR_RESUME_HEADER = 'X-CodeYun-Author-Resume'
 COMMON_SITE_LOGO_PROBE = '/api/common-sites/logo?site_url=https%3A%2F%2Fexample.com'
 CALENDAR_WORKLOAD_URL = '/api/notes/calendar/workload'
 CALENDAR_MEMOS_URL = '/api/notes/calendar/year-month-memos'
+CALENDAR_SUMMARY_URL = '/api/notes/query-program/calendar-summary'
+CALENDAR_SUMMARY_HEADER = 'X-CodeYun-Calendar-Summary'
+# An authenticated-as-guest read checks the actual POST route with no note data.
+CALENDAR_SUMMARY_PROBE = json.dumps({
+    'query': {
+        'program': {'select': {'rules': [{
+            'action': 'include', 'matcher': {'kind': 'field', 'field': 'start_at', 'op': 'between', 'values': [0, 1]},
+        }]}},
+        'result': {'include_edges': False},
+    },
+    'buckets': [],
+}, separators=(',', ':'))
 NOTE_CATEGORY_PALETTE_URLS = ('/api/notes/category-palette', '/api/notes/type-palette')
 CODEX_WEEKLY_QUOTA_URL = '/api/notes/codex-weekly-quota'
+PAPER_DISCOVERY_URL = '/api/paper-research/discovery'
+PAPER_DISCOVERY_HEADER = 'X-CodeYun-Paper-Discovery'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -155,10 +169,13 @@ def exchange_baselines() -> dict[str, HttpProbe]:
 
 
 def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str] | None = None,
-                        port: int = PYTHON_PORT) -> HttpProbe:
+                        port: int = PYTHON_PORT, json_body: str | None = None) -> HttpProbe:
     connection = HTTPConnection('127.0.0.1', port, timeout=5)
     try:
-        connection.request('GET', path, headers=headers or {})
+        request_headers = headers or {}
+        if json_body is not None:
+            request_headers = {'Content-Type': 'application/json', **request_headers}
+        connection.request('GET' if json_body is None else 'POST', path, body=json_body, headers=request_headers)
         response = connection.getresponse()
         body = response.read()
         if response.status not in expected:

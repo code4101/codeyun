@@ -10,17 +10,22 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-async function loadRouter({ access } = {}) {
+async function loadNavigation() {
   const result = await build({
-    stdin: { contents: `import createRouter from './src/router/index.ts'; export default createRouter();
-      export { AppGate } from './src/layout/AppGate.tsx';
+    stdin: { contents: `export { AppGate } from './src/layout/AppGate.tsx';
       export { getAppGateState } from './src/router/appGateState.ts';
+      export { getMatchedPermissionKey } from './src/router/routeAccess.ts';
+      export { pageRegistry } from './src/router/appPageCatalog.ts';
       export { findNativePage } from './src/router/nativePages.ts';
-      export { installRouteAuthorization } from './src/router/routeAuthorization.ts';`, resolveDir: root },
+      export { compatibilityRoutes } from './src/router/compatibilityRoutes.ts';
+      export { followCompatibilityUrl } from './src/router/resolveCompatibility.ts';`, resolveDir: root },
     alias: { '@': path.join(root, 'src') },
     loader: { '.css': 'empty', '.module.css': 'empty' },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'startup-test', setup(builder) {
+      // This suite checks route metadata. Browser tests load the view chunks.
+      builder.onResolve({ filter: /.*/ }, args => args.kind === 'dynamic-import'
+        ? { path: args.path, external: true } : undefined)
       builder.onResolve({ filter: /\?url$/ }, args => ({ path: args.path, namespace: 'asset-url' }))
       builder.onLoad({ filter: /.*/, namespace: 'asset-url' }, args => ({ contents: args.path, loader: 'text' }))
       builder.onResolve({ filter: /\.html\?raw$/ }, args => ({
@@ -28,25 +33,6 @@ async function loadRouter({ access } = {}) {
       }))
       builder.onLoad({ filter: /.*/, namespace: 'html-source' }, async ({ path: file }) => ({
         contents: await readFile(file, 'utf8'), loader: 'text',
-      }))
-      // Exercise router construction without rendering components or touching browser history.
-      if (access) {
-        builder.onLoad({ filter: /[/\\]store[/\\](userStore|featureAccessStore)\.ts$/ }, ({ path: file }) => ({
-          contents: file.endsWith('userStore.ts')
-            ? 'export const accountSessionKey = Symbol(); export const useUserStore = () => globalThis.__routeAccessTest.user'
-            : 'export const featureAccessSessionKey = Symbol(); export const useFeatureAccessStore = () => globalThis.__routeAccessTest.feature',
-          loader: 'js',
-        }))
-        builder.onLoad({ filter: /[/\\]router[/\\]routeLoadRecovery\.ts$/ }, () => ({
-          contents: 'export const installRouteLoadRecovery = () => {}; export const routeLoadError = null; export const reloadCurrentPage = () => {}', loader: 'js',
-        }))
-      }
-      builder.onLoad({ filter: /\.vue$/ }, () => ({
-        contents: 'export default { setup() { globalThis.__routeAccessTest?.mounted.push("business"); return () => "business-page" } }',
-        loader: 'js',
-      }))
-      builder.onLoad({ filter: /[/\\]router[/\\]index\.ts$/ }, async ({ path: file }) => ({
-        contents: (await readFile(file, 'utf8')).replaceAll('createWebHistory', 'createMemoryHistory'), loader: 'ts',
       }))
       builder.onLoad({ filter: /[/\\]plugins[/\\](index|permissions)\.ts$/ }, async ({ path: file }) => {
         let source = await readFile(file, 'utf8')
@@ -75,16 +61,14 @@ async function loadRouter({ access } = {}) {
   })
   const module = { exports: {} }
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(path.join(root, 'package.json')), module, module.exports)
-  if (access) module.exports.installRouteAuthorization(module.exports.default, {
-    user: () => access.user,
-    access: () => access.feature,
-    ensureVerified: () => access.feature.ensureVerified(),
-  })
   return module.exports
 }
 
-function renderGate({ default: router, AppGate, getAppGateState }, { user, feature }) {
-  const state = getAppGateState(router.currentRoute.value, user, feature, '')
+const origin = 'https://codeyun.invalid'
+const url = href => new URL(href, origin)
+
+function renderGate({ AppGate, getAppGateState }, page, { user, feature }) {
+  const state = getAppGateState(page, user, feature, '')
   return renderToStaticMarkup(createElement(AppGate, {
     state, isAuthenticated: user.isAuthenticated, startedAt: 0,
     mainFrame: createElement('main', { id: 'probe-main-frame' }),
@@ -92,11 +76,16 @@ function renderGate({ default: router, AppGate, getAppGateState }, { user, featu
   }))
 }
 
-test('all registered routes pass the real startup permission check', async () => {
-  const module = { exports: await loadRouter() }
-  const router = module.exports.default
-  assert.ok(router.resolve('/tools/globe').matched.length)
-  for (const [url, defaultUi, supportsContentOnly] of [
+test('all registered pages resolve through React with explicit permission coverage', async () => {
+  const { pageRegistry, findNativePage, getMatchedPermissionKey, compatibilityRoutes, followCompatibilityUrl } = await loadNavigation()
+  for (const registered of pageRegistry) {
+    const path = registered.canonicalPath.replace(/:\w+/g, '123')
+    const page = findNativePage(url(path))
+    assert.equal(page?.name, registered.routeName, path)
+    assert.equal(typeof page.meta.reactRoute, 'function', path)
+    assert.ok(page.meta.skipFeatureAccess || getMatchedPermissionKey(page), path)
+  }
+  for (const [path, defaultUi, supportsContentOnly] of [
     ['/tools/globe', undefined, undefined],
     ['/kq5034/sheet/6?view=lookup', 0, true],
     ['/kq5034/workbook/3?sheet=6', 0, true],
@@ -105,49 +94,36 @@ test('all registered routes pass the real startup permission check', async () =>
     ['/notes/project-graph', undefined, true],
     ['/notes/library', undefined, true],
   ]) {
-    const { meta } = router.resolve(url)
-    assert.equal(meta.defaultUi, defaultUi, url)
-    assert.equal(meta.supportsContentOnly, supportsContentOnly, url)
+    const { meta } = findNativePage(url(path))
+    assert.equal(meta.defaultUi, defaultUi, path)
+    assert.equal(meta.supportsContentOnly, supportsContentOnly, path)
   }
-  assert.equal(router.getRoutes().filter(route => route.path.startsWith('/standalone')).length, 1, 'standalone is only a compatibility redirect')
-  for (const prefix of ['', '/standalone']) {
-    for (const path of ['/system/accounts', '/system/my-account', '/system/storage']) {
-      assert.ok(router.resolve(`${prefix}${path}`).matched.length, `missing system page: ${prefix}${path}`)
-    }
-  }
-  assert.equal(router.getRoutes().some(route => /^\/(standalone\/)?admin\//.test(route.path)), false, 'old admin page URLs are removed without redirects')
-  for (const route of router.getRoutes()) {
-    if (typeof route.redirect !== 'string') continue
-    const target = router.resolve(route.redirect)
-    assert.ok(target.matched.length, `redirect target missing: ${route.redirect}`)
+  assert.equal(pageRegistry.some(page => /^\/(standalone|admin)\//.test(page.canonicalPath)), false)
+  for (const rule of compatibilityRoutes) {
+    if (rule.prefix) continue
+    assert.ok(findNativePage(followCompatibilityUrl(url(rule.path)).url), rule.path)
   }
 })
 
-test('native author routes retain legacy matcher params, permissions, and URL state', async () => {
-  const { default: router, findNativePage } = await loadRouter()
-  for (const href of [
-    '/paper-research/authors',
-    '/PAPER-RESEARCH/Authors/%E4%BD%9C%E8%80%85%2F1/?q=Lin&q=James&flag&ui=1#evidence',
-  ]) {
-    const native = findNativePage(new URL(href, 'https://codeyun.invalid'))
-    const legacy = router.resolve(href)
-    assert.ok(native, href)
-    assert.equal(native.name, legacy.name)
-    assert.equal(native.meta.permissionKey, 'paper-research.papers')
-    assert.equal(native.meta.requiresAuth, true)
-    assert.equal(native.menuPath, null)
-    assert.deepEqual({ ...native.params }, { ...legacy.params })
-    assert.deepEqual({ ...native.query }, { ...legacy.query })
-    assert.equal(native.hash, legacy.hash)
-    assert.equal(native.fullPath, legacy.fullPath)
-  }
+test('author routes preserve encoded params, repeated queries and URL state', async () => {
+  const { findNativePage } = await loadNavigation()
+  const path = '/PAPER-RESEARCH/Authors/%E4%BD%9C%E8%80%85%2F1/?q=Lin&q=James&flag&ui=1#evidence'
+  const native = findNativePage(url(path))
+  assert.ok(findNativePage(url('/paper-research/authors')))
+  assert.equal(native.meta.permissionKey, 'paper-research.papers')
+  assert.equal(native.meta.requiresAuth, true)
+  assert.equal(native.menuPath, null)
+  assert.deepEqual(Object.values(native.params), ['作者/1'])
+  assert.deepEqual({ ...native.query }, { q: ['Lin', 'James'], flag: null, ui: '1' })
+  assert.equal(native.hash, '#evidence')
+  assert.equal(native.fullPath, path)
   for (const path of ['/paper-research/authors//two', '/paper-research/authors/a/b']) {
-    assert.equal(findNativePage(new URL(path, 'https://codeyun.invalid')), undefined, path)
+    assert.equal(findNativePage(url(path)), undefined, path)
   }
 })
 
 test('public resource links resolve directly through React with the original presentation defaults', async () => {
-  const { findNativePage } = await loadRouter()
+  const { findNativePage } = await loadNavigation()
   for (const [path, name, ui] of [
     ['/workbook/3?sheet=6', 'PublicWorkbookResource', 1],
     ['/sheet/6', 'PublicSheetResource', 1],
@@ -164,18 +140,13 @@ test('public resource links resolve directly through React with the original pre
   }
 })
 
-test('denied routes render 403 at the requested URL without mounting business pages', async () => {
+test('compatibility preserves address state and delegates permissions to the canonical page', async () => {
+  const modules = await loadNavigation()
   const access = {
-    user: { isAuthenticated: true, user: {}, isAdmin: false },
+    user: { isAuthenticated: true },
     feature: { isVerified: true, context: { subject: { is_superuser: false } }, isAllowed: () => false },
-    mounted: [],
   }
-  globalThis.__routeAccessTest = access
-  globalThis.document = { title: '' }
-  try {
-    const modules = await loadRouter({ access })
-    const { default: router } = modules
-    for (const [legacy, canonical] of [
+  for (const [old, canonical] of [
       ['/attendance/workbook/22?sheet=62623&view=lookup#row7', '/kq5034/workbook/22?sheet=62623&view=lookup#row7'],
       ['/attendance/sheet/62623?view=lookup', '/kq5034/sheet/62623?view=lookup'],
       ['/standalone/notes/calendar?ui=0&keep=yes#day', '/notes/center?ui=0&keep=yes&tab=calendar#day'],
@@ -185,57 +156,26 @@ test('denied routes render 403 at the requested URL without mounting business pa
       ['/standalone/attendance/orders?order=12#detail', '/kq5034/orders?order=12&ui=1#detail'],
       ['/cluster/hardware-temperature?ui=0', '/cluster/runtime?ui=0#hardware-temperature'],
       ['/tools/hardware-temperature?ui=0', '/cluster/runtime?ui=0#hardware-temperature'],
-    ]) {
-      await router.push(legacy)
-      assert.equal(router.currentRoute.value.fullPath, canonical)
-      assert.ok(router.currentRoute.value.matched.length)
-      assert.equal(router.currentRoute.value.meta.accessDenied, canonical.includes('/configs') || canonical.includes('/orders') || canonical.includes('/notes/center') || canonical.includes('/tools/globe') || canonical.includes('/cluster/runtime'))
-    }
+  ]) {
+    const target = modules.followCompatibilityUrl(url(old)).url
+    const page = modules.findNativePage(target)
+    assert.equal(page?.fullPath, canonical)
+    const html = renderGate(modules, page, access)
+    const denied = /\/(configs|orders|center|globe|runtime)(?:[?#]|$)/.test(canonical)
+    assert.equal(html.includes('data-page-access="denied"'), denied, canonical)
+    assert.equal(html.includes('probe-main-frame'), !denied, canonical)
+  }
+  for (const path of ['/system/accounts', '/system/my-account', '/system/storage']) {
     for (const prefix of ['', '/standalone']) {
-      await router.push(`${prefix}/system/my-account?tab=storage#usage`)
-      assert.equal(router.currentRoute.value.fullPath, `/system/my-account?tab=storage${prefix ? '&ui=1' : ''}#usage`)
-      assert.equal(router.currentRoute.value.meta.accessDenied, true, 'system pages enforce feature permissions')
+      const page = modules.findNativePage(modules.followCompatibilityUrl(url(prefix + path)).url)
+      assert.match(renderGate(modules, page, access), /data-page-access="denied"/)
     }
-    const render = () => renderGate(modules, access)
-    for (const url of ['/tools/globe?view=china#map', '/standalone/tools/globe?view=china#map']) {
-      await router.push(url)
-      assert.equal(router.currentRoute.value.fullPath, url.startsWith('/standalone/') ? '/tools/globe?view=china&ui=1#map' : url)
-      assert.equal(router.currentRoute.value.meta.accessDenied, true)
-      assert.match(await render(), /data-page-access="denied"/)
-      assert.doesNotMatch(await render(), /probe-main-frame/)
-      assert.deepEqual(access.mounted, [])
-    }
-    router.addRoute({ path: '/test-admin', component: {}, meta: { requiresAdmin: true, skipFeatureAccess: true } })
-    await router.push('/test-admin?tab=users#list')
-    assert.equal(router.currentRoute.value.fullPath, '/test-admin?tab=users#list')
-    assert.equal(router.currentRoute.value.meta.accessDenied, true)
-    router.addRoute({ path: '/test-unmapped', component: {} })
-    await router.push('/test-unmapped')
-    assert.equal(router.currentRoute.value.meta.accessDenied, true)
-    await router.push('/doc/public-note')
-    assert.equal(router.currentRoute.value.meta.accessDenied, false)
-    access.feature.isAllowed = () => true
-    for (const path of ['/tools/downloads', '/system/url-compatibility']) {
-      await router.push(path)
-      assert.equal(router.currentRoute.value.meta.accessDenied, true)
-      assert.match(await render(), /data-page-access="denied"/)
-      assert.deepEqual(access.mounted, [])
-    }
-    await router.push('/tools/globe?view=china#map')
-    assert.equal(router.currentRoute.value.meta.accessDenied, false)
-    assert.doesNotMatch(await render(), /data-page-access="denied"/)
-    assert.match(render(), /probe-main-frame/)
-    access.feature.isAllowed = () => false
-    await router.push('/tools/globe?view=world#map')
-    assert.equal(router.currentRoute.value.meta.accessDenied, true)
-    const returned = new Promise(resolve => { const stop = router.afterEach(() => { stop(); resolve() }) })
-    router.back()
-    await returned
-    assert.equal(router.currentRoute.value.fullPath, '/tools/globe?view=china#map')
-    assert.equal(router.currentRoute.value.meta.accessDenied, true)
-  } finally {
-    delete globalThis.__routeAccessTest
-    delete globalThis.document
+  }
+  access.feature.isAllowed = () => true
+  const page = modules.findNativePage(url('/tools/globe?view=china#map'))
+  assert.match(renderGate(modules, page, access), /probe-main-frame/)
+  for (const path of ['/tools/downloads', '/system/url-compatibility']) {
+    assert.match(renderGate(modules, modules.findNativePage(url(path)), access), /data-page-access="denied"/)
   }
 })
 
@@ -309,47 +249,23 @@ test('startup shell preserves errors and tracks total wait independently of reso
   assert.equal(failed.elapsed(), '总等待 2 秒', 'terminal failures stop their clock')
 })
 
-test('admin page downloads once in parallel with permission verification and fails closed', async () => {
-  let finishVerification
+test('admin permission verification fails closed and can recover', async () => {
+  const modules = await loadNavigation()
+  const page = modules.findNativePage(url('/system/url-compatibility'))
   const access = {
     user: { isAuthenticated: true },
-    feature: { isVerified: false, context: { subject: { is_superuser: true } }, isAllowed: () => true,
-      ensureVerified: () => new Promise(resolve => { finishVerification = resolve }) },
-    mounted: [],
+    feature: { isVerified: false, isVerificationPending: true, error: 'network error',
+      context: { subject: { is_superuser: true } }, isAllowed: () => true },
   }
-  globalThis.__routeAccessTest = access
-  globalThis.document = { title: '' }
-  try {
-    const modules = await loadRouter({ access })
-    const { default: router } = modules
-    let downloads = 0
-    router.addRoute({ path: '/test-parallel-admin', meta: { requiresAdmin: true, skipFeatureAccess: true },
-      component: () => { downloads++; return Promise.resolve({ setup() { access.mounted.push('admin'); return () => 'admin-page' } }) } })
-    const navigation = router.push('/test-parallel-admin')
-    await new Promise(resolve => setTimeout(resolve, 0))
-    assert.equal(downloads, 1, 'download starts before permission verification finishes')
-    assert.deepEqual(access.mounted, [])
-    access.feature.error = 'network error'
-    finishVerification()
-    await navigation
-    assert.equal(router.currentRoute.value.path, '/test-parallel-admin')
-    assert.equal(downloads, 1, 'Vue Router reuses the in-flight preload')
-    const render = () => renderGate(modules, access)
-    access.feature.isVerificationPending = true
-    const retrying = await render()
-    assert.match(retrying, /正在重试权限检查/)
-    assert.doesNotMatch(retrying, /暂时无法确认页面访问权限|probe-main-frame/)
-    access.feature.isVerificationPending = false
-    assert.match(await render(), /暂时无法确认页面访问权限/)
-    assert.deepEqual(access.mounted, [])
-    access.feature.isVerified = true
-    assert.match(await render(), /probe-main-frame/)
-    access.feature.context.subject.is_superuser = false
-    assert.doesNotMatch(await render(), /probe-main-frame/)
-  } finally {
-    delete globalThis.__routeAccessTest
-    delete globalThis.document
-  }
+  const render = () => renderGate(modules, page, access)
+  assert.match(render(), /正在重试权限检查/)
+  assert.doesNotMatch(render(), /暂时无法确认页面访问权限|probe-main-frame/)
+  access.feature.isVerificationPending = false
+  assert.match(render(), /暂时无法确认页面访问权限/)
+  access.feature.isVerified = true
+  assert.match(render(), /probe-main-frame/)
+  access.feature.context.subject.is_superuser = false
+  assert.doesNotMatch(render(), /probe-main-frame/)
 })
 
 test('both account entry paths accept only local return URLs', async () => {

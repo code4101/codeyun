@@ -2,7 +2,7 @@ import { hasPlateContent, emptyPlateValue } from '@/components/rich-text/plateVa
 import { writePlateContent, readPlateContent } from '@/components/rich-text/plateDocument'
 import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import type { NoteDocumentEditorHandle } from '@/features/notes/components/NoteDocumentEditor'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { createWorkspaceState } from '@/utils/workspaceState'
 import type { GraphNodeDetails } from './storage'
 import { nodeBodyState, type NodeDocumentAction } from './documentRefs'

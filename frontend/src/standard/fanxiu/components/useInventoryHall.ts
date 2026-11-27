@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { FanxiuInventoryItem } from '@/api/fanxiu/inventory'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import { createAutoSave } from '@/utils/autoSave'
 import {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getFanxiuChars, updateFanxiuChar } from '@/api/fanxiu/characters'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { readPartnerSkills } from './partnerSkills'

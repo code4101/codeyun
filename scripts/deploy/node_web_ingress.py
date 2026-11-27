@@ -13,8 +13,10 @@ import uuid
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES,
     AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE,
-    CALENDAR_MEMOS_URL, CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
+    CALENDAR_MEMOS_URL, CALENDAR_SUMMARY_HEADER, CALENDAR_SUMMARY_PROBE, CALENDAR_SUMMARY_URL,
+    CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
     NOTE_CATEGORY_PALETTE_URLS,
+    PAPER_DISCOVERY_URL,
     MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
     ROUTES, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
     HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines, expected_responses,
@@ -153,10 +155,16 @@ def websocket_probe_args() -> str:
     return '--http1.1 ' + ' '.join(f'-H {shlex.quote(f"{name}: {value}")}' for name, value in ACCESS_EVENT_UPGRADE_HEADERS)
 
 
+def calendar_summary_probe_args() -> str:
+    return "-H 'Content-Type: application/json' --data-binary " + shlex.quote(CALENDAR_SUMMARY_PROBE)
+
+
 def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe]) -> None:
     for path, probe in expected.items():
         url = shlex.quote(f'http://127.0.0.1:{port}{path}')
         flags = websocket_probe_args() if path == ACCESS_EVENTS_URL else ''
+        if path == CALENDAR_SUMMARY_URL:
+            flags = calendar_summary_probe_args()
         # The catalogue probes compare complete multi-megabyte responses across STCP.
         try:
             wire = remote(client, f"curl -sSi --noproxy '*' --connect-timeout 5 --max-time 30 {flags} {url}")
@@ -238,6 +246,8 @@ for i in 1 2 3 4 5 6; do
         allowed=${{probe%%|*}}
         if [ "$url" = {shlex.quote(f'https://{DOMAIN}{ACCESS_EVENTS_URL}')} ]; then
             set -- {websocket_probe_args()}
+        elif [ "$url" = {shlex.quote(f'https://{DOMAIN}{CALENDAR_SUMMARY_URL}')} ]; then
+            set -- {calendar_summary_probe_args()}
         else
             set --
         fi
@@ -250,6 +260,10 @@ for i in 1 2 3 4 5 6; do
             *",$status,"*) ;;
             *) ok=0; break;;
         esac
+        if [ "$url" = {shlex.quote(f'https://{DOMAIN}{CALENDAR_SUMMARY_URL}')} ] &&
+           ! printf '%s\n' "$headers" | tr -d '\r' | grep -qi '^{CALENDAR_SUMMARY_HEADER}: typescript$'; then
+            ok=0; break
+        fi
     done
     if [ "$ok" = 1 ]; then break; fi
     sleep 0.25
@@ -321,8 +335,11 @@ def deploy(client, password: str, command: str) -> dict:
         probes.update(common_site_logo_baselines())
         probes[CALENDAR_WORKLOAD_URL] = local_http_baseline(CALENDAR_WORKLOAD_URL, {401})
         probes[CALENDAR_MEMOS_URL] = local_http_baseline(CALENDAR_MEMOS_URL, {200})
+        calendar_summary = local_http_baseline(CALENDAR_SUMMARY_URL, {200}, json_body=CALENDAR_SUMMARY_PROBE)
+        probes[CALENDAR_SUMMARY_URL] = HttpProbe(calendar_summary.body, native_header=CALENDAR_SUMMARY_HEADER)
         probes.update((path, local_http_baseline(path, {200})) for path in NOTE_CATEGORY_PALETTE_URLS)
         probes[CODEX_WEEKLY_QUOTA_URL] = local_http_baseline(CODEX_WEEKLY_QUOTA_URL, {401})
+        probes[PAPER_DISCOVERY_URL] = local_http_baseline(PAPER_DISCOVERY_URL, {403})
         demo_rules = f'{FREEBILL_RULES_URL}?dataset=demo'
         probes[demo_rules] = local_http_baseline(demo_rules, {401, 403})
     default_runtime = 'nodejs' if default_api else 'python'

@@ -1,5 +1,5 @@
 import React, { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { adaptiveTimelineLanes, denseTimelineWindow, labelTimelineTicks, layoutTimeline, splitTimelineTracks, timelineTrackHeight } from '@/features/notes/noteTimeline'
 import styles from './timelineNotes.module.css'
 

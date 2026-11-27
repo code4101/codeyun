@@ -1,5 +1,5 @@
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon,
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-row-icon,
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-icon {
   position: relative;
   display: grid;
   place-items: center;
@@ -14,8 +14,8 @@
     conic-gradient(from 220deg, #183b89, #1fb6d0, #f8f1b0, #2262a0, #183b89);
 }
 
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon img,
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon img {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-row-icon img,
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-icon img {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -26,22 +26,22 @@
   box-sizing: border-box;
 }
 
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .icon-fallback {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .icon-fallback {
   position: relative;
   z-index: 0;
 }
 
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .icon-loaded .icon-fallback {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .icon-loaded .icon-fallback {
   visibility: hidden;
 }
 
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-row-icon {
   width: 44px;
   height: 44px;
   font-size: 22px;
 }
 
-:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon {
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-icon {
   width: 86px;
   height: 86px;
   flex: 0 0 auto;
@@ -246,6 +246,6 @@
 }
 
 @media (max-width: 900px) {
-  :is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon { width: 66px; height: 66px; font-size: 27px; }
+  :is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie, .wiki-panel-item) .object-icon { width: 66px; height: 66px; font-size: 27px; }
   .wiki-character-details .doupo-buff-row { grid-template-columns: 1fr; }
 }

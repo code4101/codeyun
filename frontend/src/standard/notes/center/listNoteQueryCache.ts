@@ -1,4 +1,4 @@
-import type { NoteProgramRequest, NoteProgramResponse } from '@/api/notes'
+import type { NoteProgramRequest, NoteProgramResponse } from '@/api/noteRepository'
 
 export const freshListQueryCacheAge = 30_000
 const cacheTtl = 5 * 60_000

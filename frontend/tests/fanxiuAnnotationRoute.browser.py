@@ -1,5 +1,7 @@
 """Verify annotation route permissions and device handoff without game operations."""
 import asyncio
+import os
+from pathlib import Path
 import re
 import sys
 from urllib.parse import parse_qs, urlsplit
@@ -14,7 +16,7 @@ API = re.compile(r'^(?:https?|wss?)://[^/]+/api(?:/|$)')
 WORKSPACE = re.compile(r'/mountAnnotationWorkspace(?:-[^.]+)?\.(?:ts|js)(?:\?|$)')
 
 
-async def attach(page, *, allowed=True, pause=None, asset_tree=None, allow_save=None):
+async def attach(page, *, allowed=True, pause=None, asset_tree=None, allow_save=None, burst=False):
     reads, chunks = [], []
     await page.add_init_script("localStorage.setItem('token', 'annotation-routing-fixture')")
     page.on('request', lambda request: chunks.append(request.url) if WORKSPACE.search(request.url) else None)
@@ -53,6 +55,10 @@ async def attach(page, *, allowed=True, pause=None, asset_tree=None, allow_save=
                 return await route.fulfill(json={'exists': True, 'revision': 'updated', 'updated_at': 1,
                                                 'tree': route.request.post_data_json['tree']})
             return await route.fulfill(json={'exists': True, 'revision': 'fixture', 'tree': asset_tree or [], 'updated_at': 0})
+        if burst and url.path == '/api/fanxiu/game-window2/burst/list':
+            query = route.request.post_data_json
+            assert query['entry_id'] == 'alpha' and query['page_size'] == 24
+            return await route.fulfill(json={'ok': True, 'page': query['page'], 'page_size': 24, 'total': 49, 'items': []})
         return await route.fulfill(status=404, json={})
 
     await page.route(API, respond)
@@ -82,6 +88,80 @@ async def check_pending_draft(browser):
     await device.select_option('beta')
     await expect(page).to_have_url(re.compile(r'entry_id=beta.*window=mumu'))
     await page.close()
+
+
+async def check_scene_graph(browser):
+    page = await browser.new_page(viewport={'width': 1400, 'height': 1120})
+    await attach(page, asset_tree=[
+        {'id': 'scene-a', 'type': 'image', 'title': '样本主场景', 'filename': '101.png', 'shapes': [
+            {'id': 'button-a', 'title': '样本入口', 'x': 0.1, 'y': 0.1, 'w': 0.2, 'h': 0.2,
+             'sceneJumpTarget': '102'},
+        ]},
+        {'id': 'scene-b', 'type': 'image', 'title': '样本目标场景', 'filename': '102.png', 'shapes': []},
+    ])
+    await page.goto(BASE + PATH + '?entry_id=alpha&window=mumu', wait_until='domcontentloaded')
+    tree = page.locator('.asset-node-title')
+    await tree.get_by_text('样本主场景', exact=True).click(timeout=25000)
+    graph = page.locator('.scene-relation-graph')
+    await graph.get_by_role('tab', name='跳转流转').click()
+    target = graph.get_by_text(re.compile('样本目标场景'))
+    await expect(target).to_be_visible()
+    edge = graph.locator('path.react-flow__edge-path')
+    await expect(edge).to_have_attribute('d', re.compile(r'^M\s+.*\s+L\s+'), timeout=25000)
+    await page.wait_for_function("""() => {
+        const graph = document.querySelector('.scene-relation-flow')
+        if (!graph) return false
+        const bounds = graph.getBoundingClientRect()
+        const nodes = [...graph.querySelectorAll('.react-flow__node')].map(node => node.getBoundingClientRect())
+        if (nodes.length !== 2) return false
+        const left = Math.min(...nodes.map(rect => rect.left))
+        const right = Math.max(...nodes.map(rect => rect.right))
+        const top = Math.min(...nodes.map(rect => rect.top))
+        const bottom = Math.max(...nodes.map(rect => rect.bottom))
+        return left >= bounds.left && right <= bounds.right && top >= bounds.top && bottom <= bounds.bottom
+            && Math.abs(left + right - bounds.left - bounds.right) < 6
+            && Math.abs(top + bottom - bounds.top - bounds.bottom) < 6
+    }""")
+    if screenshot := os.environ.get('CODEYUN_ANNOTATION_GRAPH_SCREENSHOT'):
+        await graph.screenshot(path=Path(screenshot), animations='disabled')
+    viewport = graph.locator('.react-flow__viewport')
+    fitted_transform = await viewport.evaluate('element => element.style.transform')
+    await graph.locator('.react-flow__controls-zoomout').click()
+    await expect(viewport).not_to_have_attribute('style', re.compile(re.escape(fitted_transform)))
+    await graph.locator('.react-flow__controls-fitview').click()
+    await expect(viewport).to_have_attribute('style', re.compile(re.escape(fitted_transform)))
+    position = await edge.evaluate("""path => {
+        const {x, y} = path.getPointAtLength(path.getTotalLength() / 2)
+        const point = new DOMPoint(x, y).matrixTransform(path.getScreenCTM())
+        return [point.x, point.y]
+    }""")
+    await page.mouse.click(*position)
+    current = page.locator('.el-tree-node.is-current .asset-node-title')
+    await expect(current.get_by_text('样本目标场景', exact=True)).to_be_visible()
+    await expect(graph.get_by_role('tab', name='跳转流转')).to_have_attribute('aria-selected', 'true')
+    await graph.get_by_text(re.compile('样本主场景')).click()
+    await expect(current.get_by_text('样本主场景', exact=True)).to_be_visible()
+    await page.close()
+
+
+async def check_burst_pagination(browser):
+    page = await browser.new_page()
+    try:
+        reads, _ = await attach(page, burst=True)
+        await page.goto(BASE + PATH + '?entry_id=alpha&window=mumu', wait_until='domcontentloaded')
+        await page.get_by_role('button', name='连拍管理').click(timeout=25000)
+        dialog = page.get_by_role('dialog', name='连拍管理')
+        pager = dialog.get_by_role('navigation', name='分页')
+        await expect(pager.get_by_text('每页 24 条')).to_be_visible()
+        await expect(pager.get_by_role('button', name='当前页 1，共 3 页')).to_be_visible()
+        async with page.expect_response(lambda response: response.url.endswith('/burst/list')
+                                        and response.request.post_data_json['page'] == 2) as listing:
+            await pager.get_by_role('button', name='下一页').click()
+        assert (await listing.value).ok
+        await expect(pager.get_by_role('button', name='当前页 2，共 3 页')).to_be_visible()
+        assert all(method == 'GET' or path.endswith('/burst/list') for path, method, _ in reads)
+    finally:
+        await page.close()
 
 
 async def main():
@@ -115,6 +195,8 @@ async def main():
             await expect(page).to_have_url(re.compile(r'/fanxiu/kernel-scheduler\?.*entry_id=beta.*keep=1'))
             await page.close()
             await check_pending_draft(browser)
+            await check_scene_graph(browser)
+            await check_burst_pagination(browser)
 
             outside = await browser.new_page()
             reads, chunks = await attach(outside)
@@ -130,7 +212,7 @@ async def main():
             assert not reads and not chunks
         finally:
             await browser.close()
-    print('Annotation device shell, lazy workspace, route scope and denial passed')
+    print('Annotation route permissions, device handoff, draft protection and scene graph passed')
 
 
 if __name__ == '__main__':

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from 'react'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { LinkBodyTool } from './LinkBodyTool'
 import { NoteBodyDocument } from './NoteBodyDocument'
 import { detectNoteBodyTool } from './noteBodyTool'

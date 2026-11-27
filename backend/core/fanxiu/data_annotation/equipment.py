@@ -1409,6 +1409,10 @@ def complete_equipment_strengthening_tasks(
             # 定位异常不能转成资源不足并把本期写成已完成。
             raise RuntimeError(f"基础强化选择失败，保留现场：{exc}") from exc
         progress = int(live.equipment_current or 0)
+        # The client can carry single-batch mode over from another operation.
+        # Start each part with the verified larger batch, then shrink only
+        # when the remaining target or the selected part's stock requires it.
+        yield from choose_equipment_strengthening_batch(context, prefer_large=True)
         while len(actions) < max(1, int(max_clicks)):
             yield from context.wait_scene_exact([446], timeout=15)
             observation = read_selected_equipment_strengthening(context)
@@ -1418,7 +1422,7 @@ def complete_equipment_strengthening_tasks(
                 raise RuntimeError(
                     f"{route_target.category}{route_target.part}强化资源分子/分母无法可靠读取，已停止"
                 )
-            if required > requested_target - progress:
+            if required > requested_target - progress or current < required:
                 observation = yield from reduce_equipment_strengthening_batch(context)
                 current = observation.resource_current
                 required = observation.resource_required

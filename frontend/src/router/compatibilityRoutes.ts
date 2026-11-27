@@ -9,7 +9,7 @@ export interface CompatibilityRoute {
   skipFeatureAccess?: boolean
 }
 
-/** Both routing drivers and the admin inventory use this catalog. */
+/** The browser router and the admin inventory use this catalog. */
 export const compatibilityRoutes: readonly CompatibilityRoute[] = [
   {
     scope: 'main',

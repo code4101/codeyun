@@ -1,8 +1,8 @@
-import type { LocationQueryRaw, Router } from 'vue-router'
+import type { BrowserQuery } from '@/router/resolveCompatibility'
 import type { ReaderTab } from './readerWorkspaceState'
 
 /** 对外地址只使用全局编号；资源类型由后端解析。 */
-export function readerLocation(tab?: ReaderTab, query: LocationQueryRaw = {}) {
+export function readerLocation(tab?: ReaderTab, query: BrowserQuery = {}) {
   const id = tab?.publicId ?? (tab?.kind === 'pdf' ? Number(tab.id) : undefined)
   return { name: 'ReaderWorkspace', query: id ? {
     ...query, id: String(id),
@@ -23,9 +23,4 @@ export function readerChapterTarget(query: Record<string, unknown>, publicId?: n
   if (!publicId || readerTarget(query) !== publicId) return
   const chapter = query.chapter
   return typeof chapter === 'string' && chapter.trim() && chapter.length <= 256 ? chapter : undefined
-}
-
-export function bookReaderHref(router: Router, publicId?: number, query: LocationQueryRaw = {}): string {
-  if (!publicId) return ''
-  return router.resolve(readerLocation({ kind: 'ebook', id: '', publicId }, query)).href
 }

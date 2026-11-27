@@ -1,0 +1,163 @@
+.wiki-catalog-filter-slot { flex: none; min-width: 0; }
+
+.wiki-catalog-filters {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  max-height: clamp(198px, 36vh, 390px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 2px 6px 12px 0;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.wiki-catalog-filters .facet-row {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: start;
+  min-height: auto;
+  column-gap: 12px;
+}
+
+.wiki-catalog-filters .facet-label {
+  padding-top: 5px;
+  color: #172033;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.wiki-catalog-filters .facet-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-width: 0;
+}
+
+.wiki-catalog-filters .facet-option {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 3px;
+  color: #344054;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 28px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wiki-catalog-filters .facet-option-label {
+  color: var(--facet-option-color, currentColor);
+}
+
+.wiki-catalog-filters .facet-option:hover {
+  background: rgba(150, 123, 63, 0.08);
+}
+
+.wiki-catalog-filters .facet-option:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.wiki-catalog-filters .facet-option:disabled:hover {
+  background: transparent;
+}
+
+.wiki-catalog-filters .facet-option.read-only {
+  cursor: default;
+  color: #667085;
+  background: #f8fafc;
+  box-shadow: inset 0 0 0 1px #e4e7ec;
+}
+
+.wiki-catalog-filters .facet-option.active {
+  font-weight: 700;
+  background: rgba(255, 246, 220, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.38);
+}
+
+.wiki-catalog-filters .facet-option small {
+  margin-left: 3px;
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.wiki-catalog-filters .facet-select {
+  width: auto;
+  min-width: 168px;
+  height: 28px;
+  padding: 0 28px 0 8px;
+  border: 1px solid rgba(174, 128, 38, 0.38);
+  border-radius: 3px;
+  color: #344054;
+  background: #fffaf0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 28px;
+}
+
+.wiki-catalog-filters .facet-more-option {
+  color: #8a6728;
+  background: rgba(255, 246, 220, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.24);
+}
+
+.wiki-catalog-filters .facet-more-option:hover {
+  background: rgba(255, 238, 190, 0.92);
+}
+
+.wiki-catalog-filters .activity-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border: 1px solid #dce2ea;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.wiki-catalog-filters .activity-view-tab {
+  height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #475467;
+}
+
+.wiki-catalog-filters .activity-view-tab:hover:not(.active) {
+  background: #f8f9fc;
+}
+
+.wiki-catalog-filters .activity-view-tab.active {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+@media (max-width: 900px) {
+  .wiki-catalog-filters .facet-row {
+    grid-template-columns: 58px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .wiki-catalog-filters .facet-options {
+    gap: 2px 12px;
+  }
+
+  .wiki-catalog-filters {
+    max-height: clamp(168px, 33vh, 300px);
+  }
+
+  .wiki-catalog-filters .activity-view-tab {
+    height: 26px;
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+}

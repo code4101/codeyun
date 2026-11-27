@@ -1,17 +1,20 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { QuestionBank } from './QuestionBank'
 import { WikiSearch } from './WikiSearch'
+import { WikiCatalogFilters } from './WikiCatalogFilters'
 import { AUXILIARY_TOP_TAB_KEY, AUXILIARY_WIKI_TABS, isAuxiliaryWikiTab, normalizeWikiTab,
   PAGE_CONFIG_STORAGE_KEY, TOP_WIKI_TABS, type WikiTab } from './wikiTabs'
 import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
 import type { mountWikiCatalog } from './mountWikiCatalog'
+import { itemFilterKeys } from './itemWikiFilters'
 import './wikiShell.css'
 
-const itemFilters = ['quality_name', 'type_key', 'sub_type_key', 'icon_quality', 'icon_name', 'small_icon_quality', 'small_icon_name']
 const panelImports = {
+  item: () => import('./ItemCatalog'),
   xianyuan: () => import('./XianyuanAtlas'),
   guide_video: () => import('./GuideVideoCatalog'),
   player_profile: () => import('./PlayerProfilePanel'),
@@ -84,7 +87,7 @@ function WikiWorkspace(services: ReactRouteServices) {
   function tabHref(next: WikiTab, standalone = false) {
     const query: ReactRouteServices['route']['query'] = { ...route.query, tab: next }
     delete query.id
-    if (next !== 'item') for (const filter of itemFilters) delete query[filter]
+    if (next !== 'item') for (const filter of itemFilterKeys) delete query[filter]
     if (standalone) query.ui = '1'
     return compatibilityHref({ path: route.path, query, hash: route.hash })
   }
@@ -115,6 +118,7 @@ function WikiWorkspace(services: ReactRouteServices) {
     </nav>}
     {quiz ? <QuestionBank account={account} /> : nativePanel ? <NativePanel key={tab} tab={tab} services={services} /> : <>
       {snapshot && actions && <WikiSearch snapshot={snapshot} actions={actions} />}
+      {snapshot?.facets && createPortal(<WikiCatalogFilters rows={snapshot.facets.rows} />, snapshot.facets.target)}
       <CatalogHost account={account} navigation={navigation} route={route} publish={(view, commands) => {
         setSnapshot(view)
         setActions(commands)
@@ -162,7 +166,7 @@ function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteSer
     setReady(false)
     void import('./mountWikiCatalog').then(module => {
       if (controller.signal.aborted) return
-      const instance = module.mountWikiCatalog(target, account, navigation, location.current, controller.signal, (view, commands) => {
+      const instance = module.mountWikiCatalog(target, navigation, location.current, controller.signal, (view, commands) => {
         if (!controller.signal.aborted) publish(view, commands)
       })
       if (controller.signal.aborted) { instance.unmount(); return }

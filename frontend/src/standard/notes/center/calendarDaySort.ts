@@ -27,7 +27,8 @@ export function normalizeCalendarDaySort(value: unknown): CalendarDaySortRule[] 
   const rules: CalendarDaySortRule[] = [];
   if (Array.isArray(value)) {
     for (const item of value) {
-      if (!item || !Object.hasOwn(sortFields, item.field) || !['asc', 'desc'].includes(item.direction)) continue;
+      if (!item || !Object.prototype.hasOwnProperty.call(sortFields, item.field)
+        || !['asc', 'desc'].includes(item.direction)) continue;
       if (!rules.some(rule => rule.field === item.field)) rules.push({ field: item.field, direction: item.direction });
     }
   }

@@ -3,7 +3,7 @@ import {
   getFanxiuActivityList, getFanxiuActivityNote, saveFanxiuActivityList, saveFanxiuActivityNote,
   type FanxiuActivityItem, type FanxiuActivityListSnapshot,
 } from '@/api/fanxiu/activities'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import { createAutoSave } from '@/utils/autoSave'
 import {

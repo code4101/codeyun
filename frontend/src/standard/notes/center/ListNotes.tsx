@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { StandardPagination } from '@/components/StandardPagination'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { NoteCreateMenu } from '@/features/notes/components/NoteCreateMenu'
 import styles from './listNotes.module.css'
 

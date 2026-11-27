@@ -1,6 +1,6 @@
 import type { FanxiuGongfaLinkedItem, FanxiuGongfaProgressionRow, FanxiuGongfaProgressionSection } from '@/api/fanxiu/gongfa'
 import { escapeFanxiuHtml as escapeHtml } from '../resourceRenderer'
-import { ATTR_LABELS, uniqueLabels } from './wikiPresentation'
+import { ATTR_LABELS, splitFanxiuList, uniqueLabels } from './wikiPresentation'
 
 // Shared grouping and formula display for the power and Lingjie catalogs.
 type ProgressionAttrEntry = {
@@ -1214,4 +1214,44 @@ export function shouldRenderProgressionSections(group: ProgressionViewGroup) {
 export function hasFeatureLink(row: FanxiuGongfaProgressionRow) {
   const link = row.feature_link
   return Boolean(link?.feature || link?.source_describe || link?.config_descriptions || link?.timelines || link?.effect_paths || link?.sound_ids)
+}
+
+export const PROGRESSION_ORDER = ['special_jie', 'renjie_jie', 'star', 'upgrade', 'gongfa_jie', 'lingjie_jie']
+
+export const PROGRESSION_LABELS: Record<string, string> = {
+  gongfa_jie: '功法进阶',
+  lingjie_jie: '灵界进阶',
+  renjie_jie: '人界重数',
+  special_jie: '特殊进阶',
+  star: '升星',
+  upgrade: '升级',
+}
+
+export function getFeatureLinkTitle(row: FanxiuGongfaProgressionRow) {
+  const link = row.feature_link
+  if (!link) return ''
+  const configTitle = [link.config_descriptions, link.timelines].filter(Boolean).join(' / ')
+  return configTitle || `Feature ${link.feature || row.feature || ''}`.trim()
+}
+
+export function getFeatureLinkStatus(row: FanxiuGongfaProgressionRow) {
+  const link = row.feature_link
+  if (!link) return ''
+  if (link.config_descriptions || link.timelines || link.effect_paths) {
+    return '客户端动作配置'
+  }
+  return '未找到客户端动作配置'
+}
+
+export function getFeatureLinkEffects(row: FanxiuGongfaProgressionRow) {
+  return splitFanxiuList(row.feature_link?.effect_paths, 5)
+}
+
+export function getProgressionSummary(item: { progression_counts?: Record<string, number> } | null | undefined) {
+  const counts = item?.progression_counts ?? {}
+  return PROGRESSION_ORDER
+    .filter(key => counts[key])
+    .slice(0, 3)
+    .map(key => `${PROGRESSION_LABELS[key] ?? key} ${counts[key]}`)
+    .join(' · ')
 }

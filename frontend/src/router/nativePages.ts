@@ -19,8 +19,6 @@ export interface NativePage extends MainFrameRoute {
   rootPage?: ReactRouteLoader<RootReactRouteServices>
 }
 
-// Match all canonical pages before choosing a renderer so a React parameter
-// cannot shadow a more specific legacy page.
 const matchCanonicalPage = createCanonicalMatcher(pageRegistry)
 
 /** Canonical React destinations after compatibility redirects are resolved. */
@@ -28,7 +26,7 @@ export function findNativePage(url: URL): NativePage | undefined {
   const normalized = url.pathname.replace(/\/$/, '').toLowerCase() || '/'
   const root = rootPages.find(page => page.path === normalized)
   const match = root ? undefined : matchCanonicalPage(url.pathname)
-  const page = match?.page.react ? match.page : undefined
+  const page = match?.page
   if (!root && !page) return undefined
 
   const meta: NativeMeta = root ? { skipFeatureAccess: true } : {

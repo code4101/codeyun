@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '../noteEditorHeader'
 import { notePropertyColumns } from '../notePropertyLayout'
@@ -13,13 +13,6 @@ import { NoteHistory, type NoteHistoryEntry } from './NoteHistory'
 import './sharedNoteEditorView.css'
 
 export type EditorSlot = 'actions' | 'meta-actions'
-export type BindEditorSlot = (name: EditorSlot, node: HTMLDivElement | null) => void
-
-/** Legacy slot content keeps its Vue providers while React owns the pane layout. */
-export function EditorSlotOutlet({ name, bind }: { name: EditorSlot; bind: BindEditorSlot }) {
-  const ref = useCallback((node: HTMLDivElement | null) => bind(name, node), [name, bind])
-  return <div ref={ref} style={{ display: 'contents' }} />
-}
 type NoteProperties = {
   scalar: NoteScalarFieldsProps
   form: NoteFormSelectorProps

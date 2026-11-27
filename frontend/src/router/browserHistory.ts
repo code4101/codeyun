@@ -1,10 +1,8 @@
-import type { HistoryState, RouterHistory } from 'vue-router'
+type HistoryState = Record<string, unknown>
+type HistoryListener = (path: string, from: string, info: { delta: number }) => void
 
-type HistoryListener = Parameters<RouterHistory['listen']>[0]
-type NavigationInfo = Parameters<HistoryListener>[2]
-
-/** One browser history for the React driver and the legacy RouterHistory adapter. */
-export function createBrowserHistory(host = window): RouterHistory {
+/** Track entry positions so rejected back and forward navigations can be reversed. */
+export function createBrowserHistory(host = window) {
   const browser = host.history
   const readLocation = () => host.location.pathname + host.location.search + host.location.hash
   const emptyState = () => ({ position: browser.length - 1, back: null, forward: null, scroll: null })
@@ -28,28 +26,25 @@ export function createBrowserHistory(host = window): RouterHistory {
     if (event.state?.position == null) browser.replaceState(state, '', current)
     const delta = event.state?.position == null ? 0 : Number(state.position) - position
     if (silentFrom === from) { silentFrom = undefined; return }
-    const info = { type: 'pop', direction: delta === 0 ? '' : delta > 0 ? 'forward' : 'back', delta } as NavigationInfo
-    for (const listener of listeners) listener(current, from, info)
+    for (const listener of listeners) listener(current, from, { delta })
   }
 
   host.addEventListener('popstate', onPop)
   return {
-    base: '',
     get location() { return current },
-    get state() { return state },
-    createHref: path => path,
+    createHref: (path: string) => path,
     replace,
-    push(to, data) {
+    push(to: string, data?: HistoryState) {
       browser.replaceState({ ...state, ...browser.state, forward: to, scroll: { left: host.scrollX, top: host.scrollY } }, '', current)
       state = { ...data, back: current, current: to, forward: null, position: Number(state.position) + 1, scroll: null, replaced: false }
       browser.pushState(state, '', to)
       current = to
     },
-    go(delta, triggerListeners = true) {
+    go(delta: number, triggerListeners = true) {
       if (!triggerListeners) silentFrom = current
       browser.go(delta)
     },
-    listen(listener) {
+    listen(listener: HistoryListener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },

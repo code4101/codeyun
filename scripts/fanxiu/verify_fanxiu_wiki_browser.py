@@ -285,7 +285,7 @@ async def _wait_after_navigation(ws: Any, seq_ref: list[int], wait_ms: int) -> N
             seq_ref,
             """
 (() => {
-  const loading = document.querySelector('.el-loading-mask:not([style*="display: none"]), .mail-workspace[aria-busy="true"]');
+  const loading = document.querySelector('.el-loading-mask:not([style*="display: none"]), .mail-workspace[aria-busy="true"], .wiki-panel-item .object-list[aria-busy="true"]');
   const rows = document.querySelectorAll('.object-row, .mail-table tbody tr').length;
   const path = location.pathname + location.search;
   return { loading: Boolean(loading), rows, path };
@@ -335,7 +335,7 @@ async def _apply_item_type_filter(
   let state = {{}};
   while (Date.now() < deadline) {{
     await sleep(250);
-    const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"])'));
+    const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"]), .wiki-panel-item .object-list[aria-busy="true"]'));
     const active = Boolean(target.classList.contains('active'));
     const titles = visibleTitles();
     const after = titles.join('\\n');
@@ -346,7 +346,7 @@ async def _apply_item_type_filter(
     requested,
     clicked: true,
     active: Boolean(target.classList.contains('active')),
-    loading: Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"])')),
+    loading: Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"]), .wiki-panel-item .object-list[aria-busy="true"]')),
     titles: visibleTitles(),
     state,
   }};
@@ -760,7 +760,7 @@ async def _probe_required_item_icon_route_checks(
   while (Date.now() - started < waitMs) {{
     await sleep(200);
     const bodyText = document.body?.innerText || '';
-    const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"])'));
+    const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"]), .wiki-panel-item .object-list[aria-busy="true"]'));
     const rows = Array.from(document.querySelectorAll('[data-item-id]')).slice(0, 20).map(row => ({{
       id: row.getAttribute('data-item-id') || '',
       title: row.querySelector('.object-row-title')?.innerText || '',

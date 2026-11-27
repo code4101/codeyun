@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import { toFanxiuPayload } from '@/api/fanxiuNoteHelpers'
 import { SharedNoteEditor } from '@/features/notes/components/SharedNoteEditor'
 import type { EditableNotePatch } from '@/features/notes/noteAutoSave'

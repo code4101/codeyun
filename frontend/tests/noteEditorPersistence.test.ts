@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { NoteNode } from '../src/api/notes.ts'
-import { createEditableNoteSnapshot, noteSnapshotToNode } from '../src/features/notes/noteAutoSave.ts'
+import type { NoteNode } from '../src/api/noteRepository.ts'
+import { applyEditableNoteSnapshot, createEditableNoteSnapshot } from '../src/features/notes/noteAutoSave.ts'
 import { createNoteEditorPersistence, type NoteConflictRequest } from '../src/features/notes/noteEditorPersistence.ts'
 
 function pending<T>() {
@@ -10,7 +10,7 @@ function pending<T>() {
   return { promise, resolve }
 }
 
-function note(id: string, title = id): NoteNode {
+function note(id: number, title = String(id)): NoteNode {
   return { id, title, content: '', version: 1, weight: 1, private_level: 0, created_at: 1, updated_at: 1, start_at: 1 }
 }
 
@@ -20,7 +20,12 @@ function editor(chooseConflict: (request: NoteConflictRequest) => Promise<boolea
   const saved: string[] = []
   const persistence = createNoteEditorPersistence({
     getSnapshot: () => createEditableNoteSnapshot(current), getNote: () => current, normalize: value => value,
-    apply(snapshot, source) { current = noteSnapshotToNode(source ?? current, snapshot); applied.push(snapshot.id) },
+    apply(snapshot, source) {
+      const base = source ?? current
+      assert.ok(base)
+      current = applyEditableNoteSnapshot(base, snapshot)
+      applied.push(snapshot.id)
+    },
     onSwitch(value) { current = value }, onSaved() { saved.push(String(current?.id)) },
     onDraft() {}, onDirty() {}, onCleanLoad() {}, captureBody() {},
     chooseConflict, onExpiredDraft() {}, onServerChosen() {}, onError() {},
@@ -37,24 +42,24 @@ function editor(chooseConflict: (request: NoteConflictRequest) => Promise<boolea
 test('the newest navigation wins while the previous document saves', async () => {
   const view = editor()
   const write = pending<NoteNode>()
-  const sent: string[] = []
+  const sent: number[] = []
   const { persistence } = view
   try {
-    await persistence.receive(note('first'), { save: async (value, patch, expected) => {
-      sent.push(String(value.id))
+    await persistence.receive(note(1), { save: async (value, patch, expected) => {
+      sent.push(value.id)
       assert.deepEqual(patch, { title: 'local' })
-      assert.deepEqual(expected, { title: 'first' })
+      assert.deepEqual(expected, { title: '1' })
       return write.promise
     } })
     view.edit('local')
-    const second = persistence.receive(note('second'))
-    const third = persistence.receive(note('third'))
-    write.resolve(note('first', 'local'))
+    const second = persistence.receive(note(2))
+    const third = persistence.receive(note(3))
+    write.resolve(note(1, 'local'))
     await Promise.all([second, third])
-    assert.deepEqual(sent, ['first'])
-    assert.deepEqual(view.applied, ['first', 'third'])
+    assert.deepEqual(sent, [1])
+    assert.deepEqual(view.applied, ['1', '3'])
     assert.deepEqual(view.saved, [])
-    assert.equal(view.current()?.id, 'third')
+    assert.equal(view.current()?.id, 3)
   } finally { persistence.dispose() }
 })
 
@@ -69,15 +74,15 @@ test('a conflict choice from a closed document cannot overwrite the current one'
   })
   const { persistence } = view
   try {
-    await persistence.receive(note('first'), { save: async () => ({ kind: 'conflict', latestNote: note('first', 'remote') }) })
+    await persistence.receive(note(1), { save: async () => ({ kind: 'conflict', latestNote: note(1, 'remote') }) })
     view.edit('local')
     const saving = persistence.flush()
     await entered.promise
-    await persistence.receive(note('second'))
+    await persistence.receive(note(2))
     choice.resolve(false)
     assert.equal(await saving, false)
-    assert.deepEqual(view.applied, ['first', 'second'])
-    assert.equal(view.current()?.id, 'second')
+    assert.deepEqual(view.applied, ['1', '2'])
+    assert.equal(view.current()?.id, 2)
   } finally { persistence.dispose() }
 })
 
@@ -87,9 +92,9 @@ test('a permission downgrade cancels a queued write and applies the read-only no
   let writes = 0
   const save = async () => { writes += 1 }
   try {
-    await persistence.receive(note('first'), { save })
+    await persistence.receive(note(1), { save })
     view.edit('local')
-    await persistence.receive({ ...note('first'), can_edit: false }, { save })
+    await persistence.receive({ ...note(1), can_edit: false }, { save })
     view.edit('blocked')
     assert.equal(await persistence.flush(), true)
     assert.equal(writes, 0)
@@ -112,13 +117,13 @@ test('a late response cannot clear a newer draft after reopening the same docume
   const { persistence } = view
   const write = pending<NoteNode>()
   try {
-    await persistence.receive(note('same'), { save: async () => write.promise })
+    await persistence.receive(note(1), { save: async () => write.promise })
     view.edit('old local edit')
     const saving = persistence.flush()
-    await persistence.receive({ ...note('same'), can_edit: false })
-    await persistence.receive(note('same'))
+    await persistence.receive({ ...note(1), can_edit: false })
+    await persistence.receive(note(1))
     view.edit('new local edit')
-    write.resolve(note('same', 'old local edit'))
+    write.resolve(note(1, 'old local edit'))
     await saving
     const [draft] = drafts.values()
     assert.equal(JSON.parse(draft!).snapshot.title, 'new local edit')

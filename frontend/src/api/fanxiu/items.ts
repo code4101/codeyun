@@ -748,13 +748,13 @@ export const searchFanxiuItemCards = (params: {
   limit?: number;
   offset?: number;
   include_facets?: boolean;
-} = {}) => {
-  return api.get<FanxiuItemSearchResponse>('/fanxiu/resources/items/cards', { params }).then(res => res.data);
+} = {}, signal?: AbortSignal) => {
+  return api.get<FanxiuItemSearchResponse>('/fanxiu/resources/items/cards', { params, signal }).then(res => res.data);
 };
 
-export const getFanxiuItemCard = (itemId: string | number) => {
+export const getFanxiuItemCard = (itemId: string | number, signal?: AbortSignal) => {
   return api
-    .get<FanxiuItemCardResponse>('/fanxiu/resources/items/card', { params: { item_id: itemId } })
+    .get<FanxiuItemCardResponse>('/fanxiu/resources/items/card', { params: { item_id: itemId }, signal })
     .then(res => res.data);
 };
 

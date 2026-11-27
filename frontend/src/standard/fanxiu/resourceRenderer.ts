@@ -176,6 +176,7 @@ export function renderFanxiuTaggedRichText(
   value: unknown,
   options: {
     tone?: 'light' | 'dark'
+    mapColors?: boolean
     linkTargetGroups?: Map<string, FanxiuResourceLinkTarget[]>
   } = {},
 ) {
@@ -190,7 +191,7 @@ export function renderFanxiuTaggedRichText(
     output += renderFanxiuRichText(raw.slice(lastIndex, match.index), options.linkTargetGroups)
     if (match[1]) {
       const sourceColor = match[1].toLowerCase()
-      const color = colorMap[sourceColor] ?? sourceColor
+      const color = options.mapColors === false ? sourceColor : colorMap[sourceColor] ?? sourceColor
       output += `<span class="fanxiu-rich-color" style="color:${escapeFanxiuHtml(color)}">`
     } else if (match[0] === '</color>') {
       output += '</span>'

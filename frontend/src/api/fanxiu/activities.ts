@@ -1,6 +1,6 @@
 /** 活动运行快照、兑换与榜单的前端契约；请求由统一 api 客户端发送。 */
 import api from '@/api';
-import type { NoteNode } from '../notes';
+import type { NoteNode } from '../noteRepository';
 import { loadFanxiuNoteHelpers } from './noteAccess';
 
 

@@ -482,6 +482,21 @@ async def main():
                 arg=SOURCE_SESSION)
             await chat.close()
 
+            mobile_chat = await browser.new_page(viewport={"width": 390, "height": 780})
+            await intercept(mobile_chat, chat_allowed=True)
+            await mobile_chat.goto(BASE + PAPERS + "/pdf-sample", wait_until="commit")
+            await expect(mobile_chat.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible(timeout=30000)
+            await mobile_chat.get_by_role("button", name="AI 对话", exact=True).click()
+            mobile_composer = mobile_chat.get_by_placeholder(re.compile("给 测试助手 发消息"))
+            await mobile_composer.fill("保留问题", timeout=30000)
+            await mobile_chat.get_by_role("button", name="论文十问", exact=True).click()
+            await expect(mobile_chat.get_by_text("原文与译文", exact=True)).to_be_visible()
+            await mobile_chat.get_by_role("button", name="AI 对话", exact=True).click()
+            await expect(mobile_composer).to_have_value("保留问题")
+            await mobile_chat.get_by_role("button", name="关闭工具", exact=True).click()
+            await expect(mobile_chat.get_by_text("PDF 中文对照内容", exact=True)).to_be_visible()
+            await mobile_chat.close()
+
             picker_page = await browser.new_page(viewport={"width": 390, "height": 780})
             legacy_transcript = []
             picker_page.on("request", lambda request: legacy_transcript.append(request.url)

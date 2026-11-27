@@ -15,6 +15,7 @@ from ..instrumentation.runtime_memory import FanxiuRuntimeMemoryError
 from backend.core.temp_paths import codeyun_temp_root
 
 BUILDING_SCENE = 931
+NETWORK_WARNING_SCENE = 530
 
 
 def wait_selected_building(context, *, buildings):
@@ -91,6 +92,7 @@ def upgrade_xianfu_building_list(context):
     receipts = []
     verified_cost_items = set()
     for index, building in enumerate(buildings):
+        network_warning_seen = False
         for _ in range(20):
             visible = _visible_buildings(context, buildings)
             candidates = [b for b in visible if b['id'] == building['id']]
@@ -101,6 +103,19 @@ def upgrade_xianfu_building_list(context):
                 viewport = context.shape(BUILDING_SCENE, '建筑窗口').box()
                 candidate_y = target['label_y'] + icon['y']+icon['h']/2-label['y']-label['h']/2
                 if viewport['y']+icon['h']/2 <= candidate_y <= viewport['y']+viewport['h']-icon['h']/2:
+                    context.click_frame_point(BUILDING_SCENE, target['x'], candidate_y)
+                    yield from context.wait_action_settle(.4)
+                    scene = yield from context.wait_scene_exact(
+                        [BUILDING_SCENE, NETWORK_WARNING_SCENE], timeout=10)
+                    if scene.scene_id == NETWORK_WARNING_SCENE:
+                        if network_warning_seen:
+                            raise RuntimeError('仙府选择建筑时网络提示反复出现')
+                        network_warning_seen = True
+                        yield from context.wait_click_then_scene(
+                            NETWORK_WARNING_SCENE, '确定', [BUILDING_SCENE], timeout=10, max_clicks=1)
+                        # The warning intercepted a selection, which spends no resources.
+                        # Reacquire the current list before trying that selection again.
+                        continue
                     break
                 yield from context.scroll_shape_content(context.view(BUILDING_SCENE), '建筑窗口',
                     direction='up' if candidate_y < viewport['y']+icon['h']/2 else 'down')
@@ -114,16 +129,6 @@ def upgrade_xianfu_building_list(context):
                 direction='up' if index == 0 else 'down')
         else:
             raise RuntimeError(f"仙府建筑未能完整定位：{building['name']}")
-        # The icon/name relationship is read from the accepted real asset,
-        # not a saved drag offset. Selection never consumes resources.
-        label = context.shape(BUILDING_SCENE, '条目名称模板').box()
-        icon = context.shape(BUILDING_SCENE, '条目图标模板').box()
-        click_y = target['label_y'] + icon['y']+icon['h']/2-label['y']-label['h']/2
-        viewport = context.shape(BUILDING_SCENE, '建筑窗口').box()
-        if not viewport['y']+icon['h']/2 <= click_y <= viewport['y']+viewport['h']-icon['h']/2:
-            raise RuntimeError(f"仙府建筑图标未完整露出：{building['name']}")
-        context.click_frame_point(BUILDING_SCENE, target['x'], click_y)
-        yield from context.wait_action_settle(.4)
         current = yield from wait_selected_building(context, buildings=buildings)
         if (current['id'], current['name'], current['level'], current['maximum']) != (
                 building['id'], building['name'], target['level'], target['maximum']):

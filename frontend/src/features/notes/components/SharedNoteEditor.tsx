@@ -1,5 +1,5 @@
 import React, { forwardRef, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import type { HtmlEditorNotice } from '@/components/rich-text/HtmlNoteEditor'
 import { ensureNoteTypePaletteLoaded, getOrderedNodeTypes } from '../nodeConfig'
 import { getNoteTypePaletteState, subscribeNoteTypePalette } from '../noteTypePaletteState'

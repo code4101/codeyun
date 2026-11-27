@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { bookReaderHref, readerChapterTarget, readerLocation, readerTarget } from '../src/standard/library/library/bookReaderRoute.ts'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { readerChapterTarget, readerLocation, readerTarget } from '../src/standard/library/library/bookReaderRoute.ts'
+
+const readerLinks = await build({
+  entryPoints: [fileURLToPath(new URL('../src/standard/library/library/readerWorkspaceView.ts', import.meta.url))],
+  alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) },
+  bundle: true, write: false, format: 'esm',
+})
+const { readerLocationHref } = await import(`data:text/javascript;base64,${Buffer.from(readerLinks.outputFiles[0].text).toString('base64')}`)
 
 test('reader links contain only a public number and requested reading options', () => {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/reader', name: 'ReaderWorkspace', component: {} }] })
-  assert.equal(bookReaderHref(router), '')
-  assert.equal(bookReaderHref(router, 60000), '/reader?id=60000')
   const tab = { kind: 'ebook' as const, id: 'ebook:2:hash', publicId: 60000 }
-  assert.equal(router.resolve(readerLocation(tab)).href, '/reader?id=60000')
-  assert.equal(router.resolve(readerLocation({ kind: 'pdf', id: '58429' })).href, '/reader?id=58429')
-  assert.equal(router.resolve(readerLocation()).href, '/reader')
-  assert.equal(router.resolve(readerLocation({ ...tab, readingMode: 'paginated', bookshelfId: 'shelf' })).query.mode, 'paginated')
+  assert.equal(readerLocationHref(readerLocation(tab)), '/reader?id=60000')
+  assert.equal(readerLocationHref(readerLocation({ kind: 'pdf', id: '58429' })), '/reader?id=58429')
+  assert.equal(readerLocationHref(readerLocation()), '/reader')
+  assert.equal(readerLocationHref(readerLocation({ ...tab, readingMode: 'paginated', bookshelfId: 'shelf' })),
+    '/reader?id=60000&bookshelf=shelf&mode=paginated')
 })
 
 test('route accepts positive safe numeric identifiers only', () => {
@@ -22,8 +28,8 @@ test('route accepts positive safe numeric identifiers only', () => {
 })
 
 test('chapter links address one book and preserve the chapter in its URL', () => {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/reader', name: 'ReaderWorkspace', component: {} }] })
-  assert.equal(bookReaderHref(router, 60000, { chapter: 'article-28' }), '/reader?chapter=article-28&id=60000')
+  assert.equal(readerLocationHref(readerLocation({ kind: 'ebook', id: '', publicId: 60000 }, { chapter: 'article-28' })),
+    '/reader?chapter=article-28&id=60000')
   assert.equal(readerChapterTarget({ id: '60000', chapter: 'article-28' }, 60000), 'article-28')
   assert.equal(readerChapterTarget({ id: '60000', chapter: 'article-28' }, 60001), undefined)
   for (const chapter of ['', ' ', ['article-28'], 'x'.repeat(257)]) {

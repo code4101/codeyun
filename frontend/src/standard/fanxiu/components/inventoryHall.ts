@@ -1,5 +1,5 @@
 import type { FanxiuInventoryItem, FanxiuInventoryType } from '@/api/fanxiu/inventory'
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 
 export const INVENTORY_TYPES: readonly FanxiuInventoryType[] = ['', '攻击', '防御', '灵力', '辅助']
 

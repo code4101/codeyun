@@ -1,0 +1,20 @@
+.scene-relation-flow .react-flow__node,
+.scene-relation-flow .react-flow__edge {
+  cursor: pointer;
+}
+
+.scene-relation-flow .react-flow__node-default {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-relation-flow .react-flow__handle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.scene-relation-flow .react-flow__controls {
+  transform: scale(0.72);
+  transform-origin: left bottom;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}

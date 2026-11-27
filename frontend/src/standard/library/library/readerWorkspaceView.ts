@@ -1,6 +1,6 @@
 import type { LibraryReaderTheme } from '@/features/reader/readerThemeOptions'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
-import { compatibilityHref } from '@/router/resolveCompatibility'
+import { compatibilityHref, type BrowserQuery } from '@/router/resolveCompatibility'
 import type { ReaderWorkspaceController } from './createReaderWorkspace'
 import type { ReaderDockTargets } from './ReaderDockLayout'
 import type { readerLocation } from './bookReaderRoute'
@@ -27,8 +27,9 @@ export interface ReaderContent {
 }
 
 export function readerLocationHref({ name, query = {}, hash = '' }: ReaderLocation) {
-  const normalized = Object.fromEntries(Object.entries(query).flatMap(([key, value]) =>
-    value === undefined ? [] : [[key, Array.isArray(value) ? value.filter(item => item !== undefined).map(item => item === null ? null : String(item))
-      : value === null ? null : String(value)]]))
+  const normalized: BrowserQuery = { ...query }
+  for (const key of Object.keys(normalized)) {
+    if (normalized[key] === undefined) delete normalized[key]
+  }
   return compatibilityHref({ path: name === 'PdfDocumentLibrary' ? '/notes/library' : '/reader', query: normalized, hash })
 }

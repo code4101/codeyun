@@ -59,7 +59,7 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
       shared = new Set([...startup].filter(module => {
         const info = getModuleInfo(module)
         if (volatile.has(module) || !info?.isIncluded || info.isEntry || info.dynamicImporters.length) return false
-        const core = /\/node_modules\/(?:vue\/|@vue\/(?:runtime-core|runtime-dom|reactivity|shared)\/|vue-router\/|pinia\/|vue-demi\/|axios\/)/.test(module)
+        const core = /\/node_modules\/(?:vue\/|@vue\/(?:runtime-core|runtime-dom|reactivity|shared)\/|vue-demi\/|axios\/)/.test(module)
         const helper = module.startsWith('\0') && /(?:vite\/preload-helper|commonjsHelpers|plugin-vue:export-helper)/.test(module)
         const source = (module.startsWith(root) || module.includes('/lingnet/lingnet/web/'))
           && !module.includes('/node_modules/') && /\.(?:tsx?|js|json)$/.test(module)
@@ -156,10 +156,6 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
         if (/\.(?:css|scss|sass|less)(?:\?|$)/.test(module)) continue
         // Route declarations contain lazy imports, so they stay outside app-shared.
         // The shell and feature pages also read the registry and plugin metadata.
-        if (module === `${root}src/router/pageRegistry.ts`) {
-          assignments.set(module, 'vue-route-registry')
-          continue
-        }
         if (['src/plugins/index.ts', 'src/router/appPageCatalog.ts', 'src/router/rootPageCatalog.ts', 'src/standard/index.ts']
           .some(file => module === root + file)) {
           assignments.set(module, 'page-catalog')

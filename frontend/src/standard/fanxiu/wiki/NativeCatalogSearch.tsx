@@ -17,7 +17,8 @@ export function normalizeWikiSearch(value: string) {
   return value.replace(/\s+/g, ' ').trim()
 }
 
-export function NativeCatalogSearch({ tab, query, placeholder, loading, total, resultUnit = '个对象', stages = null, onStageChange, onChange, onSearch }: {
+export function NativeCatalogSearch({ tab, query, placeholder, loading, total, resultUnit = '个对象', stages = null, sort = null,
+  onStageChange, onSortChange, onChange, onSearch }: {
   tab: WikiTab
   query: string
   placeholder: string
@@ -25,7 +26,9 @@ export function NativeCatalogSearch({ tab, query, placeholder, loading, total, r
   total: WikiCatalogSnapshot['total']
   resultUnit?: string
   stages?: WikiCatalogSnapshot['stages']
+  sort?: WikiCatalogSnapshot['sort']
   onStageChange?: (stage: string) => void
+  onSortChange?: () => void
   onChange: (value: string) => void
   onSearch: (value: string) => void
 }) {
@@ -40,7 +43,7 @@ export function NativeCatalogSearch({ tab, query, placeholder, loading, total, r
   }
   const needle = normalizeWikiSearch(query)
   return <WikiSearch snapshot={{ tab, query, history: needle ? history.filter(item => item.includes(needle)) : history,
-    placeholder, loading, total, resultUnit, sort: null, stages }}
+    placeholder, loading, total, resultUnit, sort, stages }}
     actions={{
       setQuery: onChange,
       search: value => {
@@ -51,5 +54,6 @@ export function NativeCatalogSearch({ tab, query, placeholder, loading, total, r
       clearQuery: () => onSearch(''),
       clearHistory: () => store([]),
       selectStage: onStageChange,
+      nextSort: onSortChange,
     }} />
 }

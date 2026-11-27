@@ -1,6 +1,6 @@
 // Shared note editing state. Hosts supply presentation inputs and handle UI messages.
 
-import type { NoteNode } from '@/api/notes';
+import type { NoteNode } from '@/api/noteRepository';
 import type { InheritedNoteField } from './components/NoteCustomFields';
 import type { SharedNoteEditorViewModel } from './components/SharedNoteEditorView';
 import type { NodeTypeItem } from './nodeConfig';
@@ -15,7 +15,6 @@ import {
   createNoteCustomFieldItem,
   noteCustomFieldItemsToList,
   noteCustomFieldsToItems,
-  noteSnapshotToNode,
   normalizeNoteCustomFieldType,
   type EditableNotePatch,
   type EditableNoteExpectedFields,
@@ -571,13 +570,14 @@ export function createNoteEditorSession(props: Readonly<NoteEditorOptions>, even
   }
 
   const queueAutoSave = (options: { immediate?: boolean; delayMs?: number } = {}) => {
-    if (!isReady() || effectiveReadonly()) return;
+    const note = currentNote;
+    if (!note || !isReady() || effectiveReadonly()) return;
     const snapshot = buildCurrentSnapshot();
     if (!snapshot) return;
-    currentNote!.custom_fields = snapshot.custom_fields;
+    note.custom_fields = snapshot.custom_fields;
     persistence.markDirty(snapshot, options);
     if (options.immediate) void persistence.flush();
-    events.onDraft(noteSnapshotToNode(currentNote, snapshot));
+    events.onDraft(applyEditableNoteSnapshot(note, snapshot));
   };
 
   const queueMetaAutoSave = (options: { immediate?: boolean } = {}) => {

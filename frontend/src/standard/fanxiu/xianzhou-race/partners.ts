@@ -1,4 +1,4 @@
-import type { NoteNode } from '@/api/notes'
+import type { NoteNode } from '@/api/noteRepository'
 import {
   deriveLegacySemanticsFromTaxonomy,
   NOTE_CATEGORY_DEFAULT,

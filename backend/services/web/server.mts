@@ -19,7 +19,9 @@ import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
 import { calendarWorkloadPath, calendarWorkloadProjection } from '../notes/calendar-workload.mts'
 import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-memos.mts'
+import { calendarSummaryPath, calendarSummaryProjection } from '../notes/calendar-summary.mts'
 import { noteCategoryPalettePaths, noteCategoryPaletteProjection } from '../notes/category-palette.mts'
+import { createPaperDiscoveryReader, paperDiscoveryPath } from '../paper_research/discovery.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
@@ -72,6 +74,8 @@ const logoCache = process.env.CODEYUN_WEB_COMMON_SITE_LOGO_CACHE
 const commonSiteLogo = defaultApi && logoCache ? createCommonSiteLogoReader(logoCache, pythonPort, runtimeHeaders) : null
 const quotaHistory = process.env.CODEYUN_WEB_CODEX_WEEKLY_QUOTA_HISTORY
 const codexWeeklyQuota = defaultApi && quotaHistory ? createCodexWeeklyQuotaReader(quotaHistory, pythonPort) : null
+const paperDiscoveryRoot = process.env.CODEYUN_WEB_PAPER_DISCOVERY_ROOT
+const paperDiscovery = defaultApi && paperDiscoveryRoot ? createPaperDiscoveryReader(paperDiscoveryRoot, pythonPort) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -224,6 +228,14 @@ const server = createServer((request, response) => {
     void codexWeeklyQuota(request, response, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
+  if (gateway && paperDiscovery && path === paperDiscoveryPath && request.method === 'GET') {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void paperDiscovery(request, response, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   if (gateway && adminDownloads && isAdminDownloadRead(path, request.method)) {
     applyCors(request, response)
     void adminDownloads(request, response, path, sendJson).catch(() => {
@@ -249,7 +261,8 @@ const server = createServer((request, response) => {
   }
   const protectedCatalog = protectedRoute(path)
   if (gateway && isDefaultApiPath(path, protectedCatalog)) {
-    const projection = request.method === 'GET' ? gatewayProjections.get(path) : undefined
+    const projection = request.method === 'POST' && path === calendarSummaryPath ? calendarSummaryProjection
+      : request.method === 'GET' ? gatewayProjections.get(path) : undefined
     return gateway.relayHttp(request, response, true, projection)
   }
   if (applyCors(request, response)) return

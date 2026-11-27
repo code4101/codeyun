@@ -775,27 +775,15 @@
                   {{ tab.label }}
                 </button>
               </div>
-              <VueFlow
+              <SceneRelationGraphHost
                 :key="selectedSceneGraphKey"
                 class="scene-relation-flow"
                 :nodes="selectedSceneGraphNodes"
                 :edges="selectedSceneGraphEdges"
-                :edge-types="sceneRelationGraphEdgeTypes"
-                :nodes-draggable="false"
-                :nodes-connectable="false"
-                :elements-selectable="false"
-                :zoom-on-scroll="false"
-                :pan-on-scroll="false"
-                :pan-on-drag="false"
-                :prevent-scrolling="false"
-                fit-view-on-init
-                :min-zoom="0.45"
-                :max-zoom="1.25"
+                :layout-ready="sceneGraphLayoutReady"
                 @node-click="handleSceneGraphNodeClick"
                 @edge-click="handleSceneGraphEdgeClick"
-              >
-                <Controls :show-interactive="false" />
-              </VueFlow>
+              />
               <div v-if="!selectedSceneGraphEdges.length" class="scene-relation-empty">
                 {{ selectedSceneGraphEmptyText }}
               </div>
@@ -874,7 +862,7 @@
         <div v-if="!burstItems.length" class="burst-empty">暂无连拍缓存</div>
       </div>
       <div class="burst-pager">
-        <StandardPagination
+        <VuePaginationHost
           :page="burstPage"
           :page-size="burstPageSize"
           :page-count="burstPageCount"
@@ -1313,7 +1301,7 @@
       <div v-else class="scheduler-log-empty">暂无日志</div>
       <div v-if="schedulerLogs.length" class="scheduler-log-pager">
         <span>{{ schedulerLogPageStart }}-{{ schedulerLogPageEnd }} / {{ schedulerLogs.length }}</span>
-        <StandardPagination
+        <VuePaginationHost
           v-model:page="schedulerLogPage"
           :page-size="SCHEDULER_LOG_PAGE_SIZE"
           :total="schedulerLogs.length"
@@ -1359,10 +1347,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect, type ComponentPublicInstance } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect, type ComponentPublicInstance } from 'vue';
 import type { BrowserQuery } from '@/router/resolveCompatibility';
 import { ElMessage, ElMessageBox as SharedMessageBox } from 'element-plus';
-import { MarkerType, type Edge, type Node } from '@vue-flow/core';
+import type { Edge, Node } from '@xyflow/react';
+import type { RoutedGraphEdgeData } from '@/components/RoutedGraphEdge';
 import {
   Aim,
   Fold,
@@ -1373,7 +1362,7 @@ import {
   Setting,
 } from '@element-plus/icons-vue';
 import Sortable from 'sortablejs';
-import StandardPagination from '@/components/StandardPagination.vue';
+import VuePaginationHost from '@/components/VuePaginationHost';
 import { createAsyncFrameSampler } from '@/utils/asyncFrameSampler';
 import { createLatestRequest } from '@/utils/latestRequest';
 import { buildFallbackSceneGraphNodes, layoutSceneGraph, SCENE_GRAPH_NODE_WIDTH, SCENE_GRAPH_NODE_HEIGHT } from './sceneGraphLayout';
@@ -1470,15 +1459,9 @@ import {
   formatAmbiguitySelectionCounts,
   type RecognitionOpsTreeNode,
 } from './recognitionOpsModel';
-import '@vue-flow/core/dist/style.css';
-import '@vue-flow/core/dist/theme-default.css';
-import '@vue-flow/controls/dist/style.css';
+const SceneRelationGraphHost = defineAsyncComponent(() => import('./VueSceneRelationGraphHost'));
 
-const VueFlow = defineAsyncComponent(() => import('@vue-flow/core').then((mod) => mod.VueFlow));
-const Controls = defineAsyncComponent(() => import('@vue-flow/controls').then((mod) => mod.Controls));
-const ElkEdge = defineAsyncComponent(() => import('@/components/ElkEdge.vue'));
-
-const SCENE_GRAPH_ARROW_MARKER = MarkerType.ArrowClosed;
+const SCENE_GRAPH_ARROW_MARKER = 'arrowclosed' as const;
 
 interface OverlayBox {
   id: string;
@@ -6986,9 +6969,8 @@ type SceneGraphNodeData = {
   issueId?: string;
 };
 
-type SceneGraphEdgeData = {
+type SceneGraphEdgeData = RoutedGraphEdgeData & {
   relationEdge: SceneRelationEdge;
-  elkSections?: unknown[];
 };
 
 type ShapeDragState = {
@@ -8713,10 +8695,6 @@ const selectedSceneGraphKey = computed(() => (
     : `${activeSceneRelationGraphTab.value}:${selectedImageNode.value?.id ?? 'none'}`
 ));
 
-const sceneRelationGraphEdgeTypes = {
-  elk: ElkEdge,
-};
-
 const buildSelectedSceneGraphRelations = (
   imageId: number | null,
   kinds: Set<SceneRelationEdgeKind>,
@@ -8983,14 +8961,16 @@ const selectedSceneGraphBaseEdges = computed<Edge<SceneGraphEdgeData>[]>(() => {
   });
 });
 
-const selectedSceneGraphNodes = ref<Node<SceneGraphNodeData>[]>([]);
-const selectedSceneGraphEdges = ref<Edge<SceneGraphEdgeData>[]>([]);
+const selectedSceneGraphNodes = shallowRef<Node<SceneGraphNodeData>[]>([]);
+const selectedSceneGraphEdges = shallowRef<Edge<SceneGraphEdgeData>[]>([]);
+const sceneGraphLayoutReady = ref(false);
 
 const sceneGraphLayoutRequest = createLatestRequest();
 const layoutSelectedSceneGraph = async () => {
   const isLatest = sceneGraphLayoutRequest.begin();
   const baseNodes = selectedSceneGraphBaseNodes.value;
   const baseEdges = selectedSceneGraphBaseEdges.value;
+  sceneGraphLayoutReady.value = baseEdges.length === 0;
   if (!baseNodes.length) {
     selectedSceneGraphNodes.value = [];
     selectedSceneGraphEdges.value = [];
@@ -9020,10 +9000,12 @@ const layoutSelectedSceneGraph = async () => {
     if (!isLatest()) return;
     selectedSceneGraphNodes.value = fallbackNodes;
     selectedSceneGraphEdges.value = baseEdges;
+  } finally {
+    if (isLatest()) sceneGraphLayoutReady.value = true;
   }
 };
 
-const handleSceneGraphNodeClick = async ({ node }: { node: Node }) => {
+const handleSceneGraphNodeClick = async (node: Node) => {
   const imageId = Number(node.data?.imageId);
   if (!Number.isFinite(imageId) || imageId <= 0) return;
   const image = findAssetImageByNumericId(assetTree.value, imageId);
@@ -9031,7 +9013,7 @@ const handleSceneGraphNodeClick = async ({ node }: { node: Node }) => {
   await focusAssetImage(image);
 };
 
-const handleSceneGraphEdgeClick = ({ edge }: { edge: Edge }) => {
+const handleSceneGraphEdgeClick = (edge: Edge) => {
   const relationEdge = edge.data?.relationEdge as SceneRelationEdge | undefined;
   if (relationEdge) void selectSceneRelationEdge(relationEdge);
 };
@@ -16275,37 +16257,6 @@ defineExpose({
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-}
-
-.scene-relation-flow :deep(.vue-flow__node) {
-  cursor: pointer;
-}
-
-.scene-relation-flow :deep(.vue-flow__node-default) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.scene-relation-flow :deep(.vue-flow__handle) {
-  display: none !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
-:global(.scene-relation-flow .vue-flow__handle) {
-  display: none !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
-.scene-relation-flow :deep(.vue-flow__edge) {
-  cursor: pointer;
-}
-
-.scene-relation-flow :deep(.vue-flow__controls) {
-  transform: scale(0.72);
-  transform-origin: left bottom;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
 .scene-relation-empty {

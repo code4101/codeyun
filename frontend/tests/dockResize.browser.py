@@ -102,27 +102,5 @@ async def main():
           await page.locator('.mobile-tools-bar').wait_for(state='detached')
           assert await page.locator('.dock-region.left').is_visible()
         print('PASS: default mobile tools at 320/390/600px, switching, close, Escape, focus and rotation')
-        # Exercise the paper assembly with lightweight business content; the real Dock and
-        # PaperWorkbench own all responsive layout, tool visibility and Teleport targets.
-        await page.route('**/src/features/feedback/visibility.ts*',lambda r:r.fulfill(content_type='text/javascript',body='export const useHideFeedback=()=>{}'))
-        await page.route('**/src/features/research/paper/PaperHtml.vue*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{defineComponent,h,onMounted}} from '{vue}';export default defineComponent({{setup(p,{{emit}}){{onMounted(()=>emit('ready'));return()=>h('article','论文正文')}}}})"))
-        await page.route('**/src/features/research/paper/PaperChat.vue*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{defineComponent,h,Teleport}} from '{vue}';export default defineComponent({{props:['to','open'],setup(p,{{expose}}){{expose({{available:true,threads:[]}});return()=>p.to?h(Teleport,{{to:p.to}},h('input',{{'aria-label':'对话输入'}})):null}}}})"))
-        await page.route('**/src/features/research/paper/paperTools.ts*',lambda r:r.fulfill(content_type='text/javascript',body=f"import {{h}} from '{vue}';export const toolsFor=()=>[{{id:'questions',title:'论文十问',component:()=>h('div','十问内容')}}]"))
-        paper_html=f'''<style>html,body,#app{{height:100%;margin:0}}#app{{display:flex}}</style><div id="app"></div><script type="module">
-        import {{createApp,h}} from '{vue}';import Paper from '/src/features/research/paper/PaperWorkbench.vue';
-        createApp({{render:()=>h(Paper,{{paper:'test',hasHtml:true,title:'论文',refBase:'/test'}})}}).mount('#app');</script>'''
-        await page.route('**/__paper-mobile-test',lambda r:r.fulfill(content_type='text/html',body=paper_html))
-        await page.set_viewport_size({'width':390,'height':844})
-        await page.goto('http://localhost:5173/__paper-mobile-test')
-        await page.get_by_text('论文正文',exact=True).wait_for(timeout=10000)
-        await page.locator('[data-mobile-tool="chat"]').click()
-        await page.get_by_role('textbox',name='对话输入').fill('保留问题')
-        await page.locator('[data-mobile-tool="questions"]').click()
-        await page.get_by_text('十问内容',exact=True).wait_for(state='visible')
-        await page.locator('[data-mobile-tool="chat"]').click()
-        assert await page.get_by_role('textbox',name='对话输入').input_value()=='保留问题'
-        await page.get_by_role('button',name='关闭工具',exact=True).click()
-        assert await page.get_by_text('论文正文',exact=True).is_visible()
-        print('PASS: paper tools share mobile layout and preserve chat input across switching')
       finally:await browser.close()
 asyncio.run(main())

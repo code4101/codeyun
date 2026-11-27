@@ -9,10 +9,6 @@ export interface UiPresentationOptions {
   supportsContentOnly?: boolean
 }
 
-declare module 'vue-router' {
-  interface RouteMeta extends UiPresentationOptions {}
-}
-
 export function parseUiLevel(value: unknown): UiLevel | undefined {
   return value === '0' ? 0 : value === '1' ? 1 : value === '2' ? 2 : undefined
 }

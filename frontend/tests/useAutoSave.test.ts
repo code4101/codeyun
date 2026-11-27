@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRenderer, defineComponent } from 'vue'
-import { createAutoSave } from '../src/utils/autoSave.ts'
-import { useAutoSave } from '../src/utils/useAutoSave.ts'
+import { createAutoSave, type AutoSaveStatus } from '../src/utils/autoSave.ts'
 
 test('pagehide captures the current editor value before dispatching keepalive', (t) => {
   const browser = new EventTarget()
@@ -50,34 +48,26 @@ test('offline drafts retry in the background and reconnect saves the latest edit
   let offline = true
   let release: (() => void) | undefined
   const attempts: string[] = []
-  let autoSave!: ReturnType<typeof useAutoSave<{ text: string }>>
-  const renderer = createRenderer<any, any>({
-    patchProp() {}, insert() {}, remove() {}, setText() {}, setElementText() {},
-    createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
-    parentNode: () => null, nextSibling: () => null,
-  })
-  const app = renderer.createApp(defineComponent({ setup() {
-    autoSave = useAutoSave({
-      debounceMs: 2000, retryDelayMs: 1500, storageKey: () => 'draft',
-      equals: (a: { text: string }, b) => a.text === b.text,
-      save: async snapshot => {
-        attempts.push(snapshot.text)
-        if (offline) throw new Error('offline')
-        await new Promise<void>(resolve => { release = resolve })
-        return snapshot
-      },
-    })
-    return () => null
-  } }))
-  app.mount({})
-  t.after(() => app.unmount())
+  let status: AutoSaveStatus = 'saved'
+  const autoSave = createAutoSave<{ text: string }>({
+    debounceMs: 2000, retryDelayMs: 1500, storageKey: () => 'draft',
+    equals: (a, b) => a.text === b.text,
+    save: async snapshot => {
+      attempts.push(snapshot.text)
+      if (offline) throw new Error('offline')
+      await new Promise<void>(resolve => { release = resolve })
+      return snapshot
+    },
+  }, { statusChanged(next) { status = next } })
+  autoSave.start()
+  t.after(() => autoSave.dispose({ flush: false }))
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
   autoSave.loadSnapshot({ text: '' })
   autoSave.markDirty({ text: 'first' })
   assert.equal(JSON.parse(storage.get('draft')!).snapshot.text, 'first')
   t.mock.timers.tick(2000)
   await settle()
-  assert.equal(autoSave.saveStatus.value, 'unsaved')
+  assert.equal(status, 'unsaved')
   t.mock.timers.tick(1500)
   await settle()
   assert.deepEqual(attempts, ['first', 'first'])
@@ -91,7 +81,7 @@ test('offline drafts retry in the background and reconnect saves the latest edit
   assert.equal(JSON.parse(storage.get('draft')!).snapshot.text, 'latest')
   release!()
   await settle()
-  assert.equal(autoSave.saveStatus.value, 'saved')
+  assert.equal(status, 'saved')
   assert.equal(storage.has('draft'), false)
   browser.dispatchEvent(new Event('online'))
   await settle()

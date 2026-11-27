@@ -4,7 +4,7 @@ import {
   type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange, type XYPosition,
 } from '@xyflow/react'
 import { StarGraphNode, type StarGraphNodeData } from '@/features/notes/graph/StarGraphNode'
-import { StarGraphEdge, type StarGraphEdgeData } from '@/features/notes/graph/StarGraphEdge'
+import { RoutedGraphEdge, type RoutedGraphEdgeData } from '@/components/RoutedGraphEdge'
 import { NoteCreateMenu } from '@/features/notes/components/NoteCreateMenu'
 import type { LayoutGraphNode } from '@/features/notes/graph/layoutGraphTypes'
 import { StarGraphFilters, type StarGraphFiltersProps } from './StarGraphFilters'
@@ -13,7 +13,7 @@ import '@xyflow/react/dist/style.css'
 import './starGraphCanvas.css'
 
 export type StarFlowNode = Node<StarGraphNodeData & NonNullable<LayoutGraphNode['data']>, 'custom'>
-export type StarFlowEdge = Edge<StarGraphEdgeData, 'elk'>
+export type StarFlowEdge = Edge<RoutedGraphEdgeData, 'elk'>
 
 export interface StarGraphCanvasProps {
   nodes: StarFlowNode[]
@@ -40,7 +40,7 @@ export interface StarGraphCanvasProps {
 }
 
 const nodeTypes = { custom: StarGraphNode }
-const edgeTypes = { elk: StarGraphEdge }
+const edgeTypes = { elk: RoutedGraphEdge }
 
 function StarCanvas({ props, view }: { props: StarGraphCanvasProps; view: StarGraphViewState }) {
   const graph = useReactFlow<StarFlowNode, StarFlowEdge>()

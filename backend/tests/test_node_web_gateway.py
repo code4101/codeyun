@@ -36,6 +36,7 @@ from backend.core.freebill import open_score_library
 from backend.core.music import service as music_service
 from backend.core.notes import guest as notes_guest
 from backend.core.notes.semantics import build_note_category_palette_setting_key, build_note_type_palette_setting_key
+from backend.core.paper_research import discovery as papers_api
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, User
@@ -46,7 +47,9 @@ from scripts.deploy.node_web_release import (
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
     AUTHOR_RESUME_HEADER, AUTHOR_RESUME_URL, author_resume_baselines,
-    CALENDAR_MEMOS_URL, CODEX_WEEKLY_QUOTA_URL, COMMON_SITE_LOGO_PROBE, NOTE_CATEGORY_PALETTE_URLS,
+    CALENDAR_MEMOS_URL, CALENDAR_SUMMARY_HEADER, CALENDAR_SUMMARY_PROBE, CALENDAR_SUMMARY_URL,
+    CODEX_WEEKLY_QUOTA_URL, COMMON_SITE_LOGO_PROBE, NOTE_CATEGORY_PALETTE_URLS,
+    PAPER_DISCOVERY_HEADER, PAPER_DISCOVERY_URL,
     release_content,
 )
 
@@ -262,6 +265,210 @@ def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypa
             assert compare(credentials, projected=False)['memos'] == {'２０２６-１２': '旧日期', '2026-10': 'True'}
         finally:
             candidate.stop_worker(worker)
+
+
+def test_calendar_summary_node_compacts_and_deduplicates_authorized_buckets(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine(f'sqlite:///{(tmp_path / "summary.sqlite").as_posix()}')
+    for table in (User.__table__, AppSetting.__table__, NoteNode.__table__):
+        table.create(engine)
+    with Session(engine) as session:
+        member = User(username='summary-member', hashed_password='unused', is_active=True)
+        other = User(username='summary-other', hashed_password='unused', is_active=True)
+        guest = User(username=notes_guest.GUEST_NOTES_USERNAME, nickname=notes_guest.GUEST_NOTES_NICKNAME,
+                     password_plain='not-login', hashed_password='unused', is_active=True)
+        session.add_all([member, other, guest])
+        session.flush()
+        member_id = member.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+        other_credentials = {'Authorization': f'Bearer {auth.create_user_access_token(other)}'}
+        session.add_all([
+            NoteNode(id='summary-a', numeric_id=301, user_id=member.id, title='样本 A', start_at=10, weight=2,
+                     custom_fields=[['source_kind', 'string', 'day'], ['__completion_progress_expr', 'string', '2/3'],
+                                    ['__anchor_rgb', 'string', '#112233'], ['payload', 'json', {'sample': 1}]]),
+            NoteNode(id='summary-b', numeric_id=302, user_id=member.id, title='样本 B', start_at=20),
+            NoteNode(id='summary-other', numeric_id=303, user_id=other.id, title='另一个账号', start_at=15),
+            AppSetting(key=notes_guest.GUEST_NOTES_SEED_SETTING_KEY, value={'version': notes_guest.GUEST_NOTES_SEED_VERSION}),
+        ])
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.add_api_route(CALENDAR_SUMMARY_URL, notes_api.query_note_calendar_summary, methods=['POST'],
+                      response_model=notes_api.NoteCalendarSummaryResponse)
+    app.dependency_overrides[auth.get_session] = sessions
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    path = CALENDAR_SUMMARY_URL
+    payload = json.loads(CALENDAR_SUMMARY_PROBE)
+    payload['query']['program']['select']['rules'][0]['matcher']['values'] = [0, 30]
+    bucket = {'key': 'period', 'start_at': 0, 'end_at': 30, 'exclude_ids': [302]}
+    payload['buckets'] = [bucket, bucket]
+
+    def send(port, headers, body=payload):
+        return http(port, 'POST', path, headers={'Content-Type': 'application/json', **headers}, body=json.dumps(body))
+
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, body=payload, status=200, projected=True):
+                baseline = send(upstream, headers, body)
+                actual = send(port, headers, body)
+                assert actual[0] == baseline[0] == status
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                assert actual[1].get(CALENDAR_SUMMARY_HEADER) == ('typescript' if projected else None)
+                return json.loads(actual[2])
+
+            full = compare(credentials)
+            assert full['total_nodes'] == 2 and len(full['buckets']) == 2
+            assert [note['id'] for note in full['nodes']] == [301]
+            assert full['nodes'][0]['custom_fields'][-1][0] == 'payload'
+            compact = compare(credentials, {**payload, 'compact': True, 'include_flat_nodes': False})
+            assert compact['nodes'] == []
+            card = compact['buckets'][0]['nodes'][0]
+            assert {row[0] for row in card['custom_fields']} == {
+                'source_kind', '__completion_progress_expr', '__anchor_rgb',
+            }
+            assert card['completion_progress'] == pytest.approx(2 / 3)
+            assert [note['id'] for note in compare(other_credentials)['nodes']] == [303]
+            assert compare({})['total_nodes'] == 0
+            compare({'Authorization': 'Bearer invalid'}, status=401, projected=False)
+            compare(credentials, {}, status=422, projected=False)
+            compare(credentials, {**payload, 'query': {}}, status=400, projected=False)
+            assert http(port, 'GET', path, headers=credentials)[0] == 405
+
+            private_headers = {**credentials, 'Accept': notes_api.CALENDAR_SUMMARY_MEDIA_TYPE}
+            assert send(upstream, private_headers)[1]['Content-Type'] == notes_api.CALENDAR_SUMMARY_MEDIA_TYPE
+            forwarded = {**private_headers, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'}
+            assert send(upstream, forwarded)[1]['Content-Type'] == 'application/json'
+            assert json.loads(send(port, forwarded)[2]) == full
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(notes_api, 'NOTES_SNAPSHOT_MAX_BYTES', 1)
+                assert compare(credentials, projected=False) == full
+            with Session(engine) as session:
+                session.get(NoteNode, 'summary-a').custom_fields = [['payload', 'json', {'legacy': 2**53 + 1}]]
+                session.commit()
+            assert compare(credentials, projected=False)['nodes'][0]['custom_fields'][0][2]['legacy'] == 2**53 + 1
+            with Session(engine) as session:
+                session.get(User, member_id).is_active = False
+                session.commit()
+            compare(credentials, status=400, projected=False)
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_paper_discovery_node_uses_current_reading_list_and_permissions(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(papers_api, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    rows = [
+        {'id': 'main', 'mine': True, 'title': '主论文'},
+        {'id': 'citation', 'mine': False, 'cited_by': [{'id': 'main'}]},
+    ]
+
+    def write_catalog():
+        # Match the publisher's atomic replacement of the index.
+        path = tmp_path / 'index.tmp'
+        path.write_text(json.dumps({'items': rows}), encoding='utf-8')
+        path.replace(tmp_path / 'discovery-index.json')
+
+    write_catalog()
+    engine = create_engine(f'sqlite:///{(tmp_path / "paper.sqlite").as_posix()}')
+    for table in (User, AppSetting, FeatureAccessPolicy):
+        table.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='discovery-owner', hashed_password='unused', is_active=True, is_superuser=True)
+        reader = User(username='discovery-reader', hashed_password='unused', is_active=True, is_superuser=True)
+        session.add_all([owner, reader])
+        session.flush()
+        owner_id = owner.id
+        owner_headers = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        reader_headers = {'Authorization': f'Bearer {auth.create_user_access_token(reader)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(papers_api.router, prefix='/api/paper-research')
+    app.add_api_route(ACCESS_CONTEXT_URL, access_api.get_access_context)
+    app.dependency_overrides[auth.get_session] = sessions
+    discovery_reads = 0
+    access_available = True
+
+    @app.middleware('http')
+    async def track_paper_requests(request: Request, call_next):
+        nonlocal discovery_reads
+        if request.url.path == PAPER_DISCOVERY_URL:
+            discovery_reads += 1
+        if request.url.path == ACCESS_CONTEXT_URL and not access_available:
+            return Response(status_code=503)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        paper_discovery_root=str(tmp_path))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, query='', *, status=200, projected=True):
+                path = PAPER_DISCOVERY_URL + query
+                baseline = http(upstream, 'GET', path, headers=headers)
+                previous_reads = discovery_reads
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get('WWW-Authenticate') == baseline[1].get('WWW-Authenticate')
+                assert actual[1].get(PAPER_DISCOVERY_HEADER) == ('typescript' if projected else None)
+                assert actual[1].get_content_type() == 'application/json'
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                assert discovery_reads - previous_reads == (0 if projected else 1)
+                return json.loads(actual[2])
+
+            assert compare(owner_headers)['counts'] == {'mine': 1, 'references': 1}
+            assert compare(owner_headers, '?group=invalid&group=references')['items'][0]['id'] == 'citation'
+            compare(owner_headers, '?group=invalid', status=422, projected=False)
+            compare({'Authorization': 'Bearer invalid'}, status=401, projected=False)
+            compare({}, status=403, projected=False)
+            forwarded = {**owner_headers, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'}
+            assert compare(forwarded)['counts'] == {'mine': 1, 'references': 1}
+
+            status, headers, _ = http(port, 'PUT', f'{PAPER_DISCOVERY_URL}/citation/membership',
+                                      headers={**owner_headers, 'Content-Type': 'application/json'},
+                                      body='{"mine":true}')
+            assert status == 200 and headers.get(PAPER_DISCOVERY_HEADER) is None
+            assert [row['id'] for row in compare(owner_headers, '?group=mine')['items']] == ['main', 'citation']
+            assert [row['id'] for row in compare(reader_headers, '?group=mine')['items']] == ['main']
+
+            rows.append({'id': 'another', 'mine': False})
+            write_catalog()
+            assert compare(owner_headers)['counts'] == {'mine': 2, 'references': 1}
+            access_available = False
+            compare(owner_headers, projected=False)
+            access_available = True
+            rows[0]['meta'] = {'legacy': 2**53 + 1}
+            write_catalog()
+            assert compare(owner_headers, projected=False)['items'][0]['meta']['legacy'] == 2**53 + 1
+            with Session(engine) as session:
+                session.get(User, owner_id).is_superuser = False
+                save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=owner_id,
+                                                     overrides={'paper-research.papers': 'deny'})
+                session.commit()
+            compare(owner_headers, status=403, projected=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
 
 
 def test_note_palette_node_matches_python_aliases_and_account_scope(monkeypatch, tmp_path):

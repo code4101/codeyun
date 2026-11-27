@@ -30,6 +30,15 @@ LINGJIE_NAME = '样本灵界功法'
 MAIL = '/api/fanxiu/mail-records'
 MAIL_SYNC = MAIL + '/sync-runtime'
 ITEM_CARDS = '/api/fanxiu/resources/items/cards/by-ids'
+ITEM_SEARCH = '/api/fanxiu/resources/items/cards'
+ITEM_DETAIL = '/api/fanxiu/resources/items/card'
+ITEM_NAME = '样本凌霄灵符'
+ITEM_FIXTURES = [
+    dict(id=5101, name=ITEM_NAME, quality_name='紫', type_name='材料', sub_type_name='灵符', icon='fixture-char',
+         icon_quality='high_reuse', effect_detail_preview='样本详细效果', description_preview='图鉴样本简介',
+         terms=['样本灵符'], progression_counts={'star': 1, 'upgrade': 1}),
+    dict(id=5102, name='样本丹药', quality_name='蓝', type_name='丹药', icon='fixture-char'),
+]
 BAG = '/api/fanxiu/business-data/storage-bag'
 BAG_SYNC = BAG + '/sync'
 BAG_FLOWER = '样本仙花'
@@ -118,7 +127,9 @@ QUESTION_ROW = {'id': 'test-question', 'group_name': '测试分组', 'question':
                 'answer': '模拟答案', 'order_index': 4}
 
 
-async def attach(page, context, allowed=True, signed_in=True, admin=False, mail_allowed=True, mail_rows=MAIL_ROWS, bag_write=True):
+async def attach(page, context, allowed=True, signed_in=True, admin=False, mail_allowed=True, mail_rows=MAIL_ROWS,
+                 bag_write=True, item_data=False, item_retry=False, activity_note=False, activity_editable=False,
+                 activity_total=1, catalog_filters=False):
     calls, bridges = [], []
     if signed_in:
         await page.add_init_script("localStorage.setItem('token', 'fixture-wiki-token')")
@@ -131,6 +142,9 @@ async def attach(page, context, allowed=True, signed_in=True, admin=False, mail_
     question = dict(QUESTION_ROW)
     bag_rows = [dict(row) for row in BAG_ROWS]
     sync_started = False
+    note = dict(id=7204, version=3, title='样本活动笔记', content='<p>样本活动笔记正文</p>', format_type='html',
+                can_edit=activity_editable, created_at=1700000000000, updated_at=1700000000000,
+                custom_fields=[['__fanxiu_activity_id', 'string', '5401']])
 
     async def respond(route):
         nonlocal sync_started
@@ -143,6 +157,18 @@ async def attach(page, context, allowed=True, signed_in=True, admin=False, mail_
             return await route.fulfill(json={'revision': context['navigation_revision'], 'user_id': subject['user_id']})
         if path == '/api/auth/me':
             return await route.fulfill(json=user)
+        if activity_note and path in ('/api/notes/query', '/api/notes/7204'):
+            assert request.headers.get('authorization') == 'Bearer fixture-wiki-token'
+            body = request.post_data_json if request.method in ('POST', 'PUT') else {}
+            calls.append((request.method, path, body))
+            if path.endswith('/query'):
+                return await route.fulfill(json={'nodes': [{**note, 'content': ''}], 'edges': []})
+            if request.method == 'PUT':
+                if not activity_editable:
+                    return await route.fulfill(status=403, json={'detail': '只读笔记'})
+                note.update(body)
+                note['version'] += 1
+            return await route.fulfill(json=note)
         if not path.startswith('/api/fanxiu/'):
             return await route.fulfill(json={})
 
@@ -155,8 +181,55 @@ async def attach(page, context, allowed=True, signed_in=True, admin=False, mail_
             assert request.post_data_json['order_index'] == 4
             question.update(request.post_data_json)
             return await route.fulfill(json=question)
-        if path == '/api/fanxiu/resources/items/cards':
-            return await route.fulfill(json={'items': [], 'total': 0, 'stats': {}, 'catalog_path': ''})
+        if path == ITEM_SEARCH:
+            params = parse_qs(url.query)
+            maps = {'quality_name': ['紫', '蓝'], 'type_key': ['material', 'medicine'],
+                    'sub_type_key': ['talisman', 'pill'], 'icon_quality': ['high_reuse', 'high_reuse'],
+                    'icon_name': ['fixture-char', 'fixture-char'], 'small_icon_quality': ['', ''], 'small_icon_name': ['', '']}
+            eligible = [(i, row) for i, row in enumerate(ITEM_FIXTURES) if item_data and
+                        params.get('query', [''])[0] in row['name']]
+            options, index = {}, {}
+            for key, values in maps.items():
+                index[key] = {value: [str(row['id']) for i, row in eligible if values[i] == value] for value in dict.fromkeys(values) if value}
+                options[key] = [dict(value=value, label={'material': '材料', 'medicine': '丹药', 'talisman': '灵符',
+                                                         'high_reuse': '高复用'}.get(value, value), count=len(ids))
+                                for value, ids in index[key].items()]
+            rows = [row for i, row in eligible if all(not params.get(key) or params[key][0] == values[i] for key, values in maps.items())]
+            return await route.fulfill(json=dict(items=rows, total=len(rows), stats={}, catalog_path='sample/items',
+                quality_options=options['quality_name'], type_options=options['type_key'], sub_type_options=options['sub_type_key'],
+                icon_quality_options=options['icon_quality'], high_reuse_icon_options=options['icon_name'],
+                small_icon_quality_options=options['small_icon_quality'], high_reuse_small_icon_options=options['small_icon_name'],
+                facet_index=dict(rows=index, object_ids=[str(row['id']) for _, row in eligible])))
+        if path == ITEM_DETAIL:
+            row = next(row for row in ITEM_FIXTURES if str(row['id']) == parse_qs(url.query)['item_id'][0])
+            effects = [dict(kind='sample', title='样本详细效果', description='获得 8 点护盾')]
+            if item_retry:
+                if sum(path == ITEM_DETAIL for _, path, _ in calls) == 1:
+                    effects = []
+                else:
+                    effects.append(dict(kind='spiritual_body', title='样本灵体',
+                                        description='一阶：伤害提升5%\n二阶：伤害提升10%\n三阶：伤害提升15%'))
+            return await route.fulfill(json=dict(catalog_path='sample/items', card=dict(
+                **row, description='图鉴样本简介', effect_description='恢复 25 点灵力', type='7', sub_type='12',
+                icon_source_table='SampleItem', icon_source_field='icon', icon_reuse_count=2, source_row_key='sample-row',
+                source_table='SampleItem', effect_details=effects,
+                optional_gift_rewards=[dict(id=5102, name='样本丹药', count=2)],
+                progression=dict(star=[dict(title='初星', star=1, describe='样本升星效果')],
+                                 upgrade=[dict(title='进阶', grade=1, describe='样本强化效果')]),
+                first_time_hint=dict(label='样本时间线', date='2025-11-01', time='09:30', confidence='high'))))
+        if path == '/api/fanxiu/resources/gongfa/cards':
+            facets = dict(quality_family_options=[dict(value='fixture-family', label='样本体系', count=4)],
+                          skill_type_options=[dict(value='fixture-skill', label='样本技能', count=2)]) if catalog_filters else {}
+            return await route.fulfill(json=dict(items=[], total=0, stats={}, catalog_path='sample/gongfa', **facets))
+        if activity_note and path in ('/api/fanxiu/resources/activities/cards', '/api/fanxiu/resources/activities/card'):
+            card = dict(id=5401, name='样本修行活动', description='样本活动说明')
+            if path.endswith('/cards'):
+                facets = dict(kind_options=[dict(value='fixture-kind', label='样本形态', count=3)],
+                              time_options=[dict(value='fixture-time', label='样本时间', count=2)],
+                              activity_type_options=[dict(value='fixture-type', label='样本玩法', count=1)]) if catalog_filters else {}
+                return await route.fulfill(json=dict(items=[card], total=activity_total, stats={},
+                                                    catalog_path='sample/activity', **facets))
+            return await route.fulfill(json=dict(card=card, catalog_path='sample/activity'))
         if path in (MAIL, MAIL_SYNC):
             if request.headers.get('authorization') != 'Bearer fixture-wiki-token':
                 return await route.fulfill(status=401, json={'detail': '请登录后继续'})
@@ -469,13 +542,14 @@ async def capture_panels(browser, context, directory):
     targets = [('xianyuan', GIFTED_PERSON), ('guide_video', GUIDE_TITLE), ('player_profile', '玩家面板'),
                ('audio', 'Sample / 410'), ('doupotd_reward', REWARD_NAME), ('digitdoor_enhance', ENHANCE_NAME),
                ('digitdoor_level', LEVEL_NAME), ('digitdoor', CHARACTER_NAME), ('doupotd', PARTNER_NAME),
-               ('protocol', PROTOCOL_NAME), ('asset', ASSET_NAME), ('visual', VISUAL_NAME), ('mail', None), ('storage_bag', '储物袋')]
+               ('protocol', PROTOCOL_NAME), ('asset', ASSET_NAME), ('visual', VISUAL_NAME), ('mail', None),
+               ('storage_bag', '储物袋'), ('item', ITEM_NAME)]
     selected_tabs = os.environ.get('CODEYUN_WIKI_SCREENSHOT_TABS', '').split(',')
     for width in (1366, 420):
         page = await browser.new_page(viewport={'width': width, 'height': 900}, timezone_id='Asia/Shanghai',
                                       service_workers='block')
         try:
-            await attach(page, context, admin=True)
+            await attach(page, context, admin=True, item_data=True)
             for tab, title in targets:
                 if selected_tabs != [''] and tab not in selected_tabs:
                     continue
@@ -495,6 +569,9 @@ async def capture_panels(browser, context, directory):
                     await expect(page.locator('.object-detail .object-icon')).to_have_class(re.compile('icon-loaded'))
                 await page.evaluate('document.fonts.ready')
                 await page.locator('.wiki-shell').screenshot(path=directory / f'{tab}-{width}.png', animations='disabled')
+                if tab == 'item':
+                    progression = page.locator('.object-section').filter(has=page.get_by_role('heading', name='进阶链'))
+                    await progression.screenshot(path=directory / f'{tab}-{width}-progression.png', animations='disabled')
                 if tab == 'visual':
                     await paste_visual_sample(page)
                     await expect(page.get_by_role('heading', name='样本切片')).to_be_visible()
@@ -921,6 +998,184 @@ async def verify_static_asset_catalog(browser, context):
         await page.close()
 
 
+async def verify_activity_note(browser, context, *, editable=False, screenshot=None):
+    page = await browser.new_page(viewport={'width': 1366, 'height': 900}, service_workers='block')
+    try:
+        calls, _ = await attach(page, context, activity_note=True, activity_editable=editable)
+        await page.goto(BASE + '/fanxiu/wiki?tab=activity&id=5401')
+        await expect(page.get_by_role('heading', name='样本修行活动', exact=True)).to_be_visible()
+        await expect(page.get_by_role('link', name='文档 7204')).to_have_attribute('href', '/doc/7204')
+        await expect(page.get_by_text('样本活动笔记正文', exact=True)).to_be_visible()
+        panel = page.locator('.activity-note-section')
+        content = panel.locator('[contenteditable=true]').last
+        if editable:
+            await expect(content).to_be_visible()
+        else:
+            await expect(content).to_have_count(0)
+        if screenshot is not None:
+            await panel.screenshot(path=screenshot, animations='disabled')
+        if editable:
+            await panel.get_by_role('button', name='权重：0', exact=True).press('Enter')
+            weight = panel.get_by_role('textbox', name='权重', exact=True)
+            await weight.fill('12')
+            async with page.expect_response(lambda response: response.url.endswith('/api/notes/7204')
+                                            and response.request.method == 'PUT') as saving:
+                await weight.press('Enter')
+            assert (await saving.value).ok
+            assert any(method == 'PUT' and body.get('weight') == 12 for method, _, body in calls), calls
+            await page.reload()
+            await expect(panel.get_by_role('button', name='权重：12', exact=True)).to_be_visible()
+            body = panel.locator('[data-slate-editor][contenteditable=true]')
+            await body.press('End')
+            async with page.expect_response(lambda response: response.url.endswith('/api/notes/7204')
+                                            and response.request.method == 'PUT') as saving:
+                await asyncio.wait_for(page.keyboard.insert_text('追加正文'), timeout=5)
+            assert (await saving.value).ok
+            assert any(method == 'PUT' and '样本活动笔记正文追加正文' in data.get('content', '')
+                       for method, _, data in calls), calls
+            await page.reload()
+            await expect(panel.get_by_text('样本活动笔记正文追加正文', exact=True)).to_be_visible()
+        queries = [body for method, path, body in calls if method == 'POST' and path == '/api/notes/query']
+        assert any(any(rule.get('field') == 'custom_fields.__fanxiu_activity_id' and rule.get('value') == '5401'
+                       for rule in body['rules']) for body in queries), queries
+        await page.get_by_role('tab', name='文档', exact=True).click()
+        await expect(page.locator('.activity-document-row').filter(has_text='样本修行活动')).to_be_visible()
+        assert any(method == 'GET' and path == '/api/notes/7204' for method, path, _ in calls), calls
+        await page.get_by_role('link', name='道具', exact=True).click()
+        await expect(page.get_by_role('region', name='道具图鉴')).to_be_visible()
+        await expect(page.get_by_text('样本活动笔记正文', exact=True)).to_have_count(0)
+        if not editable:
+            assert not any(method == 'PUT' for method, _, _ in calls)
+    finally:
+        await page.close()
+
+
+async def verify_activity_pagination(browser, context, *, screenshot=None):
+    page = await browser.new_page(viewport={'width': 1366, 'height': 900}, service_workers='block')
+    path = '/api/fanxiu/resources/activities/cards'
+    try:
+        calls, _ = await attach(page, context, activity_note=True, activity_total=135)
+        await page.goto(BASE + '/fanxiu/wiki?tab=activity')
+        pager = page.locator('.object-pagination')
+        status = pager.locator('.pagination-status')
+        await expect(status).to_have_text(re.compile(r'1\s*/3'))
+        if screenshot is not None:
+            await pager.screenshot(path=screenshot, animations='disabled')
+
+        def request_matches(response, offset, limit):
+            url = urlsplit(response.url)
+            query = parse_qs(url.query)
+            return url.path == path and query.get('offset') == [str(offset)] and query.get('limit') == [str(limit)]
+
+        async with page.expect_response(lambda response: request_matches(response, 50, 50)):
+            await pager.get_by_role('button', name='下一页').click()
+        await expect(status).to_have_text(re.compile(r'2\s*/3'))
+        await status.press('Enter')
+        page_field = pager.get_by_role('textbox', name='当前页，共 3 页')
+        await expect(page_field).to_be_focused()
+        await page_field.fill('1')
+        await page_field.press('Escape')
+        await expect(status).to_have_text(re.compile(r'2\s*/3'))
+        await status.dblclick()
+        await page_field.fill('999')
+        async with page.expect_response(lambda response: request_matches(response, 100, 50)):
+            await page_field.press('Enter')
+        await expect(pager.get_by_role('button', name='下一页')).to_be_disabled()
+        await expect(status).to_have_text(re.compile(r'3\s*/3'))
+
+        async with page.expect_response(lambda response: request_matches(response, 0, 20)):
+            await pager.get_by_role('combobox', name='每页条数').select_option('20')
+        await expect(status).to_have_text(re.compile(r'1\s*/7'))
+        assert [(query.get('offset'), query.get('limit')) for method, url, query in calls
+                if method == 'GET' and url == path] == [
+                    (['0'], ['50']), (['50'], ['50']), (['100'], ['50']), (['0'], ['20']),
+                ], calls
+    finally:
+        await page.close()
+
+
+async def verify_catalog_filters(browser, context, *, screenshots=None, phase='after'):
+    for tab, changes in (
+        ('activity', [('样本形态', 'kind_key', 'fixture-kind'), ('样本时间', 'time_kind', 'fixture-time'),
+                      ('样本玩法', 'activity_type', 'fixture-type')]),
+        ('gongfa', [('样本体系', 'quality_family_name', 'fixture-family'), ('样本技能', 'skill_type_name', 'fixture-skill')]),
+    ):
+        page = await browser.new_page(viewport={'width': 1366, 'height': 900}, service_workers='block')
+        try:
+            calls, _ = await attach(page, context, activity_note=True, catalog_filters=True)
+            await page.goto(BASE + f'/fanxiu/wiki?tab={tab}&keep=1#panel')
+            panel = page.locator('.wiki-catalog-filters' if phase == 'after' else '.facet-panel')
+            await expect(panel.get_by_role('button', name=re.compile(changes[-1][0]))).to_be_visible()
+            if screenshots is not None:
+                await panel.screenshot(path=screenshots / f'{phase}-{tab}.png', animations='disabled')
+            path = f'/api/fanxiu/resources/{"activities" if tab == "activity" else "gongfa"}/cards'
+            for label, key, value in changes:
+                option = panel.get_by_role('button', name=re.compile(label))
+                async with page.expect_response(lambda response: urlsplit(response.url).path == path
+                                                and parse_qs(urlsplit(response.url).query).get(key) == [value]) as search:
+                    await option.click()
+                assert (await search.value).ok
+                await expect(option).to_have_class(re.compile(r'\bactive\b'))
+            if tab == 'activity':
+                async with page.expect_response(lambda response: urlsplit(response.url).path == path
+                                                and parse_qs(urlsplit(response.url).query).get('server_scope') == ['current']):
+                    await panel.get_by_role('combobox').select_option('current')
+                await panel.get_by_role('tab', name='文档', exact=True).click()
+                await expect(panel.get_by_role('tab', name='文档', exact=True)).to_have_attribute('aria-selected', 'true')
+                await expect(panel.get_by_role('button', name=re.compile('隐藏时间超过30天'))).to_be_visible()
+                await expect(panel.get_by_role('button', name=re.compile('样本形态'))).to_have_count(0)
+            await expect(page).to_have_url(re.compile(r'keep=1.*#panel$'))
+            assert all(method == 'GET' for method, url, _ in calls if url == path), calls
+        finally:
+            await page.close()
+
+
+async def verify_item_catalog(browser, context):
+    page = await browser.new_page(viewport={'width': 1366, 'height': 900}, service_workers='block')
+    try:
+        calls, bridges = await attach(page, context, item_data=True, item_retry=True)
+        await page.goto(BASE + '/fanxiu/wiki?tab=item&id=5101&type_key=material&sub_type_key=talisman&keep=1#panel')
+        catalog = page.get_by_role('region', name='道具图鉴')
+        detail = catalog.get_by_label('配置详情')
+        await expect(detail.get_by_role('heading', name=ITEM_NAME)).to_be_visible()
+        await expect(detail.get_by_text('样本详细效果', exact=True)).to_be_visible()
+        await expect(detail.get_by_text('图鉴样本简介')).to_be_visible()
+        await expect(detail.get_by_text('样本时间线', exact=False)).to_be_visible()
+        await expect(detail.get_by_role('link', name='样本丹药 x2')).to_have_attribute('href', '/fanxiu-resource/item/5102')
+        await expect(detail.get_by_text('SampleItem.icon', exact=True)).to_be_visible()
+        await expect(detail.locator('.item-effect-formula-row')).to_have_count(1)
+        assert sum(path == ITEM_DETAIL for _, path, _ in calls) == 2, calls
+        await detail.get_by_role('tab', name='升级 1').click()
+        await expect(detail.get_by_text('样本强化效果')).to_be_visible()
+        await detail.get_by_text('来源', exact=True).click()
+        await expect(detail.get_by_text('sample/items', exact=True)).to_be_visible()
+        types = catalog.get_by_role('group', name='类型', exact=True)
+        async with page.expect_request(lambda req: urlsplit(req.url).path == ITEM_SEARCH
+                                       and 'sub_type_key' not in parse_qs(urlsplit(req.url).query, keep_blank_values=False)):
+            await types.get_by_role('button', name='全部', exact=True).click()
+        await expect(types.get_by_role('button', name=re.compile('丹药'))).to_be_visible()
+        await expect(page).to_have_url(re.compile(r'keep=1.*#panel$'))
+        assert 'sub_type_key' not in parse_qs(urlsplit(page.url).query)
+        icons = catalog.get_by_role('group', name='图标', exact=True)
+        await icons.get_by_role('button', name=re.compile('高复用')).click()
+        icon_group = catalog.get_by_role('group', name='图标组', exact=True)
+        await icon_group.get_by_role('button', name=re.compile('fixture-char')).click()
+        await expect(page).to_have_url(re.compile(r'icon_name=fixture-char'))
+        async with page.expect_request(lambda req: urlsplit(req.url).path == ITEM_SEARCH
+                                       and parse_qs(urlsplit(req.url).query).get('sort_order') == ['asc']):
+            await catalog.get_by_role('button', name='默认', exact=True).click()
+        row = catalog.get_by_label('道具列表').get_by_role('button', name=re.compile('样本丹药'))
+        await row.click(button='right')
+        await expect(page.get_by_role('link', name='独立窗口打开')).to_have_attribute('href', '/fanxiu-resource/item/5102')
+        await page.keyboard.press('Escape')
+        await row.click()
+        await expect(detail.get_by_role('heading', name='样本丹药')).to_be_visible()
+        await expect(detail.get_by_role('tab', name='升级 1')).to_have_attribute('aria-selected', 'true')
+        assert not bridges, bridges
+    finally:
+        await page.close()
+
+
 async def verify_storage_bag_catalog(browser, context):
     url = BASE + '/fanxiu/wiki?tab=storage_bag&keep=1#panel'
     page = await browser.new_page(viewport={'width': 1366, 'height': 900}, service_workers='block')
@@ -1194,6 +1449,11 @@ async def main():
             await verify_lingjie_catalog(browser, context)
             await verify_mail_catalog(browser, context)
             await verify_storage_bag_catalog(browser, context)
+            await verify_item_catalog(browser, context)
+            await verify_activity_note(browser, context)
+            await verify_activity_note(browser, context, editable=True)
+            await verify_activity_pagination(browser, context)
+            await verify_catalog_filters(browser, context)
 
             page = await browser.new_page()
             calls, bridges = await attach(page, context)
@@ -1217,7 +1477,7 @@ async def main():
             await expect(page).to_have_url(re.compile(r'tab=item&keep=1#panel$'))
             search = page.get_by_role('textbox', name='图鉴搜索')
             await expect(search).to_be_visible()
-            assert bridges, 'Empty catalog should mount only after selecting it'
+            assert not bridges, bridges
             await search.fill('测试关键词')
             async with page.expect_request(lambda request: urlsplit(request.url).path.endswith('/items/cards')
                                            and parse_qs(urlsplit(request.url).query).get('query') == ['测试关键词']):
@@ -1233,6 +1493,9 @@ async def main():
             await expect(page).to_have_url(re.compile(r'tab=guide_video&keep=1#panel$'))
             await page.get_by_role('link', name='道具', exact=True).click()
             await expect(page).to_have_url(re.compile(r'tab=item&keep=1#panel$'))
+            assert not bridges, bridges
+            await page.get_by_role('link', name='功法', exact=True).click()
+            await expect(page.get_by_role('textbox', name='图鉴搜索')).to_have_attribute('placeholder', re.compile('功法'))
             assert len(bridges) == 1, bridges
             await page.close()
 
@@ -1246,7 +1509,8 @@ async def main():
             denied = await browser.new_page()
             calls, bridges = await attach(denied, context, allowed=False)
             for tab in ('guide_video', 'player_profile', 'audio', 'doupotd_reward', 'digitdoor_enhance', 'digitdoor_level',
-                        'digitdoor', 'doupotd', 'protocol', 'asset', 'visual', 'lingjie', 'mail', 'storage_bag'):
+                        'digitdoor', 'doupotd', 'protocol', 'asset', 'visual', 'lingjie', 'mail', 'storage_bag', 'item',
+                        'activity', 'gongfa'):
                 await denied.goto(BASE + f'/fanxiu/wiki?tab={tab}')
                 await expect(denied.locator('[data-page-access=denied]')).to_be_visible()
             assert not calls and not bridges, (calls, bridges)

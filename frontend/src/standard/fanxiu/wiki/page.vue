@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import { compactText, formatCountLabel, formatRawValue, splitFanxiuList, uniqueLabels } from './wikiPresentation'
 import {
-  buildLinearFormula, buildProgressionDisplayGroups, buildProgressionStepFormulaText, buildProgressionViewGroups,
-  formatFormulaNumber, getNumericTokens, getProgressionDisplayTitle, getProgressionParagraphTemplateSignature,
+  buildProgressionDisplayGroups, buildProgressionViewGroups, getProgressionDisplayTitle,
+  getFeatureLinkTitle, getFeatureLinkStatus, getFeatureLinkEffects, getProgressionSummary, PROGRESSION_LABELS, PROGRESSION_ORDER,
   getProgressionRenderedText, getProgressionSectionLines, getProgressionSections, getProgressionSectionTitle,
-  getProgressionTitleHint, hasFeatureLink, isBlankProgressionLine, nearlyEqual, progressionConsumeSignature,
-  shouldRenderProgressionSections, splitProgressionParagraphs, splitProgressionSectionsFromText,
+  getProgressionTitleHint, hasFeatureLink, isBlankProgressionLine, progressionConsumeSignature,
+  shouldRenderProgressionSections, splitProgressionSectionsFromText,
   type ProgressionInheritedBadge,
 } from './wikiProgression'
-import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
+import { withDynamicFacetCounts, type FacetCountOption, type FacetFilterMap } from './wikiFacetCounts'
+import { getFirstTimelineHint, getFirstTimelineLabel, getFirstTimelineShortLabel, getTimelineHintLabel, getTimelineHintTitle,
+  getTimelineHints, getTimelineValueHints } from './wikiTimeline'
+import type { WikiCatalogActions, WikiCatalogFacetRow, WikiCatalogSnapshot } from './wikiCatalogContract'
 import { isAuxiliaryWikiTab, normalizeWikiTab, PAGE_CONFIG_STORAGE_KEY, WIKI_TABS, type WikiTab } from './wikiTabs'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import type { ReactRouteLocation } from '@/router/reactRoute'
 import type { BrowserQuery } from '@/router/resolveCompatibility'
 import { ElMessage } from 'element-plus'
 import { Search, TopRight } from '@element-plus/icons-vue'
-import UniversalNoteEditor from '@/features/notes/components/UniversalNoteEditor.vue'
-import StandardPagination from '@/components/StandardPagination.vue'
-import { noteKey, type NoteNode, useNoteStore } from '@/api/notes'
+import VuePaginationHost from '@/components/VuePaginationHost'
+import { createNoteRepository, noteKey, type NoteNode } from '@/api/noteRepository'
 import type { EditableNotePatch } from '@/features/notes/noteAutoSave'
 import {
   NOTE_CATEGORY_DEFAULT,
@@ -82,17 +84,6 @@ import {
   type FanxiuGongfaSpecialFazeStage,
 } from '@/api/fanxiu/gongfa';
 import {
-  getFanxiuItemCard,
-  searchFanxiuItemCards,
-  type FanxiuItemCard,
-  type FanxiuItemIconQualityOption,
-  type FanxiuItemIconOption,
-  type FanxiuItemQualityOption,
-  type FanxiuItemSearchItem,
-  type FanxiuItemStats,
-  type FanxiuItemTypeOption,
-} from '@/api/fanxiu/items';
-import {
   getFanxiuLatestWorldlineActivitySchedule,
   type FanxiuWorldlineActivityItem,
   type FanxiuWorldlineActivityScheduleResponse,
@@ -115,6 +106,8 @@ const props = defineProps<{
   publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void
 }>()
 
+const ActivityNoteHost = defineAsyncComponent(() => import('./VueActivityNoteHost'))
+const facetHost = ref<HTMLDivElement | null>(null)
 const SEARCH_HISTORY_STORAGE_KEY = 'fanxiu:wiki:search-history'
 const ACTIVITY_PERIOD_PANE_HEIGHT_STORAGE_KEY = 'fanxiu:wiki:activity-period-pane-height'
 const ACTIVITY_NOTE_QUERY_TAB_ID = 'fanxiu-wiki-activity-note-binding'
@@ -148,7 +141,6 @@ const SORT_MODE_LABELS: Record<SortMode, string> = {
   time_asc: '时间↑',
   time_desc: '时间↓',
 }
-const PROGRESSION_ORDER = ['special_jie', 'renjie_jie', 'star', 'upgrade', 'gongfa_jie', 'lingjie_jie']
 const GONGFA_QUALITY_GRADE_ORDER = ['上品', '珍品', '绝品', '仙品', '神品', '圣品']
 const AUDIO_KIND_FILTER_OPTIONS = [
   { value: '', label: '全部' },
@@ -157,18 +149,11 @@ const AUDIO_KIND_FILTER_OPTIONS = [
   { value: 'ui', label: 'UI' },
   { value: 'audio', label: '音效' },
 ] as const
+const CURRENT_ACTIVITY_SERVER_SCOPE = 'current'
 const ACTIVITY_SERVER_SCOPE_OPTIONS = [
   { value: '', label: '全部区服' },
-  { value: 'current', label: '当前服：岁序更替' },
+  { value: CURRENT_ACTIVITY_SERVER_SCOPE, label: '当前服：岁序更替' },
 ] as const
-const PROGRESSION_LABELS: Record<string, string> = {
-  gongfa_jie: '功法进阶',
-  lingjie_jie: '灵界进阶',
-  renjie_jie: '人界重数',
-  special_jie: '特殊进阶',
-  star: '升星',
-  upgrade: '升级',
-}
 const richColorMap: Record<string, string> = {
   '#017077': '#18e5e3',
   '#193970': '#9dc8ff',
@@ -198,13 +183,6 @@ type PageConfig = {
   gongfaQualityGradeFilter?: string
   gongfaQualityFamilyFilter?: string
   gongfaSkillTypeFilter?: string
-  itemQualityFilter?: string
-  itemTypeFilter?: string
-  itemSubTypeFilter?: string
-  itemIconQualityFilter?: string
-  itemIconNameFilter?: string
-  itemSmallIconQualityFilter?: string
-  itemSmallIconNameFilter?: string
   activityKindFilter?: string
   activityTimeFilter?: string
   activityTypeFilter?: string
@@ -289,7 +267,11 @@ type ActivityPeriodRow = {
 }
 
 const activeTab = ref<WikiTab>('item')
-const noteStore = useNoteStore()
+const noteRepository = createNoteRepository({
+  observe: state => reactive(state) as typeof state,
+  onError: message => { ElMessage.error(message) },
+})
+props.signal.addEventListener('abort', noteRepository.dispose, { once: true })
 const selectedAuxiliaryTab = ref<WikiTab>('visual')
 const query = ref('')
 const searchHistory = ref<Record<WikiTab, string[]>>({
@@ -316,13 +298,6 @@ const searchHistory = ref<Record<WikiTab, string[]>>({
 const gongfaQualityGradeFilter = ref('')
 const gongfaQualityFamilyFilter = ref('')
 const gongfaSkillTypeFilter = ref('')
-const itemQualityFilter = ref('')
-const itemTypeFilter = ref('')
-const itemSubTypeFilter = ref('')
-const itemIconQualityFilter = ref('')
-const itemIconNameFilter = ref('')
-const itemSmallIconQualityFilter = ref('')
-const itemSmallIconNameFilter = ref('')
 const activityKindFilter = ref('')
 const activityTimeFilter = ref('')
 const activityTypeFilter = ref('')
@@ -350,31 +325,20 @@ const page = ref(1)
 const pageSize = ref(50)
 const total = ref(0)
 const stats = ref<FanxiuGongfaStats>({})
-const itemStats = ref<FanxiuItemStats>({})
 const activityStats = ref<FanxiuActivityStats>({})
 const catalogPath = ref('')
 const gongfaQualityGradeOptions = ref<FanxiuGongfaQualityPartOption[]>([])
 const gongfaQualityFamilyOptions = ref<FanxiuGongfaQualityPartOption[]>([])
 const gongfaSkillTypeOptions = ref<FanxiuGongfaSkillTypeOption[]>([])
-const itemQualityOptions = ref<FanxiuItemQualityOption[]>([])
-const itemTypeOptions = ref<FanxiuItemTypeOption[]>([])
-const itemSubTypeOptions = ref<FanxiuItemTypeOption[]>([])
-const itemIconQualityOptions = ref<FanxiuItemIconQualityOption[]>([])
-const itemHighReuseIconOptions = ref<FanxiuItemIconOption[]>([])
-const itemSmallIconQualityOptions = ref<FanxiuItemIconQualityOption[]>([])
-const itemHighReuseSmallIconOptions = ref<FanxiuItemIconOption[]>([])
 const activityKindOptions = ref<FanxiuActivityOption[]>([])
 const activityTimeOptions = ref<FanxiuActivityOption[]>([])
 const activityTypeOptions = ref<FanxiuActivityOption[]>([])
 const gongfaFacetIndex = ref<FanxiuFacetIndex | null>(null)
-const itemFacetIndex = ref<FanxiuFacetIndex | null>(null)
 const activityFacetIndex = ref<FanxiuFacetIndex | null>(null)
 const gongfaItems = ref<FanxiuGongfaSearchItem[]>([])
-const itemItems = ref<FanxiuItemSearchItem[]>([])
 const activityItems = ref<FanxiuActivitySearchItem[]>([])
 const selectedId = ref('')
 const selectedCard = ref<FanxiuGongfaCard | null>(null)
-const selectedItem = ref<FanxiuItemCard | null>(null)
 const selectedActivity = ref<FanxiuActivityCard | null>(null)
 const selectedActivityNote = ref<NoteNode | undefined>(undefined)
 const loadingActivityNote = ref(false)
@@ -408,8 +372,6 @@ const gongfaHomeMakeStaticDetailCache = new Map<string, FanxiuGongfaHomeMakeStat
 const gongfaHomeMakeBuffParameterSemanticsCache = new Map<string, FanxiuGongfaHomeMakeBuffParameterSemanticsResponse | null>()
 const gongfaHomeMakeFormulaCatalogCache = new Map<string, FanxiuGongfaHomeMakeXianShuFormulaCatalogResponse | null>()
 const gongfaSpecialFazeCatalogCache = new Map<string, FanxiuGongfaSpecialFazeCatalogResponse | null>()
-const itemDetailCache = new Map<string, FanxiuItemCard>()
-const itemDetailRefreshAttempts = new Map<string, string>()
 const activityDetailCache = new Map<string, FanxiuActivityCard>()
 const activityNoteCache = new Map<string, NoteNode | null>()
 const activityDocumentNotes = ref<Record<string, NoteNode>>({})
@@ -432,14 +394,6 @@ function queryValue(value: unknown) {
   return String(value ?? '').trim()
 }
 
-function setRouteQueryValue(query: Record<string, unknown>, key: string, value: string) {
-  const text = value.trim()
-  if (text) {
-    query[key] = text
-  } else {
-    delete query[key]
-  }
-}
 
 function normalizeRouteObjectId(tab: WikiTab | null, value: unknown) {
   const text = queryValue(value)
@@ -452,13 +406,6 @@ function applyRouteState() {
   const hasRouteId = Object.prototype.hasOwnProperty.call(props.route.query, 'id')
   const routeId = normalizeRouteObjectId(routeTab, props.route.query.id)
   const routeSearch = queryValue(props.route.query.q)
-  const routeItemQualityFilter = queryValue(props.route.query.quality_name)
-  const routeItemTypeFilter = queryValue(props.route.query.type_key)
-  const routeItemSubTypeFilter = queryValue(props.route.query.sub_type_key)
-  const routeItemIconQualityFilter = queryValue(props.route.query.icon_quality)
-  const routeItemIconNameFilter = queryValue(props.route.query.icon_name)
-  const routeItemSmallIconQualityFilter = queryValue(props.route.query.small_icon_quality)
-  const routeItemSmallIconNameFilter = queryValue(props.route.query.small_icon_name)
   let changed = false
   applyingRouteState = true
   try {
@@ -472,36 +419,6 @@ function applyRouteState() {
     if (routeTab && query.value !== routeSearch) {
       query.value = routeSearch
       changed = true
-    }
-    if (routeTab === 'item') {
-      if (itemQualityFilter.value !== routeItemQualityFilter) {
-        itemQualityFilter.value = routeItemQualityFilter
-        changed = true
-      }
-      if (itemTypeFilter.value !== routeItemTypeFilter) {
-        itemTypeFilter.value = routeItemTypeFilter
-        changed = true
-      }
-      if (itemSubTypeFilter.value !== routeItemSubTypeFilter) {
-        itemSubTypeFilter.value = routeItemSubTypeFilter
-        changed = true
-      }
-      if (itemIconQualityFilter.value !== routeItemIconQualityFilter) {
-        itemIconQualityFilter.value = routeItemIconQualityFilter
-        changed = true
-      }
-      if (itemIconNameFilter.value !== routeItemIconNameFilter) {
-        itemIconNameFilter.value = routeItemIconNameFilter
-        changed = true
-      }
-      if (itemSmallIconQualityFilter.value !== routeItemSmallIconQualityFilter) {
-        itemSmallIconQualityFilter.value = routeItemSmallIconQualityFilter
-        changed = true
-      }
-      if (itemSmallIconNameFilter.value !== routeItemSmallIconNameFilter) {
-        itemSmallIconNameFilter.value = routeItemSmallIconNameFilter
-        changed = true
-      }
     }
     if (hasRouteId && selectedId.value !== routeId) {
       selectedId.value = routeId
@@ -530,32 +447,8 @@ function syncRouteState() {
   } else {
     delete nextQuery.q
   }
-  if (activeTab.value === 'item') {
-    setRouteQueryValue(nextQuery, 'quality_name', itemQualityFilter.value)
-    setRouteQueryValue(nextQuery, 'type_key', itemTypeFilter.value)
-    setRouteQueryValue(nextQuery, 'sub_type_key', itemSubTypeFilter.value)
-    setRouteQueryValue(nextQuery, 'icon_quality', itemIconQualityFilter.value)
-    setRouteQueryValue(nextQuery, 'icon_name', itemIconNameFilter.value)
-    setRouteQueryValue(nextQuery, 'small_icon_quality', itemSmallIconQualityFilter.value)
-    setRouteQueryValue(nextQuery, 'small_icon_name', itemSmallIconNameFilter.value)
-  } else {
-    delete nextQuery.quality_name
-    delete nextQuery.type_key
-    delete nextQuery.sub_type_key
-    delete nextQuery.icon_quality
-    delete nextQuery.icon_name
-    delete nextQuery.small_icon_quality
-    delete nextQuery.small_icon_name
-  }
   const routeMatches = queryValue(props.route.query.tab) === activeTab.value
     && queryValue(props.route.query.id) === selectedId.value
-    && queryValue(props.route.query.quality_name) === queryValue(nextQuery.quality_name)
-    && queryValue(props.route.query.type_key) === queryValue(nextQuery.type_key)
-    && queryValue(props.route.query.sub_type_key) === queryValue(nextQuery.sub_type_key)
-    && queryValue(props.route.query.icon_quality) === queryValue(nextQuery.icon_quality)
-    && queryValue(props.route.query.icon_name) === queryValue(nextQuery.icon_name)
-    && queryValue(props.route.query.small_icon_quality) === queryValue(nextQuery.small_icon_quality)
-    && queryValue(props.route.query.small_icon_name) === queryValue(nextQuery.small_icon_name)
   if (routeMatches) return
   props.replaceQuery(nextQuery)
 }
@@ -677,13 +570,6 @@ function loadPageConfig() {
     gongfaQualityGradeFilter.value = String(config.gongfaQualityGradeFilter ?? '')
     gongfaQualityFamilyFilter.value = String(config.gongfaQualityFamilyFilter ?? '')
     gongfaSkillTypeFilter.value = String(config.gongfaSkillTypeFilter ?? '')
-    itemQualityFilter.value = String(config.itemQualityFilter ?? '')
-    itemTypeFilter.value = String(config.itemTypeFilter ?? '')
-    itemSubTypeFilter.value = String(config.itemSubTypeFilter ?? '')
-    itemIconQualityFilter.value = String(config.itemIconQualityFilter ?? '')
-    itemIconNameFilter.value = String(config.itemIconNameFilter ?? '')
-    itemSmallIconQualityFilter.value = String(config.itemSmallIconQualityFilter ?? '')
-    itemSmallIconNameFilter.value = String(config.itemSmallIconNameFilter ?? '')
     activityKindFilter.value = String(config.activityKindFilter ?? '')
     activityTimeFilter.value = String(config.activityTimeFilter ?? '')
     activityTypeFilter.value = String(config.activityTypeFilter ?? '')
@@ -721,13 +607,6 @@ function persistPageConfig() {
       gongfaQualityGradeFilter: gongfaQualityGradeFilter.value,
       gongfaQualityFamilyFilter: gongfaQualityFamilyFilter.value,
       gongfaSkillTypeFilter: gongfaSkillTypeFilter.value,
-      itemQualityFilter: itemQualityFilter.value,
-      itemTypeFilter: itemTypeFilter.value,
-      itemSubTypeFilter: itemSubTypeFilter.value,
-      itemIconQualityFilter: itemIconQualityFilter.value,
-      itemIconNameFilter: itemIconNameFilter.value,
-      itemSmallIconQualityFilter: itemSmallIconQualityFilter.value,
-      itemSmallIconNameFilter: itemSmallIconNameFilter.value,
       activityKindFilter: activityKindFilter.value,
       activityTimeFilter: activityTimeFilter.value,
       activityTypeFilter: activityTypeFilter.value,
@@ -766,62 +645,10 @@ const visibleSearchHistory = computed(() => {
   return needle ? list.filter(item => item.includes(needle)) : list
 })
 
-type FacetFilterMap = Record<string, string>
-type FacetCountOption = { value: string; count: number }
-
-function getFacetCandidateIds(index: FanxiuFacetIndex | null, filters: FacetFilterMap, excludedRow: string) {
-  if (!index) return null
-  let candidate: Set<string> | null = null
-  for (const [rowKey, value] of Object.entries(filters)) {
-    if (!value || rowKey === excludedRow) continue
-    const ids = index.rows?.[rowKey]?.[value] ?? []
-    const idSet = new Set(ids.map(String))
-    if (candidate === null) {
-      candidate = idSet
-      continue
-    }
-    candidate = new Set([...candidate].filter(id => idSet.has(id)))
-  }
-  return candidate ?? new Set((index.object_ids ?? []).map(String))
-}
-
-function getFacetOptionCount(index: FanxiuFacetIndex | null, rowKey: string, value: string, filters: FacetFilterMap, fallback: number) {
-  const candidate = getFacetCandidateIds(index, filters, rowKey)
-  if (!candidate) return fallback
-  const optionIds = index?.rows?.[rowKey]?.[value] ?? []
-  let count = 0
-  for (const id of optionIds) {
-    if (candidate.has(String(id))) count += 1
-  }
-  return count
-}
-
-function withDynamicFacetCounts<T extends FacetCountOption>(
-  options: T[],
-  index: FanxiuFacetIndex | null,
-  rowKey: string,
-  filters: FacetFilterMap,
-) {
-  return options.map(option => ({
-    ...option,
-    count: getFacetOptionCount(index, rowKey, option.value, filters, option.count),
-  }))
-}
-
 const gongfaFacetFilters = computed<FacetFilterMap>(() => ({
   quality_grade_name: gongfaQualityGradeFilter.value,
   quality_family_name: gongfaQualityFamilyFilter.value,
   skill_type_name: gongfaSkillTypeFilter.value,
-}))
-
-const itemFacetFilters = computed<FacetFilterMap>(() => ({
-  quality_name: itemQualityFilter.value,
-  type_key: itemTypeFilter.value,
-  sub_type_key: itemSubTypeFilter.value,
-  icon_quality: itemIconQualityFilter.value,
-  icon_name: itemIconNameFilter.value,
-  small_icon_quality: itemSmallIconQualityFilter.value,
-  small_icon_name: itemSmallIconNameFilter.value,
 }))
 
 const activityFacetFilters = computed<FacetFilterMap>(() => ({
@@ -837,17 +664,6 @@ const shouldLoadGongfaFacetIndex = computed(() => Boolean(
   || gongfaSkillTypeFilter.value
 ))
 
-const shouldLoadItemFacetIndex = computed(() => Boolean(
-  normalizeSearchQuery(query.value)
-  || itemQualityFilter.value
-  || itemTypeFilter.value
-  || itemSubTypeFilter.value
-  || itemIconQualityFilter.value
-  || itemIconNameFilter.value
-  || itemSmallIconQualityFilter.value
-  || itemSmallIconNameFilter.value
-))
-
 const shouldLoadActivityFacetIndex = computed(() => Boolean(
   normalizeSearchQuery(query.value)
   || activityKindFilter.value
@@ -857,9 +673,6 @@ const shouldLoadActivityFacetIndex = computed(() => Boolean(
 ))
 
 const selectedListItem = computed(() => {
-  if (activeTab.value === 'item') {
-    return itemItems.value.find(item => String(item.id) === selectedId.value) ?? null
-  }
   if (activeTab.value === 'activity') {
     return activityDisplayItems.value.find(item => String(item.id) === selectedId.value) ?? null
   }
@@ -1945,41 +1758,12 @@ function formatActivityPeriodRange(entry: ActivityScheduleEntry) {
   return `${startDate}${startSuffix} - ${formatActivityRangeEndDate(entry)}${endSuffix}`
 }
 
-function shouldRefetchItemDetail(itemId: string | number, cached: FanxiuItemCard | null | undefined) {
-  if (!cached) return true
-  const summary = itemItems.value.find(item => String(item.id) === String(itemId))
-  return Boolean((summary?.effect_detail_preview || cached.effect_detail_preview) && !cached.effect_details?.length)
-}
-
-function getItemDetailRefreshSignature(itemId: string | number, cached: FanxiuItemCard | null | undefined) {
-  const summary = itemItems.value.find(item => String(item.id) === String(itemId))
-  return [
-    summary?.effect_detail_preview || cached?.effect_detail_preview || '',
-    itemStats.value?.item_with_effect_detail_count ?? '',
-    itemStats.value?.item_with_talisman_detail_count ?? '',
-  ].join('|')
-}
-
-function ensureSelectedItemDetailFresh() {
-  if (activeTab.value !== 'item' || !selectedId.value || loadingDetail.value) return
-  const current = selectedItem.value
-  if (!current || String(current.id) !== selectedId.value || !shouldRefetchItemDetail(selectedId.value, current)) return
-  const signature = getItemDetailRefreshSignature(selectedId.value, current)
-  if (itemDetailRefreshAttempts.get(selectedId.value) === signature) return
-  itemDetailRefreshAttempts.set(selectedId.value, signature)
-  itemDetailCache.delete(selectedId.value)
-  void selectItem(selectedId.value)
-}
-
 const contextMenuStyle = computed(() => ({
   left: `${contextMenu.value.x}px`,
   top: `${contextMenu.value.y}px`,
 }))
 
 const selectedTerms = computed(() => {
-  if (activeTab.value === 'item') {
-    return selectedItem.value?.terms?.slice(0, 12) ?? selectedListItem.value?.terms?.slice(0, 8) ?? []
-  }
   if (activeTab.value === 'activity') {
     return selectedActivity.value?.terms?.slice(0, 12) ?? selectedListItem.value?.terms?.slice(0, 8) ?? []
   }
@@ -1987,7 +1771,6 @@ const selectedTerms = computed(() => {
 })
 
 const searchPlaceholder = computed(() => {
-  if (activeTab.value === 'item') return '搜索道具 / 效果 / 描述 / ID'
   if (activeTab.value === 'player_profile') return '搜索玩家 / 角色ID / 区服 / 日期'
   if (activeTab.value === 'audio') return '搜索音乐 / BGM / WEM / bank / 文件名'
   if (activeTab.value === 'activity') return '搜索活动 / 奖励 / 条件 / ID'
@@ -2013,7 +1796,6 @@ const nextSortModeLabel = computed(() => {
 })
 
 const activeObjectLabel = computed(() => {
-  if (activeTab.value === 'item') return '道具'
   if (activeTab.value === 'player_profile') return '面板'
   if (activeTab.value === 'audio') return '音乐'
   if (activeTab.value === 'activity') return '活动'
@@ -2024,9 +1806,7 @@ const selectedProgressionSource = computed(() => {
   if (
     activeTab.value === 'player_profile'
   ) return {}
-  return activeTab.value === 'item'
-    ? selectedItem.value?.progression ?? {}
-    : selectedCard.value?.progression ?? {}
+  return selectedCard.value?.progression ?? {}
 })
 
 const progressionTabs = computed(() => {
@@ -2158,69 +1938,6 @@ const gongfaSkillTypeFacetOptions = computed(() => {
   )
 })
 
-const itemQualityFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemQualityOptions.value,
-    itemFacetIndex.value,
-    'quality_name',
-    itemFacetFilters.value,
-  )
-})
-
-const itemTypeFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemTypeOptions.value,
-    itemFacetIndex.value,
-    'type_key',
-    itemFacetFilters.value,
-  )
-})
-
-const itemSubTypeFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemSubTypeOptions.value,
-    itemFacetIndex.value,
-    'sub_type_key',
-    itemFacetFilters.value,
-  ).filter(option => option.count > 0 || itemSubTypeFilter.value === option.value)
-})
-
-const itemIconQualityFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemIconQualityOptions.value,
-    itemFacetIndex.value,
-    'icon_quality',
-    itemFacetFilters.value,
-  )
-})
-
-const itemHighReuseIconFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemHighReuseIconOptions.value,
-    itemFacetIndex.value,
-    'icon_name',
-    itemFacetFilters.value,
-  ).filter(option => option.count > 0 || itemIconNameFilter.value === option.value)
-})
-
-const itemSmallIconQualityFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemSmallIconQualityOptions.value,
-    itemFacetIndex.value,
-    'small_icon_quality',
-    itemFacetFilters.value,
-  )
-})
-
-const itemHighReuseSmallIconFacetOptions = computed(() => {
-  return withDynamicFacetCounts(
-    itemHighReuseSmallIconOptions.value,
-    itemFacetIndex.value,
-    'small_icon_name',
-    itemFacetFilters.value,
-  ).filter(option => option.count > 0 || itemSmallIconNameFilter.value === option.value)
-})
-
 const activityKindFacetOptions = computed(() => {
   return withDynamicFacetCounts(
     activityKindOptions.value,
@@ -2261,30 +1978,10 @@ const secondarySkills = computed(() => {
 type WikiObjectItem =
   FanxiuGongfaSearchItem |
   FanxiuGongfaCard |
-  FanxiuItemSearchItem |
-  FanxiuItemCard |
+
+
   FanxiuActivitySearchItem |
   FanxiuActivityCard
-
-type ItemEffectStageBlock = {
-  stage: number;
-  title: string;
-  body: string;
-  tokens: ReturnType<typeof getNumericTokens>;
-}
-
-type ItemEffectFormulaGroup = {
-  kind: 'formula' | 'raw';
-  key: string;
-  rangeLabel: string;
-  countLabel: string;
-  text: string;
-}
-
-type ItemEffectCompressedDetail = {
-  introParts: string[];
-  groups: ItemEffectFormulaGroup[];
-}
 
 function getObjectIconText(item: WikiObjectItem | null) {
   const name = String(item?.name || '').replace(/[【】\s]/g, '')
@@ -2292,7 +1989,7 @@ function getObjectIconText(item: WikiObjectItem | null) {
 }
 
 function getObjectIconUrl(item: WikiObjectItem | null) {
-  return getFanxiuResourceIconUrl(item?.icon || item?.small_icon)
+  return getFanxiuResourceIconUrl(item?.icon || (item && 'small_icon' in item ? String(item.small_icon || '') : ''))
 }
 
 function getLinkedItemId(item: WikiLinkedItem | null | undefined) {
@@ -2322,19 +2019,6 @@ function getGongfaCardLinkEffectTextPreview(card: FanxiuGongfaCard | null | unde
   const skill = card.skills?.find(item => item.describe_rich || item.describe || item.effect_describe_rich || item.effect_describe || item.additional_describe_rich || item.additional_describe)
   const effect = cleanWikiLinkDisplayText(skill?.describe_rich || skill?.describe || skill?.effect_describe_rich || skill?.effect_describe || skill?.additional_describe_rich || skill?.additional_describe)
   return sameWikiLinkPreview(effect, card.description_rich || card.description) ? '' : effect
-}
-
-function getItemCardLinkPreview(card: FanxiuItemCard | null | undefined) {
-  return cleanWikiLinkDisplayText(card?.description || card?.effect_description)
-}
-
-function getItemCardLinkEffectTextPreview(card: FanxiuItemCard | null | undefined) {
-  const effect = cleanWikiLinkDisplayText(card?.effect_description)
-  return sameWikiLinkPreview(effect, card?.description) ? '' : effect
-}
-
-function getItemCardLinkEffectPreview(card: FanxiuItemCard | null | undefined) {
-  return cleanWikiLinkPreview(card?.show_effect)
 }
 
 function getLinkedItemLinkPreview(item: WikiLinkedItem | null | undefined) {
@@ -2438,27 +2122,6 @@ const wikiLinkTargets = computed(() => {
     }
   }
 
-  if (selectedItem.value) {
-    addWikiLinkTarget(targets, seen, {
-      alias: selectedItem.value.name,
-      tab: 'item',
-      id: selectedItem.value.id,
-      title: selectedItem.value.name,
-      preview: getItemCardLinkPreview(selectedItem.value),
-      effect_text_preview: getItemCardLinkEffectTextPreview(selectedItem.value),
-      effect_preview: getItemCardLinkEffectPreview(selectedItem.value),
-      reward_preview: buildWikiLinkRewardPreview(selectedItem.value.optional_gift_rewards),
-      kind: 'current_item',
-      priority: 130,
-    })
-    for (const item of selectedItem.value.optional_gift_rewards ?? []) addLinkedItemTarget(targets, seen, item)
-    for (const rows of Object.values(selectedItem.value.progression ?? {})) {
-      for (const row of rows ?? []) {
-        for (const item of row.consume_items ?? []) addLinkedItemTarget(targets, seen, item)
-      }
-    }
-  }
-
   if (selectedActivity.value) {
     for (const item of getActivityLinkedItems(selectedActivity.value)) addLinkedItemTarget(targets, seen, item)
   }
@@ -2511,34 +2174,26 @@ function showLoadedIcon(event: Event) {
 }
 
 function getQualityLabel(item: WikiObjectItem | null | undefined) {
-  const qualityItem = item as Partial<FanxiuGongfaCard & FanxiuItemCard> | null | undefined
+  const qualityItem = item as Partial<FanxiuGongfaCard> | null | undefined
   const richName = String(qualityItem?.quality_rich_name || '').trim()
   if (richName) return richName
   const name = String((item as { quality_name?: unknown } | null | undefined)?.quality_name || '').trim()
   if (name) return name
-  const value = item?.quality
+  const value = item && 'quality' in item ? item.quality : undefined
   if (value === null || value === undefined || value === '') return '品质未知'
   return `品质 ${value}`
 }
 
 function getQualityTitle(item: WikiObjectItem | null | undefined) {
-  const qualityItem = item as Partial<FanxiuGongfaCard & FanxiuItemCard> | null | undefined
+  const qualityItem = item as Partial<FanxiuGongfaCard & { quality_tab?: string }> | null | undefined
+  const quality = item && 'quality' in item ? item.quality : undefined
   const values = [
-    item?.quality ? `品质ID ${item.quality}` : '',
+    quality ? `品质ID ${quality}` : '',
     qualityItem?.quality_rank ? `阶级 ${qualityItem.quality_rank}` : '',
     qualityItem?.quality_type_name ? `类型 ${qualityItem.quality_type_name}` : '',
     qualityItem?.quality_tab ? `品质 ${qualityItem.quality_tab}` : '',
   ]
   return values.filter(Boolean).join(' / ')
-}
-
-function getItemMeta(item: FanxiuItemSearchItem | FanxiuItemCard | null | undefined) {
-  const values = [
-    getQualityLabel(item),
-    getItemCategoryLabel(item),
-    getProgressionSummary(item),
-  ]
-  return values.filter(Boolean).join(' · ')
 }
 
 function getActivityKindText(item: FanxiuActivitySearchItem | FanxiuActivityCard | null | undefined) {
@@ -2560,151 +2215,6 @@ function getActivityMeta(item: FanxiuActivitySearchItem | FanxiuActivityCard | n
     getActivityKindText(item),
     getActivityTypeText(item?.activity_type),
   ].filter(Boolean).join(' · ')
-}
-
-function getItemCategoryLabel(item: FanxiuItemSearchItem | FanxiuItemCard | null | undefined) {
-  const typeName = String(item?.type_name || '').trim()
-  const subTypeName = String(item?.sub_type_name || '').trim()
-  if (typeName && subTypeName && !subTypeName.includes(typeName)) return `${typeName} · ${subTypeName}`
-  return subTypeName || typeName
-}
-
-function getItemTypeDisplay(item: FanxiuItemCard | null | undefined) {
-  const name = String(item?.type_name || '').trim()
-  const raw = String(item?.type ?? '').trim()
-  if (name && raw) return `${name} (${raw})`
-  return name || raw
-}
-
-function getItemSubTypeDisplay(item: FanxiuItemCard | null | undefined) {
-  const name = String(item?.sub_type_name || '').trim()
-  const raw = String(item?.sub_type ?? '').trim()
-  if (name && raw) return `${name} (${raw})`
-  return name || raw
-}
-
-function getItemIconSourceDisplay(item: FanxiuItemCard | null | undefined) {
-  const table = String(item?.icon_source_table || '').trim()
-  const field = String(item?.icon_source_field || '').trim()
-  if (table && field) return `${table}.${field}`
-  return table || field
-}
-
-function getItemIconQualityDisplay(item: FanxiuItemCard | null | undefined) {
-  const reuseCount = Number(item?.icon_reuse_count || 0)
-  if (reuseCount <= 1) return ''
-  return String(item?.icon_quality_note || '').trim() || `主图标共用 ${reuseCount} 项`
-}
-
-function getItemSmallIconQualityDisplay(item: FanxiuItemCard | null | undefined) {
-  const reuseCount = Number(item?.small_icon_reuse_count || 0)
-  if (reuseCount <= 1) return ''
-  return String(item?.small_icon_quality_note || '').trim() || `小图标共用 ${reuseCount} 项`
-}
-
-function getItemIconGroupTitle(option: FanxiuItemIconOption) {
-  const parts = [String(option.value || '')]
-  if (option.count) parts.push(`${option.count} 个道具`)
-  if (option.type_summary) parts.push(`类型：${option.type_summary}`)
-  if (option.review_hint) parts.push(`判断：${option.review_hint}`)
-  const sampleText = (option.samples || [])
-    .map(sample => `${sample.id ?? ''}:${sample.name ?? ''}`.replace(/^:/, '').trim())
-    .filter(Boolean)
-    .join(' | ')
-  if (sampleText) parts.push(`样本：${sampleText}`)
-  return parts.filter(Boolean).join('\n')
-}
-
-type TimelineCarrier = {
-  time_hints?: FanxiuTimelineHint[];
-  schedule_time_hints?: unknown[];
-  first_time_hint?: FanxiuTimelineHint | null;
-} | null | undefined
-
-function decodeScheduleTimeHint(value: unknown): FanxiuTimelineHint | null {
-  if (!Array.isArray(value)) return null
-  const [source, label, date, time, kind, confidence, timeCode, evidence] = value
-  return {
-    source: String(source || ''),
-    label: String(label || ''),
-    date: String(date || ''),
-    time: String(time || ''),
-    kind: String(kind || ''),
-    confidence: String(confidence || ''),
-    time_code: String(timeCode || ''),
-    evidence: String(evidence || ''),
-  }
-}
-
-function getTimelineHints(item: TimelineCarrier) {
-  const hints = item?.time_hints?.filter(Boolean) ?? []
-  if (hints.length) return hints
-  const scheduleHints = item?.schedule_time_hints
-    ?.map(decodeScheduleTimeHint)
-    .filter((hint): hint is FanxiuTimelineHint => Boolean(hint)) ?? []
-  if (scheduleHints.length) return scheduleHints
-  return item?.first_time_hint ? [item.first_time_hint] : []
-}
-
-function getFirstTimelineHint(item: TimelineCarrier) {
-  return item?.first_time_hint ?? getTimelineHints(item)[0] ?? null
-}
-
-function getTimelineValueHints(item: TimelineCarrier) {
-  const hints = getTimelineHints(item)
-  const values: FanxiuTimelineHint[] = []
-  const seen = new Set<string>()
-  for (const hint of hints) {
-    const key = [hint.date || '', hint.time || '', hint.time_code || ''].join('|')
-    if (key === '||' || seen.has(key)) continue
-    seen.add(key)
-    values.push(hint)
-  }
-  return values.length ? values : hints
-}
-
-function getTimelineDateText(hint: FanxiuTimelineHint | null | undefined) {
-  if (!hint) return ''
-  if (hint.date && hint.time) return `${hint.date} ${hint.time}`
-  if (hint.date) return hint.date
-  if (hint.time_code) return `相对时程 ${hint.time_code}`
-  return ''
-}
-
-function getTimelineHintName(hint: FanxiuTimelineHint | null | undefined) {
-  if (!hint) return ''
-  return String(hint.activity_name || hint.activity_little_name || hint.activity_id || '').trim()
-}
-
-function getTimelineHintLabel(hint: FanxiuTimelineHint) {
-  const mergedCount = Number(hint.merged_count || 0)
-  return [
-    getTimelineDateText(hint),
-    getTimelineHintName(hint),
-    hint.label,
-    mergedCount > 1 ? `${mergedCount}条证据` : '',
-    hint.via_item_name ? `由 ${hint.via_item_name} 关联` : '',
-  ].filter(Boolean).join(' · ')
-}
-
-function getTimelineHintTitle(hint: FanxiuTimelineHint) {
-  return [
-    hint.sources?.length ? `来源 ${hint.sources.join('、')}` : hint.source,
-    hint.activity_ids?.length ? `活动ID ${hint.activity_ids.join('、')}` : '',
-    hint.evidences?.length ? `证据 ${hint.evidences.join('、')}` : hint.evidence,
-    hint.confidence ? `置信度 ${hint.confidence}` : '',
-  ].filter(Boolean).join(' / ')
-}
-
-function getFirstTimelineLabel(item: TimelineCarrier) {
-  const hint = getFirstTimelineHint(item)
-  const text = getTimelineDateText(hint)
-  return text ? `最早线索 ${text}` : ''
-}
-
-function getFirstTimelineShortLabel(item: TimelineCarrier) {
-  const hint = getFirstTimelineHint(item)
-  return hint?.date || ''
 }
 
 function getActivityNoteCacheKey(activity: FanxiuActivityCard | null | undefined) {
@@ -2768,6 +2278,7 @@ function buildVirtualActivityNote(activity: FanxiuActivityCard): NoteNode {
   const activityId = getActivityNoteCacheKey(activity)
   return {
     id: getActivityNoteVirtualId(activityId),
+    version: 1,
     title: String(activity.name || `活动 ${activity.id}`),
     content: '',
     weight: 0,
@@ -2801,7 +2312,7 @@ function shouldCreateActivityNote(note: NoteNode, patch: EditableNotePatch) {
 }
 
 function ensureActivityNoteQueryTab() {
-  noteStore.ensureVirtualTab({
+  noteRepository.ensureVirtualTab({
     id: ACTIVITY_NOTE_QUERY_TAB_ID,
     label: '凡修活动文档',
     type: 'list',
@@ -2810,7 +2321,7 @@ function ensureActivityNoteQueryTab() {
 }
 
 function ensureActivityNoteIndexQueryTab() {
-  noteStore.ensureVirtualTab({
+  noteRepository.ensureVirtualTab({
     id: ACTIVITY_NOTE_INDEX_QUERY_TAB_ID,
     label: '凡修活动文档索引',
     type: 'list',
@@ -2835,7 +2346,7 @@ async function loadActivityDocumentNotes() {
   const requestSeq = ++activityDocumentRequestSeq
   try {
     ensureActivityNoteIndexQueryTab()
-    const result = await noteStore.queryNotesForTab(ACTIVITY_NOTE_INDEX_QUERY_TAB_ID, {
+    const result = await noteRepository.queryNotesForTab(ACTIVITY_NOTE_INDEX_QUERY_TAB_ID, {
       scope: { mode: 'all' },
       rules: [
         { field: `custom_fields.${ACTIVITY_NOTE_FIELD_SOURCE}`, op: 'eq', value: 'fanxiu_activity' },
@@ -2845,8 +2356,8 @@ async function loadActivityDocumentNotes() {
       limit: 5000,
       include_edges: false,
     })
-    if (requestSeq !== activityDocumentRequestSeq) return
-    activityDocumentNotes.value = indexActivityDocumentNotes(result?.nodes ?? [])
+    if (props.signal.aborted || requestSeq !== activityDocumentRequestSeq) return
+    activityDocumentNotes.value = indexActivityDocumentNotes(result ? noteRepository.getTabNotes(ACTIVITY_NOTE_INDEX_QUERY_TAB_ID) : [])
   } catch (error: any) {
     if (requestSeq === activityDocumentRequestSeq) {
       console.warn('Failed to load Fanxiu activity document index:', error)
@@ -2875,7 +2386,7 @@ async function loadActivityNote(activity: FanxiuActivityCard | null | undefined)
   loadingActivityNote.value = true
   try {
     ensureActivityNoteQueryTab()
-    const result = await noteStore.queryNotesForTab(ACTIVITY_NOTE_QUERY_TAB_ID, {
+    const result = await noteRepository.queryNotesForTab(ACTIVITY_NOTE_QUERY_TAB_ID, {
       scope: { mode: 'all' },
       rules: [
         { field: `custom_fields.${ACTIVITY_NOTE_FIELD_SOURCE}`, op: 'eq', value: 'fanxiu_activity' },
@@ -2886,15 +2397,15 @@ async function loadActivityNote(activity: FanxiuActivityCard | null | undefined)
       limit: 1,
       include_edges: false,
     })
-    if (requestSeq !== activityNoteRequestSeq) return
-    const summary = result?.nodes?.[0]
+    if (props.signal.aborted || requestSeq !== activityNoteRequestSeq) return
+    const summary = result ? noteRepository.getTabNotes(ACTIVITY_NOTE_QUERY_TAB_ID)[0] : undefined
     if (!summary) {
       activityNoteCache.set(activityId, null)
       selectedActivityNote.value = buildVirtualActivityNote(activity)
       return
     }
-    const detail = await noteStore.fetchNoteDetail(summary.id)
-    if (requestSeq !== activityNoteRequestSeq) return
+    const detail = await noteRepository.fetchNoteDetail(summary.id)
+    if (props.signal.aborted || requestSeq !== activityNoteRequestSeq) return
     const note = detail ?? summary
     activityNoteCache.set(activityId, note)
     activityDocumentNotes.value = { ...activityDocumentNotes.value, [activityId]: note }
@@ -2925,7 +2436,7 @@ async function saveActivityNote(note: NoteNode, patch: EditableNotePatch = {}) {
     if (!shouldCreateActivityNote(note, payload)) {
       return { ...note, ...payload }
     }
-    const created = await noteStore.createNote(
+    const created = await noteRepository.createNote(
       payload.title,
       String(payload.content ?? ''),
       typeof payload.weight === 'number' ? payload.weight : note.weight ?? 0,
@@ -2950,7 +2461,7 @@ async function saveActivityNote(note: NoteNode, patch: EditableNotePatch = {}) {
     return created
   }
 
-  const updated = await noteStore.updateNote(noteKey(note.id), payload)
+  const updated = await noteRepository.updateNote(noteKey(note.id), payload)
   if (!updated) throw new Error('保存活动笔记失败')
   activityNoteCache.set(activityId, updated)
   activityDocumentNotes.value = { ...activityDocumentNotes.value, [activityId]: updated }
@@ -3792,282 +3303,8 @@ function shouldShowProgressionItems(row: FanxiuGongfaProgressionRow, index: numb
   return signature !== getProgressionConsumeSignature(previous)
 }
 
-const ITEM_EFFECT_STAGE_PREFIX_RE = /^([零〇一二三四五六七八九十百千万\d]+)阶[:：]\s*/
-const itemEffectCompressionCache = new WeakMap<FanxiuItemEffectDetail, ItemEffectCompressedDetail | null>()
-const CHINESE_NUMERAL_VALUES: Record<string, number> = {
-  零: 0,
-  '〇': 0,
-  一: 1,
-  二: 2,
-  三: 3,
-  四: 4,
-  五: 5,
-  六: 6,
-  七: 7,
-  八: 8,
-  九: 9,
-}
-const CHINESE_NUMERAL_UNITS: Record<string, number> = {
-  十: 10,
-  百: 100,
-  千: 1000,
-  万: 10000,
-}
-
-function parseChineseStageNumber(value: string) {
-  const text = value.trim()
-  if (/^\d+$/.test(text)) return Number(text)
-  if (!text) return null
-
-  let total = 0
-  let section = 0
-  let number = 0
-  for (const char of text) {
-    const digit = CHINESE_NUMERAL_VALUES[char]
-    if (digit !== undefined) {
-      number = digit
-      continue
-    }
-    const unit = CHINESE_NUMERAL_UNITS[char]
-    if (unit === undefined) return null
-    if (unit === 10000) {
-      total += (section + number) * unit
-      section = 0
-      number = 0
-      continue
-    }
-    section += (number || 1) * unit
-    number = 0
-  }
-  return total + section + number
-}
-
-function getItemEffectDetailText(detail: FanxiuItemEffectDetail | null | undefined) {
-  return String(detail?.description || detail?.plain_description || '').trim()
-}
-
-function normalizeItemEffectFormulaText(value: string) {
-  return value.replace(/%{2,}/g, '%')
-}
-
-function parseItemEffectStageBlocks(text: string) {
-  const introLines: string[] = []
-  const stageBlocks: ItemEffectStageBlock[] = []
-  let currentStage: { stage: number; title: string; bodyLines: string[] } | null = null
-
-  const pushCurrentStage = () => {
-    if (!currentStage) return true
-    const body = normalizeItemEffectFormulaText(currentStage.bodyLines.join('\n').trim())
-    if (!body) return null
-    stageBlocks.push({
-      stage: currentStage.stage,
-      title: currentStage.title,
-      body,
-      tokens: getNumericTokens(body),
-    })
-    return true
-  }
-
-  for (const line of text.split(/\n/)) {
-    const match = line.match(ITEM_EFFECT_STAGE_PREFIX_RE)
-    if (!match) {
-      if (currentStage) currentStage.bodyLines.push(line)
-      else introLines.push(line)
-      continue
-    }
-
-    if (!pushCurrentStage()) return null
-    const stage = parseChineseStageNumber(match[1])
-    if (!stage || !Number.isFinite(stage)) return null
-    currentStage = {
-      stage,
-      title: `${match[1]}阶`,
-      bodyLines: [line.slice(match[0].length)],
-    }
-  }
-
-  if (!pushCurrentStage()) return null
-  if (!stageBlocks.length) return null
-  const introParts = splitProgressionParagraphs(introLines.join('\n').trim())
-  return { introParts, stageBlocks }
-}
-
-function getItemEffectFormulaSignature(block: ItemEffectStageBlock) {
-  return getProgressionParagraphTemplateSignature(block.body)
-}
-
-function buildItemEffectFormulaGroup(blocks: ItemEffectStageBlock[]): ItemEffectFormulaGroup | null {
-  if (blocks.length < 3) return null
-  const stages = blocks.map(block => block.stage)
-  const stageStep = stages[1] - stages[0]
-  if (!Number.isFinite(stageStep) || nearlyEqual(stageStep, 0)) return null
-  if (!stages.every((stage, index) => index === 0 || nearlyEqual(stage - stages[index - 1], stageStep))) return null
-
-  const firstTokens = blocks[0].tokens
-  if (!firstTokens.length) return null
-  if (blocks.some(block => block.tokens.length !== firstTokens.length)) return null
-
-  const varyingIndexes: number[] = []
-  for (let tokenIndex = 0; tokenIndex < firstTokens.length; tokenIndex += 1) {
-    const suffix = firstTokens[tokenIndex].suffix
-    if (blocks.some(block => block.tokens[tokenIndex].suffix !== suffix)) return null
-    const values = blocks.map(block => block.tokens[tokenIndex].value)
-    if (values.every(value => nearlyEqual(value, values[0]))) continue
-    const formula = buildLinearFormula(stages, values, 'N')
-    if (!formula) return null
-    varyingIndexes.push(tokenIndex)
-  }
-
-  const text = varyingIndexes.length
-    ? buildProgressionStepFormulaText(
-        blocks[0].body,
-        blocks.map(block => block.tokens),
-        varyingIndexes,
-        'N',
-        stages,
-      )
-    : blocks[0].body
-  if (!text) return null
-
-  const start = stages[0]
-  const end = stages[stages.length - 1]
-  const rangeLabel = nearlyEqual(stageStep, 1)
-    ? `N=${formatFormulaNumber(start)}-${formatFormulaNumber(end)}阶`
-    : `N=${formatFormulaNumber(start)}-${formatFormulaNumber(end)}阶，每${formatFormulaNumber(stageStep)}阶`
-  return {
-    kind: 'formula',
-    key: `${start}-${end}-${getItemEffectFormulaSignature(blocks[0])}`,
-    rangeLabel,
-    countLabel: varyingIndexes.length ? `${blocks.length}阶公式` : `${blocks.length}阶同值`,
-    text,
-  }
-}
-
-function buildItemEffectRawGroup(block: ItemEffectStageBlock): ItemEffectFormulaGroup {
-  return {
-    kind: 'raw',
-    key: `raw-${block.stage}-${getItemEffectFormulaSignature(block)}`,
-    rangeLabel: block.title,
-    countLabel: '原文',
-    text: block.body,
-  }
-}
-
-function buildItemEffectFormulaGroups(blocks: ItemEffectStageBlock[]) {
-  const groups: ItemEffectFormulaGroup[] = []
-  const usedIndexes = new Set<number>()
-  const signatures = blocks.map(block => getItemEffectFormulaSignature(block))
-  let index = 0
-  while (index < blocks.length) {
-    if (usedIndexes.has(index)) {
-      index += 1
-      continue
-    }
-    const signature = signatures[index]
-    let end = index + 1
-    while (end < blocks.length && !usedIndexes.has(end) && signatures[end] === signature) {
-      end += 1
-    }
-    let group: ItemEffectFormulaGroup | null = null
-    let candidateIndexes: number[] = []
-
-    for (let candidateEnd = end; candidateEnd >= index + 3; candidateEnd -= 1) {
-      const adjacentIndexes = Array.from({ length: candidateEnd - index }, (_, offset) => index + offset)
-      const candidateGroup = buildItemEffectFormulaGroup(adjacentIndexes.map(blockIndex => blocks[blockIndex]))
-      if (!candidateGroup) continue
-      group = candidateGroup
-      candidateIndexes = adjacentIndexes
-      break
-    }
-
-    if (!group) {
-      const nonAdjacentIndexes = blocks
-        .map((block, blockIndex) => ({ block, blockIndex }))
-        .filter(item => item.blockIndex >= index && !usedIndexes.has(item.blockIndex) && signatures[item.blockIndex] === signature)
-        .map(item => item.blockIndex)
-      group = buildItemEffectFormulaGroup(nonAdjacentIndexes.map(blockIndex => blocks[blockIndex]))
-      candidateIndexes = group ? nonAdjacentIndexes : []
-    }
-
-    if (!group) {
-      groups.push(buildItemEffectRawGroup(blocks[index]))
-      usedIndexes.add(index)
-      index += 1
-      continue
-    }
-    groups.push(group)
-    candidateIndexes.forEach(blockIndex => usedIndexes.add(blockIndex))
-    index = candidateIndexes.length && candidateIndexes.every((blockIndex, offset) => blockIndex === index + offset)
-      ? index + candidateIndexes.length
-      : index + 1
-  }
-  return groups
-}
-
-function getCompressedItemEffectDetail(detail: FanxiuItemEffectDetail | null | undefined) {
-  if (detail?.kind !== 'spiritual_body') return null
-  if (itemEffectCompressionCache.has(detail)) return itemEffectCompressionCache.get(detail) ?? null
-  const text = getItemEffectDetailText(detail)
-  if (!text) {
-    itemEffectCompressionCache.set(detail, null)
-    return null
-  }
-  const parsed = parseItemEffectStageBlocks(text)
-  if (!parsed) {
-    itemEffectCompressionCache.set(detail, null)
-    return null
-  }
-  const { introParts, stageBlocks } = parsed
-
-  if (stageBlocks.length < 3) {
-    itemEffectCompressionCache.set(detail, null)
-    return null
-  }
-  const groups = buildItemEffectFormulaGroups(stageBlocks)
-  if (!groups.some(group => group.kind === 'formula')) {
-    itemEffectCompressionCache.set(detail, null)
-    return null
-  }
-  const compressed = { introParts, groups }
-  itemEffectCompressionCache.set(detail, compressed)
-  return compressed
-}
-
-function isCompressedItemEffectDetail(detail: FanxiuItemEffectDetail | null | undefined) {
-  return Boolean(getCompressedItemEffectDetail(detail))
-}
-
 function renderInheritedBadgeContent(badge: ProgressionInheritedBadge) {
   return badge.html || renderFanxiuText(badge.title)
-}
-
-function getFeatureLinkTitle(row: FanxiuGongfaProgressionRow) {
-  const link = row.feature_link
-  if (!link) return ''
-  const configTitle = [link.config_descriptions, link.timelines].filter(Boolean).join(' / ')
-  return configTitle || `Feature ${link.feature || row.feature || ''}`.trim()
-}
-
-function getFeatureLinkStatus(row: FanxiuGongfaProgressionRow) {
-  const link = row.feature_link
-  if (!link) return ''
-  if (link.config_descriptions || link.timelines || link.effect_paths) {
-    return '客户端动作配置'
-  }
-  return '未找到客户端动作配置'
-}
-
-function getFeatureLinkEffects(row: FanxiuGongfaProgressionRow) {
-  return splitFanxiuList(row.feature_link?.effect_paths, 5)
-}
-
-function getProgressionSummary(item: { progression_counts?: Record<string, number> } | null | undefined) {
-  const counts = item?.progression_counts ?? {}
-  return PROGRESSION_ORDER
-    .filter(key => counts[key])
-    .slice(0, 3)
-    .map(key => `${PROGRESSION_LABELS[key] ?? key} ${counts[key]}`)
-    .join(' · ')
 }
 
 const escapeHtml = escapeFanxiuHtml
@@ -4104,7 +3341,7 @@ function renderFanxiuText(value: string, options: { mapColors?: boolean; tone?: 
 type FacetOption = (
   FanxiuGongfaQualityPartOption |
   FanxiuGongfaSkillTypeOption |
-  FanxiuItemQualityOption |
+
   FanxiuActivityOption
 ) & {
   rich_label?: string;
@@ -4123,17 +3360,8 @@ function getFacetOptionLabel(option: FacetOption) {
   return String(option.rich_label || option.label || option.value || '')
 }
 
-function getFacetOptionStyle(option: FacetOption) {
-  const color = normalizeCssColor(option.color || option.quality_color)
-  return color ? { '--facet-option-color': color } : undefined
-}
-
 function renderFacetOptionLabel(option: FacetOption) {
   return renderFanxiuText(getFacetOptionLabel(option), { mapColors: false })
-}
-
-function isFacetOptionDisabled(option: FacetCountOption, activeValue: string) {
-  return option.count <= 0 && activeValue !== option.value
 }
 
 function isFacetRowExpanded(rowKey: string) {
@@ -4528,10 +3756,8 @@ async function loadGongfaCards(options: { keepSelection?: boolean } = {}) {
     }
 
     gongfaItems.value = response.items
-    itemItems.value = []
     activityItems.value = []
 
-    selectedItem.value = null
     selectedActivity.value = null
 
     const keepSelected = options.keepSelection && Boolean(selectedId.value)
@@ -4550,7 +3776,6 @@ async function loadGongfaCards(options: { keepSelection?: boolean } = {}) {
     } else {
       selectedId.value = ''
       selectedCard.value = null
-      selectedItem.value = null
       clearHomeMakeStaticDetail()
     }
   } catch (error: any) {
@@ -4576,85 +3801,6 @@ async function loadActivityWorldlineSchedule() {
     console.warn('Failed to load Fanxiu worldline activity schedule:', error)
   } finally {
     loadingActivityWorldlineSchedule.value = false
-  }
-}
-
-async function loadItemCards(options: { keepSelection?: boolean } = {}) {
-  const requestSeq = ++listRequestSeq
-  loadingList.value = true
-  try {
-    const response = await searchFanxiuItemCards({
-      query: query.value,
-      quality_name: itemQualityFilter.value,
-      type_key: itemTypeFilter.value,
-      sub_type_key: itemSubTypeFilter.value,
-      icon_quality: itemIconQualityFilter.value,
-      icon_name: itemIconNameFilter.value,
-      small_icon_quality: itemSmallIconQualityFilter.value,
-      small_icon_name: itemSmallIconNameFilter.value,
-      ...objectSortParams.value,
-      limit: pageSize.value,
-      offset: (page.value - 1) * pageSize.value,
-      include_facets: shouldLoadItemFacetIndex.value,
-    })
-    if (requestSeq !== listRequestSeq) return
-    itemStats.value = response.stats
-    catalogPath.value = response.catalog_path
-    itemQualityOptions.value = response.quality_options ?? []
-    itemTypeOptions.value = response.type_options ?? []
-    itemSubTypeOptions.value = response.sub_type_options ?? []
-    itemIconQualityOptions.value = response.icon_quality_options ?? []
-    itemHighReuseIconOptions.value = response.high_reuse_icon_options ?? []
-    itemSmallIconQualityOptions.value = response.small_icon_quality_options ?? []
-    itemHighReuseSmallIconOptions.value = response.high_reuse_small_icon_options ?? []
-    itemFacetIndex.value = response.facet_index ?? null
-    total.value = response.total
-
-    const maxPage = Math.max(1, Math.ceil(Math.max(response.total, 0) / pageSize.value))
-    if (page.value > maxPage) {
-      page.value = maxPage
-      await loadItemCards(options)
-      return
-    }
-
-    itemItems.value = response.items
-    gongfaItems.value = []
-    activityItems.value = []
-
-    selectedCard.value = null
-    selectedActivity.value = null
-
-    clearHomeMakeStaticDetail()
-    const keepSelected = options.keepSelection && Boolean(selectedId.value)
-    if (keepSelected) {
-      if (
-        !selectedItem.value ||
-        String(selectedItem.value.id) !== selectedId.value ||
-        shouldRefetchItemDetail(selectedId.value, selectedItem.value)
-      ) {
-        void selectItem(selectedId.value)
-      }
-      return
-    }
-
-    const first = response.items[0]
-    if (first) {
-      selectedId.value = String(first.id)
-      selectedItem.value = null
-      void selectItem(first.id)
-    } else {
-      selectedId.value = ''
-      selectedItem.value = null
-      clearHomeMakeStaticDetail()
-    }
-  } catch (error: any) {
-    if (requestSeq === listRequestSeq) {
-      ElMessage.error(error?.response?.data?.detail || error?.message || '读取道具图鉴失败')
-    }
-  } finally {
-    if (requestSeq === listRequestSeq) {
-      loadingList.value = false
-    }
   }
 }
 
@@ -4706,10 +3852,8 @@ async function loadActivityCards(options: { keepSelection?: boolean } = {}) {
     const normalizedItems = dedupeActivitySearchItems(response.items)
     activityItems.value = normalizedItems
     gongfaItems.value = []
-    itemItems.value = []
 
     selectedCard.value = null
-    selectedItem.value = null
 
     const visibleItems = activityDisplayItems.value
     const keepSelected = options.keepSelection && Boolean(selectedId.value) && visibleItems.some(item => String(item.id) === selectedId.value)
@@ -4794,9 +3938,6 @@ function loadCurrentCards(options: { keepSelection?: boolean } = {}) {
   if (activeTab.value === 'lingquan_quiz' || activeTab.value === 'xianyuan' || activeTab.value === 'guide_video') {
     return Promise.resolve()
   }
-  if (activeTab.value === 'item') {
-    return loadItemCards(options)
-  }
   if (activeTab.value === 'activity') {
     return loadActivityCards(options)
   }
@@ -4810,7 +3951,6 @@ async function selectGongfa(gongfaId: string | number) {
   const cached = gongfaDetailCache.get(nextId)
   if (cached) {
     selectedCard.value = cached
-    selectedItem.value = null
     selectedActivity.value = null
 
     const tabs = progressionTabs.value
@@ -4830,7 +3970,6 @@ async function selectGongfa(gongfaId: string | number) {
     if (requestSeq !== detailRequestSeq) return
     gongfaDetailCache.set(nextId, response.card)
     selectedCard.value = response.card
-    selectedItem.value = null
     selectedActivity.value = null
 
     const tabs = progressionTabs.value
@@ -4844,51 +3983,6 @@ async function selectGongfa(gongfaId: string | number) {
   } catch (error: any) {
     if (requestSeq === detailRequestSeq) {
       ElMessage.error(error?.response?.data?.detail || error?.message || '读取功法详情失败')
-    }
-  } finally {
-    if (requestSeq === detailRequestSeq) {
-      loadingDetail.value = false
-    }
-  }
-}
-
-async function selectItem(itemId: string | number) {
-  const nextId = String(itemId)
-  selectedId.value = nextId
-  const requestSeq = ++detailRequestSeq
-  const cached = itemDetailCache.get(nextId)
-  if (cached && !shouldRefetchItemDetail(nextId, cached)) {
-    selectedItem.value = cached
-    selectedCard.value = null
-    selectedActivity.value = null
-
-    clearHomeMakeStaticDetail()
-    loadingDetail.value = false
-    return
-  }
-  if (cached) {
-    itemDetailCache.delete(nextId)
-  }
-  loadingDetail.value = true
-  try {
-    const response = await getFanxiuItemCard(nextId)
-    if (requestSeq !== detailRequestSeq) return
-    itemDetailCache.set(nextId, response.card)
-    if (response.card.effect_details?.length) {
-      itemDetailRefreshAttempts.delete(nextId)
-    }
-    selectedItem.value = response.card
-    selectedCard.value = null
-    selectedActivity.value = null
-
-    clearHomeMakeStaticDetail()
-    const tabs = progressionTabs.value
-    if (!tabs.some(tab => tab.key === selectedProgressionType.value)) {
-      selectedProgressionType.value = tabs[0]?.key ?? ''
-    }
-  } catch (error: any) {
-    if (requestSeq === detailRequestSeq) {
-      ElMessage.error(error?.response?.data?.detail || error?.message || '读取道具详情失败')
     }
   } finally {
     if (requestSeq === detailRequestSeq) {
@@ -4913,7 +4007,6 @@ async function selectActivity(activityId: string | number) {
   if (cached) {
     selectedActivity.value = cached
     selectedCard.value = null
-    selectedItem.value = null
 
     clearHomeMakeStaticDetail()
     loadingDetail.value = false
@@ -4926,7 +4019,6 @@ async function selectActivity(activityId: string | number) {
     activityDetailCache.set(cacheKey, response.card)
     selectedActivity.value = response.card
     selectedCard.value = null
-    selectedItem.value = null
 
     clearHomeMakeStaticDetail()
   } catch (error: any) {
@@ -4937,66 +4029,6 @@ async function selectActivity(activityId: string | number) {
     if (requestSeq === detailRequestSeq) {
       loadingDetail.value = false
     }
-  }
-}
-
-function openWikiObject(tab: WikiTab, objectId: string | number, options: { resetListContext?: boolean } = {}) {
-  const nextId = String(objectId ?? '').trim()
-  if (!nextId) return
-  internalTabNavigation = true
-  try {
-    activeTab.value = tab
-    if (isAuxiliaryWikiTab(tab)) selectedAuxiliaryTab.value = tab
-    selectedId.value = nextId
-    page.value = 1
-    if (options.resetListContext) {
-      query.value = ''
-      sortMode.value = 'default'
-      if (tab === 'item') {
-        itemQualityFilter.value = ''
-        itemTypeFilter.value = ''
-        itemSubTypeFilter.value = ''
-        itemIconQualityFilter.value = ''
-        itemIconNameFilter.value = ''
-        itemSmallIconQualityFilter.value = ''
-        itemSmallIconNameFilter.value = ''
-      } else if (tab === 'activity') {
-        activityKindFilter.value = ''
-        activityTimeFilter.value = ''
-        activityTypeFilter.value = ''
-        activityServerScope.value = ''
-      } else if (tab === 'gongfa') {
-        gongfaQualityGradeFilter.value = ''
-        gongfaQualityFamilyFilter.value = ''
-        gongfaSkillTypeFilter.value = ''
-      }
-    }
-    void loadCurrentCards({ keepSelection: true })
-    syncRouteState()
-  } finally {
-    window.setTimeout(() => {
-      internalTabNavigation = false
-    }, 0)
-  }
-}
-
-function searchWikiObject(tab: WikiTab, text: string) {
-  const nextQuery = cleanWikiLinkAlias(text)
-  if (!nextQuery) return
-  internalTabNavigation = true
-  try {
-    activeTab.value = tab
-    if (isAuxiliaryWikiTab(tab)) selectedAuxiliaryTab.value = tab
-    selectedId.value = ''
-    query.value = nextQuery
-    page.value = 1
-    sortMode.value = 'default'
-    void loadCurrentCards()
-    props.replaceQuery({ ...props.route.query, tab, q: nextQuery })
-  } finally {
-    window.setTimeout(() => {
-      internalTabNavigation = false
-    }, 0)
   }
 }
 
@@ -5043,9 +4075,6 @@ function handleObjectContextMenu(event: MouseEvent, objectId: string | number) {
 
 function selectObject(objectId: string | number) {
   closeContextMenu()
-  if (activeTab.value === 'item') {
-    return selectItem(objectId)
-  }
   if (activeTab.value === 'audio') {
     selectedId.value = String(objectId)
     return
@@ -5068,8 +4097,6 @@ function clearDetailCaches() {
   gongfaHomeMakeBuffParameterSemanticsCache.clear()
   gongfaHomeMakeFormulaCatalogCache.clear()
   gongfaSpecialFazeCatalogCache.clear()
-  itemDetailCache.clear()
-  itemDetailRefreshAttempts.clear()
   activityDetailCache.clear()
   activityNoteCache.clear()
   activityDocumentNotes.value = {}
@@ -5078,7 +4105,6 @@ function clearDetailCaches() {
 
 function clearSelectedDetailsForReload() {
   selectedCard.value = null
-  selectedItem.value = null
   selectedActivity.value = null
   selectedActivityNote.value = undefined
   loadingActivityNote.value = false
@@ -5141,7 +4167,6 @@ function handleTabChange() {
   total.value = 0
   selectedId.value = ''
   selectedCard.value = null
-  selectedItem.value = null
   selectedActivity.value = null
 
   loadCurrentCards()
@@ -5159,46 +4184,6 @@ function applyGongfaQualityFamilyFilter(value: string) {
 
 function applyGongfaSkillTypeFilter(value: string) {
   gongfaSkillTypeFilter.value = value
-  reloadFromFirstPage()
-}
-
-function applyItemQualityFilter(value: string) {
-  itemQualityFilter.value = value
-  reloadFromFirstPage()
-}
-
-function applyItemTypeFilter(value: string) {
-  itemTypeFilter.value = value
-  itemSubTypeFilter.value = ''
-  reloadFromFirstPage()
-}
-
-function applyItemSubTypeFilter(value: string) {
-  itemSubTypeFilter.value = value
-  reloadFromFirstPage()
-}
-
-function applyItemIconQualityFilter(value: string) {
-  itemIconQualityFilter.value = value
-  if (value !== 'high_reuse') itemIconNameFilter.value = ''
-  reloadFromFirstPage()
-}
-
-function applyItemIconNameFilter(value: string) {
-  itemIconNameFilter.value = value
-  if (value) itemIconQualityFilter.value = 'high_reuse'
-  reloadFromFirstPage()
-}
-
-function applyItemSmallIconQualityFilter(value: string) {
-  itemSmallIconQualityFilter.value = value
-  if (value !== 'high_reuse') itemSmallIconNameFilter.value = ''
-  reloadFromFirstPage()
-}
-
-function applyItemSmallIconNameFilter(value: string) {
-  itemSmallIconNameFilter.value = value
-  if (value) itemSmallIconQualityFilter.value = 'high_reuse'
   reloadFromFirstPage()
 }
 
@@ -5245,13 +4230,6 @@ watch([
   gongfaQualityGradeFilter,
   gongfaQualityFamilyFilter,
   gongfaSkillTypeFilter,
-  itemQualityFilter,
-  itemTypeFilter,
-  itemSubTypeFilter,
-  itemIconQualityFilter,
-  itemIconNameFilter,
-  itemSmallIconQualityFilter,
-  itemSmallIconNameFilter,
   activityKindFilter,
   activityTimeFilter,
   activityTypeFilter,
@@ -5272,13 +4250,6 @@ watch(activeTab, tab => {
 watch([
   activeTab,
   selectedId,
-  itemQualityFilter,
-  itemTypeFilter,
-  itemSubTypeFilter,
-  itemIconQualityFilter,
-  itemIconNameFilter,
-  itemSmallIconQualityFilter,
-  itemSmallIconNameFilter,
 ], syncRouteState)
 watch([activeTab, activityViewMode], () => {
   if (activeTab.value === 'activity' && activityViewMode.value === 'period') {
@@ -5310,20 +4281,7 @@ watch(
   () => [
     activeTab.value,
     selectedId.value,
-    itemItems.value.find(item => String(item.id) === selectedId.value)?.effect_detail_preview ?? '',
-    selectedItem.value?.id ?? '',
-    selectedItem.value?.effect_details?.length ?? 0,
-    loadingDetail.value,
-  ],
-  ensureSelectedItemDetailFresh,
-  { flush: 'post' },
-)
-watch(
-  () => [
-    activeTab.value,
-    selectedId.value,
     selectedCard.value?.id ?? '',
-    selectedItem.value?.id ?? '',
     selectedActivity.value?.id ?? '',
 
     loadingDetail.value,
@@ -5345,13 +4303,6 @@ watch(
     props.route.query.tab,
     props.route.query.id,
     props.route.query.q,
-    props.route.query.quality_name,
-    props.route.query.type_key,
-    props.route.query.sub_type_key,
-    props.route.query.icon_quality,
-    props.route.query.icon_name,
-    props.route.query.small_icon_quality,
-    props.route.query.small_icon_name,
   ],
   () => {
     if (applyRouteState()) {
@@ -5387,6 +4338,57 @@ const catalogActions: WikiCatalogActions = {
   nextSort: cycleSortMode,
 }
 
+function getFacetRow(
+  key: string, label: string, value: string, options: FacetOption[], choose: (value: string) => void, rich = false,
+): WikiCatalogFacetRow {
+  return {
+    kind: 'options', key, label, value, choose,
+    options: getVisibleFacetOptions(key, options, value).map(option => ({
+      value: option.value,
+      label: option.label || option.value,
+      count: option.count,
+      ...(rich ? { html: renderFacetOptionLabel(option), color: normalizeCssColor(option.color || option.quality_color) } : {}),
+    })),
+    more: shouldShowFacetToggle(key, options, value)
+      ? { label: getFacetToggleLabel(key, options, value), toggle: () => toggleFacetRow(key) }
+      : undefined,
+  }
+}
+
+const catalogFacetRows = computed<WikiCatalogFacetRow[]>(() => {
+  const mode = activityViewMode.value
+  if (activeTab.value === 'gongfa') {
+    const rows = [
+      getFacetRow('gongfa:quality-family', '体系', gongfaQualityFamilyFilter.value, gongfaQualityFamilyFacetOptions.value, applyGongfaQualityFamilyFilter, true),
+      getFacetRow('gongfa:skill-type', '技能类型', gongfaSkillTypeFilter.value, gongfaSkillTypeFacetOptions.value, applyGongfaSkillTypeFilter, true),
+    ]
+    if (mode === 'period') rows.unshift(
+      getFacetRow('gongfa:quality-grade', '品阶', gongfaQualityGradeFilter.value, gongfaQualityGradeFacetOptions.value, applyGongfaQualityGradeFilter, true),
+    )
+    return rows
+  }
+  if (activeTab.value !== 'activity') return []
+  const rows: WikiCatalogFacetRow[] = [
+    { kind: 'server', value: activityServerScope.value, options: ACTIVITY_SERVER_SCOPE_OPTIONS, choose: applyActivityServerScope },
+    { kind: 'view', value: mode, options: ACTIVITY_VIEW_MODE_OPTIONS.map(option => ({
+      ...option, choose: () => applyActivityViewMode(option.value),
+    })) },
+  ]
+  if (mode === 'list') rows.push(
+    getFacetRow('activity:kind', '形态', activityKindFilter.value, activityKindFacetOptions.value, applyActivityKindFilter),
+    getFacetRow('activity:time', '时间', activityTimeFilter.value, activityTimeFacetOptions.value, applyActivityTimeFilter),
+    getFacetRow('activity:type', '玩法', activityTypeFilter.value, activityTypeFacetOptions.value, applyActivityTypeFilter),
+  )
+  else rows.push({
+    kind: 'range',
+    scheduleCount: mode === 'period' ? (activityWorldlineSchedule.value?.available ? activityWorldlineSchedule.value.count : 0) : undefined,
+    hideOlder: activityHideOver30Days.value,
+    visibleCount: activityVisibleScheduledEntries.value.length,
+    toggleOlder: toggleActivityHideOver30Days,
+  })
+  return rows
+})
+
 watchEffect(() => {
   if (props.signal.aborted) return
   props.publish({
@@ -5401,6 +4403,7 @@ watchEffect(() => {
       ? { label: activeSortModeLabel.value, next: nextSortModeLabel.value, active: sortMode.value !== 'default' }
       : null,
     stages: null,
+    facets: facetHost.value ? { target: facetHost.value, rows: catalogFacetRows.value } : undefined,
   }, catalogActions)
 }, { flush: 'post' })
 
@@ -5418,6 +4421,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  props.signal.removeEventListener('abort', noteRepository.dispose)
+  noteRepository.dispose()
   ++listRequestSeq
   ++detailRequestSeq
   ++activityNoteRequestSeq
@@ -5444,440 +4449,7 @@ onBeforeUnmount(() => {
   <FanxiuResourceHoverScope>
   <div class="fanxiu-wiki-page" @click="closeContextMenu">
 
-    <div v-if="activeTab !== 'player_profile' && activeTab !== 'audio'" class="facet-panel">
-      <template v-if="activeTab === 'gongfa'">
-        <div v-if="activityViewMode === 'period'" class="facet-row">
-          <span class="facet-label">品阶</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !gongfaQualityGradeFilter }"
-              type="button"
-              @click="applyGongfaQualityGradeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('gongfa:quality-grade', gongfaQualityGradeFacetOptions, gongfaQualityGradeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: gongfaQualityGradeFilter === option.value }"
-              :style="getFacetOptionStyle(option)"
-              :disabled="isFacetOptionDisabled(option, gongfaQualityGradeFilter)"
-              type="button"
-              @click="applyGongfaQualityGradeFilter(option.value)"
-            >
-              <span class="facet-option-label" v-html="renderFacetOptionLabel(option)"></span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('gongfa:quality-grade', gongfaQualityGradeFacetOptions, gongfaQualityGradeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('gongfa:quality-grade')"
-            >{{ getFacetToggleLabel('gongfa:quality-grade', gongfaQualityGradeFacetOptions, gongfaQualityGradeFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">体系</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !gongfaQualityFamilyFilter }"
-              type="button"
-              @click="applyGongfaQualityFamilyFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('gongfa:quality-family', gongfaQualityFamilyFacetOptions, gongfaQualityFamilyFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: gongfaQualityFamilyFilter === option.value }"
-              :style="getFacetOptionStyle(option)"
-              :disabled="isFacetOptionDisabled(option, gongfaQualityFamilyFilter)"
-              type="button"
-              @click="applyGongfaQualityFamilyFilter(option.value)"
-            >
-              <span class="facet-option-label" v-html="renderFacetOptionLabel(option)"></span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('gongfa:quality-family', gongfaQualityFamilyFacetOptions, gongfaQualityFamilyFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('gongfa:quality-family')"
-            >{{ getFacetToggleLabel('gongfa:quality-family', gongfaQualityFamilyFacetOptions, gongfaQualityFamilyFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">技能类型</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !gongfaSkillTypeFilter }"
-              type="button"
-              @click="applyGongfaSkillTypeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('gongfa:skill-type', gongfaSkillTypeFacetOptions, gongfaSkillTypeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: gongfaSkillTypeFilter === option.value }"
-              :style="getFacetOptionStyle(option)"
-              :disabled="isFacetOptionDisabled(option, gongfaSkillTypeFilter)"
-              type="button"
-              @click="applyGongfaSkillTypeFilter(option.value)"
-            >
-              <span class="facet-option-label" v-html="renderFacetOptionLabel(option)"></span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('gongfa:skill-type', gongfaSkillTypeFacetOptions, gongfaSkillTypeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('gongfa:skill-type')"
-            >{{ getFacetToggleLabel('gongfa:skill-type', gongfaSkillTypeFacetOptions, gongfaSkillTypeFilter) }}</button>
-          </span>
-        </div>
-      </template>
-      <template v-else-if="activeTab === 'activity'">
-        <div class="facet-row">
-          <span class="facet-label">区服</span>
-          <span class="facet-options">
-            <select
-              class="facet-select"
-              :value="activityServerScope"
-              @change="applyActivityServerScope(($event.target as HTMLSelectElement).value)"
-            >
-              <option
-                v-for="option in ACTIVITY_SERVER_SCOPE_OPTIONS"
-                :key="option.value"
-                :value="option.value"
-              >{{ option.label }}</option>
-            </select>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">视图</span>
-          <span class="facet-options activity-view-tabs" role="tablist" aria-label="活动显示模式">
-            <button
-              v-for="option in ACTIVITY_VIEW_MODE_OPTIONS"
-              :key="option.value"
-              class="facet-option activity-view-tab"
-              :class="{ active: activityViewMode === option.value }"
-              :aria-pressed="activityViewMode === option.value"
-              :aria-selected="activityViewMode === option.value"
-              role="tab"
-              type="button"
-              @click="applyActivityViewMode(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </span>
-        </div>
-        <div v-if="activityViewMode !== 'list'" class="facet-row">
-          <span class="facet-label">范围</span>
-          <span class="facet-options">
-            <span v-if="activityViewMode === 'period'" class="facet-option read-only">
-              <span class="facet-option-label">服务端日程</span>
-              <small>{{ activityWorldlineSchedule?.available ? activityWorldlineSchedule.count : 0 }}</small>
-            </span>
-            <button
-              class="facet-option"
-              :class="{ active: activityHideOver30Days }"
-              type="button"
-              :aria-pressed="activityHideOver30Days"
-              @click="toggleActivityHideOver30Days"
-            >
-              <span class="facet-option-label">隐藏时间超过30天</span>
-              <small>{{ activityVisibleScheduledEntries.length }}</small>
-            </button>
-          </span>
-        </div>
-        <div v-if="activityViewMode === 'list'" class="facet-row">
-          <span class="facet-label">形态</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !activityKindFilter }"
-              type="button"
-              @click="applyActivityKindFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('activity:kind', activityKindFacetOptions, activityKindFilter).filter(option => option.count > 0 || option.value === activityKindFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: activityKindFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, activityKindFilter)"
-              type="button"
-              @click="applyActivityKindFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('activity:kind', activityKindFacetOptions, activityKindFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('activity:kind')"
-            >{{ getFacetToggleLabel('activity:kind', activityKindFacetOptions, activityKindFilter) }}</button>
-          </span>
-        </div>
-        <div v-if="activityViewMode === 'list'" class="facet-row">
-          <span class="facet-label">时间</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !activityTimeFilter }"
-              type="button"
-              @click="applyActivityTimeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('activity:time', activityTimeFacetOptions, activityTimeFilter).filter(option => option.count > 0 || option.value === activityTimeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: activityTimeFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, activityTimeFilter)"
-              type="button"
-              @click="applyActivityTimeFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('activity:time', activityTimeFacetOptions, activityTimeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('activity:time')"
-            >{{ getFacetToggleLabel('activity:time', activityTimeFacetOptions, activityTimeFilter) }}</button>
-          </span>
-        </div>
-        <div v-if="activityViewMode === 'list'" class="facet-row">
-          <span class="facet-label">玩法</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !activityTypeFilter }"
-              type="button"
-              @click="applyActivityTypeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('activity:type', activityTypeFacetOptions, activityTypeFilter).filter(option => option.count > 0 || option.value === activityTypeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: activityTypeFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, activityTypeFilter)"
-              type="button"
-              @click="applyActivityTypeFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('activity:type', activityTypeFacetOptions, activityTypeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('activity:type')"
-            >{{ getFacetToggleLabel('activity:type', activityTypeFacetOptions, activityTypeFilter) }}</button>
-          </span>
-        </div>
-      </template>
-      <template v-else-if="activeTab === 'item'">
-        <div class="facet-row">
-          <span class="facet-label">品质</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemQualityFilter }"
-              type="button"
-              @click="applyItemQualityFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('item:quality', itemQualityFacetOptions, itemQualityFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: itemQualityFilter === option.value }"
-              :style="getFacetOptionStyle(option)"
-              :disabled="isFacetOptionDisabled(option, itemQualityFilter)"
-              type="button"
-              @click="applyItemQualityFilter(option.value)"
-            >
-              <span class="facet-option-label" v-html="renderFacetOptionLabel(option)"></span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('item:quality', itemQualityFacetOptions, itemQualityFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('item:quality')"
-            >{{ getFacetToggleLabel('item:quality', itemQualityFacetOptions, itemQualityFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">图标</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemIconQualityFilter }"
-              type="button"
-              @click="applyItemIconQualityFilter('')"
-            >全部</button>
-            <button
-              v-for="option in itemIconQualityFacetOptions"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: itemIconQualityFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemIconQualityFilter)"
-              type="button"
-              @click="applyItemIconQualityFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-          </span>
-        </div>
-        <div v-if="itemIconQualityFilter === 'high_reuse' || itemIconNameFilter" class="facet-row">
-          <span class="facet-label">图标组</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemIconNameFilter }"
-              type="button"
-              @click="applyItemIconNameFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('item:icon-name', itemHighReuseIconFacetOptions, itemIconNameFilter)"
-              :key="option.value"
-              class="facet-option icon-facet-option"
-              :class="{ active: itemIconNameFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemIconNameFilter)"
-              :title="getItemIconGroupTitle(option)"
-              type="button"
-              @click="applyItemIconNameFilter(option.value)"
-            >
-              <img class="icon-facet-preview" :src="getFanxiuResourceIconUrl(option.value)" :alt="option.value" loading="lazy" />
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('item:icon-name', itemHighReuseIconFacetOptions, itemIconNameFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('item:icon-name')"
-            >{{ getFacetToggleLabel('item:icon-name', itemHighReuseIconFacetOptions, itemIconNameFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">小图标</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemSmallIconQualityFilter }"
-              type="button"
-              @click="applyItemSmallIconQualityFilter('')"
-            >全部</button>
-            <button
-              v-for="option in itemSmallIconQualityFacetOptions"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: itemSmallIconQualityFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemSmallIconQualityFilter)"
-              type="button"
-              @click="applyItemSmallIconQualityFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-          </span>
-        </div>
-        <div v-if="itemSmallIconQualityFilter === 'high_reuse' || itemSmallIconNameFilter" class="facet-row">
-          <span class="facet-label">小图标组</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemSmallIconNameFilter }"
-              type="button"
-              @click="applyItemSmallIconNameFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('item:small-icon-name', itemHighReuseSmallIconFacetOptions, itemSmallIconNameFilter)"
-              :key="option.value"
-              class="facet-option icon-facet-option"
-              :class="{ active: itemSmallIconNameFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemSmallIconNameFilter)"
-              :title="getItemIconGroupTitle(option)"
-              type="button"
-              @click="applyItemSmallIconNameFilter(option.value)"
-            >
-              <img class="icon-facet-preview" :src="getFanxiuResourceIconUrl(option.value)" :alt="option.value" loading="lazy" />
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('item:small-icon-name', itemHighReuseSmallIconFacetOptions, itemSmallIconNameFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('item:small-icon-name')"
-            >{{ getFacetToggleLabel('item:small-icon-name', itemHighReuseSmallIconFacetOptions, itemSmallIconNameFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">类型</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemTypeFilter }"
-              type="button"
-              @click="applyItemTypeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('item:type', itemTypeFacetOptions, itemTypeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: itemTypeFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemTypeFilter)"
-              type="button"
-              @click="applyItemTypeFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('item:type', itemTypeFacetOptions, itemTypeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('item:type')"
-            >{{ getFacetToggleLabel('item:type', itemTypeFacetOptions, itemTypeFilter) }}</button>
-          </span>
-        </div>
-        <div class="facet-row">
-          <span class="facet-label">子类</span>
-          <span class="facet-options">
-            <button
-              class="facet-option"
-              :class="{ active: !itemSubTypeFilter }"
-              type="button"
-              @click="applyItemSubTypeFilter('')"
-            >全部</button>
-            <button
-              v-for="option in getVisibleFacetOptions('item:sub-type', itemSubTypeFacetOptions, itemSubTypeFilter)"
-              :key="option.value"
-              class="facet-option"
-              :class="{ active: itemSubTypeFilter === option.value }"
-              :disabled="isFacetOptionDisabled(option, itemSubTypeFilter)"
-              type="button"
-              @click="applyItemSubTypeFilter(option.value)"
-            >
-              <span class="facet-option-label">{{ option.label }}</span>
-              <small>{{ option.count }}</small>
-            </button>
-            <button
-              v-if="shouldShowFacetToggle('item:sub-type', itemSubTypeFacetOptions, itemSubTypeFilter)"
-              class="facet-option facet-more-option"
-              type="button"
-              @click="toggleFacetRow('item:sub-type')"
-            >{{ getFacetToggleLabel('item:sub-type', itemSubTypeFacetOptions, itemSubTypeFilter) }}</button>
-          </span>
-        </div>
-      </template>
-    </div>
+    <div v-if="activeTab === 'activity' || activeTab === 'gongfa'" ref="facetHost" class="wiki-catalog-filter-slot" />
 
     <section
       v-if="activeTab === 'gongfa' && (loadingHomeMakeBuffOverview || homeMakeBuffOverviewRawGroups.length)"
@@ -6127,43 +4699,9 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </template>
-          <template v-else-if="activeTab === 'item'">
-            <button
-              v-for="item in itemItems"
-              :key="item.id"
-              class="object-row"
-              :class="{ selected: String(item.id) === selectedId }"
-              :data-item-id="item.id"
-              :data-item-icon="item.icon || item.small_icon || ''"
-              type="button"
-              @click="selectObject(item.id)"
-              v-context-menu="($event: MouseEvent) => (handleObjectContextMenu($event, item.id))"
-            >
-              <span class="object-row-icon">
-                <span class="icon-fallback">{{ getObjectIconText(item) }}</span>
-                <img
-                  v-if="getObjectIconUrl(item)"
-                  :src="getObjectIconUrl(item)"
-                  :alt="item.name"
-                  loading="lazy"
-                  @load="showLoadedIcon"
-                  @error="hideBrokenIcon"
-                >
-              </span>
-              <span class="object-row-main">
-                <span class="object-row-title">{{ item.name }}</span>
-                <span class="object-row-meta">
-                  {{ getItemMeta(item) }}
-                  <template v-if="getFirstTimelineShortLabel(item)"> · {{ getFirstTimelineShortLabel(item) }}</template>
-                </span>
-                <span class="object-row-preview">{{ compactText(item.effect_detail_preview || item.effect_preview || item.description_preview, 96) }}</span>
-              </span>
-            </button>
-            <div v-if="!loadingList && !itemItems.length" class="empty-state">没有匹配道具</div>
-          </template>
         </div>
 
-        <StandardPagination
+        <VuePaginationHost
           v-if="total > 0 && activeTab !== 'player_profile' && !(activeTab === 'activity' && activityViewMode !== 'list')"
           class="object-pagination"
           :page="page"
@@ -6685,40 +5223,16 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <section class="object-section activity-note-section">
-            <div class="section-row">
-              <h4>星图笔记</h4>
-              <span v-if="selectedActivityNote && isVirtualActivityNote(selectedActivityNote)" class="section-count">未创建</span>
-              <a
-                v-else-if="getActivityNoteDocHref(selectedActivityNote)"
-                class="section-count activity-note-open-button"
-                :href="getActivityNoteDocHref(selectedActivityNote)"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="打开独立文档"
-              >
-                文档 {{ noteKey(selectedActivityNote.id) }}
-                <TopRight />
-              </a>
-            </div>
-            <UniversalNoteEditor
-              :key="String(selectedActivity.id)"
-              :model-value="selectedActivityNote"
-              :loading="loadingActivityNote"
-              :draft-storage-key="getActivityNoteDraftStorageKey(selectedActivity)"
-              :on-save="saveActivityNote"
-              empty-text="活动笔记加载中..."
-              class="activity-note-editor"
-              editor-layout="flow"
-              :editor-min-height="250"
-              :readonly="selectedActivityNote?.can_edit === false"
-              :show-private-toggle="false"
-              :lock-title="true"
-              :lock-note-form="true"
-              @update:model-value="onActivityNoteChange"
-              @change="onActivityNoteChange"
-            />
-          </section>
+          <ActivityNoteHost
+            :key="String(selectedActivity.id)"
+            :note="selectedActivityNote"
+            :loading="loadingActivityNote"
+            :draft-key="getActivityNoteDraftStorageKey(selectedActivity)"
+            :document-href="getActivityNoteDocHref(selectedActivityNote)"
+            :pending="isVirtualActivityNote(selectedActivityNote)"
+            :save="saveActivityNote"
+            @change="onActivityNoteChange"
+          />
 
           <section v-if="getActivityDescriptionRows(selectedActivity).length" class="object-section intro-section">
             <div class="activity-text-list">
@@ -6959,230 +5473,6 @@ onBeforeUnmount(() => {
             </dl>
           </details>
         </template>
-        <template v-else-if="selectedItem">
-          <section class="detail-head">
-            <div class="object-icon">
-              <span class="icon-fallback">{{ getObjectIconText(selectedItem) }}</span>
-              <img
-                v-if="getObjectIconUrl(selectedItem)"
-                :src="getObjectIconUrl(selectedItem)"
-                :alt="selectedItem.name"
-                @load="showLoadedIcon"
-                @error="hideBrokenIcon"
-              >
-            </div>
-            <div class="detail-title">
-              <h3>{{ selectedItem.name }}</h3>
-              <div class="detail-meta">
-                <span>ID {{ selectedItem.id }}</span>
-                <span
-                  class="quality-label"
-                  :title="getQualityTitle(selectedItem)"
-                  v-html="renderFanxiuText(getQualityLabel(selectedItem))"
-                ></span>
-                <span v-if="getItemCategoryLabel(selectedItem)">{{ getItemCategoryLabel(selectedItem) }}</span>
-                <span v-if="selectedItem.overlay">堆叠 {{ selectedItem.overlay }}</span>
-                <span v-if="getFirstTimelineLabel(selectedItem)">{{ getFirstTimelineLabel(selectedItem) }}</span>
-              </div>
-            </div>
-          </section>
-
-          <div v-if="selectedTerms.length" class="term-strip">
-            <span v-for="term in selectedTerms" :key="term">{{ term }}</span>
-          </div>
-
-          <div v-if="getTimelineValueHints(selectedItem).length" class="time-hint-strip">
-            <strong>时间线索</strong>
-            <span
-              v-for="hint in getTimelineValueHints(selectedItem)"
-              :key="`${hint.date}-${hint.time}-${hint.time_code}-${hint.source}-${hint.activity_id}-${hint.relation}-${hint.reward_row_id}`"
-              :title="getTimelineHintTitle(hint)"
-            >
-              {{ getTimelineHintLabel(hint) }}
-            </span>
-          </div>
-
-          <section v-if="selectedItem.description" class="object-section intro-section">
-            <h4>简介</h4>
-            <div class="plain-rich-text" v-html="renderFanxiuText(selectedItem.description, { tone: 'light' })" />
-          </section>
-
-          <section v-if="selectedItem.effect_description || selectedItem.effect_details?.length || selectedItem.optional_gift_rewards?.length" class="object-section">
-            <h4>效果</h4>
-            <div v-if="selectedItem.effect_description" class="game-rich-text" v-html="renderFanxiuText(selectedItem.effect_description)" />
-            <div v-for="detail in selectedItem.effect_details || []" :key="`${detail.kind || 'effect'}-${detail.source_id || detail.title}`" class="item-effect-detail">
-              <div class="item-effect-detail-title">
-                <strong>{{ detail.title || '详细效果' }}</strong>
-                <span v-if="detail.subtitle">{{ detail.subtitle }}</span>
-              </div>
-              <template v-if="isCompressedItemEffectDetail(detail)">
-                <div
-                  v-for="part in getCompressedItemEffectDetail(detail)?.introParts || []"
-                  :key="`${detail.kind || 'effect'}-${detail.source_id || detail.title}-intro-${part}`"
-                  class="game-rich-text item-effect-formula-intro"
-                  v-html="renderFanxiuText(part)"
-                />
-                <div class="item-effect-formula-list">
-                  <article
-                    v-for="group in getCompressedItemEffectDetail(detail)?.groups || []"
-                    :key="`${detail.kind || 'effect'}-${detail.source_id || detail.title}-${group.key}`"
-                    class="item-effect-formula-row"
-                  >
-                    <div class="item-effect-formula-title">
-                      <strong>{{ group.rangeLabel }}</strong>
-                      <span>{{ group.countLabel }}</span>
-                    </div>
-                    <div class="game-rich-text" v-html="renderFanxiuText(group.text)" />
-                  </article>
-                </div>
-              </template>
-              <div v-else class="game-rich-text" v-html="renderFanxiuText(detail.description || detail.plain_description || '')" />
-            </div>
-            <div v-if="selectedItem.optional_gift_rewards?.length" class="linked-item-strip detail-items optional-gift-items">
-              <FanxiuLinkedItemChip
-                v-for="item in getDisplayLinkedItems(selectedItem.optional_gift_rewards)"
-                :key="`optional-gift-${item.id}-${item.count}`"
-                :item="item"
-              />
-            </div>
-          </section>
-
-          <section v-if="progressionTabs.length" class="object-section">
-            <div class="section-row">
-              <h4>进阶链</h4>
-              <el-segmented
-                v-model="selectedProgressionType"
-                :options="progressionTabs.map(tab => ({ label: `${tab.label} ${tab.count}`, value: tab.key }))"
-              />
-            </div>
-            <div class="progression-list">
-              <article
-                v-for="group in progressionViewGroups"
-                :key="group.key"
-                class="progression-item"
-                :class="{ merged: group.merged }"
-              >
-                <div class="progression-title">
-                  <div class="progression-title-main">
-                    <strong :title="getProgressionTitleHint(group)">{{ getProgressionDisplayTitle(group) }}</strong>
-                    <span v-if="group.inheritedBadges.length" class="inherit-strip">
-                      <el-tooltip
-                        v-for="badge in group.inheritedBadges"
-                        :key="`${group.key}-${badge.key}`"
-                        effect="dark"
-                        placement="top-start"
-                        popper-class="fanxiu-inherit-tooltip"
-                        :show-after="120"
-                      >
-                        <template #content>
-                          <div class="inherit-tooltip-content" v-html="renderInheritedBadgeContent(badge)" />
-                        </template>
-                        <span class="inherit-badge">
-                          {{ badge.label }}
-                        </span>
-                      </el-tooltip>
-                    </span>
-                  </div>
-                </div>
-                <div v-if="group.displayAttrEntries.length" class="attr-strip">
-                  <span v-for="attr in group.displayAttrEntries" :key="`${group.key}-${attr.key}`">
-                    <b>{{ attr.label }}</b>
-                    {{ attr.value }}
-                  </span>
-                </div>
-                <div v-if="shouldShowProgressionItems(group.first, group.startIndex)" class="linked-item-strip progression-items">
-                  <FanxiuLinkedItemChip
-                    v-for="item in getProgressionDisplayItems(group.first)"
-                    :key="`${group.key}-${item.id}-${item.count}`"
-                    :item="item"
-                    compact
-                  />
-                </div>
-                <div v-if="group.displayText" class="plain-rich-text compact" v-html="renderFanxiuText(group.displayText)" />
-                <div v-if="hasFeatureLink(group.first)" class="feature-link">
-                  <div class="feature-link-title">
-                    <span>{{ getFeatureLinkStatus(group.first) }}</span>
-                    <strong>{{ getFeatureLinkTitle(group.first) }}</strong>
-                  </div>
-                  <div v-if="getFeatureLinkEffects(group.first).length" class="feature-effects">
-                    <span v-for="effect in getFeatureLinkEffects(group.first)" :key="`${group.key}-${effect}`">{{ effect }}</span>
-                  </div>
-                  <div
-                    v-else-if="group.first.feature_link?.source_describe"
-                    class="feature-static-text"
-                    v-html="renderFanxiuText(group.first.feature_link.source_describe)"
-                  />
-                </div>
-                <div v-if="group.displayFazeSummary" class="faze-resource">
-                  <div class="faze-title">
-                    <span>{{ group.displayFazeSummary.title }}</span>
-                  </div>
-                  <div v-if="group.displayFazeSummary.tips.length" class="faze-tips">
-                    <span v-for="tip in group.displayFazeSummary.tips" :key="`${group.key}-${tip.code}-${tip.text}`">
-                      <b v-if="tip.code">{{ tip.code }}</b>
-                      {{ tip.text }}
-                    </span>
-                  </div>
-                </div>
-              </article>
-            </div>
-          </section>
-
-          <section
-            v-if="getItemTypeDisplay(selectedItem) || getItemSubTypeDisplay(selectedItem) || getItemIconSourceDisplay(selectedItem) || getItemIconQualityDisplay(selectedItem) || getItemSmallIconQualityDisplay(selectedItem) || formatRawValue(selectedItem.effect_value) || selectedItem.can_use || selectedItem.backpack"
-            class="object-section item-field-section"
-          >
-            <h4>字段</h4>
-            <dl class="object-field-list">
-              <template v-if="getItemTypeDisplay(selectedItem)">
-                <dt>类型</dt>
-                <dd>{{ getItemTypeDisplay(selectedItem) }}</dd>
-              </template>
-              <template v-if="getItemSubTypeDisplay(selectedItem)">
-                <dt>子类</dt>
-                <dd>{{ getItemSubTypeDisplay(selectedItem) }}</dd>
-              </template>
-              <template v-if="getItemIconSourceDisplay(selectedItem)">
-                <dt>图标来源</dt>
-                <dd>{{ getItemIconSourceDisplay(selectedItem) }}</dd>
-              </template>
-              <template v-if="getItemIconQualityDisplay(selectedItem)">
-                <dt>图标复用</dt>
-                <dd>{{ getItemIconQualityDisplay(selectedItem) }}</dd>
-              </template>
-              <template v-if="getItemSmallIconQualityDisplay(selectedItem)">
-                <dt>小图标复用</dt>
-                <dd>{{ getItemSmallIconQualityDisplay(selectedItem) }}</dd>
-              </template>
-              <template v-if="formatRawValue(selectedItem.effect_value)">
-                <dt>effectValue</dt>
-                <dd>{{ formatRawValue(selectedItem.effect_value) }}</dd>
-              </template>
-              <template v-if="selectedItem.can_use">
-                <dt>canUse</dt>
-                <dd>{{ selectedItem.can_use }}</dd>
-              </template>
-              <template v-if="selectedItem.backpack">
-                <dt>backpack</dt>
-                <dd>{{ selectedItem.backpack }}</dd>
-              </template>
-            </dl>
-          </section>
-
-          <details class="source-details">
-            <summary>来源</summary>
-            <dl>
-              <dt>道具 ID</dt>
-              <dd>{{ selectedItem.id }}</dd>
-              <dt>配置行</dt>
-              <dd>{{ selectedItem.source_row_key || '-' }}</dd>
-              <dt>配置表</dt>
-              <dd>{{ selectedItem.source_table || '-' }}</dd>
-              <dt>目录</dt>
-              <dd>{{ catalogPath }}</dd>
-            </dl>
-          </details>
-        </template>
         <div v-else class="empty-state">未选择{{ activeObjectLabel }}</div>
       </main>
     </div>
@@ -7237,133 +5527,6 @@ onBeforeUnmount(() => {
 .wiki-context-menu button:hover {
   color: #0b63ce;
   background: #eef5ff;
-}
-
-.facet-panel {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  box-sizing: border-box;
-  max-height: clamp(198px, 36vh, 390px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 2px 6px 12px 0;
-  border-bottom: 1px solid #eef1f5;
-}
-
-.facet-row {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: start;
-  min-height: auto;
-  column-gap: 12px;
-}
-
-.facet-label {
-  padding-top: 5px;
-  color: #172033;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.facet-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  min-width: 0;
-}
-
-.facet-option {
-  min-height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 3px;
-  color: #344054;
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  line-height: 28px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.facet-option-label {
-  color: var(--facet-option-color, currentColor);
-}
-
-.facet-option:hover {
-  background: rgba(150, 123, 63, 0.08);
-}
-
-.facet-option:disabled {
-  opacity: 0.38;
-  cursor: default;
-}
-
-.facet-option:disabled:hover {
-  background: transparent;
-}
-
-.facet-option.read-only {
-  cursor: default;
-  color: #667085;
-  background: #f8fafc;
-  box-shadow: inset 0 0 0 1px #e4e7ec;
-}
-
-.facet-option.active {
-  font-weight: 700;
-  background: rgba(255, 246, 220, 0.82);
-  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.38);
-}
-
-.facet-option small {
-  margin-left: 3px;
-  color: #98a2b3;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.icon-facet-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  line-height: normal;
-}
-
-.icon-facet-preview {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-  flex: 0 0 auto;
-}
-
-.facet-select {
-  width: auto;
-  min-width: 168px;
-  height: 28px;
-  padding: 0 28px 0 8px;
-  border: 1px solid rgba(174, 128, 38, 0.38);
-  border-radius: 3px;
-  color: #344054;
-  background: #fffaf0;
-  font: inherit;
-  font-size: 14px;
-  line-height: 28px;
-}
-
-.facet-more-option {
-  color: #8a6728;
-  background: rgba(255, 246, 220, 0.62);
-  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.24);
-}
-
-.facet-more-option:hover {
-  background: rgba(255, 238, 190, 0.92);
 }
 
 
@@ -7623,7 +5786,7 @@ onBeforeUnmount(() => {
 }
 
 .activity-document-open,
-.activity-note-open-button {
+.activity-note-section :deep(.activity-note-open-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7646,7 +5809,7 @@ onBeforeUnmount(() => {
 }
 
 .activity-document-open svg,
-.activity-note-open-button svg {
+.activity-note-section :deep(.activity-note-open-button svg) {
   width: 14px;
   height: 14px;
 }
@@ -8087,33 +6250,6 @@ onBeforeUnmount(() => {
   background: #fffdfa;
 }
 
-.activity-view-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  border: 1px solid #dce2ea;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #ffffff;
-}
-
-.activity-view-tab {
-  height: 30px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #475467;
-}
-
-.activity-view-tab:hover:not(.active) {
-  background: #f8f9fc;
-}
-
-.activity-view-tab.active {
-  color: #1d4ed8;
-  background: #eff6ff;
-}
 
 .activity-period-view {
   min-width: 0;
@@ -8541,16 +6677,17 @@ onBeforeUnmount(() => {
   box-shadow: none;
 }
 
-.activity-note-section h4 {
+.activity-note-section :deep(h4) {
   color: #8a6b33;
   border-bottom-color: rgba(138, 107, 51, 0.36);
 }
 
-.activity-note-section .section-count {
+.activity-note-section :deep(.section-count) {
   color: #8a7656;
+  font-size: 13px;
 }
 
-.activity-note-open-button {
+.activity-note-section :deep(.activity-note-open-button) {
   gap: 4px;
   padding: 0;
   border: 0;
@@ -8558,31 +6695,41 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.activity-note-open-button:hover {
+.activity-note-section :deep(.activity-note-open-button:hover) {
   color: #1d4ed8;
 }
 
-.activity-note-editor {
+.activity-note-section :deep(.activity-note-editor) {
   min-width: 0;
 }
 
-.activity-note-editor :deep(.shared-note-editor) {
+.activity-note-section :deep(.activity-note-editor .shared-note-editor) {
   background: transparent;
 }
 
-.activity-note-editor :deep(.panel-content) {
+.activity-note-section :deep(.activity-note-editor .panel-content) {
   gap: 10px;
 }
 
-.activity-note-editor :deep(.editor-header) {
+.activity-note-section :deep(.activity-note-editor .editor-header) {
   padding: 0;
   border: 0;
   background: transparent;
 }
 
-.activity-note-editor :deep(.editor-shell),
-.activity-note-editor :deep(.editor-body),
-.activity-note-editor :deep(.editor-main) {
+.activity-note-section :deep(.activity-note-editor .secondary-row) {
+  margin-top: 28px;
+}
+
+.activity-note-section :deep(.activity-note-editor .editor-header.has-properties::after) {
+  content: "";
+  height: 10px;
+  border-top: 1px solid var(--el-border-color-lighter, #e8ebef);
+}
+
+.activity-note-section :deep(.activity-note-editor .editor-shell),
+.activity-note-section :deep(.activity-note-editor .editor-body),
+.activity-note-section :deep(.activity-note-editor .editor-main) {
   background: transparent;
 }
 
@@ -8787,7 +6934,8 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 
-.object-section h4 {
+.object-section h4,
+.activity-note-section :deep(h4) {
   width: max-content;
   min-width: 148px;
   margin: 0 0 12px;
@@ -9169,7 +7317,8 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
-.section-row {
+.section-row,
+.activity-note-section :deep(.section-row) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -9178,7 +7327,8 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
 }
 
-.section-row h4 {
+.section-row h4,
+.activity-note-section :deep(.section-row h4) {
   margin-bottom: 0;
 }
 
@@ -9226,68 +7376,6 @@ onBeforeUnmount(() => {
 
 .game-rich-text {
   padding-top: 12px;
-}
-
-.item-effect-detail {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(239, 217, 143, 0.3);
-}
-
-.item-effect-detail-title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: baseline;
-  color: #f7f0df;
-}
-
-.item-effect-detail-title strong {
-  font-size: 16px;
-}
-
-.item-effect-detail-title span {
-  color: rgba(247, 240, 223, 0.68);
-  font-size: 13px;
-}
-
-.item-effect-formula-intro {
-  color: rgba(247, 240, 223, 0.84);
-}
-
-.item-effect-formula-list {
-  display: grid;
-  gap: 12px;
-  padding-top: 12px;
-}
-
-.item-effect-formula-row {
-  display: grid;
-  gap: 4px;
-  padding: 8px 0 10px 12px;
-  border-left: 2px solid rgba(239, 217, 143, 0.38);
-}
-
-.item-effect-formula-title {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.item-effect-formula-title strong {
-  color: #ffd45f;
-  font-size: 15px;
-  font-weight: 780;
-}
-
-.item-effect-formula-title span {
-  color: rgba(247, 240, 223, 0.58);
-  font-size: 12px;
-}
-
-.item-effect-formula-row .game-rich-text {
-  padding-top: 2px;
 }
 
 .plain-rich-text.compact {
@@ -9362,29 +7450,6 @@ onBeforeUnmount(() => {
 .activity-text-list article {
   display: grid;
   gap: 4px;
-}
-
-.item-field-section {
-  color: #f7f0df;
-}
-
-.object-field-list {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px 14px;
-  margin: 0;
-  color: rgba(247, 240, 223, 0.82);
-  font-size: 14px;
-}
-
-.object-field-list dt {
-  color: #efd98f;
-}
-
-.object-field-list dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .skill-item,
@@ -9857,18 +7922,6 @@ onBeforeUnmount(() => {
   }
 
 
-  .facet-row {
-    grid-template-columns: 58px minmax(0, 1fr);
-    column-gap: 8px;
-  }
-
-  .facet-options {
-    gap: 2px 12px;
-  }
-
-  .facet-panel {
-    max-height: clamp(168px, 33vh, 300px);
-  }
 
   .homemake-overview-head {
     grid-template-columns: 1fr;
@@ -9941,10 +7994,6 @@ onBeforeUnmount(() => {
     font-size: 17px;
   }
 
-  .activity-view-tab {
-    height: 26px;
-    padding: 3px 8px;
-    font-size: 12px;
-  }
+
 }
 </style>
