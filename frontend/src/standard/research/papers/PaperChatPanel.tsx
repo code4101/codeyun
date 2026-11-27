@@ -5,7 +5,7 @@ import { errorMessage } from '@/api/httpErrors'
 import type { FaqDraft, FaqSource } from '@/features/research/paper/paperFaq'
 import { splitQuotes } from '@/features/research/paper/paperThreads'
 import type { ReactRouteServices } from '@/router/reactRoute'
-import { createPaperChatSession, type PaperChatSession } from './paperChatSession'
+import { createPaperChatSession, readPaperChatWorkdir, type PaperChatSession } from './paperChatSession'
 import type { PaperChatControls, PaperChatEvents } from './paperReadingTools'
 import styles from './papers.module.css'
 
@@ -14,6 +14,7 @@ type Mounted = ReturnType<Bridge['mountPaperReading']>
 interface Loaded {
   bridge: Bridge
   api: ReturnType<Bridge['createPaperChatApi']>
+  Picker: typeof import('./PaperSessionPicker')['PaperSessionPicker']
   session: PaperChatSession
   signal: AbortSignal
 }
@@ -42,12 +43,16 @@ export function PaperChatPanel(props: Props) {
       request.abort()
       setLoaded(undefined)
     })
-    void import('./mountPaperReading').then(bridge => {
+    void readPaperChatWorkdir(paper, signal).catch(() => '').then(async cwd => {
+      if (!cwd || signal.aborted) return
+      const [bridge, { PaperSessionPicker: Picker }] = await Promise.all([
+        import('./mountPaperReading'), import('./PaperSessionPicker'),
+      ])
       signal.throwIfAborted()
-      const api = bridge.createPaperChatApi()
+      const api = bridge.createPaperChatApi(account, signal)
       const session = createPaperChatSession(paper, api, signal)
-      setLoaded({ bridge, api, session, signal })
-      void session.initialize()
+      setLoaded({ bridge, api, Picker, session, signal })
+      void session.initialize(cwd)
     }).catch(reason => { if (!signal.aborted) setError(errorMessage(reason)) })
     return () => { stop(); request.abort() }
   }, [account, paper, attempt])
@@ -61,11 +66,11 @@ function ChatError({ error, retry }: { error: string; retry(): void }) {
   return <p className={styles.toolError} role="alert">加载阅读工具失败：{error} <button type="button" onClick={retry}>重试</button></p>
 }
 
-function Conversation({ loaded, target, source, services, events, controls, canAttach }: Props & { loaded: Loaded }) {
-  const { session, bridge, api, signal } = loaded
+function Conversation({ loaded, target, source, events, controls, canAttach }: Props & { loaded: Loaded }) {
+  const { session, bridge, api, Picker, signal } = loaded
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const available = Boolean(state.cwd && state.info)
-  const host = useRef<HTMLElement>(null)
+  const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<Mounted>(undefined)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -103,12 +108,12 @@ function Conversation({ loaded, target, source, services, events, controls, canA
     const element = host.current
     if (!available || !element) return
     try {
-      mounted.current = bridge.mountPaperReading(element, services.account, api, session, latest.current, signal)
+      mounted.current = bridge.mountPaperReading(element, api, session, latest.current, signal)
     } catch (reason) {
       if (!signal.aborted) setError(errorMessage(reason))
     }
     return () => { mounted.current?.unmount(); mounted.current = undefined }
-  }, [available, target, api, session, bridge, signal, services.account, attempt])
+  }, [available, target, api, session, bridge, signal, attempt])
   useLayoutEffect(() => { if (!signal.aborted) mounted.current?.update(viewProps) })
   useEffect(() => { events.onState({ available, threads: state.threads }) }, [events, available, state.threads])
   useEffect(() => () => events.onState({ available: false, threads: [] }), [events])
@@ -137,7 +142,10 @@ function Conversation({ loaded, target, source, services, events, controls, canA
   const [selection, clearSelection] = usePdfSelection(available)
   const retry = () => { setError(''); setAttempt(previous => previous + 1) }
   return available && <>
-    {createPortal(<aside ref={host} className={styles.chatPanel} />, target)}
+    {createPortal(<aside className={styles.chatPanel}>
+      <Picker state={state} pick={session.pick} startNew={session.startNew} />
+      <div ref={host} className="paper-lingnet-conversation" />
+    </aside>, target)}
     {error && <ChatError error={error} retry={retry} />}
     {selection && <button type="button" className={styles.quoteSelection} style={{ left: selection.x, top: selection.y }}
       onMouseDown={event => event.preventDefault()} onClick={() => {

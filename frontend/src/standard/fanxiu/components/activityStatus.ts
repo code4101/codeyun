@@ -11,6 +11,10 @@ type RefreshableActivity = ActivityDateRange & {
 
 export const ACTIVITY_AUTO_COLLECT_STALE_MS = 60 * 60 * 1000
 
+export function canEditFanxiuActivity(user: { username?: string; is_superuser?: boolean } | null | undefined) {
+  return user?.username === '凡修手游' || Boolean(user?.is_superuser)
+}
+
 function localDateKey(now: Date): string {
   return [
     now.getFullYear(),

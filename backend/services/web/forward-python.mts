@@ -42,14 +42,54 @@ export type JsonObjectProjection = {
   nativeHeader: string
 }
 
+export type JsonBodyProjection = {
+  mediaType: string
+  nativeHeader: string
+  maxBytes: number
+  loopbackOnly?: boolean
+  transform(body: unknown): unknown
+}
+
+export type JsonProjection = JsonObjectProjection | JsonBodyProjection
+
+function publicProjectionHeaders(headers: OutgoingHttpHeaders, projection: JsonProjection): OutgoingHttpHeaders {
+  // Node receives lower-case names. Drop replaced fields before writeHead so
+  // the private media type and the public content type cannot both be sent.
+  for (const name of ['content-type', 'cache-control', 'content-length', 'content-encoding', 'etag', 'last-modified']) {
+    delete headers[name]
+  }
+  return {
+    ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
+    [projection.nativeHeader]: 'typescript',
+  }
+}
+
+async function projectJsonBody(reply: IncomingMessage, outgoing: ServerResponse, projection: JsonBodyProjection,
+  headers: OutgoingHttpHeaders, runtimeHeaders: OutgoingHttpHeaders) {
+  try {
+    let bytes = 0
+    const chunks: Buffer[] = []
+    for await (const chunk of reply) {
+      bytes += chunk.length
+      if (bytes > projection.maxBytes) throw new Error('Oversize upstream projection')
+      chunks.push(chunk)
+    }
+    if (outgoing.destroyed) return
+    const data = projection.transform(JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')))
+    const body = Buffer.from(JSON.stringify(data))
+    outgoing.writeHead(200, { ...publicProjectionHeaders(headers, projection), 'Content-Length': body.length })
+    outgoing.end(body)
+  } catch {
+    if (outgoing.destroyed || outgoing.headersSent) return
+    outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
+    outgoing.end()
+  }
+}
+
 /** Prepend static members to a compact JSON object streamed by an authenticated upstream. */
 function projectJson(reply: IncomingMessage, outgoing: ServerResponse, projection: JsonObjectProjection,
   headers: OutgoingHttpHeaders) {
-  for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name]
-  outgoing.writeHead(200, {
-    ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
-    [projection.nativeHeader]: 'typescript',
-  })
+  outgoing.writeHead(200, publicProjectionHeaders(headers, projection))
   let first = true
   const stream = new Transform({
     transform(chunk: Buffer, _encoding, done) {
@@ -69,8 +109,11 @@ export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttp
   const upstream = { hostname: '127.0.0.1', port }
   const webSockets = new Set<Duplex>()
 
-  function relayHttp(incoming: IncomingMessage, outgoing: ServerResponse, fromIngress = false, projection?: JsonObjectProjection) {
-    const headers = upstreamHeaders(incoming.headers, fromIngress)
+  function relayHttp(incoming: IncomingMessage, outgoing: ServerResponse, fromIngress = false,
+    projection?: JsonProjection) {
+    const local = projection && 'transform' in projection && projection.loopbackOnly
+    const headers = upstreamHeaders(incoming.headers, fromIngress && !local)
+    if (local) headers.host = `${upstream.hostname}:${upstream.port}`
     if (projection) {
       headers.accept = projection.mediaType
       headers['accept-encoding'] = 'identity'
@@ -106,7 +149,8 @@ export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttp
           outgoing.end()
           return
         }
-        projectJson(reply, outgoing, projection, headers)
+        if ('transform' in projection) void projectJsonBody(reply, outgoing, projection, headers, runtimeHeaders)
+        else projectJson(reply, outgoing, projection, headers)
         return
       }
       outgoing.writeHead(reply.statusCode ?? 502, headers)

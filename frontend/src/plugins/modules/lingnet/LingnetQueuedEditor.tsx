@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import type { OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
 import { errorMessage } from '@/api/httpErrors'
-import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetQueuedAttachment } from './LingnetQueuedAttachment'
 
 interface Props {
-  api: LingnetHostApi; signal: AbortSignal; terminal: boolean; draft: string; files: OutboxAttachment[]
+  api: Pick<LingnetApi, 'chatLocalBlob' | 'uploadFiles'>; signal: AbortSignal; terminal: boolean; draft: string; files: OutboxAttachment[]
   change: (text: string) => void; setFiles: (files: OutboxAttachment[]) => void; filesBusy: (busy: boolean) => void
   save: () => void; keydown: (event: KeyboardEvent) => void
 }

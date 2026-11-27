@@ -54,6 +54,10 @@ ADMIN_DOWNLOAD_HEADER = 'X-CodeYun-Admin-Downloads'
 AUTHOR_RESUME_URL = '/api/admin/author-resume'
 AUTHOR_RESUME_HEADER = 'X-CodeYun-Author-Resume'
 COMMON_SITE_LOGO_PROBE = '/api/common-sites/logo?site_url=https%3A%2F%2Fexample.com'
+CALENDAR_WORKLOAD_URL = '/api/notes/calendar/workload'
+CALENDAR_MEMOS_URL = '/api/notes/calendar/year-month-memos'
+NOTE_CATEGORY_PALETTE_URLS = ('/api/notes/category-palette', '/api/notes/type-palette')
+CODEX_WEEKLY_QUOTA_URL = '/api/notes/codex-weekly-quota'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),

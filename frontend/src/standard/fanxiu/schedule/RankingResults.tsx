@@ -16,7 +16,11 @@ interface RankingResultsProps {
   hideRewards?: boolean
   extraRewardColumns?: readonly RewardColumn[]
   rewardRatioLabel?: string
+  scoreLabel?: string
+  tableLabel?: string
   emptyText?: string
+  activityHeading?: boolean
+  comparative?: { title: string; subjectLabel: string; emptyText: string }
   pagination?: { page: number; pageSize: number; total: number; onPageChange: (page: number) => void }
 }
 
@@ -27,8 +31,8 @@ function rewardRank(row: RankingRow) {
 }
 
 function PersonalRankingTable({ rows, hideRewards, extraRewardColumns = [], rewardRatioLabel = '积分/天资丹',
-  emptyText = '暂无个人榜数据' }: RankingResultsProps) {
-  return <table aria-label="个人榜">
+  emptyText = '暂无个人榜数据', scoreLabel = '积分', tableLabel = '个人榜' }: RankingResultsProps) {
+  return <table aria-label={tableLabel}>
     <thead><tr>
       {!hideRewards && <>
         <th scope="col">奖励档位</th>
@@ -36,7 +40,7 @@ function PersonalRankingTable({ rows, hideRewards, extraRewardColumns = [], rewa
         <th scope="col" className="number-cell">天资丹</th>
       </>}
       <th scope="col">排名</th><th scope="col">角色</th>
-      <th scope="col" className="number-cell">积分</th>
+      <th scope="col" className="number-cell">{scoreLabel}</th>
       {!hideRewards && <th scope="col" className="number-cell">{rewardRatioLabel}</th>}
       <th scope="col">区服</th><th scope="col">宗门</th>
     </tr></thead>
@@ -61,11 +65,14 @@ function PersonalRankingTable({ rows, hideRewards, extraRewardColumns = [], rewa
   </table>
 }
 
-function PlaneRankingTable({ rows }: { rows: readonly RankingRow[] }) {
-  return <table aria-label="位面排名">
-    <thead><tr><th scope="col">排名</th><th scope="col">位面</th><th scope="col" className="number-cell">积分</th></tr></thead>
+function PlaneRankingTable({ rows, title = '位面排名', subjectLabel = '位面', emptyText = '暂无位面榜数据', scoreLabel = '积分' }: {
+  rows: readonly RankingRow[]
+  scoreLabel?: string
+} & Partial<NonNullable<RankingResultsProps['comparative']>>) {
+  return <table aria-label={title}>
+    <thead><tr><th scope="col">排名</th><th scope="col">{subjectLabel}</th><th scope="col" className="number-cell">{scoreLabel}</th></tr></thead>
     <tbody>
-      {!rows.length && <tr><td className="empty-cell" colSpan={3}>暂无位面榜数据</td></tr>}
+      {!rows.length && <tr><td className="empty-cell" colSpan={3}>{emptyText}</td></tr>}
       {rows.map(row => <tr key={row.id} className={row.is_self ? 'is-self' : undefined}>
         <td>{row.rank}</td>
         <td>{row.server_name || row.subject?.server_name || row.name || row.subject?.name || '—'}</td>
@@ -76,21 +83,24 @@ function PlaneRankingTable({ rows }: { rows: readonly RankingRow[] }) {
 }
 
 export function RankingResults(props: RankingResultsProps) {
-  const { capturedAt, loading, pagination, planeRows, planeCapturedAt } = props
+  const { capturedAt, loading, pagination, planeRows, planeCapturedAt, comparative, activityHeading } = props
+  const MainHeading = comparative || activityHeading ? 'h3' : 'h4'
+  const ComparativeHeading = comparative ? 'h4' : 'h5'
   return <section className="schedule-ranking-results" aria-busy={loading}>
     <header>
-      <h4>榜单情况</h4>
+      <MainHeading>榜单情况</MainHeading>
       {capturedAt && <span>{formatActivityUpdatedAt(capturedAt)}</span>}
     </header>
     {loading && <p role="status">正在读取榜单…</p>}
     <div className="schedule-ranking-scroll"><PersonalRankingTable {...props} /></div>
-    {pagination && pagination.total > pagination.pageSize && <StandardPagination {...pagination} showPageSize={false} disabled={loading} />}
+    {pagination && pagination.total > pagination.pageSize && <StandardPagination {...pagination}
+      showPageSize={false} showFixedPageSize={Boolean(comparative || activityHeading)} disabled={loading} />}
     {planeRows && <>
       <header className="schedule-plane-heading">
-        <h5>位面排名</h5>
+        <ComparativeHeading>{comparative?.title ?? '位面排名'}</ComparativeHeading>
         {planeCapturedAt && <span>最后读取 {formatActivityUpdatedAt(planeCapturedAt)}</span>}
       </header>
-      <div className="schedule-ranking-scroll"><PlaneRankingTable rows={planeRows} /></div>
+      <div className="schedule-ranking-scroll"><PlaneRankingTable rows={planeRows} scoreLabel={props.scoreLabel} {...comparative} /></div>
     </>}
   </section>
 }

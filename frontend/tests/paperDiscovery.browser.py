@@ -6,7 +6,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import urlopen
 
 from playwright.async_api import async_playwright, expect
@@ -17,8 +17,9 @@ PAPERS = "/paper-research/papers"
 DISCOVERY = "/api/paper-research/discovery"
 TOKEN = "paper-discovery-fixture-only"
 SOURCE_SESSION = "aabab87b-da01-4ec1-90ee-3fa6dc52dc51"
+HISTORY_SESSION = "historical/reading"
 VUE = re.compile(r"/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]")
-TOOLS = re.compile(r"/(?:mountPaperReading|PaperHtml|PaperChat)[-./]")
+TOOLS = re.compile(r"/(?:mountPaperReading|PaperHtml|PaperChat|PaperSessionPicker)[-./]")
 
 
 def sample_pdf():
@@ -59,7 +60,8 @@ async def main():
     with urlopen(api_base + "/api/access/context", timeout=15) as response:
         access = json.load(response)
 
-    async def intercept(page, *, allowed=True, chat_allowed=False, edit_faq=False, article_tools=False, retry_image=False, article_nav=False):
+    async def intercept(page, *, allowed=True, chat_allowed=False, edit_faq=False, article_tools=False, retry_image=False,
+                        article_nav=False, picker_tools=False, panel_samples=False):
         calls, loaded_readers = [], []
         mine = True
         entries = []
@@ -88,19 +90,32 @@ async def main():
             if path == "/api/auth/me/navigation-preferences":
                 return await route.fulfill(json={})
             if chat_allowed and path == "/api/lingnet/admin/chat":
-                return await route.fulfill(json=[{"id": "claude-code", "label": "测试助手", "available": True,
+                primary = {"id": "claude-code", "label": "测试助手", "available": True,
                     "cwd": "C:/fixture/paper", "permission_modes": {"default": "默认"}, "default_mode": "default",
-                    "models": [], "default_model": ""}])
+                    "models": [], "default_model": ""}
+                extra = [{**primary, "id": "codex", "label": "Codex"},
+                         {**primary, "id": "dsh", "label": "DeepSeek", "available": False}] if picker_tools else []
+                return await route.fulfill(json=[primary, *extra])
             if chat_allowed and path == "/api/lingnet/admin/sessions":
                 session = {"id": SOURCE_SESSION, "name": "阅读问答", "cwd": "C:/fixture/paper", "ai": "claude-code", "group": "web",
                     "status": "idle", "updated_at": 1767225600000, "run_id": None, "pid": None, "control": False}
                 return await route.fulfill(json={"web": [session] if article_tools else [], "terminal": []})
             if chat_allowed and path == "/api/lingnet/admin/sessions/history":
-                return await route.fulfill(json={"items": [], "has_more": False})
+                items = [{"id": HISTORY_SESSION, "name": "既往论文讨论", "cwd": "C:/fixture/paper", "ai": "codex",
+                          "group": "web", "status": "closed", "unread": 2, "updated_at": 1767225599000,
+                          "run_id": None, "pid": None, "control": False}] if picker_tools else []
+                return await route.fulfill(json={"items": items, "has_more": False})
+            if picker_tools and unquote(path).endswith(f"/chat/codex/sessions/{HISTORY_SESSION}/messages"):
+                return await route.fulfill(json={"start": 0, "total": 0, "items": []})
             if article_tools and path.endswith(f"/chat/claude-code/sessions/{SOURCE_SESSION}/messages"):
-                return await route.fulfill(json={"start": 0, "total": 2, "items": [
+                items = [
                     {"kind": "user", "text": "> 论文合成正文\n> —— 引言\n\n这一段讲了什么？", "mid": "q1", "ts": 1767225600},
-                    {"kind": "text", "text": "这是**引用回答**。", "mid": "a1", "ts": 1767225601}]})
+                    {"kind": "text", "text": "这是**引用回答**。", "mid": "a1", "ts": 1767225601},
+                ]
+                if panel_samples:
+                    items.insert(1, {"kind": "tool", "id": "read-fixture", "name": "Read", "input": {"file_path": "fixture.txt"}})
+                    items.insert(2, {"kind": "tool_result", "tool_use_id": "read-fixture", "content": "样例输出", "is_error": False})
+                return await route.fulfill(json={"start": 0, "total": len(items), "items": items})
             if not path.startswith((DISCOVERY, "/api" + PAPERS)):
                 return await route.fulfill(status=404, json={})
 
@@ -233,6 +248,40 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
+            if phase := os.environ.get("PAPER_PICKER_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-session-picker"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    capture = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce")
+                    await intercept(capture, chat_allowed=True, article_tools=True, picker_tools=True,
+                                    panel_samples=phase.endswith("-panels"))
+                    await capture.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    await expect(capture.get_by_text("概念解读", exact=True)).to_be_visible(timeout=30000)
+                    chat_button = capture.get_by_role("button", name="AI 对话", exact=True)
+                    if await chat_button.get_attribute("aria-pressed") != "true":
+                        await chat_button.click()
+                    await expect(capture.get_by_placeholder(re.compile("给 测试助手 发消息"))).to_be_visible(timeout=30000)
+                    panel = capture.locator('[data-dock-tool="chat"]')
+                    await expect(panel.get_by_text("引用回答", exact=True)).to_be_visible(timeout=30000)
+                    if phase.endswith("-panels"):
+                        await panel.get_by_role("button", name=re.compile(r"^用时")).click()
+                        await expect(panel.get_by_text("fixture.txt", exact=True)).to_be_visible(timeout=30000)
+                    selector = panel.get_by_role("combobox").first
+                    await expect(selector).to_be_visible()
+                    await capture.screenshot(path=folder / f"{phase}-closed-{width}.png")
+                    old_selector = panel.locator("header .el-select").first
+                    await (old_selector if await old_selector.count() else selector).click()
+                    await expect(capture.get_by_role("option", name=re.compile("既往论文讨论"))).to_be_visible()
+                    await capture.wait_for_timeout(180)
+                    await capture.screenshot(path=folder / f"{phase}-sessions-{width}.png")
+                    await selector.press("Escape")
+                    await panel.get_by_role("button", name="选择新会话类型", exact=True).click()
+                    await expect(capture.get_by_role("menu").get_by_text("Codex", exact=True)).to_be_visible()
+                    await capture.wait_for_timeout(180)
+                    await capture.screenshot(path=folder / f"{phase}-types-{width}.png")
+                    await capture.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
             if phase := os.environ.get("PAPER_NAV_CAPTURE"):
                 folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-navigation"
                 folder.mkdir(parents=True, exist_ok=True)
@@ -379,6 +428,7 @@ async def main():
             async with pdf_page.expect_response(lambda response: urlsplit(response.url).path.endswith("/chat/workdir")) as response:
                 await pdf_page.get_by_role("button", name="AI 对话", exact=True).click()
             assert (await response.value).status == 403
+            assert not incompatible_chunks, incompatible_chunks
             assert not await pdf_page.locator(".paper-src .ask-sel").count()
             await pdf_page.close()
 
@@ -431,6 +481,42 @@ async def main():
             await chat.wait_for_function("id => localStorage.getItem('codeyun.paperChat.session.pdf-sample') === 'claude-code/' + id",
                 arg=SOURCE_SESSION)
             await chat.close()
+
+            picker_page = await browser.new_page(viewport={"width": 390, "height": 780})
+            legacy_transcript = []
+            picker_page.on("request", lambda request: legacy_transcript.append(request.url)
+                          if re.search(r"/(?:MarkdownContent|ToolCard|ThinkingBlock|StickyPrompt|PromptRail)(?:-[^./]+)?\.(?:vue|js)(?:\?|$)", request.url) else None)
+            await intercept(picker_page, chat_allowed=True, article_tools=True, picker_tools=True, panel_samples=True)
+            await picker_page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+            await expect(picker_page.get_by_text("概念解读", exact=True)).to_be_visible(timeout=30000)
+            await picker_page.get_by_role("button", name="AI 对话", exact=True).click()
+            picker = picker_page.get_by_role("combobox", name="选择论文对话")
+            await expect(picker).to_have_value("阅读问答", timeout=30000)
+            transcript = picker_page.locator('[data-dock-tool="chat"]')
+            await expect(transcript.locator(".lingnet-react-markdown").get_by_text("引用回答", exact=True)).to_be_visible()
+            await transcript.get_by_role("button", name=re.compile(r"^用时")).click()
+            await expect(transcript.locator(".lingnet-execution-step-host").get_by_text("fixture.txt", exact=True)).to_be_visible()
+            assert not legacy_transcript, legacy_transcript
+            await picker.click()
+            sessions = picker_page.get_by_role("listbox", name="论文对话")
+            await expect(sessions.get_by_role("group", name="进行中")).to_be_visible()
+            await expect(sessions.get_by_role("group", name="历史")).to_be_visible()
+            await picker.fill("既往")
+            await expect(sessions.get_by_role("option")).to_have_count(1)
+            await picker.press("ArrowDown")
+            await picker.press("Enter")
+            await expect(picker).to_have_value("既往论文讨论")
+            await picker_page.wait_for_function("id => localStorage.getItem('codeyun.paperChat.session.sample') === 'codex/' + id",
+                arg=HISTORY_SESSION)
+            await picker_page.get_by_role("button", name="选择新会话类型").press("ArrowDown")
+            types = picker_page.get_by_role("menu", name="选择新会话类型")
+            await expect(types.get_by_role("menuitemradio", name="DeepSeek")).to_be_disabled()
+            await types.get_by_role("menuitemradio", name="测试助手").click()
+            await picker_page.get_by_role("button", name="新建 测试助手 会话").click()
+            await expect(picker).to_have_value("")
+            await expect(picker).to_have_attribute("placeholder", "新会话")
+            await picker_page.wait_for_function("localStorage.getItem('codeyun.paperChat.session.sample') === 'claude-code/'")
+            await picker_page.close()
 
             article = await browser.new_page(viewport={"width": 1000, "height": 780})
             article_legacy = []

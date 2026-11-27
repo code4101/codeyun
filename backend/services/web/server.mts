@@ -13,10 +13,14 @@ import { createMusicJobMediaReader, isMusicJobMediaRead, musicJobMediaType, type
 import { createOpenScoreDetailHandler, isOpenScoreDetail, openScoresPath, readOpenScoreCatalog,
   type OpenScoreCacheConfig } from '../music_tools/open_scores.mts'
 import { createFeatureAccessCheck } from './feature-access.mts'
-import { createPythonForwarder } from './forward-python.mts'
+import { createPythonForwarder, type JsonProjection } from './forward-python.mts'
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
 import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
+import { calendarWorkloadPath, calendarWorkloadProjection } from '../notes/calendar-workload.mts'
+import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-memos.mts'
+import { noteCategoryPalettePaths, noteCategoryPaletteProjection } from '../notes/category-palette.mts'
+import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
 import { commonSiteLogoMetadataPath, commonSiteLogoPath, createCommonSiteLogoReader } from '../reference_data/common-site-logos.mts'
@@ -54,13 +58,20 @@ const gateway = process.env.CODEYUN_WEB_PYTHON_PORT
   : null
 const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
-const freebillInterpretRules = defaultApi ? createFreebillInterpretRuleProjection() : undefined
+const gatewayProjections = new Map<string, JsonProjection>(defaultApi ? [
+  [freebillInterpretRulesPath, createFreebillInterpretRuleProjection()],
+  [calendarWorkloadPath, calendarWorkloadProjection],
+  [calendarMemosPath, calendarMemosProjection],
+  ...noteCategoryPalettePaths.map(path => [path, noteCategoryPaletteProjection] as const),
+] : [])
 const downloadsRoot = process.env.CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT
 const adminDownloads = defaultApi && downloadsRoot ? createAdminDownloadHandler(downloadsRoot, pythonPort) : null
 const resumeConfig: ResumeReaderConfig | null = JSON.parse(process.env.CODEYUN_WEB_AUTHOR_RESUME || 'null')
 const authorResume = defaultApi && resumeConfig ? createAuthorResumeReader(resumeConfig, pythonPort, runtimeHeaders) : null
 const logoCache = process.env.CODEYUN_WEB_COMMON_SITE_LOGO_CACHE
 const commonSiteLogo = defaultApi && logoCache ? createCommonSiteLogoReader(logoCache, pythonPort, runtimeHeaders) : null
+const quotaHistory = process.env.CODEYUN_WEB_CODEX_WEEKLY_QUOTA_HISTORY
+const codexWeeklyQuota = defaultApi && quotaHistory ? createCodexWeeklyQuotaReader(quotaHistory, pythonPort) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -204,6 +215,15 @@ const server = createServer((request, response) => {
     void commonSiteLogo(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
+  if (path === codexWeeklyQuotaPath && request.headers.accept === codexWeeklyQuotaAccessType) delete request.headers.accept
+  if (gateway && codexWeeklyQuota && path === codexWeeklyQuotaPath && request.method === 'GET') {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void codexWeeklyQuota(request, response, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   if (gateway && adminDownloads && isAdminDownloadRead(path, request.method)) {
     applyCors(request, response)
     void adminDownloads(request, response, path, sendJson).catch(() => {
@@ -229,7 +249,7 @@ const server = createServer((request, response) => {
   }
   const protectedCatalog = protectedRoute(path)
   if (gateway && isDefaultApiPath(path, protectedCatalog)) {
-    const projection = path === freebillInterpretRulesPath && request.method === 'GET' ? freebillInterpretRules : undefined
+    const projection = request.method === 'GET' ? gatewayProjections.get(path) : undefined
     return gateway.relayHttp(request, response, true, projection)
   }
   if (applyCors(request, response)) return

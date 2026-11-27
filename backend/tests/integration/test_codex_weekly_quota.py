@@ -244,11 +244,10 @@ def test_codex_weekly_quota_is_optional_standard_daily_midnight_job():
     }
 
 
-def test_codex_weekly_quota_api_returns_calendar_snapshots(client, auth_user, monkeypatch):
-    monkeypatch.setattr(
-        "backend.api.routes.notes.notes.list_codex_weekly_quota_snapshots",
-        lambda: [{"date": "2026-08-07", "remaining_percent": 40, "observed_at": "2026-08-07T00:00:00"}],
-    )
+def test_codex_weekly_quota_api_returns_calendar_snapshots(client, auth_user, monkeypatch, tmp_path):
+    path = tmp_path / "weekly_quota_history.json"
+    record_codex_weekly_quota_snapshot(remaining_percent=40, observed_at=dt.datetime(2026, 8, 7), path=path)
+    monkeypatch.setattr("backend.core.codex.weekly_quota.get_codex_weekly_quota_history_path", lambda: path)
 
     response = client.get("/api/notes/codex-weekly-quota")
 

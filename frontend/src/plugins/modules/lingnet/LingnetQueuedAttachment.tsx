@@ -1,11 +1,10 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
 import { localImageUrl } from '@lingnet/chat/localFiles'
-import type { LingnetHostApi } from './lingnetHostApi'
 
 export function LingnetQueuedAttachment({ item, label = item.name, inline, api, signal }: {
-  item: OutboxAttachment; label?: string; inline?: boolean; api: LingnetHostApi; signal: AbortSignal
+  item: OutboxAttachment; label?: string; inline?: boolean; api: Pick<LingnetApi, 'chatLocalBlob'>; signal: AbortSignal
 }) {
   const [open, setOpen] = useState(false)
   const [url, setUrl] = useState('')

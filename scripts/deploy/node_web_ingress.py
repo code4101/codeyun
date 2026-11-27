@@ -13,7 +13,8 @@ import uuid
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES,
     AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE,
-    FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
+    CALENDAR_MEMOS_URL, CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
+    NOTE_CATEGORY_PALETTE_URLS,
     MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
     ROUTES, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
     HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines, expected_responses,
@@ -318,6 +319,10 @@ def deploy(client, password: str, command: str) -> dict:
         probes.update(admin_download_baselines())
         probes.update(author_resume_baselines())
         probes.update(common_site_logo_baselines())
+        probes[CALENDAR_WORKLOAD_URL] = local_http_baseline(CALENDAR_WORKLOAD_URL, {401})
+        probes[CALENDAR_MEMOS_URL] = local_http_baseline(CALENDAR_MEMOS_URL, {200})
+        probes.update((path, local_http_baseline(path, {200})) for path in NOTE_CATEGORY_PALETTE_URLS)
+        probes[CODEX_WEEKLY_QUOTA_URL] = local_http_baseline(CODEX_WEEKLY_QUOTA_URL, {401})
         demo_rules = f'{FREEBILL_RULES_URL}?dataset=demo'
         probes[demo_rules] = local_http_baseline(demo_rules, {401, 403})
     default_runtime = 'nodejs' if default_api else 'python'

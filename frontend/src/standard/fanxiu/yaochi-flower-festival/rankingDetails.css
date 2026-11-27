@@ -1,0 +1,161 @@
+.yaochi-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.yaochi-page .ranking-content {
+  position: relative;
+  min-height: 180px;
+}
+
+.yaochi-page .section-block {
+  margin-top: 18px;
+}
+
+.yaochi-page .section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.yaochi-page .section-heading h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.yaochi-page .section-heading span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.yaochi-page .table-shell {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.yaochi-page .task-analysis-row {
+  display: grid;
+  grid-template-columns: max-content minmax(360px, 560px);
+  gap: 24px;
+  align-items: start;
+}
+
+.yaochi-page .task-table-block,
+.yaochi-page .task-chart-block {
+  min-width: 0;
+}
+
+.yaochi-page .task-table-heading {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.yaochi-page .task-table-heading h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.yaochi-page .task-table-heading span,
+.yaochi-page .chart-note {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.yaochi-page .resource-table {
+  width: max-content;
+  min-width: 560px;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.yaochi-page .resource-table th,
+.yaochi-page .resource-table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  white-space: nowrap;
+}
+
+.yaochi-page .resource-table th {
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+  background: var(--el-fill-color-light);
+}
+
+.yaochi-page .sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+}
+
+.yaochi-page .sort-button span {
+  width: 1em;
+  color: var(--el-color-primary);
+  text-align: center;
+}
+
+.yaochi-page .number-sort-button {
+  justify-content: flex-end;
+}
+
+.yaochi-page .sort-button:hover,
+.yaochi-page .sort-button:focus-visible {
+  color: var(--el-text-color-primary);
+}
+
+.yaochi-page .amount-cell {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.yaochi-page .empty-cell {
+  color: var(--el-text-color-secondary);
+  text-align: center;
+}
+
+.yaochi-page .number-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.yaochi-page .chart-note {
+  margin-bottom: 4px;
+}
+
+.yaochi-page .task-chart {
+  width: 100%;
+  height: 250px;
+}
+
+@media (max-width: 720px) {
+  .yaochi-page .task-analysis-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .yaochi-page .task-chart {
+    max-width: 560px;
+  }
+
+  .yaochi-page .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+}
+
+.yaochi-page .schedule-ranking-results { width: max-content; max-width: 100%; gap: 10px; }
+.yaochi-page .schedule-ranking-results > header { align-items: baseline; }
+.yaochi-page .schedule-ranking-results h3 { margin: 0; }
+.yaochi-page .schedule-plane-heading { margin-top: 8px; }

@@ -259,7 +259,8 @@ from typing import Any, Callable, Iterable, List, Optional, Tuple, Literal
 import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, delete, select, func, or_
 from sqlalchemy import text, update
@@ -1887,18 +1888,21 @@ def _calendar_year_month_memos_setting_key(user_id: int) -> str:
     return f"note.calendar.year_month_memos.user.{int(user_id)}"
 
 
-def _normalize_calendar_year_month_memos(value: Any) -> dict[str, str]:
+def _calendar_setting_fields(value: Any, section: str) -> dict:
     if isinstance(value, str):
         try:
             value = json.loads(value)
         except json.JSONDecodeError:
-            value = {}
-    raw = value.get("memos") if isinstance(value, dict) and isinstance(value.get("memos"), dict) else value
-    if not isinstance(raw, dict):
+            return {}
+    if not isinstance(value, dict):
         return {}
+    nested = value.get(section)
+    return nested if isinstance(nested, dict) else value
 
+
+def _normalize_calendar_year_month_memos(value: Any) -> dict[str, str]:
     memos: dict[str, str] = {}
-    for key, text in raw.items():
+    for key, text in _calendar_setting_fields(value, "memos").items():
         memo_key = str(key or "").strip()
         if not CALENDAR_YEAR_MONTH_MEMO_KEY_RE.fullmatch(memo_key):
             continue
@@ -1910,17 +1914,8 @@ def _normalize_calendar_year_month_memos(value: Any) -> dict[str, str]:
 
 
 def _normalize_calendar_year_titles(value: Any) -> dict[str, str]:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            value = {}
-    raw = value.get("year_titles") if isinstance(value, dict) and isinstance(value.get("year_titles"), dict) else value
-    if not isinstance(raw, dict):
-        return {}
-
     titles: dict[str, str] = {}
-    for key, text in raw.items():
+    for key, text in _calendar_setting_fields(value, "year_titles").items():
         year_key = str(key or "").strip()
         if not CALENDAR_YEAR_TITLE_KEY_RE.fullmatch(year_key):
             continue
@@ -2141,31 +2136,78 @@ def batch_update_notes(
     }
 
 
+CALENDAR_WORKLOAD_MEDIA_TYPE = "application/vnd.codeyun.calendar-workload-snapshot+json"
+CALENDAR_MEMOS_MEDIA_TYPE = "application/vnd.codeyun.calendar-memos-snapshot+json"
+NOTE_CATEGORY_PALETTE_MEDIA_TYPE = "application/vnd.codeyun.note-category-palette-snapshot+json"
+CODEX_WEEKLY_QUOTA_ACCESS_TYPE = "application/vnd.codeyun.codex-weekly-quota-access+json"
+NOTES_SNAPSHOT_MAX_BYTES = 512 * 1024
+
+
+def _accepts_notes_snapshot(request: Request, media_type: str) -> bool:
+    # A direct request from Nginx during rollback must receive the public view.
+    return (
+        request.headers.get("accept") == media_type
+        and request.client is not None
+        and request.client.host == request.url.hostname == "127.0.0.1"
+        and not any(name in request.headers for name in ("x-forwarded-for", "x-forwarded-proto"))
+    )
+
+
+def _notes_snapshot_response(snapshot: dict, media_type: str) -> JSONResponse | None:
+    response = JSONResponse(
+        snapshot, media_type=media_type, headers={"Cache-Control": "private, no-store", "Vary": "Accept"},
+    )
+    return response if len(response.body) <= NOTES_SNAPSHOT_MAX_BYTES else None
+
+
 @router.get("/calendar/workload")
 def get_calendar_workload(
+    request: Request,
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
 ):
     """展示已归档的 Codex 工时，新增数据由灵网提供。"""
-    from backend.core.notes.calendar_workload import calendar_workload
+    from backend.core.notes.calendar_workload import project_calendar_workload, read_calendar_workload_snapshot
     from backend.core.settings import get_settings
 
-    return calendar_workload(
+    snapshot = read_calendar_workload_snapshot(
         session, owner_id=current_user.id, lingnet_directory=get_settings().data_dir / "lingnet",
     )
+    if _accepts_notes_snapshot(request, CALENDAR_WORKLOAD_MEDIA_TYPE):
+        response = _notes_snapshot_response(snapshot, CALENDAR_WORKLOAD_MEDIA_TYPE)
+        if response is not None:
+            return response
+    result = project_calendar_workload(snapshot)
+    return JSONResponse(result, headers={"Cache-Control": "private, no-store", "Vary": "Accept"})
 
 
 @router.get("/calendar/year-month-memos", response_model=CalendarYearMonthMemosRead)
 def get_calendar_year_month_memos(
+    request: Request,
     current_user: User = Depends(get_current_active_or_guest_notes_user),
     session: Session = Depends(get_session)
 ):
     setting_key = _calendar_year_month_memos_setting_key(current_user.id)
     row = session.get(AppSetting, setting_key)
+    value = row.value if row else None
+    updated_at = row.updated_at if row else None
+    if _accepts_notes_snapshot(request, CALENDAR_MEMOS_MEDIA_TYPE):
+        # Send ordered pairs so JS cannot reorder numeric keys before resolving
+        # duplicates such as "2026 " and "2026". Python handles unusual legacy
+        # shapes whose numeric keys or string coercion depend on its runtime.
+        memos = _calendar_setting_fields(value, "memos")
+        titles = _calendar_setting_fields(value, "year_titles")
+        if all(isinstance(key, str) and key.isascii() and (text is None or isinstance(text, str))
+               for fields in (memos, titles) for key, text in fields.items()):
+            response = _notes_snapshot_response({
+                "memo_entries": list(memos.items()), "title_entries": list(titles.items()), "updated_at": updated_at,
+            }, CALENDAR_MEMOS_MEDIA_TYPE)
+            if response is not None:
+                return response
     return {
-        "memos": _normalize_calendar_year_month_memos(row.value if row else None),
-        "year_titles": _normalize_calendar_year_titles(row.value if row else None),
-        "updated_at": row.updated_at if row else None,
+        "memos": _normalize_calendar_year_month_memos(value),
+        "year_titles": _normalize_calendar_year_titles(value),
+        "updated_at": updated_at,
     }
 
 
@@ -2349,9 +2391,28 @@ def ai_categorize_note(
 @router.get("/category-palette", response_model=NoteCategoryPaletteResponse)
 @router.get("/type-palette", response_model=NoteCategoryPaletteResponse)
 def get_note_category_palette(
+    request: Request,
     current_user: User = Depends(get_current_active_or_guest_notes_user),
     session: Session = Depends(get_session)
 ):
+    if _accepts_notes_snapshot(request, NOTE_CATEGORY_PALETTE_MEDIA_TYPE):
+        from backend.core.notes import diary_management
+
+        # The HTTP route can reload while an older shared provider still serves
+        # requests. It continues to return the Python view until the staged release.
+        read_palette = getattr(diary_management, "read_note_category_palette", None)
+        if read_palette is not None:
+            snapshot = read_palette(current_user.id, session)
+            groups = ("preferred_items", "discovered_items")
+            if all(abs(item["order"]) <= 2**53 - 1 for group in groups for item in snapshot[group]):
+                candidates = {
+                    group: [{**item, "sort_label": item["label"].lower()} for item in snapshot[group]]
+                    for group in groups
+                }
+                response = _notes_snapshot_response({**snapshot, **candidates}, NOTE_CATEGORY_PALETTE_MEDIA_TYPE)
+                if response is not None:
+                    return response
+            return diary_management.project_note_category_palette(snapshot)
     return _build_note_type_palette_response(current_user.id, session)
 
 
@@ -2510,9 +2571,12 @@ def get_codex_diary_import_run(
 
 @router.get("/codex-weekly-quota")
 def get_codex_weekly_quota_snapshots(
+    request: Request,
     current_user: User = Depends(get_current_active_user),
 ):
     del current_user
+    if _accepts_notes_snapshot(request, CODEX_WEEKLY_QUOTA_ACCESS_TYPE):
+        return Response(status_code=204, headers={"Cache-Control": "private, no-store", "Vary": "Accept"})
     return {"snapshots": list_codex_weekly_quota_snapshots()}
 
 

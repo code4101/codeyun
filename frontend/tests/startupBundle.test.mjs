@@ -61,6 +61,7 @@ const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
 const notesPreparation = 'src/standard/notes/preparation/route.tsx'
 const researchAuthors = 'src/standard/research/authors/route.tsx'
 const paperReading = 'src/standard/research/papers/mountPaperReading.ts'
+const paperSessionPicker = 'src/standard/research/papers/PaperSessionPicker.tsx'
 const paperReadingWorkspace = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].name === 'PaperReadingWorkspace') ?? 'src/standard/research/papers/PaperReadingWorkspace.tsx'
 const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
@@ -133,7 +134,7 @@ const deviceFileViewer = Object.keys(manifest).find(key => manifest[key].isDynam
 const chatWorkspace = 'src/standard/ai/ai-chat/ChatWorkspaceView.tsx'
 const aiChat = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatWorkspace)) ?? 'src/standard/ai/ai-chat/route.tsx'
-const configSettings = 'src/standard/ai/ai-config/mountConfigSettings.ts'
+const configSettings = 'src/standard/ai/ai-config/mountConfigSettings.tsx'
 const aiAppSettings = 'src/standard/ai/ai-config/AiAppSettings.tsx'
 const aiConfig = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(configSettings)) ?? 'src/standard/ai/ai-config/route.tsx'
@@ -162,9 +163,10 @@ const videoStudy = Object.keys(manifest).find(key => manifest[key].isDynamicEntr
   && manifest[key].dynamicImports?.includes(videoStudyResources)) ?? 'src/standard/video/video-study/route.tsx'
 const gongfaAtlas = 'src/standard/fanxiu/gongfa-atlas/route.tsx'
 const sharedGame = 'src/standard/fanxiu/shared-game/route.tsx'
-const rankingActivityHost = 'src/standard/fanxiu/schedule/mountRankingActivity.ts'
+const lingzhuang = 'src/standard/fanxiu/lingzhuang-huadao/RankingDetails.tsx'
+const yaochi = 'src/standard/fanxiu/yaochi-flower-festival/RankingDetails.tsx'
 const schedule = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(rankingActivityHost)) ?? 'src/standard/fanxiu/schedule/route.tsx'
+  && manifest[key].dynamicImports?.includes(lingzhuang)) ?? 'src/standard/fanxiu/schedule/route.tsx'
 const drawCalculator = 'src/standard/fanxiu/draw-calc/route.tsx'
 const lotteryModel = 'src/standard/fanxiu/lottery-model/route.tsx'
 const cuijianTrial = 'src/standard/fanxiu/cuijian-trial/route.tsx'
@@ -242,7 +244,8 @@ for (const page of [home, auth]) {
       gongfaAtlas,
       sharedGame,
       schedule,
-      rankingActivityHost,
+      lingzhuang,
+      yaochi,
       drawCalculator,
       lotteryModel,
       cuijianTrial,
@@ -499,9 +502,20 @@ for (const reader of ['src/standard/library/resource-view/PdfReader.tsx',
   })
 }
 
-test('schedule ranking pages load legacy activity details only on demand', () => {
-  assert.ok(manifest[rankingActivityHost]?.isDynamicEntry)
-  assert.ok(!staticFiles([schedule]).has(manifest[rankingActivityHost].file))
+test('schedule and its analysis details ship without Vue, preserving lazy charts', () => {
+  assert.ok(!manifest['src/standard/fanxiu/schedule/mountRankingActivity.ts'])
+  const routeFiles = staticFiles([schedule])
+  for (const file of routeFiles) {
+    assert.doesNotMatch(file, /echarts|zrender|app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+  for (const detail of [lingzhuang, yaochi]) {
+    assert.ok(manifest[detail]?.isDynamicEntry, detail)
+    assert.ok(manifest[schedule]?.dynamicImports?.includes(detail), detail)
+    assert.ok(!routeFiles.has(manifest[detail].file), detail)
+    for (const file of staticFiles([detail])) {
+      assert.doesNotMatch(file, /app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+    }
+  }
 })
 
 test('AI business bindings load separately without the legacy runtime', () => {
@@ -510,6 +524,15 @@ test('AI business bindings load separately without the legacy runtime', () => {
   assert.ok(!staticFiles([aiConfig]).has(manifest[aiAppSettings].file))
   for (const file of staticFiles([aiAppSettings])) {
     assert.doesNotMatch(file, /mountConfigSettings|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+})
+
+test('AI provider settings load on demand and all AI configuration views stay Vue-free', () => {
+  assert.ok(manifest[configSettings]?.isDynamicEntry)
+  assert.ok(manifest[aiConfig]?.dynamicImports?.includes(configSettings))
+  assert.ok(!staticFiles([aiConfig]).has(manifest[configSettings].file))
+  for (const file of staticFiles([aiConfig], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
 })
 
@@ -542,7 +565,6 @@ test('React routes with legacy tools load their Vue components separately', () =
   for (const [page, widget] of [
     [paperReadingWorkspace, paperReading],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
-    [aiConfig, configSettings],
     [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
     [lingnet, lingnetPanels],
     [workbookManager, sheetGrid], [sheetEditor, sheetGrid], [sheetResource, sheetGrid], [workbookResource, sheetGrid],
@@ -552,6 +574,19 @@ test('React routes with legacy tools load their Vue components separately', () =
     assert.ok(!files.has(manifest[widget].file), page)
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
+  }
+})
+
+test('the Wiki atlas and guide catalog load independently without the Vue catalog', () => {
+  const shellFiles = staticFiles([fanxiuWiki])
+  for (const name of ['XianyuanAtlas', 'GuideVideoCatalog']) {
+    const key = `src/standard/fanxiu/wiki/${name}.tsx`
+    assert.ok(manifest[key]?.isDynamicEntry, key)
+    assert.ok(manifest[fanxiuWiki]?.dynamicImports?.includes(key), key)
+    assert.ok(!shellFiles.has(manifest[key].file), key)
+    for (const file of staticFiles([key])) {
+      assert.doesNotMatch(file, /mountWikiCatalog|app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+    }
   }
 })
 
@@ -869,11 +904,30 @@ test('the paper article and its reading tools do not import the Vue chat bridge'
   }
 })
 
-test('paper chat loads only the shared Lingnet Vue components after opening', () => {
+test('paper chat shares the Lingnet React transcript tools with the Vue conversation host', () => {
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperReading))
   const chat = staticFiles([paperReading], { includeDynamic: true })
+  const immediate = staticFiles([paperReading])
+  for (const component of ['LingnetMarkdownContent', 'LingnetDraftImagePreview', 'LingnetTranscriptNavigation',
+    'LingnetExecutionStep', 'LingnetQueuedMessage']) {
+    const entry = manifest[`src/plugins/modules/lingnet/${component}.tsx`]
+    assert.ok(entry?.isDynamicEntry && chat.has(entry.file), component)
+    assert.ok(!immediate.has(entry.file), component)
+  }
   assert.ok(![...chat].some(file => /(?:^|\/)PaperChat[-.]/.test(file)))
+  for (const file of chat) assert.doesNotMatch(file, /(?:^|[/_-])pinia(?:[-_.]|$)|userStore/i)
   assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
+})
+
+test('the paper conversation picker loads separately from the shared Vue conversation', () => {
+  assert.ok(manifest[paperSessionPicker]?.isDynamicEntry)
+  assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperSessionPicker))
+  assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[paperSessionPicker].file))
+  const selectorChunk = manifest[paperSessionPicker].file
+  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(selectorChunk))
+  for (const file of staticFiles([paperSessionPicker], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
 })
 
 test('storage routes load duplicate analysis on demand without Vue', () => {

@@ -11,6 +11,13 @@ import type { mountWikiCatalog } from './mountWikiCatalog'
 import './wikiShell.css'
 
 const itemFilters = ['quality_name', 'type_key', 'sub_type_key', 'icon_quality', 'icon_name', 'small_icon_quality', 'small_icon_name']
+const panelImports = {
+  xianyuan: () => import('./XianyuanAtlas'),
+  guide_video: () => import('./GuideVideoCatalog'),
+}
+
+type PanelTab = keyof typeof panelImports
+function isPanelTab(tab: WikiTab): tab is PanelTab { return tab === 'xianyuan' || tab === 'guide_video' }
 
 function savedTab() {
   try { return normalizeWikiTab(JSON.parse(localStorage.getItem(PAGE_CONFIG_STORAGE_KEY) || '{}')?.activeTab) || 'item' }
@@ -30,19 +37,20 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
   const [menu, setMenu] = useState<{ href: string; x: number; y: number } | null>(null)
   const tab = normalizeWikiTab(route.query.tab, auxiliary) ?? snapshot?.tab ?? preferences
   const quiz = tab === 'lingquan_quiz'
+  const nativePanel = isPanelTab(tab)
+  const native = quiz || nativePanel
   const topTab = isAuxiliaryWikiTab(tab) ? AUXILIARY_TOP_TAB_KEY : tab
-  const hasSearch = tab !== 'xianyuan' && tab !== 'guide_video' && !quiz
 
   useEffect(() => { if (isAuxiliaryWikiTab(tab)) setAuxiliary(tab) }, [tab])
   useEffect(() => {
-    if (!quiz) return
+    if (!native) return
     setSnapshot(null)
     setActions(null)
     try {
       const config = JSON.parse(localStorage.getItem(PAGE_CONFIG_STORAGE_KEY) || '{}')
-      localStorage.setItem(PAGE_CONFIG_STORAGE_KEY, JSON.stringify({ ...config, activeTab: 'lingquan_quiz' }))
+      localStorage.setItem(PAGE_CONFIG_STORAGE_KEY, JSON.stringify({ ...config, activeTab: tab }))
     } catch { /* Storage may be unavailable. */ }
-  }, [quiz])
+  }, [native, tab])
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(null)
@@ -73,7 +81,7 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
         if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button !== 0) return
         event.preventDefault()
         if (target === tab) return
-        if (actions && !quiz && target !== 'lingquan_quiz') actions.chooseTab(target)
+        if (actions && !native && target !== 'lingquan_quiz' && !isPanelTab(target)) actions.chooseTab(target)
         else navigation.replace(tabHref(target))
       }}
       onContextMenu={event => {
@@ -91,8 +99,8 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
     {topTab === AUXILIARY_TOP_TAB_KEY && <nav className="wiki-category-links wiki-secondary-links" aria-label="逆向资料分类">
       {AUXILIARY_WIKI_TABS.map(({ key, label }) => tabLink(key, key, label, tab === key))}
     </nav>}
-    {quiz ? <QuestionBank account={account} /> : <>
-      {hasSearch && snapshot && actions && <WikiSearch snapshot={snapshot} actions={actions} />}
+    {quiz ? <QuestionBank account={account} /> : nativePanel ? <NativePanel key={tab} tab={tab} account={account} /> : <>
+      {snapshot && actions && <WikiSearch snapshot={snapshot} actions={actions} />}
       <CatalogHost account={account} navigation={navigation} route={route} publish={(view, commands) => {
         setSnapshot(view)
         setActions(commands)
@@ -101,6 +109,22 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
     {menu && <a className="wiki-category-menu" style={{ left: menu.x, top: menu.y }} href={menu.href}
       target="_blank" rel="noopener noreferrer">独立窗口打开</a>}
   </main>
+}
+
+function NativePanel({ tab, account }: { tab: PanelTab; account: ReactRouteServices['account'] }) {
+  const [Panel, setPanel] = useState<React.ComponentType<{ account: ReactRouteServices['account'] }> | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    setError('')
+    void panelImports[tab]().then(module => {
+      if (!cancelled) setPanel(() => module.default)
+    }).catch(failure => { if (!cancelled) setError(errorMessage(failure)) })
+    return () => { cancelled = true }
+  }, [tab, attempt])
+  if (error) return <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
+  return Panel ? <div className="wiki-panel-host"><Panel account={account} /></div> : <p role="status">正在加载图鉴…</p>
 }
 
 function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteServices, 'account' | 'navigation' | 'route'> & {

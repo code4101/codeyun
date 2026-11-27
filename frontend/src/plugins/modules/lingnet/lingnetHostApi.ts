@@ -12,8 +12,7 @@ import { createFolderDirectoryApi } from '@lingnet/folderDirectoryApi'
 import { createSessionDocumentsApi } from '@lingnet/sessionDocumentsApi'
 import { createChatAttachmentsApi } from '@lingnet/chatAttachmentsApi'
 
-/** Both the React panels and the remaining Vue panels use the host's authentication and lifetime. */
-export function createLingnetHostApi(account: AccountSession, signal: AbortSignal) {
+export function createLingnetBinding(account: AccountSession, signal: AbortSignal): LingnetHostBinding {
   async function send<T>(request: () => Promise<{ data: T }>) {
     signal.throwIfAborted()
     const response = await request()
@@ -26,7 +25,7 @@ export function createLingnetHostApi(account: AccountSession, signal: AbortSigna
     put: <T>(path: string, data?: unknown, config?: Parameters<HttpClient['put']>[2]) => send(() => client.put<T>(path, data, { ...config, signal })),
     delete: <T>(path: string, config?: Parameters<HttpClient['delete']>[1]) => send(() => client.delete<T>(path, { ...config, signal })),
   }
-  const binding: LingnetHostBinding = {
+  return {
     http, apiRoot: '/api',
     authHeaders: (): Record<string, string> => {
       signal.throwIfAborted()
@@ -34,6 +33,12 @@ export function createLingnetHostApi(account: AccountSession, signal: AbortSigna
       return token ? { Authorization: `Bearer ${token}` } : {}
     },
   }
+}
+
+/** Both the React panels and the remaining Vue panels use the host's authentication and lifetime. */
+export function createLingnetHostApi(account: AccountSession, signal: AbortSignal) {
+  const binding = createLingnetBinding(account, signal)
+  const { http } = binding
   const api = createWorkspaceApi(binding)
   const categoryListeners = new Set<() => void>()
   function categoriesChanged() {

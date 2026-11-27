@@ -9,13 +9,14 @@ interface Props {
   pageCount?: number
   pageSizeOptions?: readonly number[]
   showPageSize?: boolean
+  showFixedPageSize?: boolean
   disabled?: boolean
   onPageChange: (page: number) => void
   onPageSizeChange?: (pageSize: number) => void
 }
 
 export function StandardPagination({
-  page, pageSize, total, pageCount, pageSizeOptions = DEFAULT_PAGE_SIZES, showPageSize = true,
+  page, pageSize, total, pageCount, pageSizeOptions = DEFAULT_PAGE_SIZES, showPageSize = true, showFixedPageSize = false,
   disabled = false, onPageChange, onPageSizeChange,
 }: Props) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -51,6 +52,7 @@ export function StandardPagination({
     {showPageSize && <select aria-label="每页条数" value={pageSize} disabled={disabled} onChange={event => onPageSizeChange?.(Number(event.target.value))}>
       {normalizePageSizes(pageSizeOptions).map(size => <option key={size} value={size}>{size}条/页</option>)}
     </select>}
+    {!showPageSize && showFixedPageSize && <span className="pagination-size-label">每页 {pageSize} 条</span>}
     <div className="pagination-nav">
       <button type="button" className="pagination-arrow" aria-label="上一页" title="上一页" disabled={disabled || current <= 1}
         onClick={() => goTo(current - 1)}>‹</button>

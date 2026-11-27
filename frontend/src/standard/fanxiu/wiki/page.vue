@@ -31,8 +31,6 @@ import {
 } from '../resourceRenderer'
 import FanxiuResourceHoverScope from '../FanxiuResourceHoverScope.vue'
 import FanxiuLinkedItemChip from '../FanxiuLinkedItemChip.vue'
-import XianyuanAtlas from './XianyuanAtlas.vue'
-import GuideVideoCatalog from './GuideVideoCatalog.vue'
 import {
   attachLatestXianlvTeamObservations,
   comparePlayerProfileBattleAsc,
@@ -11474,9 +11472,7 @@ onBeforeUnmount(() => {
 
 <template>
   <FanxiuResourceHoverScope>
-  <div class="fanxiu-wiki-page" :class="{ 'xianyuan-mode': activeTab === 'xianyuan' }" @click="closeContextMenu">
-    <XianyuanAtlas v-if="activeTab === 'xianyuan'" />
-    <GuideVideoCatalog v-else-if="activeTab === 'guide_video'" />
+  <div class="fanxiu-wiki-page" @click="closeContextMenu">
 
     <div v-if="activeTab === 'visual' && visualSimilarityFile" class="visual-similarity-strip">
       <el-image
@@ -16766,10 +16762,6 @@ onBeforeUnmount(() => {
 
 .mail-groups .facet-option {
   min-width: 0;
-}
-
-.fanxiu-wiki-page.xianyuan-mode {
-  overflow: hidden;
 }
 
 .mail-status-heading {

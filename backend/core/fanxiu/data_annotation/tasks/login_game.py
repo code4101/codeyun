@@ -25,7 +25,7 @@ from backend.core.fanxiu.data_annotation.login_recovery import (
 
 
 class LoginGameTaskMixin:
-    login_game_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 49, 415, 611, 661, 678, 694, 695, 976)
+    login_game_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 49, 415, 609, 611, 661, 678, 694, 695, 976)
     login_action_scene_ids = frozenset({14, 15, 16, 17, 18, 415, 694, 695, 976})
     # A healthy device and an arbitrary recognized game page do not prove that
     # login completed.  Keep this list explicit so newly recognized startup
@@ -248,6 +248,15 @@ class LoginGameTaskMixin:
                     f"登录游戏：资源初始化连续 {elapsed:.0f}s 无进展，进度 {progress.high_water}；"
                     "结束当前 Cell 后执行有次数限制的游戏恢复"
                 )
+            if scene_id == 609:
+                # Offline cultivation is a post-login receipt. Give its two
+                # existing OCR anchors priority and acknowledge only the
+                # annotated button, then verify a declared landing.
+                yield from context.wait_click_then_scene(
+                    609, "确定", 20, 34, max_clicks=1,
+                    label="登录游戏：关闭离线修炼结算",
+                )
+                continue
             if scene_id in {23, 611}:
                 # World entry can expose the daily signup or XuTian promotion
                 # page. Reconnection must close these through known asset

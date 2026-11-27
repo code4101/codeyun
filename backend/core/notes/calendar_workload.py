@@ -4,6 +4,7 @@ import logging
 from math import isfinite
 from pathlib import Path
 import time
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, select
@@ -16,6 +17,13 @@ _TIMEZONE = "Asia/Shanghai"
 _LINGNET_FIRST_DAY = date(2026, 11, 18)
 
 logger = logging.getLogger(__name__)
+
+
+class CalendarWorkloadSnapshot(TypedDict):
+    timezone: str
+    archived_day_seconds: dict[str, float]
+    lingnet_day_seconds: dict[str, float]
+    lingnet_available: bool
 
 
 def _archive_key(owner_id: int) -> str:
@@ -95,8 +103,10 @@ def archive_codex_calendar_workload(
     return archive
 
 
-def calendar_workload(session: Session, *, owner_id: int, lingnet_directory: Path) -> dict:
-    """Serve the frozen history alongside live Lingnet statistics."""
+def read_calendar_workload_snapshot(
+    session: Session, *, owner_id: int, lingnet_directory: Path,
+) -> CalendarWorkloadSnapshot:
+    """Read daily aggregates for one owner from the archive and Lingnet."""
     from lingnet.workload import export_workload
 
     archived = session.get(AppSetting, _archive_key(owner_id))
@@ -113,12 +123,28 @@ def calendar_workload(session: Session, *, owner_id: int, lingnet_directory: Pat
         lingnet_days = {}
         lingnet_available = False
 
-    # On overlapping historical days use the archived display totals. Adding
-    # daily aggregates would count runs already represented in both sources twice.
     return {
-        "source": "calendar",
         "timezone": _TIMEZONE,
-        "day_seconds": {**lingnet_days, **codex_days},
-        "codex_history_days": sorted(codex_days),
+        "archived_day_seconds": codex_days,
+        "lingnet_day_seconds": lingnet_days,
         "lingnet_available": lingnet_available,
     }
+
+
+def project_calendar_workload(snapshot: CalendarWorkloadSnapshot) -> dict:
+    """Preserve the public response for direct Python callers and gateway rollback."""
+    archived = snapshot["archived_day_seconds"]
+    return {
+        "source": "calendar",
+        "timezone": snapshot["timezone"],
+        # Archived totals take precedence on overlapping dates to avoid counting a run twice.
+        "day_seconds": {**snapshot["lingnet_day_seconds"], **archived},
+        "codex_history_days": sorted(archived),
+        "lingnet_available": snapshot["lingnet_available"],
+    }
+
+
+def calendar_workload(session: Session, *, owner_id: int, lingnet_directory: Path) -> dict:
+    return project_calendar_workload(
+        read_calendar_workload_snapshot(session, owner_id=owner_id, lingnet_directory=lingnet_directory),
+    )

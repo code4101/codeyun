@@ -7,6 +7,7 @@ import { MARKDOWN_EDITOR } from '@lingnet/markdownEditing'
 import { SESSION_DOCUMENT_PANELS } from '@lingnet/sessionDocumentPanels'
 import { sessionDocumentPanels } from './mountSessionDocumentPanels'
 import { sessionAuxiliaryPanels } from './mountSessionAuxiliaryPanels'
+import { conversationPanels } from './mountConversationPanels'
 import type { LingnetHostApi } from './lingnetHostApi'
 import '@/directives/contextMenu.css'
 import 'element-plus/es/components/loading/style/css'
@@ -35,7 +36,9 @@ export function mountLingnetPanels(
   } })
   app.provide(API_KEY, { ...createApi(api.binding), ...api })
   app.provide(MARKDOWN_EDITOR, editor)
-  app.provide(SESSION_DOCUMENT_PANELS, { ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal) })
+  app.provide(SESSION_DOCUMENT_PANELS, {
+    ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(api, signal),
+  })
   app.directive('context-menu', contextMenuDirective)
   app.directive('loading', ElLoading.directive)
   app.mount(host)

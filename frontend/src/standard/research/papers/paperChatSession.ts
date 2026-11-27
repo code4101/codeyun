@@ -26,6 +26,14 @@ function writePreference(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* Storage can be unavailable. */ }
 }
 
+/** The workdir request is the paper discussion's permission boundary. */
+export async function readPaperChatWorkdir(paper: string, signal: AbortSignal) {
+  const { data } = await http.post<{ cwd: string }>(
+    `/paper-research/papers/${encodeURIComponent(paper)}/chat/workdir`, {}, { timeout: 30_000, signal },
+  )
+  return data.cwd
+}
+
 export function createPaperChatSession(paper: string, api: LingnetApi, signal: AbortSignal) {
   const selectionKey = `codeyun.paperChat.session.${paper}`
   const listeners = new Set<() => void>()
@@ -97,14 +105,10 @@ export function createPaperChatSession(paper: string, api: LingnetApi, signal: A
     return backends.find(item => item.id === ai) ?? backends.find(item => item.available)
   }
 
-  async function initialize() {
+  async function initialize(cwd: string) {
     try {
-      const [workdir, backends] = await Promise.all([
-        http.post<{ cwd: string }>(`/paper-research/papers/${encodeURIComponent(paper)}/chat/workdir`, {}, { timeout: 30_000, signal }),
-        api.chatBackends(),
-      ])
-      const cwd = workdir.data.cwd
-      if (!cwd || signal.aborted) return
+      const backends = await api.chatBackends()
+      if (signal.aborted) return
       const groups = await readSessions(cwd)
       if (!groups) return
       const preferred = readPreference(preferredKey) || 'claude-code'
@@ -118,7 +122,7 @@ export function createPaperChatSession(paper: string, api: LingnetApi, signal: A
       const selection = recoverable ? { ai: priorAi, id: id || null } : { ai, id: last?.ai === ai ? last.id : null }
       publish({ cwd, backends, groups, selection, info: infoFor(backends, selection.ai), revision: 1 })
       void loadThreads(groups)
-    } catch { /* The workdir endpoint also gates access to the discussion. */ }
+    } catch { /* The discussion is unavailable while its session service is offline. */ }
   }
 
   async function refresh() {

@@ -1,0 +1,71 @@
+.activity-milestone-ranking,
+.activity-milestone-content,
+.activity-milestone-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.activity-milestone-content {
+  position: relative;
+  min-height: 180px;
+}
+
+.activity-milestone-tasks { align-items: flex-start; }
+.activity-milestone-tasks > header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.activity-milestone-tasks h3,
+:is(.activity-detail-layout, .activity-milestone-ranking) .schedule-ranking-results h3 { margin: 0; }
+
+.activity-milestone-tasks > header > span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+:is(.activity-detail-layout, .activity-milestone-ranking) .schedule-ranking-results {
+  width: max-content;
+  max-width: 100%;
+  gap: 10px;
+}
+:is(.activity-detail-layout, .activity-milestone-ranking) .schedule-ranking-results > header { align-items: baseline; }
+.activity-detail-layout .pagination-status { min-width: 58px; }
+
+.activity-milestone-warning,
+.activity-milestone-notice {
+  padding: 8px 16px;
+  border-radius: 4px;
+  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  font-size: 14px;
+  line-height: 24px;
+}
+.activity-milestone-warning { align-self: stretch; }
+.activity-milestone-notice {
+  position: fixed;
+  z-index: 2300;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.activity-milestone-notice.success {
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
+}
+
+.activity-milestone-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-bg-color) 85%, transparent);
+}
+
+@media (max-width: 720px) {
+  .activity-milestone-tasks > header { flex-direction: column; align-items: flex-start; gap: 7px; }
+}

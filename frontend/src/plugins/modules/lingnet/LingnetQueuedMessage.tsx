@@ -1,13 +1,12 @@
 import React from 'react'
-import type { OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
 import type { QueuedMessageProps } from '@lingnet/chat/queuedMessageProps'
-import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetQueuedAttachment } from './LingnetQueuedAttachment'
 import { LingnetQueuedEditor } from './LingnetQueuedEditor'
 import './lingnetQueuedMessage.css'
 
 interface Props extends QueuedMessageProps {
-  api: LingnetHostApi; signal: AbortSignal; comments: (node: HTMLElement | null) => void
+  api: Pick<LingnetApi, 'chatLocalBlob' | 'uploadFiles'>; signal: AbortSignal; comments: (node: HTMLElement | null) => void
   edit: () => void; save: () => void; keydown: (event: KeyboardEvent) => void; change: (text: string) => void
   remove: () => void; guide: () => void; retry: () => void; setFiles: (files: OutboxAttachment[]) => void
   filesBusy: (busy: boolean) => void; startDrag: (event: DragEvent) => void

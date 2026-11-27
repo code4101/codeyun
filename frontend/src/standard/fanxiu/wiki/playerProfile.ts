@@ -132,3 +132,72 @@ export function attachLatestXianlvTeamObservations(
     }
   })
 }
+
+export type PlayerProfileSort = 'battle_desc' | 'battle_asc' | 'server_asc' | 'name_asc' | 'cultivation_asc'
+
+function order(value: unknown) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? number : Number.MAX_SAFE_INTEGER
+}
+
+export function playerProfileServerText(row: PlayerProfileRow) {
+  const name = String(row.server_name || '').trim()
+  const index = order(row.server_order)
+  return `${index === Number.MAX_SAFE_INTEGER ? '' : String(index).padStart(2, '0')}${name}`
+}
+
+export function playerProfileCultivationText(row: PlayerProfileRow) {
+  return String(row.cultivation_level_text || '').trim()
+}
+
+export function currentPlayerProfiles(raw: PlayerProfileRow[], daily: PlayerProfileRow[], teams: PlayerProfileRow[]) {
+  const byUser = new Map<string, PlayerProfileRow>()
+  for (const row of daily.length ? daily.filter(row => playerProfileBattleValue(row) !== null) : selectDailyPlayerProfileRepresentatives(raw)) {
+    const key = playerProfileUserKey(row)
+    const current = byUser.get(key)
+    if (!current || playerProfileTimestamp(row) >= playerProfileTimestamp(current)) byUser.set(key, row)
+  }
+  return attachLatestXianlvTeamObservations([...byUser.values()], teams)
+}
+
+function playerSearchText(row: PlayerProfileRow) {
+  return [
+    row.name, row.role_id_text, row.role_id, row.server, playerProfileServerText(row), row.region_name,
+    row.server_order, row.server_name, row.location, row.level, row.vip_level, row.battle_score, row.battle_score_text,
+    row.xianlv_team_fight_score_max, row.xianlv_team_fight_score_text, row.observed_at, row.xianlv_team_observed_at,
+    ...(Array.isArray(row.attributes) ? row.attributes.map(item => `${item.name} ${item.text} ${item.value}`) : []),
+  ].join(' ').toLowerCase()
+}
+
+function ascendingServer(left: PlayerProfileRow, right: PlayerProfileRow) {
+  return order(left.server_order) - order(right.server_order)
+}
+
+function compareBattleOrder(left: PlayerProfileRow, right: PlayerProfileRow, ascending = false) {
+  const compare = ascending ? comparePlayerProfileBattleAsc : comparePlayerProfileBattleDesc
+  return compare(left, right) || order(left.region_number) - order(right.region_number) || ascendingServer(left, right)
+}
+
+function level(row: PlayerProfileRow) {
+  const value = Number(row.cultivation_level ?? row.level)
+  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+}
+
+export function rankPlayerProfiles(rows: PlayerProfileRow[], query: string, sort: PlayerProfileSort) {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const filtered = terms.length ? rows.filter(row => {
+    const text = playerSearchText(row)
+    return terms.every(term => text.includes(term))
+  }) : [...rows]
+  const ranked = filtered.sort(compareBattleOrder).map((row, index) => ({ row, rank: index + 1 }))
+  if (sort === 'battle_desc') return ranked
+  return ranked.sort(({ row: left }, { row: right }) => {
+    if (sort === 'battle_asc') return compareBattleOrder(left, right, true)
+    if (sort === 'server_asc') return ascendingServer(left, right) ||
+      order(left.region_number) - order(right.region_number) || compareBattleOrder(left, right)
+    if (sort === 'name_asc') return String(left.name || '').localeCompare(String(right.name || ''), 'zh-Hans-CN') ||
+      compareBattleOrder(left, right)
+    return level(left) - level(right) ||
+      playerProfileCultivationText(left).localeCompare(playerProfileCultivationText(right), 'zh-Hans-CN') || compareBattleOrder(left, right)
+  })
+}

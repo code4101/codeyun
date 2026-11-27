@@ -20,7 +20,7 @@ import hashlib
 import json
 import threading
 from functools import lru_cache
-from typing import Any, Callable, List, Optional, Literal
+from typing import Any, Callable, List, Optional, Literal, TypedDict
 import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -5516,28 +5516,41 @@ def _discover_legacy_color_palette_items(user_id: int, session: Session) -> list
     return discovered
 
 
-def _build_note_type_palette_response(user_id: int, session: Session) -> dict[str, list[dict[str, Any]]]:
+class NoteCategoryPaletteSnapshot(TypedDict):
+    preferred_items: list[dict[str, Any]]
+    discovered_items: list[dict[str, Any]]
+    usage_counts: dict[str, float]
+
+
+def read_note_category_palette(user_id: int, session: Session) -> NoteCategoryPaletteSnapshot:
+    """Read canonical category candidates and weighted usage in one account's session."""
     stored_items = _load_note_type_palette_items(user_id, session)
+    defaults = _default_note_type_palette_items()
     base_items = [
         item
-        for item in (stored_items or _default_note_type_palette_items())
+        for item in (stored_items or defaults)
         if not _is_imported_script_category_key(item.get("key"))
     ]
     usage = _collect_note_type_usage(user_id, session)
-    uncategorized_item = next(
-        item for item in _default_note_type_palette_items()
-        if item["key"] == NOTE_CATEGORY_UNCATEGORIZED
-    )
-    merged = {NOTE_CATEGORY_UNCATEGORIZED: uncategorized_item}
-    merged.update({item["key"]: item for item in base_items})
-    for item in _discover_used_note_type_items(usage):
-        merged.setdefault(item["key"], item)
-    for item in _discover_legacy_color_palette_items(user_id, session):
+    uncategorized = next(item for item in defaults if item["key"] == NOTE_CATEGORY_UNCATEGORIZED)
+    return {
+        "preferred_items": [uncategorized, *base_items],
+        "discovered_items": [*_discover_used_note_type_items(usage), *_discover_legacy_color_palette_items(user_id, session)],
+        "usage_counts": {key: round(float(value), 2) for key, value in usage.items()},
+    }
+
+
+def project_note_category_palette(snapshot: NoteCategoryPaletteSnapshot) -> dict[str, list[dict[str, Any]]]:
+    """Preserve the Python response used by writers, jobs and gateway rollback."""
+    merged = {item["key"]: item for item in snapshot["preferred_items"]}
+    for item in snapshot["discovered_items"]:
         merged.setdefault(item["key"], item)
     items = sorted(merged.values(), key=lambda item: (int(item.get("order", 0)), str(item.get("label", item["key"])).lower()))
-    for item in items:
-        item["usage_count"] = round(float(usage.get(item["key"], 0)), 2)
-    return {"items": items}
+    return {"items": [{**item, "usage_count": snapshot["usage_counts"].get(item["key"], 0.0)} for item in items]}
+
+
+def _build_note_type_palette_response(user_id: int, session: Session) -> dict[str, list[dict[str, Any]]]:
+    return project_note_category_palette(read_note_category_palette(user_id, session))
 
 
 def _record_created_note_metadata_feedback_safely(

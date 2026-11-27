@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
 
-export function WikiSearch({ snapshot, actions }: { snapshot: WikiCatalogSnapshot; actions: WikiCatalogActions }) {
+type SearchActions = Pick<WikiCatalogActions, 'setQuery' | 'search' | 'clearQuery' | 'clearHistory'>
+  & Partial<Pick<WikiCatalogActions, 'nextSort' | 'selectStage'>>
+
+export function WikiSearch({ snapshot, actions }: { snapshot: WikiCatalogSnapshot; actions: SearchActions }) {
   const [draft, setDraft] = useState(snapshot.query)
   const [historyOpen, setHistoryOpen] = useState(false)
   useEffect(() => setDraft(snapshot.query), [snapshot.query, snapshot.tab])
@@ -34,7 +37,7 @@ export function WikiSearch({ snapshot, actions }: { snapshot: WikiCatalogSnapsho
       </section>}
     </div>
     <button type="submit" className="wiki-primary" disabled={snapshot.loading}>搜索</button>
-    {snapshot.stages && <select aria-label="章节" value={snapshot.stages.selected} onChange={event => actions.selectStage(event.target.value)}>
+    {snapshot.stages && <select aria-label="章节" value={snapshot.stages.selected} onChange={event => actions.selectStage?.(event.target.value)}>
       <option value="">全部章节</option>
       {snapshot.stages.items.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
     </select>}

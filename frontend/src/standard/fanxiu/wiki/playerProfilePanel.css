@@ -1,0 +1,54 @@
+.wiki-player-profile { max-width: 1280px; display: grid; gap: 12px; min-width: 0; }
+.player-profile-heading { padding-bottom: 8px; border-bottom: 1px solid #e5e7eb; }
+.player-profile-heading h3 { margin: 0 0 3px; color: #101828; font-size: 18px; }
+.player-profile-heading span, .player-profile-group header span { color: #667085; font-size: 12px; }
+.player-server-relation-tree {
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  color: #344054;
+  font-size: 13px;
+}
+.player-server-relation-tree > header { display: flex; align-items: baseline; gap: 8px; line-height: 28px; white-space: nowrap; }
+.player-server-relation-tree > header strong { color: #101828; font-size: 14px; }
+.player-server-relation-tree > header span { color: #667085; font-size: 12px; }
+.player-server-relation-tree ul { margin: 0; padding: 0 0 0 20px; list-style: none; }
+.player-server-relation-tree li { position: relative; min-height: 28px; padding-left: 14px; }
+.player-server-relation-tree li::before {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 10px;
+  height: 14px;
+  border-bottom: 1px solid #cbd5e1;
+  border-left: 1px solid #cbd5e1;
+  content: '';
+}
+.player-server-relation-tree li:not(:last-child)::after {
+  position: absolute;
+  inset: 14px auto 0 0;
+  border-left: 1px solid #cbd5e1;
+  content: '';
+}
+.player-server-relation-tree li > div { min-height: 28px; line-height: 28px; white-space: nowrap; }
+.player-server-relation-tree li > div > span { margin-right: 5px; color: #667085; }
+.player-server-relation-group { color: #101828; font-weight: 650; }
+.player-profile-group { display: grid; gap: 6px; justify-self: start; max-width: 100%; min-width: 0; }
+.player-profile-group header { display: flex; align-items: baseline; gap: 8px; }
+.player-profile-group h4 { margin: 0; color: #101828; font-size: 14px; }
+.wiki-player-profile-scroll { max-width: 100%; overflow-x: auto; }
+.wiki-player-profile table { width: max-content; border-collapse: collapse; font-size: 13px; }
+.wiki-player-profile :is(th,td) { padding: 7px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; white-space: nowrap; }
+.wiki-player-profile th { color: #475467; background: #f8fafc; font-weight: 650; }
+.wiki-player-profile .profile-numeric,
+.wiki-player-profile .profile-index,
+.wiki-player-profile .profile-metric { text-align: right; font-variant-numeric: tabular-nums; }
+.wiki-player-profile .profile-index { color: #667085; }
+.wiki-player-profile .profile-metric { color: #9a3412; font-weight: 650; }
+.wiki-player-profile .profile-metric.is-stale { color: #98a2b3; font-weight: 550; }
+.wiki-player-profile .profile-name { font-weight: 650; }
+.wiki-player-profile th button { appearance: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.wiki-player-profile th button:hover,
+.wiki-player-profile th button[aria-pressed='true'] { color: #1677ff; }
+.wiki-player-profile .profile-empty { padding: 16px; color: #667085; }
+
+@media (max-width: 900px) { .wiki-player-profile { padding: 14px; } }

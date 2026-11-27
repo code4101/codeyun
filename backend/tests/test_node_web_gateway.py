@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime
 from http.client import HTTPConnection
 import json
 import os
@@ -22,18 +23,22 @@ from backend.api.routes.access import access as access_api
 from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
+from backend.api.routes.notes import notes as notes_api
 from backend.api.routes.personal_data import author_resume as resume_api
 from backend.api.routes.reference_data import common_sites as sites_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
 from backend.core.access.feature_access import save_feature_access_policy_overrides
+from backend.core.codex import weekly_quota
 from backend.core.freebill import dataset
 from backend.core.freebill import open_score_library
 from backend.core.music import service as music_service
+from backend.core.notes import guest as notes_guest
+from backend.core.notes.semantics import build_note_category_palette_setting_key, build_note_type_palette_setting_key
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
-from backend.models import AppSetting, FeatureAccessPolicy, User
+from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, User
 from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import (
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
@@ -41,7 +46,7 @@ from scripts.deploy.node_web_release import (
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
     AUTHOR_RESUME_HEADER, AUTHOR_RESUME_URL, author_resume_baselines,
-    COMMON_SITE_LOGO_PROBE,
+    CALENDAR_MEMOS_URL, CODEX_WEEKLY_QUOTA_URL, COMMON_SITE_LOGO_PROBE, NOTE_CATEGORY_PALETTE_URLS,
     release_content,
 )
 
@@ -74,6 +79,369 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_calendar_workload_node_projection_matches_python_and_isolates_accounts(monkeypatch):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    from backend.core.settings import get_settings
+
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    AppSetting.__table__.create(engine)
+    with Session(engine) as session:
+        member = User(username='calendar-fixture', hashed_password='unused', is_active=True)
+        other = User(username='calendar-other', hashed_password='unused', is_active=True)
+        session.add_all([member, other])
+        session.flush()
+        member_id = member.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+        other_credentials = {'Authorization': f'Bearer {auth.create_user_access_token(other)}'}
+        session.add(AppSetting(
+            key=f'notes.calendar.codex-workload-archive.v1:{member_id}',
+            value={'devices': {'one': {'2026-11-17': 90, '2026-11-15': 30},
+                               'two': {'2026-11-17': 10}}},
+        ))
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    def export_workload(directory, *, owner_id):
+        assert directory == get_settings().data_dir / 'lingnet'
+        if owner_id == str(member_id):
+            return {'day_seconds': {'2026-11-17': 50, '2026-11-18': 200}}
+        raise OSError('fixture provider unavailable')
+
+    monkeypatch.setattr('lingnet.workload.export_workload', export_workload)
+    app = FastAPI()
+    path = '/api/notes/calendar/workload'
+    app.add_api_route(path, notes_api.get_calendar_workload)
+    app.dependency_overrides[auth.get_session] = sessions
+    native = 'X-CodeYun-Calendar-Workload'
+    private_headers = {**credentials, 'Accept': notes_api.CALENDAR_WORKLOAD_MEDIA_TYPE}
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            original = http(upstream, 'GET', path, headers=credentials)
+            assert original[0] == 200
+            payload = json.loads(original[2])
+            assert payload == {
+                'source': 'calendar', 'timezone': 'Asia/Shanghai',
+                'day_seconds': {'2026-11-15': 30, '2026-11-17': 100, '2026-11-18': 200},
+                'codex_history_days': ['2026-11-15', '2026-11-17'], 'lingnet_available': True,
+            }
+            split = http(upstream, 'GET', path, headers=private_headers)
+            assert split[1]['Content-Type'] == notes_api.CALENDAR_WORKLOAD_MEDIA_TYPE
+            assert json.loads(split[2])['lingnet_day_seconds']['2026-11-17'] == 50
+            forwarded = {**private_headers, 'Host': 'example.test', 'X-Forwarded-Proto': 'https'}
+            assert http(upstream, 'GET', path, headers=forwarded)[2] == original[2]
+            for headers in (credentials, forwarded):
+                projected = http(port, 'GET', path, headers=headers)
+                assert projected[0] == 200 and json.loads(projected[2]) == payload
+                assert projected[1][native] == 'typescript'
+                assert projected[1].get_all('Content-Type') == ['application/json']
+                assert projected[1].get_all('Cache-Control') == ['private, no-store']
+
+            other_result = http(port, 'GET', path, headers=other_credentials)
+            assert other_result[1][native] == 'typescript'
+            assert json.loads(other_result[2]) == {
+                **payload, 'day_seconds': {}, 'codex_history_days': [], 'lingnet_available': False,
+            }
+            assert http(port, 'POST', path, headers=credentials)[0] == 405
+            monkeypatch.setattr(notes_api, 'NOTES_SNAPSHOT_MAX_BYTES', 1)
+            fallback = http(port, 'GET', path, headers=credentials)
+            assert fallback[0] == 200 and json.loads(fallback[2]) == payload
+            assert native not in fallback[1]
+
+            unauthorized = http(port, 'GET', path)
+            assert unauthorized[0] == 401 and unauthorized[1]['WWW-Authenticate'] == 'Bearer'
+            assert native not in unauthorized[1]
+            with Session(engine) as session:
+                session.get(User, member_id).is_active = False
+                session.commit()
+            denied = http(upstream, 'GET', path, headers=credentials)
+            rejected = http(port, 'GET', path, headers=credentials)
+            assert rejected[0] == denied[0] == 400 and rejected[2] == denied[2]
+            assert native not in rejected[1]
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine(f'sqlite:///{(tmp_path / "notes.sqlite").as_posix()}')
+    User.__table__.create(engine)
+    AppSetting.__table__.create(engine)
+    with Session(engine) as session:
+        member = User(username='memo-member', hashed_password='unused', is_active=True)
+        guest = User(username=notes_guest.GUEST_NOTES_USERNAME, nickname=notes_guest.GUEST_NOTES_NICKNAME,
+                     password_plain='not-login', hashed_password='unused', is_active=True)
+        other = User(username='memo-other', hashed_password='unused', is_active=True)
+        session.add_all([member, guest, other])
+        session.flush()
+        member_id = member.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+        other_credentials = {'Authorization': f'Bearer {auth.create_user_access_token(other)}'}
+        key = f'note.calendar.year_month_memos.user.{member_id}'
+        session.add_all([
+            AppSetting(key=key, value={
+                'version': 1,
+                'memos': {'2026-01': ' \x1c' + '🪐' * 201 + '\x85', '2026-02': '旧值', '2026-02 ': ' 新值 ',
+                          '2026-99': ' 旧日期 ', '2026-03': None, '2026-04': '\x1f', 'invalid': ''},
+                'year_titles': {'2026 ': '旧标题', '2026': ' 新标题 ', '2027': '🌌' * 81, '2028': '\ufeff保留'},
+            }, updated_at=7.5),
+            AppSetting(key=f'note.calendar.year_month_memos.user.{guest.id}',
+                       value=json.dumps({'2023-12': ' 游客备忘 ', '2023': ' 游客年标题 '}), updated_at=4),
+            AppSetting(key=notes_guest.GUEST_NOTES_SEED_SETTING_KEY, value={'version': notes_guest.GUEST_NOTES_SEED_VERSION}),
+        ])
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.add_api_route(CALENDAR_MEMOS_URL, notes_api.get_calendar_year_month_memos, methods=['GET'],
+                      response_model=notes_api.CalendarYearMonthMemosRead)
+    app.add_api_route(CALENDAR_MEMOS_URL, notes_api.update_calendar_year_month_memos, methods=['PUT'],
+                      response_model=notes_api.CalendarYearMonthMemosRead)
+    app.dependency_overrides[auth.get_session] = sessions
+    native = 'X-CodeYun-Calendar-Memos'
+    path = CALENDAR_MEMOS_URL
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, status=200, projected=True):
+                original = http(upstream, 'GET', path, headers=headers)
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == original[0] == status
+                assert json.loads(actual[2]) == json.loads(original[2])
+                assert actual[1].get(native) == ('typescript' if projected else None)
+                assert actual[1].get_all('Content-Type') == ['application/json']
+                return json.loads(actual[2])
+
+            expected = compare(credentials)
+            assert expected == {
+                'memos': {'2026-01': '🪐' * 200, '2026-02': '新值', '2026-99': '旧日期'},
+                'year_titles': {'2026': '新标题', '2027': '🌌' * 80, '2028': '\ufeff保留'}, 'updated_at': 7.5,
+            }
+            assert compare({}) == {
+                'memos': {'2023-12': '游客备忘'}, 'year_titles': {'2023': '游客年标题'}, 'updated_at': 4,
+            }
+            assert compare(other_credentials) == {'memos': {}, 'year_titles': {}, 'updated_at': None}
+            compare({'Authorization': 'Bearer invalid'}, status=401, projected=False)
+            snapshot_headers = {**credentials, 'Accept': notes_api.CALENDAR_MEMOS_MEDIA_TYPE}
+            assert http(upstream, 'GET', path, headers=snapshot_headers)[1]['Content-Type'] == notes_api.CALENDAR_MEMOS_MEDIA_TYPE
+            forwarded = {**snapshot_headers, 'Host': 'example.test', 'X-Forwarded-Proto': 'https'}
+            assert compare(forwarded) == expected
+
+            response = http(port, 'PUT', path, headers={**credentials, 'Content-Type': 'application/json'},
+                            body=json.dumps({'memos': {'2026-11': ' revised '}}))
+            assert response[0] == 200 and native not in response[1]
+            saved = compare(credentials)
+            assert saved == json.loads(response[2])
+            assert saved['memos'] == {'2026-11': 'revised'}
+            assert saved['year_titles'] == expected['year_titles']
+
+            with Session(engine) as session:
+                session.get(AppSetting, key).value = {'２０２６-１２': '旧日期', '2026-10': True}
+                session.commit()
+            assert compare(credentials, projected=False)['memos'] == {'２０２６-１２': '旧日期', '2026-10': 'True'}
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_note_palette_node_matches_python_aliases_and_account_scope(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine(f'sqlite:///{(tmp_path / "palette.sqlite").as_posix()}')
+    for table in (User.__table__, AppSetting.__table__, NoteNode.__table__):
+        table.create(engine)
+    with Session(engine) as session:
+        member = User(username='palette-member', hashed_password='unused', is_active=True)
+        guest = User(username=notes_guest.GUEST_NOTES_USERNAME, nickname=notes_guest.GUEST_NOTES_NICKNAME,
+                     password_plain='not-login', hashed_password='unused', is_active=True)
+        session.add_all([member, guest])
+        session.flush()
+        member_id = member.id
+        headers = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+        key = build_note_category_palette_setting_key(member_id)
+        session.add_all([
+            AppSetting(key=key, value={'items': [
+                {'key': 'astral', 'label': '🍀', 'order': 30, 'color': '#234567'},
+                {'key': 'bmp', 'label': '\ue000', 'order': 30, 'color': '#345678'},
+                {'key': 'first', 'label': 'Alpha', 'order': 40, 'color': '#456789'},
+                {'key': 'second', 'label': 'alpha', 'order': 40, 'color': '#567890'},
+                {'key': 'import_internal', 'label': '导入脚本分类', 'color': '#678901'},
+            ]}),
+            AppSetting(key=build_note_type_palette_setting_key(guest.id),
+                       value={'items': [{'key': 'guest', 'label': '游客分类', 'color': '#789012'}]}),
+            AppSetting(key=notes_guest.GUEST_NOTES_SEED_SETTING_KEY, value={'version': notes_guest.GUEST_NOTES_SEED_VERSION}),
+            NoteNode(id='member-note', numeric_id=101, user_id=member_id, title='成员样例', content='', color='#e82929',
+                     note_categories=[{'key': 'astral', 'weight': 33}, {'key': 'used', 'weight': 67}]),
+            NoteNode(id='guest-note', numeric_id=102, user_id=guest.id, title='游客样例', content='',
+                     note_categories=[{'key': 'guest', 'weight': 100}]),
+        ])
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    for path in NOTE_CATEGORY_PALETTE_URLS:
+        app.add_api_route(path, notes_api.get_note_category_palette, response_model=notes_api.NoteCategoryPaletteResponse)
+    app.dependency_overrides[auth.get_session] = sessions
+    native = 'X-CodeYun-Note-Category-Palette'
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            for path in NOTE_CATEGORY_PALETTE_URLS:
+                original = http(upstream, 'GET', path, headers=headers)
+                projected = http(port, 'GET', path, headers=headers)
+                assert projected[0] == original[0] == 200 and projected[1][native] == 'typescript'
+                assert projected[1].get_all('Content-Type') == ['application/json']
+                items = json.loads(projected[2])['items']
+                assert items == json.loads(original[2])['items']
+                keys = [item['key'] for item in items]
+                assert keys.index('bmp') < keys.index('astral') and keys.index('first') < keys.index('second')
+                assert 'import_internal' not in keys and 'guest' not in keys
+                assert next(item for item in items if item['key'] == 'astral')['usage_count'] == 0.33
+                assert next(item for item in items if item['key'] == 'used')['usage_count'] == 0.67
+                assert any(item['source'] == 'legacy' and item['color'] == '#E82929' for item in items)
+
+                visitor = http(port, 'GET', path)
+                assert visitor[0] == 200 and visitor[1][native] == 'typescript'
+                assert [item['key'] for item in json.loads(visitor[2])['items']] == ['uncategorized', 'guest']
+                rejected = http(port, 'GET', path, headers={'Authorization': 'Bearer invalid'})
+                assert rejected[0] == 401 and native not in rejected[1]
+
+            with Session(engine) as session:
+                session.get(AppSetting, key).value = {
+                    'items': [{'key': 'large-order', 'label': '旧排序', 'order': 2**55 + 1, 'color': '#234567'}],
+                }
+                session.commit()
+            path = NOTE_CATEGORY_PALETTE_URLS[0]
+            fallback = http(port, 'GET', path, headers=headers)
+            assert fallback[0] == 200 and native not in fallback[1]
+            assert fallback[2] == http(upstream, 'GET', path, headers=headers)[2]
+            assert next(item for item in json.loads(fallback[2])['items'] if item['key'] == 'large-order')['order'] == 2**55 + 1
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_codex_weekly_quota_reads_atomic_history_after_live_auth(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    engine = create_engine(f'sqlite:///{(tmp_path / "quota.sqlite").as_posix()}')
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        user = User(username='quota-member', hashed_password='unused', is_active=True)
+        session.add(user)
+        session.flush()
+        user_id = user.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    path = CODEX_WEEKLY_QUOTA_URL
+    history = tmp_path / 'weekly_quota_history.json'
+    reads = []
+
+    def read_python():
+        reads.append(True)
+        return weekly_quota.list_codex_weekly_quota_snapshots(history)
+
+    monkeypatch.setattr(notes_api, 'list_codex_weekly_quota_snapshots', read_python)
+    app = FastAPI()
+    app.add_api_route(path, notes_api.get_codex_weekly_quota_snapshots)
+    app.dependency_overrides[auth.get_session] = sessions
+    private_type = notes_api.CODEX_WEEKLY_QUOTA_ACCESS_TYPE
+    native = 'X-CodeYun-Codex-Weekly-Quota'
+    supports_access_probe = True
+
+    @app.middleware('http')
+    async def earlier_python(request, call_next):
+        if not supports_access_probe and request.headers.get('accept') == private_type:
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+            request = Request(request.scope, request.receive)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        codex_weekly_quota_history=str(history))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            for headers in ({}, {'Authorization': 'Bearer invalid'}):
+                denied = http(port, 'GET', path, headers=headers)
+                original = http(upstream, 'GET', path, headers=headers)
+                assert denied[0] == original[0] == 401 and denied[2] == original[2]
+                assert denied[1]['WWW-Authenticate'] == original[1]['WWW-Authenticate']
+                assert native not in denied[1]
+            empty = http(port, 'GET', path, headers=credentials)
+            assert empty[0] == 200 and empty[1][native] == 'typescript'
+            assert json.loads(empty[2]) == {'snapshots': []} and not reads
+
+            days = [{'date': '2026-11-16', 'remaining_percent': 52, 'observed_at': '2026-11-16T03:00:00'},
+                    {'date': '2026-11-15', 'remaining_percent': 80, 'observed_at': '2026-11-15T15:00:00'},
+                    {'date': '2026-11-16', 'remaining_percent': 42, 'observed_at': '2026-11-16T10:00:00'}]
+            history.write_text(json.dumps({'version': 2, 'snapshots': [*days, {}, 'old junk']}), encoding='utf-8')
+            reply = http(port, 'GET', path, headers={**credentials, 'Accept': private_type})
+            assert reply[0] == 200 and reply[1][native] == 'typescript' and not reads
+            assert json.loads(reply[2]) == {'snapshots': [days[1], days[0], days[2]]}
+            assert reply[1].get_all('Cache-Control') == ['private, no-store']
+            assert reply[1].get_all('Content-Type') == ['application/json']
+            forwarded = {**credentials, 'Accept': private_type, 'Host': 'examples.test', 'X-Forwarded-Proto': 'https'}
+            assert http(upstream, 'GET', path, headers=forwarded)[0] == 200
+            assert http(upstream, 'GET', path, headers={**credentials, 'Accept': private_type})[0] == 204
+
+            latest = weekly_quota.record_codex_weekly_quota_snapshot(
+                remaining_percent=17, observed_at=datetime(2026, 11, 17, 1), path=history)
+            updated = http(port, 'GET', path, headers=credentials)
+            assert updated[1][native] == 'typescript' and json.loads(updated[2])['snapshots'][-1] == latest
+            supports_access_probe = False
+            fallback = http(port, 'GET', path, headers=credentials)
+            assert fallback[0] == 200 and native not in fallback[1] and json.loads(fallback[2]) == json.loads(updated[2])
+            supports_access_probe = True
+
+            for payload in ({'version': 1, 'snapshots': [{'date': '2026-11-15', 'remaining_percent': 14}]},
+                            {'version': 2, 'snapshots': [{'date': '2026-11-17', 'legacy': 2**55 + 1}]}):
+                history.write_text(json.dumps(payload), encoding='utf-8')
+                fallback = http(port, 'GET', path, headers=credentials)
+                assert fallback[0] == 200 and native not in fallback[1]
+                assert json.loads(fallback[2]) == {'snapshots': weekly_quota.list_codex_weekly_quota_snapshots(history)}
+            with Session(engine) as session:
+                session.get(User, user_id).is_active = False
+                session.commit()
+            stale = http(port, 'GET', path, headers=credentials)
+            assert stale[0] == 400 and native not in stale[1]
+        finally:
+            candidate.stop_worker(worker)
 
 
 def test_common_site_logo_cache_streams_from_node_after_python_account_validation(monkeypatch, tmp_path):

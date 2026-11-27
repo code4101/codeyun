@@ -1,0 +1,9 @@
+.relationship-chart {
+  width: min(100%, 620px);
+  height: 270px;
+}
+.relationship-chart-empty {
+  padding: 28px 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}

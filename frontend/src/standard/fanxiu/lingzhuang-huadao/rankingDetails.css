@@ -1,0 +1,165 @@
+.lingzhuang-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lingzhuang-page .ranking-content {
+  position: relative;
+  min-height: 180px;
+}
+
+.lingzhuang-page .resource-reference {
+  margin-top: 20px;
+}
+
+.lingzhuang-page .strengthening-table-shell {
+  min-height: 80px;
+}
+
+.lingzhuang-page .task-analyses {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 18px;
+}
+
+.lingzhuang-page .task-analysis-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.lingzhuang-page .task-table-block {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.lingzhuang-page .task-chart-block {
+  flex: 1 1 520px;
+  max-width: 620px;
+  min-width: 0;
+}
+
+.lingzhuang-page .task-chart {
+  flex: 1 1 520px;
+  max-width: 620px;
+  min-width: 360px;
+}
+
+.lingzhuang-page .chart-note {
+  margin-bottom: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.lingzhuang-page .task-table-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.lingzhuang-page .task-table-heading h5 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.lingzhuang-page .task-table-heading span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.lingzhuang-page .subsection-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 20px 0 10px;
+}
+
+.lingzhuang-page .subsection-heading h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.lingzhuang-page .subsection-heading span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.lingzhuang-page .table-shell {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.lingzhuang-page table {
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.lingzhuang-page th,
+.lingzhuang-page td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.lingzhuang-page th {
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+  background: var(--el-fill-color-light);
+}
+
+.lingzhuang-page .group-heading {
+  border-left: 1px solid var(--el-border-color-lighter);
+  text-align: center;
+}
+
+.lingzhuang-page .level-cell,
+.lingzhuang-page .amount-cell {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lingzhuang-page .number-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lingzhuang-page .total-label,
+.lingzhuang-page tfoot td {
+  font-weight: 600;
+}
+
+.lingzhuang-page .total-label {
+  text-align: right;
+}
+
+.lingzhuang-page .is-current-round td {
+  background: var(--el-color-primary-light-9);
+}
+
+@media (max-width: 720px) {
+  .lingzhuang-page .subsection-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .lingzhuang-page .task-analysis-row {
+    flex-direction: column;
+  }
+
+  .lingzhuang-page .task-chart {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.lingzhuang-page .schedule-ranking-results { width: max-content; max-width: 100%; gap: 10px; }
+.lingzhuang-page .schedule-ranking-results > header { align-items: baseline; }
+.lingzhuang-page .schedule-ranking-results h3 { margin: 0; }
+.lingzhuang-page .schedule-plane-heading { margin-top: 8px; }

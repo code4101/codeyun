@@ -1,0 +1,38 @@
+.grouped-ranking,
+.pet-ranking .grouped-ranking-content,
+.pet-ranking-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.grouped-ranking-content { position: relative; }
+.marriage-ranking { gap: 14px; }
+.marriage-ranking .grouped-ranking-content { min-height: 180px; }
+.marriage-ranking-tasks { margin-bottom: 20px; }
+.marriage-ranking-tasks > header { margin-bottom: 10px; }
+.marriage-ranking-tasks > header span { font-size: 13px; line-height: 1.6; }
+.marriage-ranking-tasks table { min-width: 520px; }
+.marriage-ranking-tasks table :is(th, td) { text-align: right; }
+.marriage-ranking-tasks .reached td { color: var(--el-color-success); }
+
+.grouped-ranking-heading { display: flex; align-items: baseline; gap: 12px; }
+.grouped-ranking-heading h3,
+.grouped-ranking .schedule-ranking-results h3 { margin: 0; }
+.grouped-ranking-heading span { color: var(--el-text-color-secondary); }
+.grouped-ranking .schedule-ranking-results {
+  width: max-content;
+  max-width: 100%;
+  gap: 10px;
+}
+.grouped-ranking .schedule-ranking-results > header { align-items: baseline; }
+.grouped-ranking .schedule-plane-heading { margin-top: 8px; }
+
+.activity-milestone-warning.pet-ranking-info {
+  color: var(--el-color-info);
+  background: var(--el-color-info-light-9);
+}
+.pet-ranking .pet-ranking-resources > table { min-width: 680px; font-size: inherit; }
+.pet-ranking-resources > table :is(th, td) { padding-inline: 12px; white-space: normal; }
+.pet-ranking-resources > table th { background: transparent; }

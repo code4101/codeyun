@@ -8,6 +8,7 @@ import './aiConfig.css'
 type ConfigView = 'overview' | 'providers' | 'apps'
 const savedAssetMode = 'codeyun_ai_config_asset_mode'
 const AiAppSettings = lazy(() => import('./AiAppSettings'))
+const loadProviderSettings = () => import('./mountConfigSettings')
 const views: { key: ConfigView; label: string }[] = [
   { key: 'overview', label: '聚合查看' }, { key: 'providers', label: '来源' }, { key: 'apps', label: '业务' },
 ]
@@ -78,7 +79,7 @@ function SettingsHost({ account, provider, overview }: {
     const stop = account.subscribe(() => { if (!isCurrent()) close() })
     setReady(false)
     setFailed(false)
-    void import('./mountConfigSettings').then(({ mountConfigSettings }) => {
+    void loadProviderSettings().then(({ mountConfigSettings }) => {
       if (!isCurrent()) return
       unmount = mountConfigSettings(element, account, provider, isCurrent, () => showOverview.current())
       setReady(true)
