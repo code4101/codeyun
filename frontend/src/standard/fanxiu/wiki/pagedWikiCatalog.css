@@ -1,0 +1,387 @@
+.wiki-object-catalog {
+  --list-space: max(520px, 100vh - 180px);
+  --list-height: min(max(300px, var(--list-space) - 420px), max(380px, var(--list-space) * .58));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.wiki-object-catalog .catalog-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  box-sizing: border-box;
+}
+
+.wiki-object-catalog .catalog-layout-with-facets { flex-direction: column; }
+
+.wiki-object-catalog .object-workspace {
+  flex: 1 1 420px;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(320px, 25%, 420px) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid #dfe4ec;
+  background: #f7f1dc;
+}
+
+.wiki-object-catalog .object-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fbfbfb;
+  border-right: 1px solid #dfe4ec;
+}
+
+.wiki-object-catalog .object-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.wiki-object-catalog .object-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 13px;
+  border: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wiki-object-catalog .object-row:hover {
+  background: #f3f4f6;
+}
+
+.wiki-object-catalog .object-row[aria-pressed="true"] {
+  background: #fff8e7;
+  box-shadow: inset 3px 0 0 #c28b2c;
+}
+
+.wiki-object-catalog .object-row-main {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.wiki-object-catalog .object-row-title {
+  min-width: 0;
+  color: #101828;
+  font-size: 15px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-object-catalog .object-row-meta {
+  color: #8a6b33;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-object-catalog .object-row-preview {
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.42;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.wiki-object-catalog .react-standard-pagination {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 8px 10px;
+  border-top: 1px solid #e5e7eb;
+  background: #fffdfa;
+}
+
+.wiki-object-catalog .object-detail {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 28px 32px 40px;
+  background:
+    linear-gradient(90deg, rgba(145, 122, 70, 0.13), transparent 14%, transparent 86%, rgba(145, 122, 70, 0.12)),
+    radial-gradient(circle at 82% 8%, rgba(255, 255, 255, 0.82), transparent 32%),
+    #f7f1dc;
+}
+
+.wiki-object-catalog .detail-head {
+  width: min(100%, 1080px);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 auto 14px;
+}
+
+.wiki-object-catalog .detail-title {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.wiki-object-catalog .detail-title h3 {
+  margin: 0;
+  color: #17bfc8;
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.wiki-object-catalog .detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: #8a7b61;
+  font-size: 13px;
+}
+
+.wiki-object-catalog .term-strip {
+  width: min(100%, 1080px);
+  margin: 0 auto 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wiki-object-catalog .term-strip span {
+  padding: 3px 8px;
+  color: #7c5b28;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(165, 132, 69, 0.34);
+}
+
+.wiki-object-catalog .object-section {
+  --wiki-term-color: #ffd45f;
+  --wiki-number-color: #b9f08f;
+  --wiki-variable-color: #44d6df;
+  width: min(100%, 1080px);
+  margin: 0 auto 14px;
+  padding: 18px 26px 22px;
+  box-sizing: border-box;
+  color: #f7f0df;
+  background: rgba(55, 56, 64, 0.95);
+  border: 2px solid rgba(211, 190, 132, 0.95);
+  box-shadow: 0 14px 34px rgba(50, 36, 18, 0.24);
+}
+
+.wiki-object-catalog .object-section h4 {
+  width: max-content;
+  min-width: 148px;
+  margin: 0 0 12px;
+  padding-bottom: 5px;
+  color: #efe2ad;
+  font-size: 20px;
+  font-weight: 760;
+  border-bottom: 2px solid rgba(214, 196, 136, 0.56);
+}
+
+.wiki-object-catalog .section-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.wiki-object-catalog .section-row h4 {
+  margin-bottom: 0;
+}
+
+.wiki-object-catalog .section-count {
+  color: rgba(247, 240, 223, 0.62);
+  font-size: 13px;
+}
+
+.wiki-object-catalog .empty-state {
+  padding: 24px;
+  color: #98a2b3;
+  font-size: 14px;
+}
+
+.wiki-object-catalog .reward-config-badge,
+.wiki-object-catalog .reward-config-detail-badge {
+  display: grid;
+  place-items: center;
+  color: #7b4f0a;
+  font-weight: 800;
+  background: linear-gradient(135deg, #fff7d8, #e8c067);
+  border: 1px solid rgba(174, 125, 32, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.wiki-object-catalog .reward-config-badge {
+  width: 46px;
+  height: 46px;
+  font-size: 18px;
+}
+
+.wiki-object-catalog .reward-config-detail-badge {
+  width: 74px;
+  height: 74px;
+  font-size: 30px;
+}
+
+.wiki-object-catalog .object-list {
+  height: var(--list-height);
+  max-height: 100%;
+}
+
+.wiki-object-catalog .reward-config-detail-badge {
+  flex: 0 0 auto;
+}
+
+.wiki-object-catalog .item-field-section dl {
+  overflow-wrap: anywhere;
+}
+
+.wiki-object-catalog .react-standard-pagination select {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.wiki-object-catalog .react-standard-pagination .pagination-nav { gap: 12px; }
+
+@media (width < 960px) {
+  .wiki-object-catalog {
+    --list-space: max(520px, 100vh - 210px);
+    --list-height: min(max(300px, var(--list-space) - 360px), max(320px, var(--list-space) * .58));
+  }
+}
+
+@media (max-width: 1100px) {
+  .wiki-object-catalog .object-workspace { grid-template-columns: clamp(300px, 32%, 380px) minmax(0, 1fr); }
+  .wiki-object-catalog .object-detail { padding: 22px 24px 34px; }
+  .wiki-object-catalog .detail-title h3 { font-size: 29px; }
+}
+
+@media (max-width: 900px) {
+  .wiki-object-catalog .catalog-layout { padding: 14px; }
+  .wiki-object-catalog .object-workspace { grid-template-columns: minmax(0, 1fr); }
+  .wiki-object-catalog .object-list { max-height: 42vh; border-right: 0; border-bottom: 1px solid #dfe4ec; }
+  .wiki-object-catalog .detail-head { align-items: flex-start; }
+  .wiki-object-catalog .detail-title h3 { font-size: 25px; }
+  .wiki-object-catalog .object-section { padding: 16px 18px 20px; }
+}
+
+.wiki-object-catalog .reward-config-item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.wiki-object-catalog .reward-config-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  color: #f7f0df;
+  background: rgba(28, 29, 36, 0.22);
+  border: 1px solid rgba(214, 196, 136, 0.22);
+}
+
+.wiki-object-catalog .reward-config-item strong,
+.wiki-object-catalog .reward-config-item small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-object-catalog .reward-config-item strong {
+  color: #fff5cf;
+  font-size: 14px;
+}
+
+.wiki-object-catalog .reward-config-item small {
+  color: rgba(247, 240, 223, 0.64);
+  font-size: 12px;
+}
+
+.wiki-object-catalog .reward-result-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wiki-object-catalog .reward-result-badges span {
+  max-width: 100%;
+  padding: 2px 5px;
+  color: #f5d889;
+  font-size: 11px;
+  line-height: 1.25;
+  background: rgba(255, 212, 95, 0.08);
+  border: 1px solid rgba(255, 212, 95, 0.22);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-object-catalog .reward-config-item .reward-result-note {
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.wiki-object-catalog .reward-boundary-section {
+  background: rgba(54, 45, 33, 0.82);
+}
+
+.wiki-object-catalog .reward-boundary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wiki-object-catalog .reward-boundary-grid div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  background: rgba(255, 244, 208, 0.07);
+  border: 1px solid rgba(214, 196, 136, 0.22);
+}
+
+.wiki-object-catalog .reward-boundary-grid strong,
+.wiki-object-catalog .reward-boundary-grid span,
+.wiki-object-catalog .reward-boundary-grid small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-object-catalog .reward-boundary-grid strong {
+  color: #ffd45f;
+  font-size: 13px;
+}
+
+.wiki-object-catalog .reward-boundary-grid span {
+  color: #fff5cf;
+  font-size: 13px;
+}
+
+.wiki-object-catalog .reward-boundary-grid small {
+  color: rgba(247, 240, 223, 0.62);
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .wiki-object-catalog .reward-boundary-grid { grid-template-columns: 1fr; }
+  .wiki-object-catalog .reward-config-item-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+}

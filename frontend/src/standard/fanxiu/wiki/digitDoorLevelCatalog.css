@@ -1,0 +1,240 @@
+.digit-door-level-details .digitdoor-monster-section {
+  background: rgba(34, 37, 42, 0.86);
+}
+
+.digit-door-level-details .digitdoor-monster-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.digit-door-level-details .digitdoor-monster-chip-row span {
+  max-width: 100%;
+  padding: 3px 7px;
+  color: #f5d889;
+  font-size: 12px;
+  line-height: 1.35;
+  background: rgba(255, 212, 95, 0.08);
+  border: 1px solid rgba(255, 212, 95, 0.24);
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-monster-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.digit-door-level-details .digitdoor-monster-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  background: rgba(255, 244, 208, 0.06);
+  border: 1px solid rgba(214, 196, 136, 0.2);
+}
+
+.digit-door-level-details .digitdoor-monster-card strong {
+  color: #fff5cf;
+  font-size: 14px;
+}
+
+.digit-door-level-details .digitdoor-monster-card small,
+.digit-door-level-details .digitdoor-monster-card p {
+  margin: 0;
+  color: rgba(247, 240, 223, 0.64);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-door-pool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.digit-door-level-details .digitdoor-door-pool-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(214, 196, 136, 0.24);
+  background: rgba(255, 244, 208, 0.055);
+}
+
+.digit-door-level-details .digitdoor-door-pool-card header {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.digit-door-level-details .digitdoor-door-pool-card strong {
+  color: #fff5cf;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.digit-door-level-details .digitdoor-door-pool-card small {
+  color: rgba(247, 240, 223, 0.58);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-door-pool-meta,
+.digit-door-level-details .digitdoor-door-pool-effect-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.digit-door-level-details .digitdoor-door-pool-meta span,
+.digit-door-level-details .digitdoor-door-pool-effect-list span {
+  max-width: 100%;
+  padding: 3px 7px;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-door-pool-meta span {
+  color: rgba(247, 240, 223, 0.68);
+  border: 1px solid rgba(247, 240, 223, 0.16);
+  background: rgba(247, 240, 223, 0.05);
+}
+
+.digit-door-level-details .digitdoor-door-pool-effect-list span {
+  display: grid;
+  gap: 2px;
+  color: #ffe6a4;
+  border: 1px solid rgba(255, 212, 95, 0.3);
+  background: rgba(255, 212, 95, 0.08);
+}
+
+.digit-door-level-details .digitdoor-door-pool-effect-list b {
+  color: inherit;
+  font-weight: 700;
+}
+
+.digit-door-level-details .digitdoor-door-pool-effect-list em {
+  color: #b8f7a1;
+  font-style: normal;
+  line-height: 1.25;
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list {
+  display: grid;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list span {
+  color: rgba(247, 240, 223, 0.7);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list em {
+  display: block;
+  margin-top: 2px;
+  color: rgba(247, 240, 223, 0.58);
+  font-style: normal;
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list em.param {
+  color: rgba(178, 218, 255, 0.74);
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list em.projection {
+  color: rgba(255, 178, 120, 0.78);
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list em.buff {
+  color: rgba(181, 232, 159, 0.78);
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list em.formula {
+  color: rgba(255, 212, 95, 0.76);
+}
+
+.digit-door-level-details .digitdoor-monster-skill-list b {
+  margin-right: 4px;
+  color: #ffd45f;
+  font-weight: 700;
+}
+
+.digit-door-level-details .digitdoor-wave-table {
+  display: grid;
+  border-top: 1px solid rgba(214, 196, 136, 0.2);
+}
+
+.digit-door-level-details .digitdoor-wave-row {
+  display: grid;
+  grid-template-columns: 48px minmax(100px, 1.1fr) minmax(120px, 1.4fr) minmax(110px, 1.1fr) minmax(90px, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(214, 196, 136, 0.16);
+}
+
+.digit-door-level-details .digitdoor-wave-row.head {
+  padding-top: 9px;
+  color: rgba(247, 240, 223, 0.52);
+  font-size: 12px;
+}
+
+.digit-door-level-details .digitdoor-wave-row strong {
+  color: #ffd45f;
+}
+
+.digit-door-level-details .digitdoor-wave-row span {
+  min-width: 0;
+  color: #f7f0df;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-door-option-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 8px 56px;
+  border-bottom: 1px solid rgba(214, 196, 136, 0.16);
+}
+
+.digit-door-level-details .digitdoor-door-option-row span {
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 212, 95, 0.34);
+  background: rgba(255, 212, 95, 0.08);
+  color: #ffe6a4;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.digit-door-level-details .digitdoor-door-option-row span.more {
+  border-color: rgba(247, 240, 223, 0.18);
+  background: rgba(247, 240, 223, 0.06);
+  color: rgba(247, 240, 223, 0.68);
+}
+
+.digit-door-level-details .digitdoor-door-option-row span.special {
+  border-color: rgba(102, 224, 255, 0.34);
+  background: rgba(102, 224, 255, 0.08);
+  color: #b8edff;
+}
+
+.digit-door-level-details .digitdoor-door-option-row span.special.more {
+  border-color: rgba(102, 224, 255, 0.18);
+  color: rgba(184, 237, 255, 0.7);
+}
+
+@media (max-width: 900px) {
+  .digit-door-level-details .digitdoor-wave-row { grid-template-columns: 42px minmax(0, 1fr); }
+  .digit-door-level-details .digitdoor-wave-row.head { display: none; }
+  .digit-door-level-details .digitdoor-door-option-row { padding-left: 0; }
+}

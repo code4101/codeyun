@@ -8,7 +8,8 @@ import time
 from backend.core.fanxiu.instrumentation.activity_fund import read_activity_fund_state
 
 
-def collect_activity_fund(context, *, scene_id=904, return_scene_id=903):
+def collect_activity_fund(context, *, scene_id=904, return_scene_id=903,
+                          expected_activity_id=None, free_only=False):
     """On an opened fund page, claim all currently eligible tabs left to right.
 
     Claims current resources and returns one level to the activity home.
@@ -19,6 +20,8 @@ def collect_activity_fund(context, *, scene_id=904, return_scene_id=903):
     yield from context.wait_scene_exact([scene_id], timeout=15)
     initial = read_activity_fund_state()
     activity_id = initial['activity_id']
+    if expected_activity_id is not None and activity_id != expected_activity_id:
+        raise RuntimeError('活动基金入口与本期实例不符')
     claimed_tabs = []
     for tab in initial['tabs']:
         if tab['state'] != 1 or not tab['claimable']:
@@ -41,6 +44,9 @@ def collect_activity_fund(context, *, scene_id=904, return_scene_id=903):
         fresh = next(t for t in before['tabs'] if t['fund_id'] == tab['fund_id'])
         if not fresh['claimable']:
             continue
+        if free_only and (fresh['bought'] or not fresh['missing_free']):
+            raise RuntimeError('本期基金未证明一键领取只涉及免费奖励')
+        paid_before = before.get('claimed_paid')
         missing = set(fresh['missing_free']), set(fresh['missing_paid'])
         yield from context.wait_click(scene_id, '一键领取')
         deadline = time.monotonic() + 30
@@ -49,9 +55,11 @@ def collect_activity_fund(context, *, scene_id=904, return_scene_id=903):
             after = read_activity_fund_state()
             if after['activity_id'] != activity_id:
                 raise RuntimeError('活动基金领取后实例已切换')
+            if free_only and (after.get('claimed_paid') != paid_before or after['selected_fund'] != tab['fund_id']):
+                raise RuntimeError('免费基金回读与领取前证据不符')
             updated = next(t for t in after['tabs'] if t['fund_id'] == tab['fund_id'])
             remaining = set(updated['missing_free']), set(updated['missing_paid'])
-            progressed = (remaining[0] < missing[0] or remaining[1] < missing[1])
+            progressed = remaining[0] < missing[0] or (not free_only and remaining[1] < missing[1])
             if progressed and not updated['claimable']:
                 claimed_tabs.append(tab['fund_id'])
                 break

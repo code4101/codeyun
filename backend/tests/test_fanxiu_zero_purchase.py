@@ -48,6 +48,23 @@ def test_menu_period_drives_new_instance_and_daily_completion(base_id, member):
     assert not plan(11710001, datetime(2026, 10, 6, tzinfo=tz), [key])["due_stages"]
 
 
+def test_lingxiao_dongtian_world_menu_prefers_exact_activity_over_reused_base():
+    from backend.core.fanxiu.activity.theme_collection import theme_member_for_row
+    from backend.core.fanxiu.data_annotation.tasks.theme_collection import append_menu_theme_observations
+
+    menu = SimpleNamespace(complete=True, items=[
+        SimpleNamespace(activity_id=7003000, base_id=11640000),
+        SimpleNamespace(activity_id=11710001, base_id=11640000),
+    ])
+    new, old = append_menu_theme_observations({}, menu)["activity_observations"]
+    assert [rule.kind for rule in theme_member_for_row(new).stage_rules] == [
+        "lingxiao_dongtian_free_fund_0000",
+    ]
+    assert [rule.kind for rule in theme_member_for_row(old).stage_rules] == [
+        "national_celebration_daily_0000",
+    ]
+
+
 def test_partner_upgrade_parse_does_not_turn_unknown_into_zero():
     from backend.core.fanxiu.data_annotation.tasks.national_celebration import parse_upgrade_state
     assert parse_upgrade_state('0/20', '30') == (0, 20, 30)

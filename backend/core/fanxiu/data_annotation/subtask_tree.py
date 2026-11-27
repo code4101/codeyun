@@ -86,6 +86,7 @@ def stage_label(kind: str) -> str:
         "yunmeng_active_1005": "云梦采集", "yunmeng_challenge_1010": "云梦挑战",
         "yunmeng_challenge_2045": "云梦晚间挑战", "shengxian_peak_final_2330": "升仙会巅峰决赛",
         "zero_purchase_daily_0000": "零元购每日处理", "national_celebration_daily_0000": "庆典每日处理",
+        "lingxiao_dongtian_free_fund_0000": "凌霄洞天免费基金",
         "holy_wood_prayer_0000": "圣木祈愿", "holy_wood_prayer_2100": "圣木尾日祈愿",
         "garden_banquet_2100": "仙园游宴收尾", "visit_xianzun_2200": "仙缘送礼",
         "xianzang_config_0005": "仙藏配置", "xianzang_lottery_2110": "仙藏尾日抽奖",

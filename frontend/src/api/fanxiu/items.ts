@@ -758,10 +758,11 @@ export const getFanxiuItemCard = (itemId: string | number) => {
     .then(res => res.data);
 };
 
-export const getFanxiuItemCardsByIds = (itemIds: Array<string | number>) => {
+export const getFanxiuItemCardsByIds = (itemIds: Array<string | number>, signal?: AbortSignal) => {
   return api
     .get<FanxiuItemCardsByIdsResponse>('/fanxiu/resources/items/cards/by-ids', {
       params: { item_ids: itemIds.join(',') },
+      signal,
     })
     .then(res => res.data);
 };

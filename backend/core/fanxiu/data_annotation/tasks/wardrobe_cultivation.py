@@ -208,7 +208,33 @@ def complete_wardrobe(context, *, stop_at=None):
         yield from context.go_scene(20)
         yield from _wait(context, [20])
         found = False
+        # On the current carousel skin a drag can leave the visible items
+        # unchanged. The annotated arrow advances one item; validate the
+        # destination in the menu before any wardrobe input.
+        previous_menu = None
+        unchanged = 0
+        for page in range(16):
+            _budget(stop_at)
+            frame = context.cur_frame(update=True)
+            target = context.find_ocr_text(
+                20, '衣装阁', in_shapes=['菜单', '动态菜单区域'],
+                frame_data_url=frame, crop=True,
+            )
+            if target:
+                context.click_frame_point(20, *target.point())
+                found = True
+                break
+            menu = context.ocr_text_in_shapes(20, ['菜单'], frame_data_url=frame, crop=True)
+            unchanged = unchanged + 1 if menu and menu == previous_menu else 0
+            if unchanged >= 2 or page == 15:
+                break
+            previous_menu = menu
+            yield from context.wait_click(20, '菜单下一页', timeout=8)
+            yield from context.wait_action_settle(0.8)
+            yield from _wait(context, [20])
         for direction in ('right', 'left'):
+            if found:
+                break
             for _ in range(12):
                 _budget(stop_at)
                 target = context.find_ocr_text(20, '衣装阁', in_shapes=['菜单'], crop=True)

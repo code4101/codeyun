@@ -22,6 +22,11 @@
 
 .wiki-shell-fixed { overflow: hidden; }
 .wiki-catalog-host { flex: 1 1 auto; min-height: 0; }
+.wiki-panel-host { box-sizing: border-box; flex: 1; min-height: 0; }
+:is(.wiki-panel-xianyuan, .wiki-panel-guide_video) {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
 
 .wiki-category-links {
   display: flex;
@@ -122,4 +127,8 @@
 @media (max-width: 640px) {
   .wiki-shell { padding: 12px; }
   .wiki-category-links a { padding-inline: 9px; }
+}
+
+@media (max-width: 900px) {
+  :is(.wiki-panel-xianyuan, .wiki-panel-guide_video) { padding: 14px 14px 28px; }
 }

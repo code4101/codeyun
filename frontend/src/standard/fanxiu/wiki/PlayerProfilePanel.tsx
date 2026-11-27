@@ -100,8 +100,8 @@ export default function PlayerProfilePanel({ account, route }: Pick<ReactRouteSe
   }
 
   return <>
-    <NativeCatalogSearch tab="player_profile" query={query} placeholder="搜索玩家 / 区服 / 属性 / ID" loading={loading}
-      total={ranked.length} onChange={filter} onSearch={filter} />
+    <NativeCatalogSearch tab="player_profile" query={query} placeholder="搜索玩家 / 角色ID / 区服 / 日期" loading={loading}
+      total={ranked.length} resultUnit="条面板" onChange={filter} onSearch={filter} />
     <section className="wiki-player-profile" aria-label="玩家面板" aria-busy={loading}>
       <header className="player-profile-heading">
         <h3>玩家面板</h3>

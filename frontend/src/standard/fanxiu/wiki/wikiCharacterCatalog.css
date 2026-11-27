@@ -1,0 +1,251 @@
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon,
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff9d4;
+  font-weight: 800;
+  text-shadow: 0 2px 8px rgba(0, 31, 62, 0.9);
+  border: 1px solid rgba(244, 230, 170, 0.95);
+  background:
+    radial-gradient(circle at 36% 28%, rgba(255, 255, 255, 0.9), transparent 18%),
+    radial-gradient(circle at 70% 72%, rgba(0, 234, 255, 0.72), transparent 24%),
+    conic-gradient(from 220deg, #183b89, #1fb6d0, #f8f1b0, #2262a0, #183b89);
+}
+
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon img,
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .icon-fallback {
+  position: relative;
+  z-index: 0;
+}
+
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .icon-loaded .icon-fallback {
+  visibility: hidden;
+}
+
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-row-icon {
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+}
+
+:is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon {
+  width: 86px;
+  height: 86px;
+  flex: 0 0 auto;
+  font-size: 34px;
+  box-shadow: 0 2px 12px rgba(24, 55, 98, 0.28), inset 0 0 22px rgba(255, 255, 255, 0.42);
+}
+
+.wiki-character-details .skill-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 14px;
+  color: rgba(247, 240, 223, 0.72);
+  font-size: 13px;
+}
+
+.wiki-character-details .skill-item-head strong {
+  color: #f7f0df;
+  font-size: 16px;
+}
+
+.wiki-character-details .doupo-skill-list,
+.wiki-character-details .doupo-logic-list,
+.wiki-character-details .doupo-strength-list {
+  display: grid;
+  gap: 12px;
+}
+
+.wiki-character-details .doupo-skill-item,
+.wiki-character-details .doupo-logic-item,
+.wiki-character-details .doupo-strength-item {
+  padding: 10px 0 12px;
+  border-bottom: 1px solid rgba(214, 196, 136, 0.22);
+}
+
+.wiki-character-details .doupo-skill-item:last-child,
+.wiki-character-details .doupo-logic-item:last-child,
+.wiki-character-details .doupo-strength-item:last-child {
+  border-bottom: 0;
+}
+
+.wiki-character-details .doupo-logic-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wiki-character-details .doupo-logic-chip-row span {
+  padding: 2px 7px;
+  color: #8b5a0a;
+  font-size: 12px;
+  background: rgba(255, 245, 213, 0.78);
+  border: 1px solid rgba(214, 196, 136, 0.42);
+}
+
+.wiki-character-details .doupo-logic-chip-row.compact {
+  margin-top: 0;
+}
+
+.wiki-character-details .doupo-logic-chip-row.compact span {
+  color: rgba(255, 245, 213, 0.88);
+  background: rgba(255, 245, 213, 0.08);
+  border-color: rgba(214, 196, 136, 0.24);
+}
+
+.wiki-character-details .doupo-buff-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.wiki-character-details .doupo-buff-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(130px, 0.7fr) minmax(180px, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+  padding: 8px 10px;
+  background: rgba(28, 29, 36, 0.18);
+  border: 1px solid rgba(214, 196, 136, 0.18);
+}
+
+.wiki-character-details .doupo-buff-main {
+  min-width: 0;
+}
+
+.wiki-character-details .doupo-buff-main strong,
+.wiki-character-details .doupo-buff-main small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-character-details .doupo-buff-main strong {
+  color: #fff5cf;
+  font-size: 13px;
+}
+
+.wiki-character-details .doupo-buff-main small,
+.wiki-character-details .doupo-buff-extra {
+  color: rgba(247, 240, 223, 0.66);
+  font-size: 12px;
+}
+
+.wiki-character-details .doupo-buff-extra {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wiki-character-details .doupo-source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.wiki-character-details .doupo-source-card {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px 12px;
+  color: #f7f0df;
+  background: rgba(28, 29, 36, 0.22);
+  border: 1px solid rgba(214, 196, 136, 0.24);
+}
+
+.wiki-character-details .doupo-source-head {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+}
+
+.wiki-character-details .doupo-source-head strong,
+.wiki-character-details .doupo-source-head small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-character-details .doupo-source-head strong {
+  color: #fff5cf;
+  font-size: 14px;
+  font-weight: 760;
+}
+
+.wiki-character-details .doupo-source-head small {
+  margin-top: 2px;
+  color: rgba(247, 240, 223, 0.62);
+  font-size: 12px;
+}
+
+.wiki-character-details .doupo-source-icon {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  place-items: center;
+  color: #efe2ad;
+  background: rgba(246, 231, 184, 0.12);
+  border: 1px solid rgba(214, 196, 136, 0.34);
+}
+
+.wiki-character-details .doupo-source-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wiki-character-details .doupo-source-lines,
+.wiki-character-details .doupo-progress-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiki-character-details .doupo-source-lines span,
+.wiki-character-details .doupo-progress-strip span {
+  padding: 3px 7px;
+  color: #fff5cf;
+  font-size: 12px;
+  line-height: 1.35;
+  background: rgba(255, 244, 208, 0.07);
+  border: 1px solid rgba(214, 196, 136, 0.22);
+}
+
+.wiki-character-details .doupo-progress-strip {
+  margin-top: 10px;
+}
+
+.wiki-character-details .doupo-progress-strip strong {
+  margin-right: 5px;
+  color: #ffd45f;
+}
+
+@media (max-width: 900px) {
+  :is(.wiki-panel-digitdoor, .wiki-panel-doupotd, .wiki-panel-lingjie) .object-icon { width: 66px; height: 66px; font-size: 27px; }
+  .wiki-character-details .doupo-buff-row { grid-template-columns: 1fr; }
+}

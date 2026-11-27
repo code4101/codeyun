@@ -19,5 +19,5 @@ export interface WikiCatalogActions {
   clearQuery: () => void
   clearHistory: () => void
   nextSort: () => void
-  selectStage: (stage: string) => void
+  selectStage?: (stage: string) => void
 }

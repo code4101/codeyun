@@ -65,6 +65,8 @@ GARDEN_BANQUET_DAILY_KINDS = (
 GARDEN_BANQUET_TAIL_KIND = "garden_banquet_2100"
 VISIT_XIANZUN_KIND = "visit_xianzun_2200"
 TIANHE_TASK_REWARD_KINDS = ("tianhe_task_rewards_0005", "tianhe_task_rewards_2130")
+LINGXIAO_DONGTIAN_ACTIVITY_ID = 7003000
+LINGXIAO_DONGTIAN_FUND_KIND = "lingxiao_dongtian_free_fund_0000"
 
 PRODUCTION_THEME_STAGE_KINDS: frozenset[str] = frozenset(
     {
@@ -84,6 +86,7 @@ PRODUCTION_THEME_STAGE_KINDS: frozenset[str] = frozenset(
         "wanbao_tail_2110",
         "zero_purchase_daily_0000",
         "national_celebration_daily_0000",
+        LINGXIAO_DONGTIAN_FUND_KIND,
     }
 )
 
@@ -330,6 +333,20 @@ THEME_COLLECTION_MEMBERS: tuple[ThemeMemberSpec, ...] = (
         stage_rules=(ThemeStageRule(
             member_id="zero-purchase", stage=STAGE_ACTIVE,
             kind="zero_purchase_daily_0000", day_scope=DAY_SCOPE_DAILY,
+            trigger=time(0, 0),
+        ),),
+        implemented=True,
+    ),
+    # The new season reuses the old celebration base ID. Its exact instance
+    # must precede the legacy base-ID match, and has its own completion key.
+    ThemeMemberSpec(
+        member_id="lingxiao-dongtian",
+        names=frozenset({"凌霄洞天"}),
+        executor_task_id="lingxiao-dongtian",
+        activity_ids=(LINGXIAO_DONGTIAN_ACTIVITY_ID,),
+        stage_rules=(ThemeStageRule(
+            member_id="lingxiao-dongtian", stage=STAGE_ACTIVE,
+            kind=LINGXIAO_DONGTIAN_FUND_KIND, day_scope=DAY_SCOPE_DAILY,
             trigger=time(0, 0),
         ),),
         implemented=True,

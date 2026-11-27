@@ -285,7 +285,7 @@ async def _wait_after_navigation(ws: Any, seq_ref: list[int], wait_ms: int) -> N
             seq_ref,
             """
 (() => {
-  const loading = document.querySelector('.el-loading-mask:not([style*="display: none"])');
+  const loading = document.querySelector('.el-loading-mask:not([style*="display: none"]), .mail-workspace[aria-busy="true"]');
   const rows = document.querySelectorAll('.object-row, .mail-table tbody tr').length;
   const path = location.pathname + location.search;
   return { loading: Boolean(loading), rows, path };
@@ -414,12 +414,12 @@ async def _collect_mail_rows(ws: Any, seq_ref: list[int], tab: str) -> list[dict
   const visibleRewardImages = allRewardImages.filter(visible);
   const brokenVisibleRewardImages = visibleRewardImages.filter(img => !img.complete || !img.naturalWidth || !img.naturalHeight || getComputedStyle(img).display === 'none');
   const links = Array.from(document.querySelectorAll('a.mail-reward-slot'));
-  const contentButtons = Array.from(document.querySelectorAll('.mail-content-cell button'));
+  const contentButtons = Array.from(document.querySelectorAll('.mail-table .mail-title-link'));
   const missingIconSlots = rewardSlots.filter(slot => !slot.querySelector('img'));
   const emptyAltImages = allRewardImages.filter(img => !(img.alt || '').trim());
   const invalidItemLinks = links.filter(link => !(link.getAttribute('href') || '').startsWith('/fanxiu-resource/item/'));
   const rowSamples = tableRows.slice(0, 12).map((row, index) => {
-    const cells = Array.from(row.querySelectorAll('td')).map(cell => (cell.innerText || '').trim().replace(/\\s+/g, ' '));
+    const text = selector => (row.querySelector(selector)?.innerText || '').trim().replace(/\\s+/g, ' ');
     const imgs = Array.from(row.querySelectorAll('.mail-reward-slot img')).map(img => ({
       src: img.currentSrc || img.src || '',
       alt: img.alt || '',
@@ -431,11 +431,11 @@ async def _collect_mail_rows(ws: Any, seq_ref: list[int], tab: str) -> list[dict
     const hrefs = Array.from(row.querySelectorAll('a.mail-reward-slot')).map(link => link.getAttribute('href') || '');
     return {
       index,
-      title: cells[1] || '',
-      time: cells[2] || '',
-      rewards_text: cells[3] || '',
-      content: cells[4] || '',
-      status: cells[5] || '',
+      title: text('.mail-title-link, .mail-title-cell'),
+      time: text('.mail-time-cell'),
+      rewards_text: text('.mail-rewards-cell'),
+      content: text('.mail-title-link'),
+      status: text('.mail-status-button'),
       image_count: imgs.length,
       broken_image_count: imgs.filter(img => !img.complete || !img.naturalWidth || !img.naturalHeight || img.display === 'none').length,
       hrefs: hrefs.join(' | '),
@@ -445,7 +445,7 @@ async def _collect_mail_rows(ws: Any, seq_ref: list[int], tab: str) -> list[dict
     };
   });
   return [{
-    page_status: (document.querySelector('.mail-pagination .pager-status')?.innerText || '').trim().replace(/\\s+/g, ' '),
+    page_status: (document.querySelector('.mail-pagination .pagination-status')?.innerText || '').trim().replace(/\\s+/g, ' '),
     next_disabled: Boolean(document.querySelector('.mail-pagination button[aria-label="下一页"]')?.disabled),
     row_count: tableRows.length,
     reward_image_count: allRewardImages.length,
@@ -474,7 +474,7 @@ async def _advance_mail_page(ws: Any, seq_ref: list[int], wait_ms: int) -> dict[
         f"""
 (async () => {{
   const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-  const statusText = () => (document.querySelector('.mail-pagination .pager-status')?.innerText || '').trim().replace(/\\s+/g, ' ');
+  const statusText = () => (document.querySelector('.mail-pagination .pagination-status')?.innerText || '').trim().replace(/\\s+/g, ' ');
   const bodyText = () => Array.from(document.querySelectorAll('.mail-table tbody tr')).map(row => row.innerText || '').join('\\n').slice(0, 2000);
   const beforeStatus = statusText();
   const beforeBody = bodyText();
@@ -488,7 +488,7 @@ async def _advance_mail_page(ws: Any, seq_ref: list[int], wait_ms: int) -> dict[
     await sleep(200);
     afterStatus = statusText();
     const afterBody = bodyText();
-    const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"])'));
+    const loading = Boolean(document.querySelector('.mail-workspace[aria-busy="true"]'));
     if (!loading && (afterStatus !== beforeStatus || afterBody !== beforeBody)) {{
       return {{ clicked: true, before_status: beforeStatus, after_status: afterStatus }};
     }}
@@ -641,15 +641,14 @@ async def _probe_required_mail_content_checks(
   const forbidden = {json.dumps(forbidden, ensure_ascii=False)};
   const maxPages = {max(1, page_limit)};
   const waitMs = {max(1000, wait_ms)};
-  const statusText = () => (document.querySelector('.mail-pagination .pager-status')?.innerText || '').trim().replace(/\\s+/g, ' ');
+  const statusText = () => (document.querySelector('.mail-pagination .pagination-status')?.innerText || '').trim().replace(/\\s+/g, ' ');
   const bodyText = () => Array.from(document.querySelectorAll('.mail-table tbody tr')).map(row => row.innerText || '').join('\\n').slice(0, 2000);
   const openCurrentPageRow = async (pageIndex) => {{
     const rows = Array.from(document.querySelectorAll('.mail-table tbody tr'));
     for (const row of rows) {{
-      const cells = Array.from(row.querySelectorAll('td'));
-      const rowTitle = (cells[1]?.innerText || '').trim().replace(/\\s+/g, ' ');
+      const rowTitle = (row.querySelector('.mail-title-link, .mail-title-cell')?.innerText || '').trim().replace(/\\s+/g, ' ');
       if (rowTitle !== targetTitle) continue;
-      const button = row.querySelector('.mail-content-cell button');
+      const button = row.querySelector('.mail-title-link');
       if (!button) {{
         return {{ found: true, opened: false, page_index: pageIndex, page_status: statusText(), title: rowTitle, reason: 'content_button_missing', content_text: '' }};
       }}
@@ -660,10 +659,10 @@ async def _probe_required_mail_content_checks(
       while (Date.now() < deadline) {{
         await sleep(150);
         contentText = (document.querySelector('.mail-content-body')?.innerText || '').trim();
-        dialogTitle = (document.querySelector('.mail-content-dialog .el-dialog__title')?.innerText || '').trim();
+        dialogTitle = (document.querySelector('dialog.mail-content-dialog[open]')?.getAttribute('aria-label') || '').trim();
         if (contentText) break;
       }}
-      const close = document.querySelector('.mail-content-dialog .el-dialog__headerbtn');
+      const close = document.querySelector('.mail-content-dialog button[aria-label="关闭邮件正文"]');
       if (close) close.dispatchEvent(new MouseEvent('click', {{ bubbles: true, cancelable: true, view: window }}));
       await sleep(200);
       return {{
@@ -693,7 +692,7 @@ async def _probe_required_mail_content_checks(
     let advanced = false;
     while (Date.now() < deadline) {{
       await sleep(200);
-      const loading = Boolean(document.querySelector('.el-loading-mask:not([style*="display: none"])'));
+      const loading = Boolean(document.querySelector('.mail-workspace[aria-busy="true"]'));
       if (!loading && (statusText() !== beforeStatus || bodyText() !== beforeBody)) {{
         advanced = true;
         break;
@@ -998,14 +997,14 @@ async def _probe_mail_interactions(ws: Any, seq_ref: list[int], tab: str) -> dic
     item_route_path: '',
     item_route_has_name: false,
   };
-  const button = document.querySelector('.mail-content-cell button');
+  const button = document.querySelector('.mail-table .mail-title-link');
   if (button) {
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
     await sleep(500);
     result.content_clicked = true;
     result.content_text = (document.querySelector('.mail-content-body')?.innerText || '').trim();
-    result.content_title = (document.querySelector('.mail-content-dialog .el-dialog__title')?.innerText || '').trim();
-    const close = document.querySelector('.mail-content-dialog .el-dialog__headerbtn');
+    result.content_title = (document.querySelector('dialog.mail-content-dialog[open]')?.getAttribute('aria-label') || '').trim();
+    const close = document.querySelector('.mail-content-dialog button[aria-label="关闭邮件正文"]');
     if (close) close.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
     await sleep(200);
   }

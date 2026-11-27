@@ -1,0 +1,136 @@
+.doupo-character-details .doupo-logic-chip-row.compact.flow {
+  margin-top: 7px;
+}
+
+.doupo-character-details .doupo-logic-chip-row.compact.flow span {
+  color: #c7e3ff;
+  background: rgba(119, 173, 232, 0.1);
+  border-color: rgba(119, 173, 232, 0.24);
+}
+
+.doupo-character-details .doupo-buff-flow {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(214, 196, 136, 0.14);
+}
+
+.doupo-character-details .doupo-buff-flow p {
+  margin: 0;
+  color: rgba(247, 240, 223, 0.82);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.doupo-character-details .doupo-buff-flow-functions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.doupo-character-details .doupo-buff-flow-functions span {
+  padding: 2px 7px;
+  color: rgba(247, 240, 223, 0.72);
+  font-size: 12px;
+  background: rgba(28, 29, 36, 0.28);
+  border: 1px solid rgba(214, 196, 136, 0.16);
+}
+
+.doupo-character-details .doupo-source-card.compact-source {
+  background: rgba(255, 244, 208, 0.055);
+}
+
+.doupo-character-details .doupo-source-badge {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  place-items: center;
+  color: #efe2ad;
+  background: rgba(246, 231, 184, 0.12);
+  border: 1px solid rgba(214, 196, 136, 0.34);
+}
+
+.doupo-character-details .doupo-source-badge {
+  color: #ffd45f;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.doupo-character-details .doupo-compose-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.doupo-character-details .doupo-compose-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  color: #f7f0df;
+  background: rgba(28, 29, 36, 0.28);
+  border: 1px solid rgba(214, 196, 136, 0.24);
+}
+
+.doupo-character-details .doupo-compose-head {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.doupo-character-details .doupo-compose-head strong,
+.doupo-character-details .doupo-compose-head small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doupo-character-details .doupo-compose-head strong {
+  color: #fff5cf;
+  font-size: 15px;
+  font-weight: 760;
+}
+
+.doupo-character-details .doupo-compose-head small {
+  margin-top: 2px;
+  color: rgba(247, 240, 223, 0.62);
+  font-size: 12px;
+}
+
+.doupo-character-details .doupo-compose-icon {
+  position: relative;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  place-items: center;
+  color: #efe2ad;
+  background: rgba(246, 231, 184, 0.12);
+  border: 1px solid rgba(214, 196, 136, 0.34);
+}
+
+.doupo-character-details .doupo-compose-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.doupo-character-details .doupo-attr-text {
+  display: grid;
+  gap: 4px;
+  color: #f7f0df;
+  font-size: 13px;
+  line-height: 1.42;
+}
+
+.doupo-character-details .doupo-attr-text span {
+  overflow-wrap: anywhere;
+}

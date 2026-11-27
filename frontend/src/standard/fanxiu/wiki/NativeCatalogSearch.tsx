@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { WikiSearch } from './WikiSearch'
+import type { WikiCatalogSnapshot } from './wikiCatalogContract'
 import type { WikiTab } from './wikiTabs'
 
 const storageKey = 'fanxiu:wiki:search-history'
@@ -16,12 +17,15 @@ export function normalizeWikiSearch(value: string) {
   return value.replace(/\s+/g, ' ').trim()
 }
 
-export function NativeCatalogSearch({ tab, query, placeholder, loading, total, onChange, onSearch }: {
+export function NativeCatalogSearch({ tab, query, placeholder, loading, total, resultUnit = '个对象', stages = null, onStageChange, onChange, onSearch }: {
   tab: WikiTab
   query: string
   placeholder: string
   loading: boolean
-  total: number
+  total: WikiCatalogSnapshot['total']
+  resultUnit?: string
+  stages?: WikiCatalogSnapshot['stages']
+  onStageChange?: (stage: string) => void
   onChange: (value: string) => void
   onSearch: (value: string) => void
 }) {
@@ -34,7 +38,9 @@ export function NativeCatalogSearch({ tab, query, placeholder, loading, total, o
     setHistory(rows)
     try { localStorage.setItem(storageKey, JSON.stringify({ ...loadHistories(), [tab]: rows })) } catch { /* Keep the history for this view. */ }
   }
-  return <WikiSearch snapshot={{ tab, query, history, placeholder, loading, total, resultUnit: '个对象', sort: null, stages: null }}
+  const needle = normalizeWikiSearch(query)
+  return <WikiSearch snapshot={{ tab, query, history: needle ? history.filter(item => item.includes(needle)) : history,
+    placeholder, loading, total, resultUnit, sort: null, stages }}
     actions={{
       setQuery: onChange,
       search: value => {
@@ -44,5 +50,6 @@ export function NativeCatalogSearch({ tab, query, placeholder, loading, total, o
       },
       clearQuery: () => onSearch(''),
       clearHistory: () => store([]),
+      selectStage: onStageChange,
     }} />
 }

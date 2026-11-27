@@ -1,0 +1,189 @@
+.protocol-catalog .facet-more-option {
+  color: #8a6728;
+  background: rgba(255, 246, 220, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.24);
+}
+
+.protocol-catalog .facet-more-option:hover {
+  background: rgba(255, 238, 190, 0.92);
+}
+
+.protocol-catalog .object-workspace.protocol-workspace {
+  grid-template-columns: clamp(460px, 42%, 660px) minmax(0, 1fr);
+}
+
+.protocol-catalog .protocol-row {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: transparent;
+  color: #28384f;
+  text-align: left;
+  cursor: pointer;
+}
+
+.protocol-catalog .protocol-row:hover {
+  background: #f3f4f6;
+}
+
+.protocol-catalog .protocol-row[aria-pressed="true"] {
+  background: #eaf2ff;
+  box-shadow: inset 3px 0 0 #3f92f5;
+}
+
+.protocol-catalog .protocol-row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #152238;
+  font-size: 14px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.protocol-catalog .protocol-row-meta {
+  overflow: hidden;
+  color: #6a4f2a;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.protocol-catalog .protocol-row-preview {
+  color: #5d6b80;
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.protocol-catalog .protocol-detail-head {
+  width: min(100%, 1080px);
+  margin: 0 auto 14px;
+}
+
+.protocol-catalog .protocol-detail-grid {
+  width: min(100%, 1080px);
+  margin: 0 auto 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding: 16px 20px;
+  box-sizing: border-box;
+  color: #243044;
+  background: rgba(255, 252, 242, 0.74);
+  border: 1px solid rgba(193, 164, 92, 0.48);
+}
+
+.protocol-catalog .protocol-detail-grid div {
+  min-width: 0;
+}
+
+.protocol-catalog .protocol-detail-grid span {
+  display: block;
+  color: #7d8491;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.protocol-catalog .protocol-detail-grid strong {
+  display: block;
+  overflow: hidden;
+  color: #101828;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.protocol-catalog .protocol-section p {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.protocol-catalog .protocol-note {
+  margin-top: 10px !important;
+  color: #d8d0bd;
+}
+
+.protocol-catalog .protocol-edge-list {
+  display: grid;
+  gap: 8px;
+}
+
+.protocol-catalog .protocol-edge-list article {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) minmax(120px, 220px);
+  gap: 12px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.protocol-catalog .protocol-edge-list strong,
+.protocol-catalog .protocol-edge-list span,
+.protocol-catalog .protocol-edge-list em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.protocol-catalog .protocol-edge-list strong {
+  color: #f4dc8a;
+}
+
+.protocol-catalog .protocol-edge-list em {
+  color: #b8c4d6;
+  font-style: normal;
+}
+
+.protocol-catalog .source-details {
+  width: min(100%, 1080px);
+  margin: 8px auto 0;
+  color: #806f50;
+  font-size: 12px;
+}
+
+.protocol-catalog .source-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+
+.protocol-catalog .source-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 8px 0 0;
+}
+
+.protocol-catalog .source-details dt {
+  color: #9a7a45;
+}
+
+.protocol-catalog .source-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.protocol-catalog .protocol-layout {
+  flex-direction: column;
+}
+
+@media (max-width: 900px) {
+  .protocol-catalog .object-workspace.protocol-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, min(42vh, 48%)) minmax(0, 1fr);
+  }
+  .protocol-catalog .object-list { height: auto; max-height: none; }
+  .protocol-catalog .protocol-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .protocol-catalog .protocol-detail-grid strong { white-space: normal; overflow-wrap: anywhere; }
+  .protocol-catalog .protocol-edge-list article { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .protocol-catalog .protocol-edge-list :is(strong, span, em) { white-space: normal; overflow-wrap: anywhere; }
+}

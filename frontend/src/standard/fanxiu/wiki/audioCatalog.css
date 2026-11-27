@@ -1,0 +1,95 @@
+.wiki-audio-catalog { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.wiki-audio-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 2px 0 12px; }
+.wiki-audio-filters > span { width: 70px; color: #172033; font-size: 13px; font-weight: 650; }
+.wiki-audio-filters button { border: 1px solid transparent; border-radius: 3px; padding: 3px 5px; color: #344054; background: none; font: inherit; font-size: 13px; cursor: pointer; }
+.wiki-audio-filters button[aria-pressed='true'] { color: #344054; border-color: #dfca94; background: #fff8e7; font-weight: 650; }
+.wiki-audio-filters button:disabled { color: #98a2b3; cursor: default; }
+.wiki-audio-filters small { color: #667085; }
+.wiki-audio-workspace {
+  flex: 1 1 420px;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(320px, 25%, 420px) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid #dfe4ec;
+  background: #f7f1dc;
+}
+.wiki-audio-list { min-height: 0; display: flex; flex-direction: column; background: #fbfbfb; border-right: 1px solid #dfe4ec; }
+.wiki-audio-items { flex: 1; min-height: 0; overflow: auto; }
+.wiki-audio-items button {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid #e4e7ed;
+  background: transparent;
+  color: #172033;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wiki-audio-items button[aria-pressed='true'] { background: #fff8e7; box-shadow: inset 3px 0 0 #c28b2c; }
+.wiki-audio-items button:hover { background: #f1f6fd; }
+.wiki-audio-items button small,
+.wiki-audio-items button strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wiki-audio-items button strong { font-size: 14px; }
+.wiki-audio-items button small { color: #526174; font-size: 12px; }
+.wiki-audio-list .react-standard-pagination { padding: 9px; border-top: 1px solid #dfe4ec; }
+.wiki-audio-badge {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  color: #32615f;
+  background: #e8f3f1;
+  border: 1px solid #abcac5;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.wiki-audio-detail {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 28px 32px 40px;
+  background:
+    linear-gradient(90deg, rgba(145, 122, 70, 0.13), transparent 14%, transparent 86%, rgba(145, 122, 70, 0.12)),
+    radial-gradient(circle at 82% 8%, rgba(255, 255, 255, 0.82), transparent 32%), #f7f1dc;
+}
+.wiki-audio-detail-heading { display: flex; align-items: center; gap: 16px; margin: 0 auto 14px; max-width: 1080px; }
+.wiki-audio-detail-heading .wiki-audio-badge { width: 86px; height: 86px; font-size: 22px; }
+.wiki-audio-detail-heading h3 { margin: 0; color: #17bfc8; font-size: 34px; line-height: 1.15; font-weight: 800; overflow-wrap: anywhere; text-shadow: 0 1px 0 #ffffffc7; }
+.wiki-audio-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #786b52; }
+.wiki-audio-terms { display: flex; flex-wrap: wrap; gap: 6px; max-width: 1080px; margin: 0 auto 12px; }
+.wiki-audio-terms span { padding: 2px 7px; font-size: 12px; color: #6b4f1d; background: #f9f0cf; border: 1px solid #dfca94; }
+.wiki-audio-player { max-width: 1080px; margin: 0 auto; padding: 18px 26px 22px; border: 2px solid #d9c68e; background: #fffbed; }
+.wiki-audio-actions { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.wiki-audio-actions button { color: #475467; padding: 4px 8px; border: 1px solid #d7dbe4; border-radius: 4px; background: white; cursor: pointer; }
+.wiki-audio-actions button:disabled { opacity: .65; cursor: default; }
+.wiki-audio-player audio { width: 100%; margin-bottom: 14px; }
+.wiki-audio-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.wiki-audio-facts > div { padding: 9px 10px; background: #ffffff8f; border: 1px solid #c1a45c47; }
+.wiki-audio-facts span, .wiki-audio-paths dt { display: block; color: #8a7b61; font-size: 12px; }
+.wiki-audio-paths { margin: 0; color: #5d4a2b; font-size: 13px; }
+.wiki-audio-paths > div { display: grid; grid-template-columns: 80px 1fr; gap: 8px; padding-block: 3px; }
+.wiki-audio-paths dd { margin: 0; overflow-wrap: anywhere; }
+.wiki-audio-items > p, .wiki-audio-detail > p { padding: 12px; color: #667085; }
+
+@media (min-width: 901px) {
+  .wiki-audio-list { align-self: start; height: min(300px, 100%); }
+}
+
+@media (max-width: 900px) {
+  .wiki-audio-filters { gap: 4px; padding: 8px; }
+  .wiki-audio-filters > span { width: auto; }
+  .wiki-audio-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 36%) minmax(0, 1fr); }
+  .wiki-audio-list { border-right: 0; border-bottom: 1px solid #dfe4ec; }
+  .wiki-audio-detail { padding: 14px; }
+  .wiki-audio-detail-heading .wiki-audio-badge { width: 60px; height: 60px; }
+  .wiki-audio-detail-heading h3 { font-size: 20px; }
+}

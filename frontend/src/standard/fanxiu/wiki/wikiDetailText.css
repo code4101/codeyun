@@ -1,0 +1,72 @@
+.wiki-rich-details .reward-config-detail-badge {
+  flex-shrink: 1;
+}
+
+.wiki-rich-details .intro-section {
+  --wiki-term-color: #b16a00;
+  --wiki-number-color: #2f8f1d;
+  --wiki-variable-color: #007f86;
+  color: #554733;
+  background: rgba(255, 252, 242, 0.74);
+  border-color: rgba(193, 164, 92, 0.48);
+  box-shadow: none;
+}
+
+.wiki-rich-details .intro-section h4 {
+  color: #8a6b33;
+  border-bottom-color: rgba(138, 107, 51, 0.36);
+}
+
+.wiki-rich-details .plain-rich-text {
+  color: #f7f0df;
+  font-size: 17px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.wiki-rich-details .intro-section .plain-rich-text {
+  color: #554733;
+}
+
+.wiki-rich-details .plain-rich-text.compact {
+  padding-top: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.wiki-rich-details .fanxiu-rich-term {
+  color: var(--wiki-term-color, #ffd45f);
+  font-weight: 700;
+}
+
+.wiki-rich-details .fanxiu-rich-number {
+  color: var(--wiki-number-color, #b9f08f);
+  font-weight: 700;
+}
+
+.wiki-rich-details .fanxiu-rich-variable {
+  color: var(--wiki-variable-color, #44d6df);
+  font-weight: 800;
+}
+
+.wiki-rich-details .fanxiu-resource-link {
+  color: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: rgba(68, 214, 223, 0.65);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.wiki-rich-details .fanxiu-resource-link:hover {
+  color: #44d6df;
+  text-decoration-color: currentColor;
+}
+
+.wiki-rich-details .fanxiu-rich-color .fanxiu-rich-term,
+.wiki-rich-details .fanxiu-rich-color .fanxiu-rich-number,
+.wiki-rich-details .fanxiu-rich-color .fanxiu-rich-variable {
+  color: inherit;
+  font-weight: inherit;
+}

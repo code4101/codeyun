@@ -14,10 +14,23 @@ const itemFilters = ['quality_name', 'type_key', 'sub_type_key', 'icon_quality',
 const panelImports = {
   xianyuan: () => import('./XianyuanAtlas'),
   guide_video: () => import('./GuideVideoCatalog'),
+  player_profile: () => import('./PlayerProfilePanel'),
+  audio: () => import('./AudioCatalog'),
+  doupotd_reward: () => import('./DoupoRewardCatalog'),
+  digitdoor_enhance: () => import('./DigitDoorEnhanceCatalog'),
+  digitdoor_level: () => import('./DigitDoorLevelCatalog'),
+  digitdoor: () => import('./DigitDoorCharacterCatalog'),
+  doupotd: () => import('./DoupoCharacterCatalog'),
+  protocol: () => import('./ProtocolCatalog'),
+  asset: () => import('./StaticAssetCatalog'),
+  visual: () => import('./VisualAssetCatalog'),
+  lingjie: () => import('./LingjieCatalog'),
+  mail: () => import('./MailCatalog'),
+  storage_bag: () => import('./StorageBagCatalog'),
 }
 
 type PanelTab = keyof typeof panelImports
-function isPanelTab(tab: WikiTab): tab is PanelTab { return tab === 'xianyuan' || tab === 'guide_video' }
+function isPanelTab(tab: WikiTab): tab is PanelTab { return Object.prototype.hasOwnProperty.call(panelImports, tab) }
 
 function savedTab() {
   try { return normalizeWikiTab(JSON.parse(localStorage.getItem(PAGE_CONFIG_STORAGE_KEY) || '{}')?.activeTab) || 'item' }
@@ -29,7 +42,8 @@ export default function WikiRoute(services: ReactRouteServices) {
   return <WikiWorkspace key={generation} {...services} />
 }
 
-function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
+function WikiWorkspace(services: ReactRouteServices) {
+  const { account, route, navigation } = services
   const [preferences] = useState(savedTab)
   const [auxiliary, setAuxiliary] = useState<WikiTab>(isAuxiliaryWikiTab(preferences) ? preferences : 'visual')
   const [snapshot, setSnapshot] = useState<WikiCatalogSnapshot | null>(null)
@@ -99,7 +113,7 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
     {topTab === AUXILIARY_TOP_TAB_KEY && <nav className="wiki-category-links wiki-secondary-links" aria-label="逆向资料分类">
       {AUXILIARY_WIKI_TABS.map(({ key, label }) => tabLink(key, key, label, tab === key))}
     </nav>}
-    {quiz ? <QuestionBank account={account} /> : nativePanel ? <NativePanel key={tab} tab={tab} account={account} /> : <>
+    {quiz ? <QuestionBank account={account} /> : nativePanel ? <NativePanel key={tab} tab={tab} services={services} /> : <>
       {snapshot && actions && <WikiSearch snapshot={snapshot} actions={actions} />}
       <CatalogHost account={account} navigation={navigation} route={route} publish={(view, commands) => {
         setSnapshot(view)
@@ -111,8 +125,8 @@ function WikiWorkspace({ account, route, navigation }: ReactRouteServices) {
   </main>
 }
 
-function NativePanel({ tab, account }: { tab: PanelTab; account: ReactRouteServices['account'] }) {
-  const [Panel, setPanel] = useState<React.ComponentType<{ account: ReactRouteServices['account'] }> | null>(null)
+function NativePanel({ tab, services }: { tab: PanelTab; services: ReactRouteServices }) {
+  const [Panel, setPanel] = useState<React.ComponentType<ReactRouteServices> | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -124,7 +138,8 @@ function NativePanel({ tab, account }: { tab: PanelTab; account: ReactRouteServi
     return () => { cancelled = true }
   }, [tab, attempt])
   if (error) return <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
-  return Panel ? <div className="wiki-panel-host"><Panel account={account} /></div> : <p role="status">正在加载图鉴…</p>
+  return Panel ? <div className={`wiki-panel-host wiki-panel-${tab}`}><Panel {...services} /></div>
+    : <p role="status">正在加载图鉴…</p>
 }
 
 function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteServices, 'account' | 'navigation' | 'route'> & {

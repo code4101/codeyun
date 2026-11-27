@@ -1,0 +1,693 @@
+.wiki-mail-catalog .facet-label {
+  padding-top: 5px;
+  color: #172033;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.wiki-mail-catalog .facet-option {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 3px;
+  color: #344054;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 28px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .facet-option-label {
+  color: var(--facet-option-color, currentColor);
+}
+
+.wiki-mail-catalog .facet-option:hover {
+  background: rgba(150, 123, 63, 0.08);
+}
+
+.wiki-mail-catalog .facet-option.active {
+  font-weight: 700;
+  background: rgba(255, 246, 220, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(174, 128, 38, 0.38);
+}
+
+.wiki-mail-catalog .facet-option small {
+  margin-left: 3px;
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.wiki-mail-catalog .mail-workspace {
+  flex: 0 0 auto;
+  max-width: 1280px;
+  display: grid;
+  gap: 12px;
+}
+
+.wiki-mail-catalog .mail-sub-tabs {
+  display: inline-flex;
+  justify-self: start;
+  padding: 2px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.wiki-mail-catalog .mail-sub-tab {
+  min-width: 76px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #475467;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .mail-sub-tab.active {
+  background: #fff;
+  color: #101828;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+}
+
+.wiki-mail-catalog .storage-bag-groups {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.wiki-mail-catalog .storage-bag-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.wiki-mail-catalog .storage-bag-group-row .facet-label {
+  padding-top: 0;
+  line-height: 28px;
+}
+
+.wiki-mail-catalog .mail-groups .facet-option {
+  min-width: 0;
+}
+
+.wiki-mail-catalog .mail-status-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+}
+
+.wiki-mail-catalog .mail-claim-rules-help {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .mail-claim-rules-help span {
+  width: 12px;
+  height: 12px;
+  color: #fff;
+  background: #606266;
+  border-radius: 50%;
+  font: 700 9px/12px sans-serif;
+}
+
+.wiki-mail-catalog .mail-claim-rules-doc h4 {
+  margin: 0 0 8px;
+}
+
+.wiki-mail-catalog .mail-claim-rules-doc ol {
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.6;
+}
+
+.wiki-mail-catalog .mail-claim-rules-doc ul {
+  margin: 3px 0 2px;
+  padding-left: 20px;
+}
+
+.wiki-mail-catalog .mail-protected-resource-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wiki-mail-catalog .mail-protected-resource-value {
+  margin-left: 2px;
+  color: var(--el-color-primary);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.wiki-mail-catalog .mail-protected-resource-value-note {
+  margin: 5px 0 2px;
+  color: #fff;
+  background: #909399;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  font: 700 10px/14px sans-serif;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wiki-mail-catalog .mail-claim-rules-boundary {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  color: #fff;
+  background: #909399;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  font: 700 10px/14px sans-serif;
+  cursor: pointer;
+  line-height: 1.55;
+}
+
+.wiki-mail-catalog .mail-groups .facet-option .facet-option-label,
+.wiki-mail-catalog .mail-groups .facet-option small {
+  color: var(--mail-status-color, #475467);
+}
+
+.wiki-mail-catalog .mail-groups .facet-option.active {
+  border-color: color-mix(in srgb, var(--mail-status-color, #475467) 34%, #f3d58b);
+  background: color-mix(in srgb, var(--mail-status-bg, #fff7e6) 76%, #fff);
+}
+
+.wiki-mail-catalog .mail-groups .facet-option.active .facet-option-label,
+.wiki-mail-catalog .mail-groups .facet-option.active small {
+  color: var(--mail-status-color, #475467);
+}
+
+.wiki-mail-catalog .mail-status-filter-locked {
+  --mail-status-bg: #fff1f3;
+  --mail-status-color: #c01048;
+}
+
+.wiki-mail-catalog .mail-status-filter-seen {
+  --mail-status-bg: #ecfdf3;
+  --mail-status-color: #027a48;
+}
+
+.wiki-mail-catalog .mail-status-filter-processed {
+  --mail-status-bg: #f2f4f7;
+  --mail-status-color: #475467;
+}
+
+.wiki-mail-catalog .storage-bag-table-wrap {
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.wiki-mail-catalog .storage-bag-table {
+  width: max-content;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 13px;
+}
+
+.wiki-mail-catalog .storage-bag-table th,
+.wiki-mail-catalog .storage-bag-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.wiki-mail-catalog .storage-bag-table th {
+  color: #475467;
+  background: #f8fafc;
+  font-weight: 650;
+}
+
+.wiki-mail-catalog .storage-bag-table td.storage-bag-index-cell {
+  width: 1%;
+  color: #667085;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wiki-mail-catalog .mail-table-wrap {
+  width: 100%;
+}
+
+.wiki-mail-catalog .mail-table {
+  width: 100%;
+  min-width: 920px;
+  table-layout: fixed;
+}
+
+.wiki-mail-catalog .mail-table th,
+.wiki-mail-catalog .mail-table td {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  white-space: normal;
+  vertical-align: top;
+}
+
+.wiki-mail-catalog .mail-table th:nth-child(1),
+.wiki-mail-catalog .mail-table td:nth-child(1) {
+  width: 62px;
+}
+
+.wiki-mail-catalog .mail-table th:nth-child(2),
+.wiki-mail-catalog .mail-table td:nth-child(2) {
+  width: 220px;
+}
+
+.wiki-mail-catalog .mail-index-status-head {
+  white-space: normal;
+}
+
+.wiki-mail-catalog .mail-index-status-head-inner,
+.wiki-mail-catalog .mail-title-time-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wiki-mail-catalog .mail-title-time-separator {
+  color: #98a2b3;
+  font-weight: 500;
+}
+
+.wiki-mail-catalog .mail-title-time-cell {
+  line-height: 1.4;
+}
+
+.wiki-mail-catalog .mail-index-status-cell {
+  text-align: center;
+}
+
+.wiki-mail-catalog .mail-index-status-cell .storage-bag-index-cell {
+  display: block;
+  margin-bottom: 3px;
+  color: #475467;
+  line-height: 16px;
+  text-align: center;
+}
+
+.wiki-mail-catalog .mail-title-cell {
+  color: #101828;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.wiki-mail-catalog .mail-title-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #101828;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .mail-title-link:hover {
+  color: #1677ff;
+}
+
+.wiki-mail-catalog .mail-time-cell {
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.wiki-mail-catalog .mail-rewards-cell {
+  color: #344054;
+}
+
+.wiki-mail-catalog .mail-reward-list {
+  display: grid;
+  gap: 0;
+  align-items: start;
+  justify-items: center;
+  width: max-content;
+  max-width: 100%;
+}
+
+.wiki-mail-catalog .mail-reward-slot-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wiki-mail-catalog .mail-reward-slot {
+  position: relative;
+  width: 44px;
+  height: 46px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.wiki-mail-catalog .mail-reward-slot:hover .mail-reward-icon-frame {
+  border-color: rgba(183, 128, 31, 0.86);
+  box-shadow: 0 0 0 2px rgba(241, 196, 97, 0.28);
+}
+
+.wiki-mail-catalog .mail-reward-icon-frame {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(239, 251, 255, 0.92), rgba(145, 191, 221, 0.86)),
+    #d9edf8;
+  border: 1px solid rgba(150, 181, 199, 0.84);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.56);
+}
+
+.wiki-mail-catalog .mail-reward-icon-frame::before,
+.wiki-mail-catalog .mail-reward-icon-frame::after {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: rgba(255, 255, 255, 0.62);
+  content: "";
+  pointer-events: none;
+}
+
+.wiki-mail-catalog .mail-reward-icon-frame::before {
+  top: 2px;
+  right: 2px;
+  border-top: 1px solid;
+  border-right: 1px solid;
+}
+
+.wiki-mail-catalog .mail-reward-icon-frame::after {
+  bottom: 2px;
+  left: 2px;
+  border-bottom: 1px solid;
+  border-left: 1px solid;
+}
+
+.wiki-mail-catalog .mail-reward-icon-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.wiki-mail-catalog .mail-reward-icon-missing {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: rgba(93, 111, 124, 0.8);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.wiki-mail-catalog .mail-reward-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.05;
+  text-align: right;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.78),
+    1px 0 1px rgba(0, 0, 0, 0.72),
+    -1px 0 1px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
+.wiki-mail-catalog .mail-reward-empty {
+  color: #98a2b3;
+}
+
+.wiki-mail-catalog .mail-reward-empty.unknown {
+  color: #9a3412;
+  font-weight: 600;
+}
+
+.wiki-mail-catalog .mail-content-body {
+  max-height: 60vh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #e4e7ec;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #101828;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wiki-mail-catalog .mail-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #eef2f7;
+  color: #475467;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.wiki-mail-catalog .mail-status-pill.muted {
+  background: #f8fafc;
+  color: #667085;
+  font-weight: 500;
+}
+
+.wiki-mail-catalog .mail-status-distribution {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.wiki-mail-catalog .mail-status-separator {
+  color: #98a2b3;
+  font-size: 12px;
+}
+
+.wiki-mail-catalog .mail-status-pill.status-seen {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.wiki-mail-catalog .mail-status-pill.status-locked {
+  background: #fff1f3;
+  color: #c01048;
+}
+
+.wiki-mail-catalog .mail-status-button {
+  min-width: 42px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #d0d5dd;
+  border-radius: 5px;
+  background: #fff;
+  color: #475467;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .mail-status-button.status-seen {
+  border-color: #abefc6;
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.wiki-mail-catalog .mail-status-button.status-locked {
+  border-color: #fecdd6;
+  background: #fff1f3;
+  color: #c01048;
+}
+
+.wiki-mail-catalog .mail-summary-table {
+  width: 100%;
+  min-width: 920px;
+  table-layout: fixed;
+}
+
+.wiki-mail-catalog .mail-summary-table th,
+.wiki-mail-catalog .mail-summary-table td {
+  white-space: normal;
+  vertical-align: top;
+}
+
+.wiki-mail-catalog .mail-summary-table th:nth-child(1),
+.wiki-mail-catalog .mail-summary-table td:nth-child(1) {
+  width: 300px;
+}
+
+.wiki-mail-catalog .mail-summary-title-cell {
+  line-height: 1.4;
+}
+
+.wiki-mail-catalog .mail-summary-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.wiki-mail-catalog .mail-summary-index {
+  min-width: 18px;
+  color: #667085;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.wiki-mail-catalog .mail-summary-status-line {
+  margin-top: 8px;
+  padding-left: 26px;
+}
+
+.wiki-mail-catalog .mail-table .storage-bag-sort-button::after {
+  content: "";
+  margin-left: 0;
+}
+
+.wiki-mail-catalog .storage-bag-sort-button {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .storage-bag-sort-button::after {
+  content: "↑";
+  margin-left: 4px;
+  color: transparent;
+}
+
+.wiki-mail-catalog .storage-bag-sort-button:hover,
+.wiki-mail-catalog .storage-bag-sort-button.active {
+  color: #1677ff;
+}
+
+.wiki-mail-catalog .storage-bag-sort-button.active::after {
+  color: currentColor;
+}
+
+.wiki-mail-catalog .storage-bag-sort-button.active.descending::after {
+  content: "↓";
+}
+
+.wiki-mail-catalog .storage-bag-table td.numeric-cell {
+  width: 1%;
+  text-align: right;
+  color: #9a3412;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+
+.wiki-mail-catalog .mail-runtime-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wiki-mail-catalog .mail-sync-notice {
+  color: #475467;
+  font-size: 13px;
+}
+
+.wiki-mail-catalog .mail-sync-notice[role="alert"] { color: #b42318; }
+.wiki-mail-catalog button:disabled { cursor: default; opacity: .58; }
+
+.wiki-mail-catalog .mail-claim-rules-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(72vh, calc(100vh - 152px));
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 4px;
+  box-shadow: 0 3px 12px rgba(16, 24, 40, .13);
+  background: white;
+  color: #344054;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.wiki-mail-catalog .mail-content-dialog {
+  width: min(720px, calc(100vw - 32px));
+  padding: 16px;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: 0 8px 35px rgba(16, 24, 40, .2);
+}
+
+.wiki-mail-catalog .mail-content-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+
+.wiki-mail-catalog .mail-content-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 12px;
+  color: #101828;
+  font-size: 18px;
+}
+
+.wiki-mail-catalog .mail-content-dialog header button {
+  border: 0;
+  background: transparent;
+  color: #475467;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wiki-mail-catalog .empty-state { padding: 24px; color: #98a2b3; font-size: 14px; }
+.wiki-mail-catalog .mail-pagination { justify-content: flex-start; margin-top: 8px; }
+
+@media (max-width: 900px) {
+  .wiki-mail-catalog .mail-workspace { margin: 14px 14px 0; }
+}

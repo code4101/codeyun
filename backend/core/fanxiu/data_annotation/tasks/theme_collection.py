@@ -94,8 +94,10 @@ def append_menu_theme_observations(plan: Mapping[str, Any], menu: Any) -> dict[s
     observations = list(plan.get("activity_observations") or [])
     seen = {row.get("activity_id") for row in observations}
     for item in menu.items:
-        spec = theme_member_for_row({"base_id": item.base_id})
-        if spec is None or spec.member_id not in {"zero-purchase", "national-celebration"} or item.activity_id in seen:
+        spec = theme_member_for_row({"activity_id": item.activity_id, "base_id": item.base_id})
+        if spec is None or spec.member_id not in {
+            "zero-purchase", "national-celebration", "lingxiao-dongtian",
+        } or item.activity_id in seen:
             continue
         observations.append({
             "activity_id": item.activity_id, "base_id": item.base_id,
@@ -364,6 +366,10 @@ def _execute_member(
         return (yield from collect_national_celebration(
             context, verified_challenge=payload.get('national_verified_challenge'),
         ))
+
+    if member == "lingxiao-dongtian":
+        from .lingxiao_dongtian import collect_lingxiao_dongtian_free_fund
+        return (yield from collect_lingxiao_dongtian_free_fund(context, stage))
 
     if member == "xianyuan-banquet":
         if kind.startswith("holy_wood_prayer"):

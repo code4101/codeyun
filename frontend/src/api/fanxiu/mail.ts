@@ -59,9 +59,10 @@ export interface FanxiuMailRuntimeSyncResponse {
 
 export const getFanxiuMailRecords = (
   params: { limit?: number; offset?: number; status?: string; action_policy?: string; source?: 'all' | 'runtime_memory'; include_absent?: boolean } = {},
+  signal?: AbortSignal,
 ) => {
   return api
-    .get<FanxiuMailRecordListResponse>('/fanxiu/mail-records', { params, timeout: 120000 })
+    .get<FanxiuMailRecordListResponse>('/fanxiu/mail-records', { params, signal, timeout: 120000 })
     .then(res => res.data);
 };
 

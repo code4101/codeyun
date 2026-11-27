@@ -1,15 +1,8 @@
 import type { FanxiuWwiseMp3ManifestRow } from '@/api/fanxiu/wiki'
+import { formatByteSize } from './wikiPresentation'
 
 export function getAudioAssetKey(item: FanxiuWwiseMp3ManifestRow | null | undefined) {
   return String(item?.relative_mp3_path || `${item?.source_bank || ''}:${item?.wem_id || ''}:${item?.entry_index || ''}`)
-}
-
-export function formatByteSize(value: string | number | null | undefined) {
-  const bytes = Number(value)
-  if (!Number.isFinite(bytes) || bytes <= 0) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
 export function formatAudioDuration(value: string | number | null | undefined) {

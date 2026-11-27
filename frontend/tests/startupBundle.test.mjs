@@ -577,9 +577,9 @@ test('React routes with legacy tools load their Vue components separately', () =
   }
 })
 
-test('the Wiki atlas and guide catalog load independently without the Vue catalog', () => {
+test('native Wiki panels load independently without the Vue catalog', () => {
   const shellFiles = staticFiles([fanxiuWiki])
-  for (const name of ['XianyuanAtlas', 'GuideVideoCatalog']) {
+  for (const name of ['XianyuanAtlas', 'GuideVideoCatalog', 'PlayerProfilePanel', 'AudioCatalog', 'DoupoRewardCatalog', 'DigitDoorEnhanceCatalog', 'DigitDoorLevelCatalog', 'DigitDoorCharacterCatalog', 'DoupoCharacterCatalog', 'ProtocolCatalog', 'StaticAssetCatalog', 'VisualAssetCatalog', 'LingjieCatalog', 'MailCatalog', 'StorageBagCatalog']) {
     const key = `src/standard/fanxiu/wiki/${name}.tsx`
     assert.ok(manifest[key]?.isDynamicEntry, key)
     assert.ok(manifest[fanxiuWiki]?.dynamicImports?.includes(key), key)

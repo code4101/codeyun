@@ -50,5 +50,6 @@
 .wiki-player-profile th button:hover,
 .wiki-player-profile th button[aria-pressed='true'] { color: #1677ff; }
 .wiki-player-profile .profile-empty { padding: 16px; color: #667085; }
+.player-profile-group .react-standard-pagination { margin-top: 19px; }
 
 @media (max-width: 900px) { .wiki-player-profile { padding: 14px; } }
