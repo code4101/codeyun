@@ -44,7 +44,8 @@ from sqlmodel import Session, select
 
 from backend.core.ai.chat import chat_with_provider, OllamaClientError
 from backend.core.settings import get_settings
-from backend.models import NoteNode
+from backend.models import AppSetting, NoteNode
+from backend.core.notes.semantics import build_note_category_palette_setting_key
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +214,24 @@ def _build_candidate_queue(
 
     candidates.sort()
     return candidates
+
+
+def list_diary_category_anchors(
+    session: Session, *, user_id: int, start_at: float, limit: int = 18,
+) -> list[NoteNode]:
+    """Shortlist active anchors near a generated diary entry, in proximity order."""
+    base = select(NoteNode).where(NoteNode.user_id == user_id,
+                                  NoteNode.deleted_at.is_(None), NoteNode.weight >= 2)
+    before = session.exec(base.where(NoteNode.start_at < start_at,
+                                     NoteNode.start_at >= start_at - RELAY_WINDOW_SECONDS)
+                          .order_by(NoteNode.start_at.desc(), NoteNode.id).limit(limit)).all()
+    after = session.exec(base.where(NoteNode.start_at >= start_at,
+                                    NoteNode.start_at <= start_at + RELAY_WINDOW_SECONDS / FORWARD_PENALTY)
+                         .order_by(NoteNode.start_at, NoteNode.id).limit(limit)).all()
+    return sorted([*before, *after], key=lambda note: (
+        abs(note.start_at - start_at) * (FORWARD_PENALTY if note.start_at > start_at else 1),
+        -note.weight, str(note.id),
+    ))[:limit]
 
 
 # ── AI boolean match ──────────────────────────────────────────────────────────
@@ -433,13 +452,21 @@ def register_anchor_as_category(session: Session, anchor: NoteNode) -> bool:
 
     anchor.primary_category = anchor_key
     # Ensure note_categories also reflects this.
-    from backend.core.notes.semantics import NOTE_TYPE_WEIGHT_DEFAULT, build_note_category_palette_setting_key
+    from backend.core.notes.semantics import NOTE_TYPE_WEIGHT_DEFAULT
     cats = [c for c in (anchor.note_categories or [])
             if str(c.get("key", "")) != anchor_key]
     cats.append({"key": anchor_key, "weight": NOTE_TYPE_WEIGHT_DEFAULT})
     anchor.note_categories = cats
 
-    # Compute color from stored RGB (or fallback grey if not yet generated).
+    ensure_anchor_category_palette(session, anchor)
+    from sqlalchemy.orm.attributes import flag_modified
+    flag_modified(anchor, "note_categories")
+    return True
+
+
+def ensure_anchor_category_palette(session: Session, anchor: NoteNode) -> str:
+    """Expose an anchor's title as a category without editing the source note."""
+    anchor_key = f"{ANCHOR_CATEGORY_PREFIX}{anchor.id}"
     rgb = _get_custom_field(anchor, ANCHOR_RGB_FIELD)
     if rgb:
         c0 = derive_anchor_c0_hex(rgb)
@@ -448,13 +475,12 @@ def register_anchor_as_category(session: Session, anchor: NoteNode) -> bool:
 
     # Add palette entry for this user.
     palette_key = build_note_category_palette_setting_key(int(anchor.user_id))
-    row = session.get(__import__("backend.models", fromlist=["AppSetting"]).AppSetting, palette_key)
+    row = session.get(AppSetting, palette_key)
     if row is None:
-        from backend.models import AppSetting
-        row = __import__("backend.models", fromlist=["AppSetting"]).AppSetting(key=palette_key, value={"items": []})
+        row = AppSetting(key=palette_key, value={"items": []})
     items: list[dict] = list((row.value or {}).get("items", []))
-    # Remove old entry for this key if present.
-    items = [it for it in items if it.get("key") != anchor_key]
+    if any(item.get("key") == anchor_key for item in items):
+        return anchor_key
     items.append({
         "key": anchor_key,
         "label": (anchor.title or "").strip() or anchor_key,
@@ -471,9 +497,8 @@ def register_anchor_as_category(session: Session, anchor: NoteNode) -> bool:
     session.add(row)
 
     from sqlalchemy.orm.attributes import flag_modified
-    flag_modified(anchor, "note_categories")
     flag_modified(row, "value")
-    return True
+    return anchor_key
 
 
 

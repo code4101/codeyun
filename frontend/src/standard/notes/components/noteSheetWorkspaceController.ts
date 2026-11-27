@@ -2,6 +2,7 @@ import { createSheetWorkspaceState, setSheetField } from './sheetWorkspaceState'
 import { createSheetFeedback } from './sheetFeedback'
 import type { NoteSheetNavigation } from './noteSheetGridContract'
 import type Handsontable from 'handsontable/base'
+import type { MenuItemConfig } from 'handsontable/plugins/contextMenu'
 import { mountSheetFormulaBar, type SheetFormulaBarProps } from './SheetFormulaBar'
 import type { mountSheetLookupPanel, SheetLookupPanelProps } from './SheetLookupPanel'
 import type { mountSheetWorkspaceDialogs, SheetWorkspaceDialogs } from './mountSheetWorkspaceDialogs'
@@ -151,7 +152,7 @@ const STUDENT_LOOKUP_PANEL_HORIZONTAL_PADDING = 24
 const STUDENT_LOOKUP_PANEL_BORDER_WIDTH = 2
 const MAX_COLUMN_FONT_SIZE = 32
 const DEFAULT_COLUMN_DISPLAY_MODE: ColumnDisplayMode = 'single_line'
-const DEFAULT_COLUMN_TEXT_ALIGN: ColumnTextAlign = 'auto'
+const DEFAULT_COLUMN_TEXT_ALIGN = 'auto'
 const DEFAULT_DATE_DISPLAY_FORMAT = 'yyyy/m/d'
 const DEFAULT_PERCENT_DISPLAY_FORMAT = '0%'
 const EXCEL_DATE_UNIX_EPOCH_SERIAL = 25569
@@ -416,6 +417,10 @@ const COLUMN_FILTER_NUMBER_OPERATOR_OPTIONS: { value: ColumnFilterNumberOperator
   { value: 'lte', label: '≤' },
   { value: 'between', label: '范围' },
 ]
+type NormalizedSheetViewSettings = Omit<Required<SheetViewSettings>, 'pagination'> & {
+  pagination: Required<NonNullable<SheetViewSettings['pagination']>>
+}
+
 type SheetGridChangeRecord = {
   rowIndex: number
   hotColumnIndex: number
@@ -1424,7 +1429,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     const attendanceCourseScriptStatuses = cell<Record<number, AttendanceCourseScriptStatusItem>>({})
     const formulaEngineClass = cell<FormulaEngineClass | null>(null)
     let formulaNamedExpressionContextCache: SheetFormulaNamedExpressionContextCache | null = null
-    const sheetViewSettings = cell<Required<SheetViewSettings>>(createDefaultSheetViewSettings(getDefaultSheetHeightMode()))
+    const sheetViewSettings = cell<NormalizedSheetViewSettings>(createDefaultSheetViewSettings(getDefaultSheetHeightMode()))
     const columnWidths = cell<number[]>(DEFAULT_SHEET_COLUMNS.map((header) => getAdaptiveColumnWidth(header)))
     const editingColumnIndex = cell<number | null>(null)
     const editingColumnTitle = cell('')
@@ -1434,7 +1439,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     const sheetVersion = cell<number>(0)
     const sheetWorkbookItems = cell<WorkbookRefItem[]>([])
     const sheetViewportHeight = cell<number | 'auto'>('auto')
-    const sheetSettingsInitialValue = cell<Required<SheetViewSettings> | null>(null)
+    const sheetSettingsInitialValue = cell<NormalizedSheetViewSettings | null>(null)
     const sheetSettingsColumnFilterDraft = cell<Record<string, boolean>>({})
     const sheetAccessDialog = cell<SheetWorkspaceDialogs['access']>(null)
     const definedNamesDialogVisible = cell(false)
@@ -4004,7 +4009,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     }
 
     function shouldIncludeFormulaNoteRow(
-      settings: Required<SheetViewSettings>,
+      settings: NormalizedSheetViewSettings,
     ) {
       return settings.column_note_display !== 'none'
     }
@@ -4013,7 +4018,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       headers: string[],
       groups: SheetHeaderGroupCell[][],
       sourceConfigs: Record<string, SheetColumnConfig>,
-      settings: Required<SheetViewSettings>,
+      settings: NormalizedSheetViewSettings,
     ) {
       const headerRows = groups.map((row) => expandHeaderGroupLabels(row, headers.length))
       headerRows.push([...headers])
@@ -4034,12 +4039,12 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     }
 
     function shouldHaveColumnNoteEntityRowForSettings(
-      settings: Required<SheetViewSettings>,
+      settings: NormalizedSheetViewSettings,
     ) {
       return hasColumnNoteEntityRow.value || settings.column_note_display !== 'none'
     }
 
-    function getSheetHeaderRowCountForSettings(settings: Required<SheetViewSettings>) {
+    function getSheetHeaderRowCountForSettings(settings: NormalizedSheetViewSettings) {
       return getSheetHeaderRowCountForColumnNoteEntity(
         shouldHaveColumnNoteEntityRowForSettings(settings),
       )
@@ -4629,11 +4634,11 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     let hotRuntimeHiddenRowsContentIdentity = ''
     let hotRuntimeHiddenRowsSignature = ''
     let sheetResourceSocket: WebSocket | null = null
-    let sheetResourceReconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let sheetResourceReconnectTimer: number | null = null
     let sheetResourceReconnectAttempt = 0
     let sheetResourceSocketCloseRequested = false
     let sheetLayoutObserver: ResizeObserver | null = null
-    let pendingSheetViewportHeightUpdate: Promise<void> | null = null
+    let pendingSheetViewportHeightUpdate: Promise<boolean> | null = null
     let pendingSheetViewportHeightUpdateReasons = new Set<string>()
     let editingHeaderInputEl: HTMLInputElement | null = null
     let formulaEngineImportPromise: Promise<FormulaEngineClass | null> | null = null
@@ -4641,7 +4646,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     const FORMULA_ENGINE_INITIAL_PRELOAD_BUDGET_MS = 45
     let columnMarkerSelectionAnchor: number | null = null
     let userMatchRunPollTimer: ReturnType<typeof setTimeout> | null = null
-    let initialSheetActionStatusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+    let initialSheetActionStatusRefreshTimer: number | null = null
 
     function shouldGateHotMountForViewportHeight() {
       return !isContentHeightMode.value
@@ -4858,7 +4863,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       }
     }
 
-    const contextMenu = {
+    const contextMenu: SheetContextMenuConfig = {
       items: {
         row_detail: {
           name: '单独显示此条',
@@ -5321,8 +5326,12 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       },
     }
 
-    type SheetContextMenuConfig = typeof contextMenu
-    type SheetContextMenuItemConfig = Record<string, any>
+    type SheetContextMenuConfig = { items: Record<string, SheetContextMenuItemConfig> }
+    type SheetContextMenuItemConfig = Omit<MenuItemConfig, 'hidden' | 'disabled' | 'submenu'> & {
+      hidden?: boolean | (() => boolean)
+      disabled?: boolean | (() => boolean)
+      submenu?: { items: Array<SheetContextMenuItemConfig & { key: string }> }
+    }
 
     function resolveContextMenuItemName(name: unknown, thisArg: unknown, args: unknown[]) {
       if (typeof name === 'function') {
@@ -5340,7 +5349,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     }
 
     function createTouchTreeContextMenu(baseMenu: SheetContextMenuConfig) {
-      const items: SheetContextMenuItemConfig = {}
+      const items: SheetContextMenuConfig['items'] = {}
       Object.entries(baseMenu.items).forEach(([key, item]) => {
         const submenuItems = Array.isArray(item.submenu?.items) ? item.submenu.items : null
         if (!submenuItems?.length) {
@@ -9301,7 +9310,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       return value === true
     }
 
-    function createDefaultSheetViewSettings(heightMode: SheetHeightMode = DEFAULT_SHEET_HEIGHT_MODE): Required<SheetViewSettings> {
+    function createDefaultSheetViewSettings(heightMode: SheetHeightMode = DEFAULT_SHEET_HEIGHT_MODE): NormalizedSheetViewSettings {
       return {
         show_row_numbers: true,
         row_marker_numbering: 'global',
@@ -9402,7 +9411,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       columnCount = Number.MAX_SAFE_INTEGER,
       defaultHeightMode: SheetHeightMode = DEFAULT_SHEET_HEIGHT_MODE,
       defaultColumnNoteDisplay: ColumnNoteDisplayMode = 'none',
-    ): Required<SheetViewSettings> {
+    ): NormalizedSheetViewSettings {
       const defaults = createDefaultSheetViewSettings(defaultHeightMode)
       defaults.column_note_display = defaultColumnNoteDisplay
       if (!source || typeof source !== 'object') {
@@ -11734,11 +11743,11 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       }
 
       const FunctionPlugin = formulaModule.FunctionPlugin as new (...args: unknown[]) => {
-        runFunction: (
+        runFunction: <Args extends unknown[]>(
           args: unknown[],
           state: unknown,
           metadata: unknown,
-          implementation: (...args: unknown[]) => unknown,
+          implementation: (...args: Args) => unknown,
         ) => unknown
         metadata: (name: string) => unknown
       }
@@ -11756,40 +11765,44 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
         return
       }
 
+      const { STRING, NUMBER, ANY } = FunctionArgumentType
+      const formulaValueError = ErrorType.VALUE
+      const FormulaError = CellError
+
       class SheetFormulaPlugin extends FunctionPlugin {
         static implementedFunctions = {
           RE_SUB: {
             method: 'reSub',
             parameters: [
-              { argumentType: FunctionArgumentType.STRING },
-              { argumentType: FunctionArgumentType.STRING },
-              { argumentType: FunctionArgumentType.STRING },
-              { argumentType: FunctionArgumentType.NUMBER, defaultValue: 0 },
-              { argumentType: FunctionArgumentType.STRING, defaultValue: '' },
+              { argumentType: STRING },
+              { argumentType: STRING },
+              { argumentType: STRING },
+              { argumentType: NUMBER, defaultValue: 0 },
+              { argumentType: STRING, defaultValue: '' },
             ],
           },
           DATE_PARSE: {
             method: 'dateParse',
             parameters: [
-              { argumentType: FunctionArgumentType.STRING },
-              { argumentType: FunctionArgumentType.STRING, defaultValue: 'yyyymmdd' },
-              { argumentType: FunctionArgumentType.STRING, defaultValue: '' },
+              { argumentType: STRING },
+              { argumentType: STRING, defaultValue: 'yyyymmdd' },
+              { argumentType: STRING, defaultValue: '' },
             ],
           },
           DATEDIF_COMPAT: {
             method: 'dateDifCompat',
             parameters: [
-              { argumentType: FunctionArgumentType.ANY },
-              { argumentType: FunctionArgumentType.ANY },
-              { argumentType: FunctionArgumentType.STRING },
+              { argumentType: ANY },
+              { argumentType: ANY },
+              { argumentType: STRING },
             ],
           },
           TEXTJOIN_COMPAT: {
             method: 'textJoinCompat',
             parameters: [
-              { argumentType: FunctionArgumentType.STRING },
-              { argumentType: FunctionArgumentType.ANY },
-              { argumentType: FunctionArgumentType.ANY },
+              { argumentType: STRING },
+              { argumentType: ANY },
+              { argumentType: ANY },
             ],
             repeatLastArgs: 1,
             expandRanges: true,
@@ -11811,7 +11824,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
                   Math.max(0, Math.floor(Number(count) || 0)),
                 )
               } catch (error) {
-                return new CellError(ErrorType.VALUE, error instanceof Error ? error.message : 'Invalid regular expression')
+                return new FormulaError(formulaValueError, error instanceof Error ? error.message : 'Invalid regular expression')
               }
             },
           )
@@ -11825,7 +11838,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
             (text: string, pattern = 'yyyymmdd') => {
               const parts = parseCompactFormulaDate(text, pattern)
               if (!parts) {
-                return new CellError(ErrorType.VALUE, 'Invalid date text')
+                return new FormulaError(formulaValueError, 'Invalid date text')
               }
               return formulaDatePartsToSerial(parts)
             },
@@ -11841,12 +11854,12 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
               const startSerial = normalizeFormulaDateSerial(startValue)
               const endSerial = normalizeFormulaDateSerial(endValue)
               if (startSerial == null || endSerial == null) {
-                return new CellError(ErrorType.VALUE, 'Invalid date value')
+                return new FormulaError(formulaValueError, 'Invalid date value')
               }
 
               const result = calculateFormulaDateDif(startSerial, endSerial, unit)
               return result == null
-                ? new CellError(ErrorType.VALUE, 'Invalid DATEDIF arguments')
+                ? new FormulaError(formulaValueError, 'Invalid DATEDIF arguments')
                 : result
             },
           )
@@ -12574,7 +12587,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       }
 
       const emittedGroups = new Set<string>()
-      return options.flatMap((option) => {
+      return options.flatMap<ColumnFilterOptionListEntry>((option) => {
         const key = getColumnFilterOptionGroupKey(option)
         if (!key || !groupKeys.has(key)) {
           return [{ kind: 'option', option } satisfies ColumnFilterOptionListEntry]
@@ -14196,16 +14209,26 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       return !!getHotInstance()?.getSelectedLast()
     }
 
+    function getHotSelection() {
+      // Handsontable exposes selection on the instance, but Core's declarations omit it.
+      type HeaderSelection = {
+        isSelectedByColumnHeader?(): boolean
+        isSelectedByRowHeader?(): boolean
+        isSelectedByCorner?(): boolean
+      }
+      return (getHotInstance() as (Handsontable & { selection?: HeaderSelection }) | null)?.selection
+    }
+
     function isSelectedByColumnHeader() {
-      return !!getHotInstance()?.selection?.isSelectedByColumnHeader?.()
+      return !!getHotSelection()?.isSelectedByColumnHeader?.()
     }
 
     function isSelectedByRowHeader() {
-      return !!getHotInstance()?.selection?.isSelectedByRowHeader?.()
+      return !!getHotSelection()?.isSelectedByRowHeader?.()
     }
 
     function isSelectedByCorner() {
-      return !!getHotInstance()?.selection?.isSelectedByCorner?.()
+      return !!getHotSelection()?.isSelectedByCorner?.()
     }
 
     function isSelectedByRowMarkerSelection() {
@@ -16940,7 +16963,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
           setRenderedCellText(TD, formulaText ?? value)
         }
         TD.classList.toggle('sheet-cell-formula', formulaText != null)
-        TD.classList.toggle('sheet-cell-formula-error', formulaText != null && (isFormulaErrorValue(formulaCell?.value) || formulaCell.text.startsWith('#')))
+        TD.classList.toggle('sheet-cell-formula-error', formulaText != null && (isFormulaErrorValue(formulaCell?.value) || formulaCell?.text.startsWith('#')))
         return
       }
 
@@ -16970,7 +16993,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
         setRenderedCellText(TD, renderedNote)
       }
       TD.classList.toggle('sheet-cell-formula', formulaText != null)
-      TD.classList.toggle('sheet-cell-formula-error', formulaText != null && (isFormulaErrorValue(formulaCell?.value) || formulaCell.text.startsWith('#')))
+      TD.classList.toggle('sheet-cell-formula-error', formulaText != null && (isFormulaErrorValue(formulaCell?.value) || formulaCell?.text.startsWith('#')))
       if (link) {
         TD.title = link.url
       }
@@ -18908,7 +18931,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     }
 
     async function fetchNoteSheetForCurrentView(
-      options?: {
+      options: {
         page?: number
         pageSize?: number
         paginate?: boolean
@@ -18923,9 +18946,9 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       const activeFilters = buildActiveSheetQueryFilters()
       if (activeFilters.active) {
         return queryNoteSheet(props.sheetId, {
-          page: options?.page ?? currentPage.value,
-          page_size: options?.pageSize ?? pageSize.value,
-          paginate: options?.paginate,
+          page: options.page ?? currentPage.value,
+          page_size: options.pageSize ?? pageSize.value,
+          paginate: options.paginate,
           column_filters: activeFilters.columnFilters,
           row_filter_programs: activeFilters.rowFilterPrograms,
         }, {
@@ -18938,7 +18961,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       if (props.independentAttendance) {
         const { fetchIndependentAttendanceSheetDocumentById } = await loadAttendanceApi()
         return fetchIndependentAttendanceSheetDocumentById(props.sheetId, {
-          workbookId: options?.workbookId ?? props.workbookId,
+          workbookId: options.workbookId ?? props.workbookId,
         })
       }
       try {
@@ -18958,7 +18981,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
 
       const { fetchIndependentAttendanceSheetDocumentById } = await loadAttendanceApi()
       const independentDetail = await fetchIndependentAttendanceSheetDocumentById(props.sheetId, {
-        workbookId: options?.workbookId ?? props.workbookId,
+        workbookId: options.workbookId ?? props.workbookId,
       })
       if (independentDetail) {
         return independentDetail
@@ -19389,7 +19412,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
           canPersistSheet.value
           && localDraft?.document
           && isSheetDraftForPage(localDraft.pageState ?? null, buildCurrentPagePatchState())
-          && isDraftDocumentRowCountCompatibleWithPage(localDraft.document, localDraft.pageState)
+          && isDraftDocumentRowCountCompatibleWithPage(localDraft.document, localDraft.pageState ?? null)
         ) {
           const remoteUpdatedAt = normalizeTimestampMs(remote.updated_at)
           const remoteSheetVersion = Number(remote.version || 1)
@@ -19703,7 +19726,9 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
 
       const operations: NoteSheetPatchOperation[] = []
       for (const record of records) {
-        if (normalizeCellValue(record.previousValue) === normalizeCellValue(record.nextValue)) {
+        const previousValue = normalizeCellValue(record.previousValue)
+        const nextValue = normalizeCellValue(record.nextValue)
+        if (previousValue === nextValue) {
           continue
         }
         if (isSheetHeaderGridRow(record.rowIndex)) {
@@ -19730,8 +19755,8 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
           column_index: record.columnIndex,
           ...(rowId ? { row_id: rowId } : {}),
           ...(columnId ? { column_id: columnId } : {}),
-          expected_value: normalizeCellInputValueForColumn(record.previousValue, record.columnIndex),
-          value: normalizeCellInputValueForColumn(record.nextValue, record.columnIndex),
+          expected_value: normalizeCellInputValueForColumn(previousValue, record.columnIndex),
+          value: normalizeCellInputValueForColumn(nextValue, record.columnIndex),
         })
       }
 
@@ -19932,10 +19957,10 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
             detail: error?.response?.data?.detail,
             operations: operations.map((operation) => ({
               op: operation.op,
-              row_index: operation.row_index,
-              column_index: operation.column_index,
-              has_row_id: !!operation.row_id,
-              has_column_id: !!operation.column_id,
+              row_index: 'row_index' in operation ? operation.row_index : undefined,
+              column_index: 'column_index' in operation ? operation.column_index : undefined,
+              has_row_id: 'row_id' in operation && !!operation.row_id,
+              has_column_id: 'column_id' in operation && !!operation.column_id,
             })),
           }), error)
           persistDraftDocument(buildCurrentDocument())
@@ -23063,7 +23088,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
     function handleInlineEditorInput(event: Event) {
       const editor = getActiveOpenedEditor()
       const input = editor ? getEditorTextInput(editor) : null
-      if (!editor || event.target !== input) {
+      if (!editor || !input || event.target !== input) {
         return
       }
 
@@ -24047,7 +24072,9 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       return results
     }
 
-    function getCommonSelectedCellStyle(cells: SelectedSheetCell[], field: SheetCellStyleField) {
+    function getCommonSelectedCellStyle<Field extends SheetCellStyleField>(
+      cells: SelectedSheetCell[], field: Field,
+    ): NonNullable<SheetCellStyle[Field]> | '' {
       if (!cells.length) {
         return ''
       }
@@ -27920,7 +27947,7 @@ export function createNoteSheetWorkspaceController(initialProps: NoteSheetWorksp
       }
 
       const hasFormula = formulaText != null
-      const hasFormulaError = hasFormula && (isFormulaErrorValue(formulaCell?.value) || formulaCell.text.startsWith('#'))
+      const hasFormulaError = hasFormula && (isFormulaErrorValue(formulaCell?.value) || formulaCell?.text.startsWith('#'))
       const isFormulaReferencePreview = dataRow >= 0 && renderColumn >= 0 && isCellInFormulaReferencePreview(dataRow, renderColumn)
       const displayMode = normalizeColumnDisplayMode(columnConfig?.display_mode)
 

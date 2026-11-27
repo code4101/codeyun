@@ -46,13 +46,14 @@ def _finish_cleanup(failure, errors):
         failure.add_note(f'恢复微信窗口状态失败：{exc}')
         logger.warning('WeChat cleanup failed after %s: %s', type(failure).__name__, exc)
 
-# Reference asset calibration at 100% DPI. Keep the width and horizontal
-# splitters fixed; fit the height to the current monitor work area. Asset
-# metadata stays at the capture dimensions, not the current desktop size.
+# The asset calibration is in 96-DPI client pixels. Window placement and
+# hit-testing are physical; captures and action coordinates use this unit.
 STANDARD_SIZE = (960, 1152)
 STANDARD_LAYOUT = {'visible_size': STANDARD_SIZE, 'client_size': (958, 1151),
                    'nav_edge_x': 58, 'divider_x': 335, 'input_top_y': 796}
 STANDARD_DPI = 96
+MIN_CLIENT_SIZE = (680, 540)
+ADAPTIVE_SIZE = True  # a tuple requests a bounded custom size; None skips fitting
 NAV_SEARCH = (30, 120)
 DIVIDER_SEARCH = (150, 700)  # where the list/chat boundary may be dragged to
 INPUT_SEARCH = (400, 1050)  # where the message/input boundary may be dragged to
@@ -68,6 +69,20 @@ MAIN_CLASS_SUFFIX = 'QWindowIcon'
 SETTLE_SECONDS = 0.8
 
 
+class WindowGeometryChanged(RuntimeError):
+    """A live control moved relative to its captured window; old input is unsafe."""
+
+
+def client_extent(hwnd: int) -> tuple[int, int]:
+    import win32gui
+    left, top, right, bottom = win32gui.GetClientRect(hwnd)
+    return right - left, bottom - top
+
+
+def geometry_key(rect, dpi: int) -> tuple[int, int, int]:
+    return rect[2] - rect[0], rect[3] - rect[1], dpi
+
+
 @dataclass(frozen=True)
 class WindowFrame:
     """One captured top-level window: identity, geometry and BGR pixels."""
@@ -78,10 +93,30 @@ class WindowFrame:
     main: bool
     client: tuple[int, int, int, int]  # screen rect of the client area
     image: np.ndarray = field(repr=False)
+    dpi: int = STANDARD_DPI
 
     @property
     def size(self) -> tuple[int, int]:
         return self.image.shape[1], self.image.shape[0]
+
+
+def window_dpi(hwnd: int) -> int:
+    from ctypes import windll
+    from ctypes.wintypes import HWND
+    return windll.user32.GetDpiForWindow(HWND(hwnd)) or STANDARD_DPI
+
+
+def logical_size(size: tuple[int, int], dpi: int) -> tuple[int, int]:
+    return tuple(max(1, round(length * STANDARD_DPI / dpi)) for length in size)
+
+
+def logical_image(image: np.ndarray, dpi: int) -> np.ndarray:
+    if dpi == STANDARD_DPI:
+        return image
+    from cv2 import INTER_AREA, INTER_LINEAR, resize
+    height, width = image.shape[:2]
+    return resize(image, logical_size((width, height), dpi),
+                  interpolation=INTER_AREA if dpi > STANDARD_DPI else INTER_LINEAR)
 
 
 def process_windows(pid: int, *, include_hidden: bool = False) -> list[int]:
@@ -317,13 +352,17 @@ class WeChatWindows:
         self.pid = pid
         self.main_hwnd = main_hwnd
         self.alignment: dict = {}
+        self._display_profile: dict | None = None
+        self._aligned_client_size: tuple[int, int] | None = None
+        self._captured_geometry: dict[int, tuple[int, int, int]] = {}
+        self._promoted_windows: list[int] = []
         self.appex_baseline: set[int] | None = None  # set by open(); None disables the guard
         self._appex_entry: set[int] | None = None  # AppEx windows before appex_pages(), while inside it
         self.stop_event = None
 
     @classmethod
     @contextmanager
-    def open(cls, account_id: str, *, pid: int | None = None, standard_size=STANDARD_SIZE, stop_event=None):
+    def open(cls, account_id: str, *, pid: int | None = None, standard_size=ADAPTIVE_SIZE, stop_event=None):
         import win32gui
         import win32con
         from backend.core.devices.window_capture_preview import set_dpi_awareness
@@ -366,6 +405,12 @@ class WeChatWindows:
             raise
         finally:
             cleanup_errors = []
+            for hwnd in reversed(windows._promoted_windows):
+                try:
+                    if win32gui.IsWindow(hwnd):
+                        windows._set_topmost(hwnd, enabled=False)
+                except Exception as exc:
+                    cleanup_errors.append(exc)
             try:
                 if foreground and foreground != main and win32gui.IsWindow(foreground):
                     windows._focus(foreground)
@@ -407,7 +452,7 @@ class WeChatWindows:
         return state
 
     def ensure_aligned(self, *, force: bool = False, reason: str | None = None,
-                       standard_size=STANDARD_SIZE) -> dict:
+                       standard_size=ADAPTIVE_SIZE) -> dict:
         """Reuse the alignment record when Win32 state matches it; otherwise fit, measure, align, record.
 
         ``force`` (lazy repair after an unexplained scene miss) or an explicit
@@ -417,42 +462,71 @@ class WeChatWindows:
         from . import alignment
         started = time.perf_counter()
         snapshot = alignment.snapshot(self.pid, self.main_hwnd)
-        if snapshot.get('dpi', STANDARD_DPI) != STANDARD_DPI:
-            raise RuntimeError(f"微信视觉资产需要 100% 缩放；当前 DPI {snapshot['dpi']}，未操作窗口")
+        profile = {key: snapshot[key] for key in ('work_area', 'dpi') if key in snapshot}
+        self._display_profile = profile
+        self._aligned_client_size = None
         if not force and reason is None:
             reason = alignment.drift_reason(alignment.load_record(self.account_id), snapshot)
             if reason is None:
+                if size := snapshot.get('client_size'):
+                    self._aligned_client_size = tuple(size)
                 self.alignment = {'path': 'fast', 'ms': round((time.perf_counter() - started) * 1000, 1)}
                 return self.alignment
         layout = self._fit(standard_size)
         result = self.align_layout(layout, chat_open=lambda: chat_panel_open(self))
-        alignment.save_record(self.account_id, alignment.snapshot(self.pid, self.main_hwnd), result['after'])
+        aligned = alignment.snapshot(self.pid, self.main_hwnd)
+        if any(aligned.get(key) != value for key, value in profile.items()):
+            raise WindowGeometryChanged('微信布局校验期间显示器工作区或缩放已变化，稍后重新适配')
+        if size := aligned.get('client_size'):
+            if logical_size(tuple(size), aligned['dpi']) != layout['client_size']:
+                raise WindowGeometryChanged('微信窗口在布局校验期间改变了尺寸，稍后重新适配')
+            self._aligned_client_size = tuple(size)
+        alignment.save_record(self.account_id, aligned, result['after'])
         self.alignment = {'path': 'full', 'reason': reason or 'forced', 'drags': result['drags'],
                           'measured': result['after'], 'ms': round((time.perf_counter() - started) * 1000, 1)}
         return self.alignment
 
-    def _fit(self, size: tuple[int, int]) -> dict:
+    def _check_display(self) -> None:
+        if self._display_profile:
+            from .alignment import display_profile
+            if display_profile(self.main_hwnd) != self._display_profile:
+                raise WindowGeometryChanged('微信操作中显示器工作区或缩放已变化；已停止，下一次会重新适配')
+        if self._aligned_client_size and client_extent(self.main_hwnd) != self._aligned_client_size:
+            raise WindowGeometryChanged('微信主窗口尺寸已变化；已停止，下一次会重新适配')
+
+    def verify_frame_geometry(self, frame: WindowFrame) -> None:
+        """A caller holding an older frame must not inherit a newer capture's proof."""
+        self._require_owned(frame.hwnd)
+        expected = geometry_key(frame.client, frame.dpi)
+        if (*client_extent(frame.hwnd), window_dpi(frame.hwnd)) != expected:
+            raise WindowGeometryChanged('微信目标窗口尺寸或缩放已变化；请重新定位，未点击')
+
+    def _fit(self, size) -> dict:
         """Fit the visible window and derive its splitter targets from verified client geometry."""
         import win32api
         import win32con
         import win32gui
         from pyxllib.autogui.window import get_extended_frame_bounds
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(self.main_hwnd, win32con.MONITOR_DEFAULTTONEAREST))['Work']
-        if work[2] - work[0] < size[0]:
-            raise RuntimeError(f'显示器工作区宽度小于微信标准宽度 {size[0]}')
-        target = standard_rect(work, size)
+        dpi = window_dpi(self.main_hwnd)
+        target = standard_rect(work, None if size is ADAPTIVE_SIZE else size, dpi=dpi)
         width, height = target[2] - target[0], target[3] - target[1]
-        if height < INPUT_SEARCH[0] + STANDARD_LAYOUT['client_size'][1] - STANDARD_LAYOUT['input_top_y'] + 2:
-            raise RuntimeError('显示器工作区高度不足以保留微信消息区和输入区')
+        if any(actual < minimum for actual, minimum in zip(logical_size((width, height), dpi), MIN_CLIENT_SIZE)):
+            raise RuntimeError('显示器工作区不足以容纳微信导航、消息和输入区')
         last = None
         for _ in range(4):
             raise_if_cancelled(self)
+            self._check_display()
             outer = win32gui.GetWindowRect(self.main_hwnd)
             visible = get_extended_frame_bounds(self.main_hwnd)
             if rect_within(visible, target):
                 if last == visible:
-                    _, _, client_w, client_h = win32gui.GetClientRect(self.main_hwnd)
-                    return layout_for_client((client_w, client_h), (width, height))
+                    physical_size = client_extent(self.main_hwnd)
+                    client = logical_size(physical_size, window_dpi(self.main_hwnd))
+                    if any(actual < minimum for actual, minimum in zip(client, MIN_CLIENT_SIZE)):
+                        raise RuntimeError(f'微信实际客户区不足：{client}')
+                    self._aligned_client_size = physical_size
+                    return layout_for_client(client, (width, height))
                 last = visible
                 time.sleep(0.2)
                 continue
@@ -481,7 +555,8 @@ class WeChatWindows:
         from backend.core.devices.window_capture_preview import get_capture_rect
         from backend.core.devices.window_projection import _set_cursor
         left, top, right, bottom = get_capture_rect(self.main_hwnd, 'client')
-        point = (left + (STANDARD_LAYOUT['divider_x'] + right - left) // 2, top + (bottom - top) // 3)
+        divider = round(STANDARD_LAYOUT['divider_x'] * window_dpi(self.main_hwnd) / STANDARD_DPI)
+        point = (left + (divider + right - left) // 2, top + (bottom - top) // 3)
         if win32gui.WindowFromPoint(point) and point != tuple(win32gui.GetCursorPos()):
             _set_cursor(point)
             time.sleep(0.6)  # overlay scrollbars fade out
@@ -558,6 +633,7 @@ class WeChatWindows:
         """
         import win32gui
         raise_if_cancelled(self)
+        self._check_display()
         from backend.core.devices.desktop_input import NativeInputError
         from backend.core.devices.window_capture_preview import capture_by_printwindow, get_capture_rect, looks_blank
         self._require_owned(self.main_hwnd)
@@ -571,16 +647,28 @@ class WeChatWindows:
                     self._require_owned(hwnd)
                     if win32gui.IsIconic(hwnd):
                         break
+                    before = (*client_extent(hwnd), window_dpi(hwnd))
                     image = capture_by_printwindow(hwnd, 'client')
                     if image is None or (looks_blank(image) if hwnd == self.main_hwnd else popup_blank(image)):
                         if hwnd == self.main_hwnd and attempt < attempts - 1:
                             time.sleep(0.25)
                             continue
                         break
+                    rect = get_capture_rect(hwnd, 'client')
+                    dpi = window_dpi(hwnd)
+                    current = geometry_key(rect, dpi)
+                    if current != before or (image.shape[1], image.shape[0]) != current[:2]:
+                        if attempt < attempts - 1:
+                            time.sleep(0.15)
+                            continue  # do not tag a frame with measurements from a different resize
+                        if hwnd == self.main_hwnd:
+                            raise WindowGeometryChanged('微信主窗口在截图期间改变了尺寸，未继续')
+                        break
                     frames.append(WindowFrame(hwnd=hwnd, cls=win32gui.GetClassName(hwnd),
                                               title=win32gui.GetWindowText(hwnd), main=hwnd == self.main_hwnd,
-                                              client=get_capture_rect(hwnd, 'client'),
-                                              image=np.ascontiguousarray(image[:, :, :3])))
+                                              client=rect, dpi=dpi,
+                                              image=np.ascontiguousarray(logical_image(image[:, :, :3], dpi))))
+                    self._captured_geometry[hwnd] = current
                     break
                 except NativeInputError:
                     if hwnd != self.main_hwnd and not win32gui.IsWindow(hwnd):
@@ -594,6 +682,7 @@ class WeChatWindows:
                     if attempt == attempts - 1:
                         raise
                     time.sleep(0.15)
+        self._check_display()
         if not any(frame.main for frame in frames):
             raise RuntimeError('微信主窗口截图为空')
         return sorted(frames, key=lambda frame: not frame.main)
@@ -611,6 +700,7 @@ class WeChatWindows:
         """Prologue of every input: this process must hold the desktop lease, no AppEx popped."""
         require_gui_lease()
         raise_if_cancelled(self)
+        self._check_display()
         self.guard_appex()
 
     def guard_appex(self) -> None:
@@ -686,7 +776,33 @@ class WeChatWindows:
         self._focus(hwnd)
         return hwnd
 
-    def _point(self, hwnd: int, x: float, y: float) -> tuple[int, int]:
+    def _set_topmost(self, hwnd: int, *, enabled: bool) -> None:
+        """Change stacking only for this account's window; the operation restores it."""
+        import win32con
+        import win32gui
+        require_gui_lease()
+        self._require_owned(hwnd)
+        win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST if enabled else win32con.HWND_NOTOPMOST,
+                              0, 0, 0, 0, win32con.SWP_NOACTIVATE | win32con.SWP_NOSIZE |
+                              win32con.SWP_NOMOVE | win32con.SWP_NOOWNERZORDER)
+
+    def _promote_if_covered(self, hwnd: int, covering: int) -> bool:
+        """A foreground window may still be behind another app's always-on-top window."""
+        import win32con
+        import win32gui
+        import win32process
+        if not covering or not win32gui.IsWindow(covering):
+            return False
+        if win32process.GetWindowThreadProcessId(covering)[1] == self.pid:
+            return False
+        if (win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST
+                or not win32gui.GetWindowLong(covering, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST):
+            return False
+        self._set_topmost(hwnd, enabled=True)
+        self._promoted_windows.append(hwnd)
+        return True
+
+    def _point(self, hwnd: int, x: float, y: float, *, logical: bool = True) -> tuple[int, int]:
         """Screen point of client pixel (x, y), proven to hit ``hwnd`` itself.
 
         A normal top-level WeChat window (image viewer, chat record) can sit
@@ -696,9 +812,17 @@ class WeChatWindows:
         import win32gui
         from backend.core.devices.window_capture_preview import get_capture_rect
         from backend.core.devices.window_projection import _cursor_pos, _root_window_at, _set_cursor, pointer_targets
-        for attempt in range(2):
+        popup = win32gui.GetClassName(hwnd).endswith('ToolSaveBits')
+        for attempt in range(3):
+            self._check_display()
             rect = get_capture_rect(hwnd, 'client')
             width, height = rect[2] - rect[0], rect[3] - rect[1]
+            if logical:
+                dpi = window_dpi(hwnd)
+                expected = self._captured_geometry.get(hwnd)
+                if expected is not None and (width, height, dpi) != expected:
+                    raise WindowGeometryChanged('微信目标窗口尺寸或缩放已变化；请重新定位，未点击')
+                width, height = logical_size((width, height), dpi)
             if not (0 <= x < width and 0 <= y < height):
                 raise ValueError(f'点击坐标越界：({x:.0f},{y:.0f}) 不在 {width}x{height} 内')
             point = pointer_targets(rect, 'click', x / width, y / height, [])[0]
@@ -711,9 +835,13 @@ class WeChatWindows:
                 raise RuntimeError(f'鼠标未到达目标点 {point}，未点击')
             hit = _root_window_at(point)
             if hit == hwnd:
+                if get_capture_rect(hwnd, 'client') != rect or (logical and window_dpi(hwnd) != dpi):
+                    raise WindowGeometryChanged('微信目标布局在定位鼠标后变化，未点击')
                 return point
-            if attempt == 0 and not win32gui.GetClassName(hwnd).endswith('ToolSaveBits'):
+            if attempt == 0 and not popup:
                 self._focus(hwnd)
+                continue
+            if attempt == 1 and logical and not popup and self._promote_if_covered(hwnd, hit):
                 continue
             other = f'{win32gui.GetClassName(hit)}「{win32gui.GetWindowText(hit)}」' if hit and win32gui.IsWindow(hit) else '无窗口'
             raise RuntimeError(f'目标点 {point} 处是 {other}，不是目标微信窗口（被遮挡或已关闭），未点击')
@@ -753,12 +881,15 @@ class WeChatWindows:
         from backend.core.devices.window_projection import _mouse_event, _set_cursor
         self._owned_foreground(hwnd)
         start = self._point(hwnd, x, y)
-        end = (start[0] + round(to_x - x), start[1] + round((y if to_y is None else to_y) - y))
+        scale = window_dpi(hwnd) / STANDARD_DPI
+        end = (start[0] + round((to_x - x) * scale),
+               start[1] + round(((y if to_y is None else to_y) - y) * scale))
         try:
             _mouse_event(win32con.MOUSEEVENTF_LEFTDOWN)
             time.sleep(0.08)
             for index in range(1, steps + 1):
                 require_gui_lease()
+                self._check_display()
                 if self.stop_event is not None and self.stop_event.is_set():
                     raise InterruptedError('微信拖动已取消')
                 _set_cursor((round(start[0] + (end[0] - start[0]) * index / steps),
@@ -848,7 +979,7 @@ class WeChatWindows:
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         self._appex_target(hwnd)
-        self._point(hwnd, x, y)
+        self._point(hwnd, x, y, logical=False)
         try:
             _mouse_event(win32con.MOUSEEVENTF_LEFTDOWN)
             time.sleep(0.025)
@@ -860,7 +991,7 @@ class WeChatWindows:
         import win32con
         from backend.core.devices.window_projection import _mouse_event
         self._appex_target(hwnd)
-        self._point(hwnd, x, y)
+        self._point(hwnd, x, y, logical=False)
         _mouse_event(win32con.MOUSEEVENTF_WHEEL, int(delta))
 
 
@@ -877,19 +1008,25 @@ def outer_for_visible(outer, visible, target) -> tuple[int, int, int, int]:
     return x, y, width, height
 
 
-def standard_rect(work_area, size=STANDARD_SIZE) -> tuple[int, int, int, int]:
-    """Reference-sized window where possible; never extend outside the work area."""
+def standard_rect(work_area, size=None, *, dpi=STANDARD_DPI) -> tuple[int, int, int, int]:
+    """Use the right column and full work height; widen only for a usable chat."""
     left, top, right, bottom = work_area
-    width, height = min(size[0], right - left), min(size[1], bottom - top)
-    x = min(left + (right - left) // 2, right - width)
-    return (x, top, x + width, top + height)
+    available_width, available_height = right - left, bottom - top
+    if size is None:
+        minimum = round((MIN_CLIENT_SIZE[0] + 2) * dpi / STANDARD_DPI)
+        size = (max(available_width - available_width // 2, minimum), available_height)
+    width, height = min(size[0], available_width), min(size[1], available_height)
+    return right - width, top, right, top + height
+
+
+def input_top_for_height(height: int) -> int:
+    """Keep a usable transcript on short screens; otherwise keep the composer height fixed."""
+    return max(INPUT_SEARCH[0], STANDARD_LAYOUT['input_top_y'] + height - STANDARD_LAYOUT['client_size'][1])
 
 
 def layout_for_client(client_size: tuple[int, int], visible_size=STANDARD_SIZE) -> dict:
-    """The input pane keeps its calibrated height; the message pane absorbs height changes."""
-    height_delta = client_size[1] - STANDARD_LAYOUT['client_size'][1]
     return {**STANDARD_LAYOUT, 'visible_size': visible_size, 'client_size': client_size,
-            'input_top_y': STANDARD_LAYOUT['input_top_y'] + height_delta}
+            'input_top_y': input_top_for_height(client_size[1])}
 
 
 def measure_layout(image: np.ndarray) -> dict:

@@ -22,9 +22,10 @@ function CaptureNumber({ label, value, min, max, step = 1, commit }: {
     }} /></label>
 }
 
-export function AnnotationToolbar({ devices, entryId, choose, controls, openScheduler }: {
+export function AnnotationToolbar({ devices, entryId, choose, controls, openScheduler, openMacroSettings }: {
   devices: Device[]; entryId: string; choose: (id: string) => void; controls: AnnotationControls | null
   openScheduler: () => void
+  openMacroSettings?: () => void
 }) {
   return <header className="annotation-toolbar">
     <h1>数据标注</h1>
@@ -44,7 +45,7 @@ export function AnnotationToolbar({ devices, entryId, choose, controls, openSche
         </select></label>
         <span role="status" data-connected={controls.connected} data-connecting={controls.connecting}>{controls.status}</span>
         <button type="button" aria-pressed={controls.recording} onClick={controls.toggleRecording}>录制宏</button>
-        <button type="button" onClick={controls.openMacroSettings}>录制宏配置</button>
+        <button type="button" onClick={openMacroSettings}>录制宏配置</button>
       </div>
       <div className="annotation-toolbar-row">
         <span>分辨率 {controls.resolution}</span>

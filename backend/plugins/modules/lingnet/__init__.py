@@ -26,6 +26,7 @@ from backend.models import User
 LEGACY_DEVICE_AGENT_CONFIG_KEY = "system:device_agent:config"
 LEGACY_CONFIG_FIELDS = ("enabled", "display_name", "device_role", "local_context", "responsibilities")
 PREVIEW_IDENTITY_PATH = "/api/lingnet-host/preview-identity"
+PRODUCTION_IDENTITY_PATH = "/api/lingnet-host/production-identity"
 
 
 def require_preview_identity_enabled() -> None:
@@ -169,12 +170,18 @@ def _legacy_device_agent_config() -> dict[str, Any]:
 
 
 def register(app: FastAPI) -> None:
+    from backend.core.runtime import lingnet2_service
     from backend.core.runtime.lingnet_service import register_runtime_proxy
     app.add_api_route(PREVIEW_IDENTITY_PATH, preview_identity, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)],
                       include_in_schema=False)
+    app.add_api_route(PRODUCTION_IDENTITY_PATH, preview_identity, methods=["GET"],
+                      dependencies=[Depends(lingnet2_service.require_identity)], include_in_schema=False)
+    app.add_api_route(PRODUCTION_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
+                      dependencies=[Depends(lingnet2_service.require_identity)], include_in_schema=False)
+    lingnet2_service.register(app)
     register_runtime_proxy(app)
 
 

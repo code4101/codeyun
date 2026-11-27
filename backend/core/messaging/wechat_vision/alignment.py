@@ -32,7 +32,8 @@ def record_path(root: Path | None = None) -> Path:
 
 def layout_hash(layout: dict | None = None) -> str:
     from .window import STANDARD_LAYOUT
-    data = json.dumps(STANDARD_LAYOUT if layout is None else layout, sort_keys=True, ensure_ascii=False)
+    data = json.dumps({'policy': 2, 'reference': STANDARD_LAYOUT if layout is None else layout},
+                      sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(data.encode('utf-8')).hexdigest()[:16]
 
 
@@ -48,21 +49,28 @@ def process_create_time(pid: int) -> float:
         win32api.CloseHandle(handle)
 
 
-def snapshot(pid: int, hwnd: int) -> dict[str, Any]:
-    """Win32-only identity and geometry of the main window: no capture, milliseconds."""
-    from ctypes import windll
-    from ctypes.wintypes import HWND
+def display_profile(hwnd: int) -> dict:
+    """Physical monitor work area plus effective per-window DPI."""
     import win32api
     import win32con
+    from .window import window_dpi
+
+    monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST))
+    return {'work_area': list(monitor['Work']), 'dpi': window_dpi(hwnd)}
+
+
+def snapshot(pid: int, hwnd: int) -> dict[str, Any]:
+    """Win32-only identity and geometry of the main window: no capture, milliseconds."""
     import win32gui
     from backend.core.devices.window_capture_preview import set_dpi_awareness
     from pyxllib.autogui.window import get_extended_frame_bounds
+    from .window import client_extent
 
     set_dpi_awareness()
     iconic = bool(win32gui.IsIconic(hwnd))
-    monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST))
     return {'pid': pid, 'create_time': process_create_time(pid), 'hwnd': hwnd, 'iconic': iconic,
-            'work_area': list(monitor['Work']), 'dpi': windll.user32.GetDpiForWindow(HWND(hwnd)),
+            **display_profile(hwnd),
+            'client_size': None if iconic else list(client_extent(hwnd)),
             'visible': None if iconic else list(get_extended_frame_bounds(hwnd))}
 
 
@@ -85,7 +93,7 @@ def save_record(account_id: str, snap: dict, measured: dict, *, root: Path | Non
                 now: float | None = None) -> dict:
     record = {'account_id': account_id, 'pid': snap['pid'], 'create_time': snap['create_time'],
               'hwnd': snap['hwnd'], 'visible': snap['visible'],
-              'work_area': snap.get('work_area'), 'dpi': snap.get('dpi'),
+              'work_area': snap.get('work_area'), 'dpi': snap.get('dpi'), 'client_size': snap.get('client_size'),
               'measured': {key: measured.get(key) for key in ('nav_edge_x', 'divider_x', 'input_top_y')},
               'layout_hash': layout_hash(), 'aligned_at': time.time() if now is None else now}
     records = load_records(root)
@@ -110,8 +118,11 @@ def drift_reason(record: dict | None, snap: dict) -> str | None:
     for key in ('work_area', 'dpi'):
         if record.get(key) != snap.get(key):
             return f'{key}_changed'
-    if not snap.get('iconic') and list(record.get('visible') or []) != list(snap['visible']):
-        return 'rect_changed'
+    if not snap.get('iconic'):
+        if list(record.get('visible') or []) != list(snap['visible']):
+            return 'rect_changed'
+        if record.get('client_size') != snap.get('client_size'):
+            return 'client_size_changed'
     return None
 
 

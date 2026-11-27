@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
-import Markdown from '@/plugins/modules/lingnet/LingnetMarkdownContent'
+import Markdown from '@/components/rich-text/LingnetMarkdownContent'
 import type { FaqEntry, FaqSource } from './paperFaq'
 import './paperExplanation.css'
 

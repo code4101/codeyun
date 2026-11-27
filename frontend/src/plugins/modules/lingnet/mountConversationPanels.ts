@@ -10,7 +10,7 @@ const QueuedMessage = lazy(() => import('./LingnetQueuedMessage'))
 const TranscriptNavigation = lazy(() => import('./LingnetTranscriptNavigation'))
 const DraftImagePreview = lazy(() => import('./LingnetDraftImagePreview'))
 const ExecutionStep = lazy(() => import('./LingnetExecutionStep'))
-const MessageMarkdown = lazy(() => import('./LingnetMarkdownContent'))
+const MessageMarkdown = lazy(() => import('@/components/rich-text/LingnetMarkdownContent'))
 
 function snapshotStep(step: RunStep): RunStep {
   if (step.kind === 'thinking') return { ...step }

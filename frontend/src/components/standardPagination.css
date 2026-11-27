@@ -10,7 +10,7 @@
 .react-standard-pagination .pagination-input { box-sizing: border-box; width: 54px; height: 28px; padding: 0 6px; border: 1px solid #bfdbfe; border-radius: 6px; font-size: 14px; text-align: center; color: #111827; }
 .react-standard-pagination :is(button, input, select):focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
 
-.vue-pagination-host .react-standard-pagination select {
+.wiki-catalog-pagination .react-standard-pagination select {
   appearance: none;
   box-sizing: border-box;
   height: 24px;
@@ -22,10 +22,10 @@
   font-size: 12px;
 }
 
-.vue-pagination-host .pagination-status { box-sizing: content-box; }
-.vue-pagination-host .pagination-arrow { display: inline-grid; place-items: center; font-size: 0; }
-.vue-pagination-host .pagination-arrow:disabled { color: #cbd5e1; cursor: not-allowed; }
-.vue-pagination-host .pagination-arrow::before {
+:is(.burst-pager, .wiki-catalog-pagination) .pagination-status { box-sizing: content-box; }
+:is(.burst-pager, .wiki-catalog-pagination) .pagination-arrow { display: inline-grid; place-items: center; font-size: 0; }
+:is(.burst-pager, .wiki-catalog-pagination) .pagination-arrow:disabled { color: #cbd5e1; cursor: not-allowed; }
+:is(.burst-pager, .wiki-catalog-pagination) .pagination-arrow::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -33,4 +33,4 @@
   border-width: 1px 1px 0 0;
   transform: rotate(45deg);
 }
-.vue-pagination-host .pagination-arrow:first-child::before { transform: rotate(-135deg); }
+:is(.burst-pager, .wiki-catalog-pagination) .pagination-arrow:first-child::before { transform: rotate(-135deg); }

@@ -1613,10 +1613,15 @@ async def check_transcript_navigation(browser):
     await expect(rail.locator('.lingnet-rail-tick')).to_have_count(2)
     scroller = page.locator('.messages:visible')
     sticky = scroller.locator('.lingnet-sticky-prompt button')
-    await scroller.evaluate("""el => {
+    # The prompt rail can appear before the lazy Markdown replies take up their full height.
+    await expect(scroller.locator('.assistant .lingnet-react-markdown')).to_have_count(3)
+    await page.evaluate('() => document.fonts.ready')
+    await scroller.hover()
+    distance = await scroller.evaluate("""el => {
       const first = el.querySelector('.user-bubble').getBoundingClientRect();
-      el.scrollTop += first.bottom - el.getBoundingClientRect().top + 140;
+      return Math.round(first.bottom - el.getBoundingClientRect().top + 140);
     }""")
+    await page.mouse.wheel(0, distance)
     await expect(sticky).to_contain_text('导航提问 1')
     await sticky.click()
     await expect(sticky).to_have_count(0)

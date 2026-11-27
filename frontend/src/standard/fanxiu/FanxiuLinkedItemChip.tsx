@@ -20,14 +20,21 @@ type LinkedItem = {
 }
 import './fanxiuLinkedItem.css'
 
-export function FanxiuLinkedItemChip({ item, compact = false }: { item: LinkedItem; compact?: boolean }) {
+export function FanxiuLinkedItemChip({ item, compact = false, muted = false, plainCount = false, disableHover = false, className = '' }: {
+  item: LinkedItem
+  compact?: boolean
+  muted?: boolean
+  plainCount?: boolean
+  disableHover?: boolean
+  className?: string
+}) {
   const id = String(item.id ?? '').trim()
   const name = cleanFanxiuPreview(item.name || item.id || '道具')
-  const count = item.count == null || item.count === '' ? '' : ` x${item.count}`
+  const count = item.count == null || item.count === '' ? '' : ` ${plainCount ? '' : 'x'}${item.count}`
   const icon = getFanxiuResourceIconUrl(item.icon || item.small_icon)
   const color = String(item.quality_color || '').trim().replace(/^#/, '')
   const style = /^[0-9a-fA-F]{6}$/.test(color) ? { '--fanxiu-linked-item-color': `#${color}` } as CSSProperties : undefined
-  const className = `fanxiu-linked-item${compact ? ' compact' : ''}`
+  const classes = ['fanxiu-linked-item', compact && 'compact', muted && 'muted', className].filter(Boolean).join(' ')
   const content = <>
     {icon && <span className="fanxiu-linked-item-icon">
       <img src={icon} alt={name} loading="lazy" onLoad={event => { event.currentTarget.style.display = '' }}
@@ -35,9 +42,10 @@ export function FanxiuLinkedItemChip({ item, compact = false }: { item: LinkedIt
     </span>}
     <span>{name}{count}</span>
   </>
-  return id ? <a className={`${className} clickable`} href={buildFanxiuResourceHref('item', id)} style={style}
-    data-fanxiu-resource-link="1" data-wiki-resource-link="1" data-wiki-tab="item" data-wiki-id={id}
+  return id ? <a className={`${classes} clickable`} href={buildFanxiuResourceHref('item', id)} style={style}
+    data-fanxiu-resource-link={disableHover ? undefined : '1'} data-wiki-resource-link={disableHover ? undefined : '1'}
+    data-wiki-tab="item" data-wiki-id={id}
     data-wiki-title={name} data-wiki-alias={name} data-wiki-preview={encodeFanxiuDataText(cleanFanxiuDisplayText(item.description))}
     data-wiki-effect-text-preview="" data-wiki-effect-preview="" data-wiki-reward-preview="">{content}</a>
-    : <span className={className} style={style}>{content}</span>
+    : <span className={classes} style={style}>{content}</span>
 }

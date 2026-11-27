@@ -583,6 +583,7 @@ export const searchFanxiuGongfaCards = (params: {
   skill_type_name?: string;
   sort_by?: string;
   sort_order?: string;
+  include_facets?: boolean;
   limit?: number;
   offset?: number;
 } = {}) => {

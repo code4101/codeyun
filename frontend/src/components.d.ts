@@ -11,15 +11,6 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AccountUserSelect: typeof import('./features/access/components/AccountUserSelect.vue')['default']
-    DirSummary: typeof import('./components/filetree/DirSummary.vue')['default']
-    DirTree: typeof import('./components/filetree/DirTree.vue')['default']
-    DockIcon: typeof import('./components/docking/DockIcon.vue')['default']
-    DockRegion: typeof import('./components/docking/DockRegion.vue')['default']
-    DockToolMenu: typeof import('./components/docking/DockToolMenu.vue')['default']
-    DockWorkspace: typeof import('./components/docking/DockWorkspace.vue')['default']
-    DocPage: typeof import('./components/DocPage.vue')['default']
-    EChart: typeof import('./components/chart/EChart.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAside: typeof import('element-plus/es')['ElAside']
     ElAutocomplete: typeof import('element-plus/es')['ElAutocomplete']
@@ -80,22 +71,6 @@ declare module 'vue' {
     ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTree: typeof import('element-plus/es')['ElTree']
-    HelloWorld: typeof import('./components/HelloWorld.vue')['default']
-    HorizontalToolbar: typeof import('./components/HorizontalToolbar.vue')['default']
-    IcicleTree: typeof import('./components/filetree/IcicleTree.vue')['default']
-    MarkdownRenderer: typeof import('./components/rich-text/MarkdownRenderer.vue')['default']
-    ReaderSettingsPanel: typeof import('./features/reader/ReaderSettingsPanel.vue')['default']
-    RouterLink: typeof import('vue-router')['RouterLink']
-    RouterView: typeof import('vue-router')['RouterView']
-    SmartTimeInput: typeof import('./components/SmartTimeInput.vue')['default']
-    SortableOrderHandle: typeof import('./components/SortableOrderHandle.vue')['default']
-    StandardColorPickerPopover: typeof import('./features/color-tools/components/StandardColorPickerPopover.vue')['default']
-    ToolPane: typeof import('./components/editor-workspace/ToolPane.vue')['default']
-    UserAvatar: typeof import('./components/UserAvatar.vue')['default']
-    VueGenericFileViewerHost: typeof import('./features/files/VueGenericFileViewerHost.vue')['default']
-    WorkbenchPane: typeof import('./layout/components/WorkbenchPane.vue')['default']
-    WorkbenchShell: typeof import('./layout/components/WorkbenchShell.vue')['default']
-    WorkspaceMenu: typeof import('./components/editor-workspace/WorkspaceMenu.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

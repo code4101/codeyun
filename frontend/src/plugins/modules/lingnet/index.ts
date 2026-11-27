@@ -9,7 +9,15 @@ export default {
   pages: [{
     routeName: 'ClusterLingnet',
     canonicalPath: '/cluster/lingnet',
-    react: canonicalPreview ? () => import('./preview') : () => import('./route'),
+    react: canonicalPreview ? () => import('./preview') : () => import('./production'),
+    permissionKey: 'cluster.lingnet',
+    requiresAuth: true,
+    requiresAdmin: false,
+  }, {
+    routeName: 'ClusterLingnet2',
+    canonicalPath: '/cluster/lingnet2',
+    menuPath: '/cluster/lingnet',
+    react: () => import('./production'),
     permissionKey: 'cluster.lingnet',
     requiresAuth: true,
     requiresAdmin: false,

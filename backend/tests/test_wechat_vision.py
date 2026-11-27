@@ -349,6 +349,110 @@ def test_short_work_area_preserves_message_and_draft_boundaries(root):
     assert input_top > 677 and input_top + input_h < height
 
 
+def test_large_work_area_expands_transcript_to_full_window(root):
+    from backend.core.messaging.wechat_vision.window import STANDARD_LAYOUT, standard_rect
+    assert standard_rect((0, 0, 2048, 1488)) == (1024, 0, 2048, 1488)
+    assert standard_rect((-1366, 0, 0, 720), dpi=120) == (-852, 0, 0, 720)
+    register(root, canvas(size=STANDARD_LAYOUT['client_size']), '聊天面板', [
+        {'title': '消息区', 'box': (337, 122, 621, 669)},
+    ])
+    ctx = WeChatContext(FakeWindows(), root=root)
+    assert ctx._shape_box(ctx.shape('聊天面板', '消息区'), (1022, 1487)) == (337, 122, 685, 1005)
+
+
+def test_scaled_click_lifts_only_the_owned_window_and_rechecks_the_hit(monkeypatch):
+    import win32con
+    import win32gui
+    import win32process
+    from backend.core.devices import window_capture_preview, window_projection
+    from backend.core.messaging.wechat_vision import window
+
+    windows = window.WeChatWindows('a', 7, 101)
+    monkeypatch.setattr(window, 'window_dpi', lambda hwnd: 120)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'QWindowIcon')
+    monkeypatch.setattr(win32gui, 'IsWindow', lambda hwnd: True)
+    monkeypatch.setattr(win32gui, 'GetWindowLong', lambda hwnd, _: win32con.WS_EX_TOPMOST if hwnd == 202 else 0)
+    monkeypatch.setattr(win32process, 'GetWindowThreadProcessId', lambda hwnd: (1, 7 if hwnd == 101 else 8))
+    monkeypatch.setattr(window_capture_preview, 'get_capture_rect', lambda *_: (100, 200, 1350, 1200))
+    positions, lifted, focused = [], [], []
+    hits = iter([202, 202, 101])
+    monkeypatch.setattr(window_projection, '_set_cursor', positions.append)
+    monkeypatch.setattr(window_projection, '_cursor_pos', lambda: positions[-1])
+    monkeypatch.setattr(window_projection, '_root_window_at', lambda point: next(hits))
+    monkeypatch.setattr(windows, '_focus', focused.append)
+    monkeypatch.setattr(windows, '_set_topmost', lambda hwnd, *, enabled: lifted.append((hwnd, enabled)))
+
+    assert windows._point(101, 400, 200) == (600, 450)
+    assert focused == [101] and lifted == [(101, True)]
+    assert windows._promoted_windows == [101]
+    assert window.logical_image(canvas(size=(1250, 1000)), 120).shape[:2] == (800, 1000)
+
+
+def test_display_change_aborts_before_input(monkeypatch):
+    from backend.core.messaging.wechat_vision import alignment, window
+    windows = window.WeChatWindows('a', 7, 101)
+    windows._display_profile = {'work_area': [0, 0, 1920, 1032], 'dpi': 96}
+    monkeypatch.setattr(alignment, 'display_profile',
+                        lambda hwnd: {'work_area': [0, 0, 2048, 1488], 'dpi': 96})
+    with pytest.raises(RuntimeError, match='工作区或缩放已变化'):
+        windows.click(101, 400, 200)
+
+
+def test_capture_discards_frame_taken_during_resize(monkeypatch):
+    import win32gui
+    from backend.core.devices import window_capture_preview
+    from backend.core.messaging.wechat_vision import window
+
+    windows = window.WeChatWindows('a', 7, 101)
+    monkeypatch.setattr(windows, '_require_owned', lambda hwnd: None)
+    monkeypatch.setattr(window, 'process_windows', lambda pid: [101])
+    monkeypatch.setattr(window, 'window_dpi', lambda hwnd: 96)
+    monkeypatch.setattr(win32gui, 'IsIconic', lambda hwnd: False)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'QWindowIcon')
+    monkeypatch.setattr(win32gui, 'GetWindowText', lambda hwnd: '微信')
+    monkeypatch.setattr(window.time, 'sleep', lambda seconds: None)
+    sizes = iter([(760, 560), (820, 640)])
+    images = iter([canvas(size=(760, 560)), canvas(size=(820, 640))])
+    monkeypatch.setattr(window, 'client_extent', lambda hwnd: next(sizes))
+    monkeypatch.setattr(window_capture_preview, 'get_capture_rect', lambda *_: (100, 200, 920, 840))
+    monkeypatch.setattr(window_capture_preview, 'capture_by_printwindow', lambda *_: next(images))
+    monkeypatch.setattr(window_capture_preview, 'looks_blank', lambda image: False)
+    captured, = windows.capture()
+    assert captured.size == (820, 640)
+
+
+def test_popup_resize_rejects_old_point_but_moving_same_size_window_remaps_it(monkeypatch):
+    import win32gui
+    from backend.core.devices import window_capture_preview, window_projection
+    from backend.core.messaging.wechat_vision import window
+
+    windows = window.WeChatWindows('a', 7, 101)
+    hwnd = 202
+    windows._captured_geometry[hwnd] = (600, 500, 96)
+    rect = [400, 300, 1000, 800]
+    positions = []
+    monkeypatch.setattr(window, 'window_dpi', lambda hwnd: 96)
+    monkeypatch.setattr(win32gui, 'GetClassName', lambda hwnd: 'QWindowIcon')
+    monkeypatch.setattr(window_capture_preview, 'get_capture_rect', lambda *_: tuple(rect))
+    monkeypatch.setattr(window_projection, '_set_cursor', positions.append)
+    monkeypatch.setattr(window_projection, '_cursor_pos', lambda: positions[-1])
+    monkeypatch.setattr(window_projection, '_root_window_at', lambda point: hwnd)
+    assert windows._point(hwnd, 100, 50) == (500, 350)
+    rect[2] += 100
+    with pytest.raises(window.WindowGeometryChanged, match='未点击'):
+        windows._point(hwnd, 100, 50)
+    assert positions == [(500, 350)]
+
+
+def test_main_resize_is_rejected_without_a_monitor_change(monkeypatch):
+    from backend.core.messaging.wechat_vision import window
+    windows = window.WeChatWindows('a', 7, 101)
+    windows._aligned_client_size = (1022, 1487)
+    monkeypatch.setattr(window, 'client_extent', lambda hwnd: (910, 1050))
+    with pytest.raises(window.WindowGeometryChanged, match='主窗口尺寸已变化'):
+        windows.click(101, 400, 200)
+
+
 # -- alignment record: align once per WeChat run, Win32-only fast path ----------
 
 from backend.core.messaging.wechat_vision import alignment
@@ -376,6 +480,7 @@ def test_alignment_record_roundtrip(tmp_path):
     ({'visible': [950, 0, 1910, 1152]}, 'rect_changed'),
     ({'work_area': [0, 0, 1920, 1032]}, 'work_area_changed'),
     ({'dpi': 120}, 'dpi_changed'),
+    ({'client_size': [958, 1031]}, 'client_size_changed'),
     ({'iconic': True, 'visible': None}, None),  # minimized is not drift
 ])
 def test_drift_reason(tmp_path, change, reason):
@@ -773,7 +878,7 @@ def test_sticker_md5_from_archived_row():
 def test_send_sticker_refuses_when_cell_empty(monkeypatch):
     from backend.core.messaging.wechat_vision import actions
     clicks = []
-    main = SimpleNamespace(hwnd=1, main=True)
+    main = SimpleNamespace(hwnd=1, main=True, size=(1022, 1487))
     panel = SimpleNamespace(hwnd=2, main=False, size=(514, 514), image=np.full((514, 514, 3), 250, np.uint8))
     context = SimpleNamespace(windows=SimpleNamespace(click=lambda hwnd, x, y: clicks.append((hwnd, x, y))),
                               frames=[], observe=lambda: [main, panel], main_frame=main, ocr=lambda frame: [])
@@ -785,6 +890,7 @@ def test_send_sticker_refuses_when_cell_empty(monkeypatch):
     with pytest.raises(actions.SceneNotFound, match='没有表情') as caught:
         actions.send_sticker(context, '三机互联', 0)
     assert caught.value.committed is False
+    assert clicks[0] == (1, 366, 1452)
     assert (2, 82, 80) not in clicks
 
 

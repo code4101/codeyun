@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from 'react'
+import { getAbsoluteParentPath } from '@/features/files/pathConstraints'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { fetchDeviceDirectoryItems, type DeviceDirectoryItem, type DeviceDirectoryListing } from '@/api/deviceFiles'
 import { errorMessage } from '@/api/httpErrors'
@@ -14,7 +15,6 @@ import {
   MAX_DEVICE_MEDIA_SCAN_LIMIT,
   MIN_DEVICE_MEDIA_SCAN_LIMIT,
   formatPathInput,
-  getAbsoluteParentPath,
   getQueryBoolean,
   getQueryString,
   isDeviceRootPath,

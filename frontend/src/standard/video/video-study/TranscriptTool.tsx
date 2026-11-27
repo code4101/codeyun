@@ -2,7 +2,7 @@ import React, { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStor
 import { createPortal } from 'react-dom'
 import { PlateEditor } from '@/components/rich-text/PlateEditor'
 import { useScrollTail } from '@/components/useScrollTail'
-import LingnetMarkdownContent from '@/plugins/modules/lingnet/LingnetMarkdownContent'
+import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import { registerContextMenuSurface } from '@/utils/contextMenu'
 import { createTranscriptController, seekFragments, transcriptStamp as stamp, type TranscriptController, type TranscriptProps } from './transcriptController'
 import './transcriptTool.css'

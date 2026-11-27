@@ -4,15 +4,16 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.core.access import auth
-from backend.core.runtime import lingnet_service
+from backend.core.runtime import lingnet2_service, lingnet_service
 from backend.db import get_session
 from backend.models import User
 from backend.plugins.modules import lingnet
 
 
-def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch):
+def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch, tmp_path):
     monkeypatch.delenv("LINGNET2_PREVIEW_IDENTITY", raising=False)
     monkeypatch.setattr(lingnet_service, "register_runtime_proxy", lambda app: None)
+    monkeypatch.setattr(lingnet2_service, "get_settings", lambda: type("Settings", (), {"data_dir": tmp_path})())
     monkeypatch.setattr(auth, "SECRET_KEY", "isolated-preview-identity-secret")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     User.__table__.create(engine)
@@ -49,5 +50,17 @@ def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch):
             response = browser.get(route, headers=headers)
             assert response.json() == {**identity, "issuer": "codeyun"}
             assert response.headers["Cache-Control"] == "no-store"
+            production = lingnet.PRODUCTION_IDENTITY_PATH
+            assert browser.get(production, headers=headers).status_code == 404
+            assert browser.get("/api/lingnet2/api/health").status_code == 404
+            switch = tmp_path / "lingnet2-release"
+            switch.write_text("staging", encoding="utf-8")
+            assert browser.get("/api/lingnet-host/release").json() == {"mode": "off"}
+            assert browser.get("/api/lingnet2/api/health").status_code == 404
+            assert browser.get(production).status_code == 401
+            assert browser.get(production, headers=headers).json() == {**identity, "issuer": "codeyun"}
+            assert browser.get(production, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
+            switch.write_text("primary", encoding="utf-8")
+            assert browser.get("/api/lingnet-host/release").json() == {"mode": "primary"}
     finally:
         engine.dispose()

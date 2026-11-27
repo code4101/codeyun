@@ -1,9 +1,8 @@
 import type { Device } from '@/api/deviceEntries'
 import type { DeviceImageRecord } from '@/api/deviceFiles'
 import {
-  formatPathInput, isAbsolutePath, isSameOrSubPath, normalizeComparablePath, normalizePathInput,
+  formatPathInput, getAbsoluteParentPath, isAbsolutePath, isSameOrSubPath, normalizeComparablePath, normalizePathInput,
 } from '@/features/files/pathConstraints'
-import { getAbsoluteParentPath } from '@/standard/cluster/files/fileBrowserPreferences'
 import type { BrowserQuery } from '@/router/resolveCompatibility'
 
 export { getAbsoluteParentPath, normalizeComparablePath }

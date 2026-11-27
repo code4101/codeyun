@@ -2565,7 +2565,8 @@ def recall_message(context: WeChatContext, chat_name: str, key: str, *, timeout:
 # toolbar's ☺ opens a 514x514 Qt popup whose bottom tabs are 搜索 / 小黄脸 /
 # ♥收藏 (no store tab); the 收藏 grid is 5 columns at an ~87.5 px pitch and one
 # click on a cell sends that sticker at once (archive type 47, emoji md5).
-STICKER_BUTTON = (366, 1116)
+STICKER_BUTTON_X = 366
+STICKER_BUTTON_BOTTOM = 35
 STICKER_PANEL_SIZE = (514, 514)
 STICKER_FAVORITES_TAB = (157, 466)
 STICKER_GRID = {'x': 82, 'y': 80, 'pitch': 87.5, 'columns': 5, 'bottom': 440}
@@ -2619,7 +2620,8 @@ def send_sticker(context: WeChatContext, chat_name: str, index: int = 0, *, time
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送表情')
-        context.windows.click(context.main_frame.hwnd, *STICKER_BUTTON)
+        frame = context.main_frame
+        context.windows.click(frame.hwnd, STICKER_BUTTON_X, frame.size[1] - STICKER_BUTTON_BOTTOM)
         time.sleep(1.0)
         panel = _sticker_panel(context)
         context.windows.click(panel.hwnd, *STICKER_FAVORITES_TAB)

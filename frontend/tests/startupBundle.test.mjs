@@ -60,6 +60,7 @@ const lights = 'src/standard/magic-craft/xor-matrix/route.tsx'
 const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
 const notesPreparation = 'src/standard/notes/preparation/route.tsx'
 const researchAuthors = 'src/standard/research/authors/route.tsx'
+const lingnetMarkdown = 'src/components/rich-text/LingnetMarkdownContent.tsx'
 const paperReading = 'src/standard/research/papers/mountPaperReading.ts'
 const paperSessionPicker = 'src/standard/research/papers/PaperSessionPicker.tsx'
 const paperReadingWorkspace = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
@@ -108,7 +109,7 @@ const annotationWorkspace = Object.keys(manifest).find(key => manifest[key].isDy
   && manifest[key].name === 'mountAnnotationWorkspace') ?? 'src/standard/fanxiu/data-annotation/mountAnnotationWorkspace.ts'
 const dataAnnotation = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(annotationWorkspace)) ?? 'src/standard/fanxiu/data-annotation/route.tsx'
-const wikiCatalog = 'src/standard/fanxiu/wiki/mountWikiCatalog.ts'
+const wikiCatalog = 'src/standard/fanxiu/wiki/WikiCatalogWorkspace.tsx'
 const fanxiuWiki = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(wikiCatalog)) ?? 'src/standard/fanxiu/wiki/route.tsx'
 const labelmeEditor = 'src/features/annotation/mountLabelmeEditor.tsx'
@@ -565,7 +566,7 @@ test('React routes with legacy tools load their Vue components separately', () =
   for (const [page, widget] of [
     [paperReadingWorkspace, paperReading],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
-    [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
+    [dataAnnotation, annotationWorkspace],
     [lingnet, lingnetPanels],
     [workbookManager, sheetGrid], [sheetEditor, sheetGrid], [sheetResource, sheetGrid], [workbookResource, sheetGrid],
   ]) {
@@ -578,28 +579,52 @@ test('React routes with legacy tools load their Vue components separately', () =
 })
 
 test('annotation scene graph loads React Flow only when the panel opens', () => {
-  const graph = 'src/standard/fanxiu/data-annotation/VueSceneRelationGraphHost.ts'
+  const graph = 'src/standard/fanxiu/data-annotation/SceneRelationPanel.tsx'
   assert.ok(manifest[graph]?.isDynamicEntry)
-  const immediate = staticFiles([annotationWorkspace])
+  const immediate = staticFiles([dataAnnotation, annotationWorkspace])
   assert.ok(!immediate.has(manifest[graph].file))
   assert.ok(Object.values(manifest).some(chunk => immediate.has(chunk.file) && chunk.dynamicImports?.includes(graph)))
-  assert.ok(!Object.keys(manifest).some(key => /vue-flow|ElkEdge\.vue/i.test(key)))
+  for (const file of staticFiles([graph])) assert.doesNotMatch(file, /vue-runtime|element-plus/i)
+  assert.ok(!Object.keys(manifest).some(key => /vue-flow|ElkEdge\.vue|VueSceneRelationGraphHost/i.test(key)))
 })
 
-test('the production bundle excludes the former Vue pager', () => {
-  assert.ok(!Object.keys(manifest).some(key => key.endsWith('/StandardPagination.vue')))
+test('annotation dialogs load React on demand', () => {
+  const immediate = staticFiles([dataAnnotation, annotationWorkspace])
+  for (const name of ['BurstManagementPanel', 'GameMacroSettings', 'ImageCompareDialog']) {
+    const panel = `src/standard/fanxiu/data-annotation/${name}.tsx`
+    assert.ok(manifest[panel]?.isDynamicEntry, panel)
+    assert.ok(!immediate.has(manifest[panel].file), panel)
+    assert.ok(Object.values(manifest).some(chunk => immediate.has(chunk.file) && chunk.dynamicImports?.includes(panel)), panel)
+    for (const file of staticFiles([panel])) assert.doesNotMatch(file, /vue-runtime|element-plus/i)
+  }
+  assert.ok(!Object.keys(manifest).some(key => /StandardPagination\.vue|VuePaginationHost/.test(key)))
 })
 
 test('the Wiki activity note loads on demand through the React editor', () => {
-  const host = 'src/standard/fanxiu/wiki/VueActivityNoteHost.ts'
-  const catalog = staticFiles([wikiCatalog])
-  assert.ok(manifest[host]?.isDynamicEntry)
-  assert.ok(!catalog.has(manifest[host].file))
-  assert.ok(Object.values(manifest).some(chunk => catalog.has(chunk.file) && chunk.dynamicImports?.includes(host)))
+  const detail = 'src/standard/fanxiu/wiki/WikiActivityDetail.tsx'
+  const note = 'src/standard/fanxiu/wiki/ActivityNotePanel.tsx'
+  const detailFiles = staticFiles([detail])
+  assert.ok(manifest[detail]?.isDynamicEntry)
+  assert.ok(manifest[note]?.isDynamicEntry)
+  assert.ok(!detailFiles.has(manifest[note].file))
+  assert.ok(Object.values(manifest).some(chunk => detailFiles.has(chunk.file) && chunk.dynamicImports?.includes(note)))
+  assert.ok(!Object.keys(manifest).some(key => key.endsWith('/VueActivityNoteHost.ts')))
   assert.ok(!Object.keys(manifest).some(key => /\/(?:SharedNoteEditor|UniversalNoteEditor)\.vue/.test(key)))
 })
 
-test('native Wiki panels load independently without the Vue catalog', () => {
+test('the Wiki catalog and gongfa details load on demand without Vue', () => {
+  const detail = 'src/standard/fanxiu/wiki/WikiGongfaDetail.tsx'
+  assert.ok(manifest[detail]?.isDynamicEntry)
+  assert.ok(!staticFiles([fanxiuWiki]).has(manifest[detail].file))
+  assert.ok(manifest[wikiCatalog]?.dynamicImports?.includes(detail))
+  assert.ok(!staticFiles([detail]).has(manifest[wikiCatalog].file))
+  for (const file of staticFiles([fanxiuWiki, wikiCatalog, detail])) {
+    assert.doesNotMatch(file, /app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+  assert.ok(!Object.keys(manifest).some(key => key.endsWith('/wiki/mountWikiCatalog.ts')))
+})
+
+test('other Wiki panels load independently of the shared catalog workspace', () => {
   const shellFiles = staticFiles([fanxiuWiki])
   for (const name of ['XianyuanAtlas', 'GuideVideoCatalog', 'PlayerProfilePanel', 'AudioCatalog', 'DoupoRewardCatalog', 'DigitDoorEnhanceCatalog', 'DigitDoorLevelCatalog', 'DigitDoorCharacterCatalog', 'DoupoCharacterCatalog', 'ProtocolCatalog', 'StaticAssetCatalog', 'VisualAssetCatalog', 'LingjieCatalog', 'MailCatalog', 'StorageBagCatalog', 'ItemCatalog']) {
     const key = `src/standard/fanxiu/wiki/${name}.tsx`
@@ -738,6 +763,26 @@ test('production entries and dependencies do not include Vue Router or Pinia', a
   }
 })
 
+test('the production route graph loads Vue only through the remaining lazy tools', () => {
+  const tools = new Set([annotationWorkspace, lingnetPanels, paperReading])
+  const visited = new Set()
+  function visit(key, dynamic, from) {
+    if (tools.has(key)) {
+      assert.ok(dynamic && manifest[key]?.isDynamicEntry, `${from} must load ${key} on demand`)
+      return
+    }
+    if (visited.has(key)) return
+    visited.add(key)
+    const chunk = manifest[key]
+    assert.ok(chunk, `Missing manifest entry: ${key}`)
+    assert.doesNotMatch(chunk.file, /\/vue-runtime-/, `${from} unexpectedly loads Vue`)
+    for (const dependency of chunk.imports ?? []) visit(dependency, false, key)
+    for (const dependency of chunk.dynamicImports ?? []) visit(dependency, true, key)
+  }
+  const entries = Object.keys(manifest).filter(key => manifest[key].isEntry)
+  for (const key of [...entries, ...standaloneMounts]) visit(key, false, 'entry')
+})
+
 test('the Freebill route and its lazy workspace have no Vue runtime or Element Plus dependencies', () => {
   const route = 'src/standard/finance/freebill/route.tsx'
   const workspace = manifest[route]?.dynamicImports?.find(key => manifest[key]?.name === 'FreebillWorkspace')
@@ -863,11 +908,11 @@ test('Lingnet device messages load on demand without Vue dependencies', () => {
 
 test('Lingnet native session features load on demand without Vue dependencies', () => {
   const dialogs = ['LingnetFolderPermissions', 'LingnetFolderDirectory', 'LingnetSessionPlacement', 'LingnetSessionDocuments',
-    'LingnetSidebarSettings', 'LingnetQueuedMessage', 'LingnetTranscriptNavigation', 'LingnetDraftImagePreview', 'LingnetExecutionStep',
-    'LingnetMarkdownContent']
+    'LingnetSidebarSettings', 'LingnetQueuedMessage', 'LingnetTranscriptNavigation', 'LingnetDraftImagePreview', 'LingnetExecutionStep']
     .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
-  for (const dialog of dialogs) assert.ok(manifest[dialog]?.isDynamicEntry, dialog)
-  for (const file of staticFiles(dialogs)) {
+  const tools = [...dialogs, lingnetMarkdown]
+  for (const tool of tools) assert.ok(manifest[tool]?.isDynamicEntry, tool)
+  for (const file of staticFiles(tools)) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
   }
 })
@@ -933,9 +978,10 @@ test('paper chat shares the Lingnet React transcript tools with the Vue conversa
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperReading))
   const chat = staticFiles([paperReading], { includeDynamic: true })
   const immediate = staticFiles([paperReading])
-  for (const component of ['LingnetMarkdownContent', 'LingnetDraftImagePreview', 'LingnetTranscriptNavigation',
-    'LingnetExecutionStep', 'LingnetQueuedMessage']) {
-    const entry = manifest[`src/plugins/modules/lingnet/${component}.tsx`]
+  const components = ['LingnetDraftImagePreview', 'LingnetTranscriptNavigation', 'LingnetExecutionStep', 'LingnetQueuedMessage']
+    .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
+  for (const component of [lingnetMarkdown, ...components]) {
+    const entry = manifest[component]
     assert.ok(entry?.isDynamicEntry && chat.has(entry.file), component)
     assert.ok(!immediate.has(entry.file), component)
   }

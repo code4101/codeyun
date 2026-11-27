@@ -38,6 +38,7 @@ import html as html_module
 import hashlib
 import json
 import shutil
+import stat
 import uuid
 from collections import Counter
 from contextlib import contextmanager
@@ -49,7 +50,7 @@ import requests
 import pymupdf
 import pypdfium2 as pdfium
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from jose import JWTError, jwt
 from PIL import Image
 from pydantic import BaseModel, Field, field_validator
@@ -2441,6 +2442,51 @@ def get_pdf_content_url(
     )
 
 
+PDF_FILE_MEDIA_TYPE = "application/vnd.codeyun.pdf-file+json"
+
+
+def _hosted_pdf_content_response(request: Request, document: PdfDocument, path: Path) -> FileResponse | JSONResponse:
+    file = FileResponse(
+        path,
+        media_type=document.mime_type or "application/pdf",
+        filename=document.title or path.name,
+        content_disposition_type="inline",
+    )
+    if not (
+        request.headers.get("accept") == PDF_FILE_MEDIA_TYPE
+        and request.client is not None
+        and request.client.host == "127.0.0.1"
+        and request.url.hostname == "127.0.0.1"
+        and request.headers.get("x-forwarded-for") is None
+        and request.headers.get("x-forwarded-proto") is None
+    ):
+        return file
+
+    # The handoff covers the canonical hosted file. Legacy and device paths
+    # are served by the Python reader without exporting path metadata.
+    root = get_settings().data_dir.resolve() / "pdf-documents"
+    content_hash = str(document.content_hash or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", content_hash) or document.hash_algorithm not in (None, "", "sha256"):
+        return file
+    relative = Path(f"user_{document.owner_user_id}") / f"{content_hash}.pdf"
+    if path != root / relative:
+        return file
+    try:
+        file_stat = path.stat()
+    except OSError:
+        return file
+    if not stat.S_ISREG(file_stat.st_mode):
+        return file
+    file.set_stat_headers(file_stat)
+    return JSONResponse(
+        {"path": relative.as_posix(), "size": file_stat.st_size, "mtime_ns": str(file_stat.st_mtime_ns),
+         "content_type": file.headers["content-type"], "disposition": file.headers["content-disposition"],
+         "modified": file.headers["last-modified"], "etag": file.headers["etag"]},
+        media_type=PDF_FILE_MEDIA_TYPE,
+        headers={"Cache-Control": "private, no-store", "Vary": "Accept"},
+    )
+
+
 @router.get("/{pdf_id}/content")
 def get_pdf_content(
     pdf_id: int,
@@ -2455,12 +2501,7 @@ def get_pdf_content(
             raise HTTPException(status_code=404, detail="PDF 托管文件不存在")
         if not target_path.is_file():
             raise HTTPException(status_code=400, detail="PDF 托管路径不是文件")
-        return FileResponse(
-            path=os.fspath(target_path),
-            media_type=document.mime_type or "application/pdf",
-            filename=document.title or target_path.name,
-            content_disposition_type="inline",
-        )
+        return _hosted_pdf_content_response(request, document, target_path)
 
     entry = session.get(UserDevice, document.source_entry_id)
     if entry is None or entry.user_id != document.owner_user_id or not entry.is_active:

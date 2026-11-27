@@ -1,6 +1,6 @@
 import React from 'react'
 import { useScrollTail } from '@/components/useScrollTail'
-import Markdown from '@/plugins/modules/lingnet/LingnetMarkdownContent'
+import Markdown from '@/components/rich-text/LingnetMarkdownContent'
 import type { QuoteThread } from './paperThreads'
 import './qaPop.css'
 

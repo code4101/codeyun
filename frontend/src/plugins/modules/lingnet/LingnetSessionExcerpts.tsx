@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { SessionExcerpt } from '@lingnet/sessionNotesApi'
 import { formatStamp } from '@lingnet/chat/time'
-import MarkdownContent from './LingnetMarkdownContent'
+import MarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import { LingnetSessionNoteEditor } from './LingnetSessionNoteEditor'
 
 export interface SessionExcerptsView {

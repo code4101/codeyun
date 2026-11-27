@@ -22,6 +22,7 @@ import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-me
 import { calendarSummaryPath, calendarSummaryProjection } from '../notes/calendar-summary.mts'
 import { noteCategoryPalettePaths, noteCategoryPaletteProjection } from '../notes/category-palette.mts'
 import { createPaperDiscoveryReader, paperDiscoveryPath } from '../paper_research/discovery.mts'
+import { createHostedPdfReader, hostedPdfMediaType, isHostedPdfRead } from '../library/hosted-pdf.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
@@ -82,6 +83,8 @@ const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEY
 const openScoreDetail = defaultApi && openScoreCache ? createOpenScoreDetailHandler(openScoreCache, openScoreCatalog) : null
 const musicMediaRoots: MusicMediaRoots | null = JSON.parse(process.env.CODEYUN_WEB_MUSIC_MEDIA || 'null')
 const musicJobMedia = defaultApi && musicMediaRoots ? createMusicJobMediaReader(musicMediaRoots, pythonPort, runtimeHeaders) : null
+const hostedPdfRoot = process.env.CODEYUN_WEB_HOSTED_PDF_ROOT
+const hostedPdf = defaultApi && hostedPdfRoot ? createHostedPdfReader(hostedPdfRoot, pythonPort, runtimeHeaders) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -205,7 +208,9 @@ const server = createServer((request, response) => {
   const rawPath = target.split('?', 1)[0]
   const path = decodePath(rawPath)
   const musicRead = isMusicJobMediaRead(path, request.method)
+  const pdfRead = isHostedPdfRead(path, request.method)
   if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
+  if (pdfRead && request.headers.accept === hostedPdfMediaType) delete request.headers.accept
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
   if (path === commonSiteLogoMetadataPath) {
     if (!applyCors(request, response)) sendJson(response, 404, { detail: 'Not Found' })
@@ -257,6 +262,14 @@ const server = createServer((request, response) => {
       if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
     }
     void musicJobMedia(request, response, path).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
+  if (gateway && hostedPdf && pdfRead) {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void hostedPdf(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
   const protectedCatalog = protectedRoute(path)

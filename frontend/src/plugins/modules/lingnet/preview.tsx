@@ -6,16 +6,18 @@ type PreviewModule = {
   createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
 }
 
-export default function LingnetPreview({ account, route }: ReactRouteServices) {
+export default function LingnetPreview({ account, route, production = false }: ReactRouteServices & { production?: boolean }) {
   const initialHash = useRef(route.hash)
+  const iframe = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState({ src: '', message: '' })
+  const title = production ? '灵网二代' : '灵网二代隔离预演'
   useEffect(() => {
     let stopped = false
     let bridge: PreviewBridge | undefined
     let token = account.getSnapshot().token
     const update = () => {
       void bridge?.update(token).catch(() => {
-        if (!stopped) setFrame({ src: '', message: '灵网二代预演服务不可用' })
+        if (!stopped) setFrame({ src: '', message: `${title}服务不可用` })
       })
     }
     const unsubscribe = account.subscribe(() => {
@@ -25,18 +27,33 @@ export default function LingnetPreview({ account, route }: ReactRouteServices) {
       setFrame({ src: '', message: '' })
       update()
     })
-    const moduleUrl = '/cluster/lingnet-preview/host-preview.js'
+    const moduleUrl = production ? '/api/lingnet2/host-preview.js' : '/cluster/lingnet-preview/host-preview.js'
     void import(/* @vite-ignore */ moduleUrl).then((module: PreviewModule) => {
       if (stopped) return
       bridge = module.createHostPreview((src, message) => { if (!stopped) setFrame({ src, message }) }, initialHash.current)
       update()
-    }).catch(() => { if (!stopped) setFrame({ src: '', message: '灵网二代预演服务不可用' }) })
+    }).catch(() => { if (!stopped) setFrame({ src: '', message: `${title}服务不可用` }) })
     return () => { stopped = true; unsubscribe(); void bridge?.dispose().catch(() => {}) }
-  }, [account])
+  }, [account, production, title])
+  useEffect(() => {
+    if (!production) return
+    const currentPath = window.location.pathname
+    const followFrame = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow ||
+          window.location.pathname !== currentPath || event.data?.type !== 'lingnet2:route') return
+      const hash = event.data.hash
+      if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/[\w.-]+)?$/.test(hash)) return
+      if (window.location.hash !== hash) {
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hash)
+      }
+    }
+    window.addEventListener('message', followFrame)
+    return () => window.removeEventListener('message', followFrame)
+  }, [production])
 
   return <div style={{ display: 'flex', flex: 1, height: '100%', minHeight: 0 }}>
-    {frame.src ? <iframe src={frame.src} title="灵网二代隔离预演" style={{ flex: 1, width: '100%', border: 0 }} />
+    {frame.src ? <iframe ref={iframe} src={frame.src} title={title} style={{ flex: 1, width: '100%', border: 0 }} />
       : frame.message ? <p role="alert">{frame.message}</p>
-        : <p role="status">正在连接灵网二代隔离预演</p>}
+        : <p role="status">正在连接{title}</p>}
   </div>
 }

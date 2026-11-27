@@ -36,12 +36,12 @@ from scripts.deploy.node_web_release import (  # noqa: E402
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL,
     GUIDE_FILE, PYTHON_PORT, RELEASE_FILES, SERVER_FILE,
     HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines,
-    expected_responses, release_content,
+    expected_responses, local_http_baseline, release_content,
 )
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 15  # Includes the paper discovery data directory.
+RUNNER_PROTOCOL = 16  # Includes the hosted PDF root.
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,7 @@ class SlotRelease:
     common_site_logo_cache: str | None = None
     codex_weekly_quota_history: str | None = None
     paper_discovery_root: str | None = None
+    hosted_pdf_root: str | None = None
 
     @property
     def identity(self) -> str:
@@ -213,6 +214,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_COMMON_SITE_LOGO_CACHE': release.common_site_logo_cache or '',
            'CODEYUN_WEB_CODEX_WEEKLY_QUOTA_HISTORY': release.codex_weekly_quota_history or '',
            'CODEYUN_WEB_PAPER_DISCOVERY_ROOT': release.paper_discovery_root or '',
+           'CODEYUN_WEB_HOSTED_PDF_ROOT': release.hosted_pdf_root or '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -238,6 +240,9 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
                 probes.update(author_resume_baselines(release.python_port))
             if preflight and release.common_site_logo_cache and release.python_port:
                 probes.update(common_site_logo_baselines(release.python_port))
+            if preflight and release.hosted_pdf_root and release.python_port:
+                path = '/api/pdf-documents/1/content?token=invalid'
+                probes[path] = local_http_baseline(path, {401}, port=release.python_port)
             verify_http(actual_port, release.revision, probes)
             if preflight and release.python_port:
                 verify_python_gateway(actual_port, release.python_port, release.revision)
@@ -394,7 +399,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           zaohua_furnaces: dict[str, Any] | None = None, open_score_cache: dict[str, Any] | None = None,
           admin_download_root: str | None = None, author_resume: dict[str, str] | None = None,
           music_media: dict[str, str] | None = None, common_site_logo_cache: str | None = None,
-          codex_weekly_quota_history: str | None = None, paper_discovery_root: str | None = None) -> dict:
+          codex_weekly_quota_history: str | None = None, paper_discovery_root: str | None = None,
+          hosted_pdf_root: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -406,7 +412,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               zaohua_furnaces=zaohua_furnaces, open_score_cache=open_score_cache,
                               admin_download_root=admin_download_root, author_resume=author_resume, music_media=music_media,
                               common_site_logo_cache=common_site_logo_cache,
-                              codex_weekly_quota_history=codex_weekly_quota_history, paper_discovery_root=paper_discovery_root)
+                              codex_weekly_quota_history=codex_weekly_quota_history, paper_discovery_root=paper_discovery_root,
+                              hosted_pdf_root=hosted_pdf_root)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -532,6 +539,7 @@ def main() -> int:
                            common_site_logo_cache=str(logo_cache_directory().resolve()) if args.default_api else None,
                            codex_weekly_quota_history=str(get_codex_weekly_quota_history_path().resolve()) if args.default_api else None,
                            paper_discovery_root=str(get_paper_settings().data_dir.resolve()) if args.default_api else None,
+                           hosted_pdf_root=str((settings.data_dir / 'pdf-documents').resolve()) if args.default_api else None,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

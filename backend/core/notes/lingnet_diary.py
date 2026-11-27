@@ -34,7 +34,7 @@ def collect_source(date: str, *, user_id: int) -> dict[str, Any]:
     return source
 
 
-def build_blocks(source: dict, categories: dict[str, str]) -> list[dict]:
+def build_blocks(source: dict) -> list[dict]:
     grouped = defaultdict(list)
     for record in source['turn_records']:
         grouped[record['logical_session_id']].append(record)
@@ -50,12 +50,10 @@ def build_blocks(source: dict, categories: dict[str, str]) -> list[dict]:
                 merged[-1][1] = max(merged[-1][1], end)
             else:
                 merged.append([start, end])
-        category = categories[series['folder_id']]
         blocks.append({'source_kind': 'lingnet', 'series': series, 'group_key': series['id'],
                        'snapshot_at': source.get('snapshot_at'), 'partial_day': source.get('partial_day', False),
                        'block_key': hashlib.sha256(f"{source['date']}:{series['id']}".encode()).hexdigest()[:24],
-                       'title': series['title'], 'note_categories': [{'key': category, 'weight': 100}],
-                       'category_key': category, 'category_label': series['folder_name'], 'records': records,
+                       'title': series['title'], 'source_folder': series['folder_name'], 'records': records,
                        'start_at': spans[0][0], 'end_at': max(end for _, end in spans),
                        'duration_seconds': round(sum(end-start for start, end in merged))})
     denominator = max((max(1, round(b['duration_seconds'] / 60)) for b in blocks), default=1)
@@ -122,20 +120,11 @@ def apply_grouping_plan(blocks: list[dict], groups: list[dict]) -> list[dict]:
             else:
                 spans.append([start, end])
         members = {s['id']: s for b in originals for s in b.get('member_series', [b['series']])}
-        labels = list(dict.fromkeys(b['category_label'] for b in originals))
+        labels = list(dict.fromkeys(b['source_folder'] for b in originals))
         merged = {**anchor, 'title': title, 'records': records, 'member_series': sorted(members.values(), key=lambda s: s['id']),
-                  'category_label': ' / '.join(labels), 'start_at': spans[0][0], 'end_at': max(e for _, e in spans),
+                  'source_folder': ' / '.join(labels), 'start_at': spans[0][0], 'end_at': max(e for _, e in spans),
                   'duration_seconds': round(sum(e-s for s, e in spans)), 'grouping_reason': group['reason'],
                   'grouping_evidence': [{'thread_title': b['series']['title'], 'assistant_result': '\n'.join(b['summary_items'])} for b in originals]}
-        # Keep all participating categories, weighted by source volume.
-        weights = defaultdict(float)
-        for b in originals:
-            for category in b['note_categories']:
-                weights[category['key']] += max(1, len(b['records'])) * category['weight']
-        total = sum(weights.values())
-        merged['note_categories'] = [{'key': key, 'weight': max(1, round(100 * weight / total))} for key, weight in sorted(weights.items(), key=lambda p: -p[1])]
-        merged['note_categories'][0]['weight'] += 100 - sum(c['weight'] for c in merged['note_categories'])
-        merged['category_key'] = merged['note_categories'][0]['key']
         output.append(merged)
     if assigned != set(known):
         raise ValueError('日记归并不能遗漏来源事项')

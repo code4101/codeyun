@@ -1,15 +1,21 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { fetchDevices, type Device } from '@/api/deviceEntries'
 import { errorMessage } from '@/api/httpErrors'
 import type { AccountSession } from '@/features/account/accountSession'
 import type { ReactRouteServices, RouteNavigation } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { AnnotationToolbar } from './AnnotationToolbar'
-import type { AnnotationControls, AnnotationMode, AnnotationWorkspaceHandle } from './annotationControls'
+import type { AnnotationBurstPanel, AnnotationControls, AnnotationImageCompare, AnnotationMode, AnnotationSceneGraph, AnnotationWorkspaceHandle } from './annotationControls'
+import { loadGameMacroConfig, normalizeGameMacroConfig, saveGameMacroConfig, type GameMacroConfig } from './gameMacroConfig'
 import './annotationRoute.css'
 
 const deviceKey = 'fanxiu.gameWindow2.entryId'
 const windowKey = 'fanxiu.gameWindow2.windowKey'
+const SceneRelationPanel = lazy(() => import('./SceneRelationPanel'))
+const BurstManagementPanel = lazy(() => import('./BurstManagementPanel'))
+const GameMacroSettings = lazy(() => import('./GameMacroSettings'))
+const ImageCompareDialog = lazy(() => import('./ImageCompareDialog'))
 
 function preferredDevice(devices: Device[]) {
   const mf = devices.find(device => /codepc[_-]mf| mf/i.test(`${device.id} ${device.device_id || ''} ${device.name}`))
@@ -84,15 +90,30 @@ function AnnotationView({ account, route, navigation }: ReactRouteServices) {
 function Workspace({ account, navigation, entryId, devices, query, lastMode, toolbar }: {
   account: AccountSession; navigation: RouteNavigation; entryId: string; devices: Device[]; query: ReactRouteServices['route']['query']
   lastMode: React.MutableRefObject<AnnotationMode>
-  toolbar: Omit<React.ComponentProps<typeof AnnotationToolbar>, 'controls'>
+  toolbar: Omit<React.ComponentProps<typeof AnnotationToolbar>, 'controls' | 'openMacroSettings'>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<AnnotationWorkspaceHandle | null>(null)
   const latestQuery = useRef(query)
   latestQuery.current = query
   const [controls, setControls] = useState<AnnotationControls | null>(null)
+  const [sceneGraph, setSceneGraph] = useState<AnnotationSceneGraph | null>(null)
+  const [burstPanel, setBurstPanel] = useState<AnnotationBurstPanel | null>(null)
+  const [imageCompare, setImageCompare] = useState<AnnotationImageCompare | null>(null)
+  const [macroSettingsOpen, setMacroSettingsOpen] = useState(false)
+  const [macroConfig, setMacroConfig] = useState(loadGameMacroConfig)
+  const macroConfigRef = useRef(macroConfig)
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
+
+  useEffect(() => saveGameMacroConfig(macroConfigRef.current), [])
+
+  function updateMacroConfig(patch: Partial<GameMacroConfig>) {
+    const next = normalizeGameMacroConfig({ ...macroConfigRef.current, ...patch })
+    macroConfigRef.current = next
+    saveGameMacroConfig(next)
+    setMacroConfig(next)
+  }
 
   useLayoutEffect(() => {
     const target = host.current
@@ -102,14 +123,23 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
     const dispose = () => { lifetime.abort(); mounted.current?.unmount(); mounted.current = null }
     const stop = account.subscribe(() => { if (generation !== account.getGeneration()) dispose() })
     setControls(null)
+    setSceneGraph(null)
+    setBurstPanel(null)
+    setImageCompare(null)
     setError('')
     void import('./mountAnnotationWorkspace').then(({ mountAnnotationWorkspace }) => {
       lifetime.signal.throwIfAborted()
       const workspace = mountAnnotationWorkspace(target, entryId, devices, lastMode.current,
-        latestQuery.current, lifetime.signal, snapshot => {
+        latestQuery.current, lifetime.signal, () => macroConfigRef.current, snapshot => {
           if (lifetime.signal.aborted) return
           lastMode.current = snapshot.mode
           setControls(snapshot)
+        }, graph => {
+          if (!lifetime.signal.aborted) setSceneGraph(graph)
+        }, panel => {
+          if (!lifetime.signal.aborted) setBurstPanel(panel)
+        }, request => {
+          if (!lifetime.signal.aborted) setImageCompare(request)
         })
       if (lifetime.signal.aborted) { workspace.unmount(); return }
       mounted.current = workspace
@@ -120,9 +150,20 @@ function Workspace({ account, navigation, entryId, devices, query, lastMode, too
   useLayoutEffect(() => { mounted.current?.setQuery(query) }, [query])
   useLayoutEffect(() => navigation.beforeLeave?.(async () => await mounted.current?.flush() ?? true), [navigation])
   return <>
-    <AnnotationToolbar {...toolbar} controls={controls} />
+    <AnnotationToolbar {...toolbar} controls={controls} openMacroSettings={() => setMacroSettingsOpen(true)} />
     {error ? <p role="alert">{error} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
       : !controls && <p role="status">正在加载标注工作区…</p>}
     <div ref={host} className="annotation-editor-host" />
+    {sceneGraph && createPortal(
+      <Suspense fallback={null}><SceneRelationPanel entryId={entryId} graph={sceneGraph} /></Suspense>,
+      sceneGraph.target,
+    )}
+    {burstPanel && <Suspense fallback={null}><BurstManagementPanel panel={burstPanel} /></Suspense>}
+    {imageCompare && <Suspense fallback={null}>
+      <ImageCompareDialog request={imageCompare} close={() => setImageCompare(null)} />
+    </Suspense>}
+    {macroSettingsOpen && <Suspense fallback={null}>
+      <GameMacroSettings config={macroConfig} update={updateMacroConfig} close={() => setMacroSettingsOpen(false)} />
+    </Suspense>}
   </>
 }

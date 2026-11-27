@@ -1,3 +1,80 @@
+.scene-relation-host .scene-relation-graph {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 224px;
+  min-height: 224px;
+  background: #fafafa;
+}
+
+.scene-relation-host .scene-relation-graph.is-resizing {
+  cursor: row-resize;
+}
+
+.scene-relation-host .scene-relation-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  padding: 6px 8px 0;
+  background: #fff;
+  border-top: 1px solid #ebeef5;
+}
+
+.scene-relation-host .scene-relation-tab {
+  height: 24px;
+  padding: 0 10px;
+  color: #606266;
+  font-size: 12px;
+  line-height: 22px;
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+
+.scene-relation-host .scene-relation-tab:hover {
+  color: #409eff;
+}
+
+.scene-relation-host .scene-relation-tab.is-active {
+  color: #409eff;
+  background: #ecf5ff;
+  border-color: #b3d8ff;
+  border-bottom-color: #ecf5ff;
+}
+
+.scene-relation-host .scene-relation-flow {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.scene-relation-host .scene-relation-empty {
+  position: absolute;
+  left: 12px;
+  top: 38px;
+  color: #909399;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.scene-relation-host .scene-relation-resizer {
+  height: 7px;
+  border-top: 1px solid #ebeef5;
+  border-bottom: 1px solid #ebeef5;
+  background: linear-gradient(to bottom, #fafafa, #f2f3f5);
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.scene-relation-host .scene-relation-resizer:hover,
+.scene-relation-host .scene-relation-resizer.is-resizing {
+  background: #ecf5ff;
+  border-color: #c6e2ff;
+}
+
 .scene-relation-flow .react-flow__node,
 .scene-relation-flow .react-flow__edge {
   cursor: pointer;

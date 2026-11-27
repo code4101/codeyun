@@ -1,0 +1,56 @@
+.game-macro-config {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.game-macro-config-row {
+  display: grid;
+  grid-template-columns: 120px max-content;
+  align-items: center;
+  gap: 12px;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.game-macro-config-row :is(input, select) {
+  box-sizing: border-box;
+  height: 24px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  outline: none;
+  background-color: #fff;
+  color: #606266;
+  font: 12px Arial, sans-serif;
+}
+
+.game-macro-config-row :is(input, select):hover {
+  border-color: #c0c4cc;
+}
+
+.game-macro-config-row :is(input, select):focus {
+  border-color: #409eff;
+}
+
+.game-macro-config-row input {
+  width: 72px;
+  padding: 0 7px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.game-macro-config-row input::-webkit-inner-spin-button,
+.game-macro-config-row input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.game-macro-config-row select {
+  width: 140px;
+  padding: 0 24px 0 7px;
+  font-family: inherit;
+  line-height: 20px;
+  appearance: none;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Cpath fill='%23a8abb2' d='M831.872 340.864 512 652.672 192.128 340.864a30.59 30.59 0 0 0-42.752 0 29.12 29.12 0 0 0 0 41.6L489.664 714.24a32 32 0 0 0 44.672 0l340.288-331.712a29.12 29.12 0 0 0 0-41.728 30.59 30.59 0 0 0-42.752 0z'/%3E%3C/svg%3E") right 7px center / 14px 14px no-repeat;
+  cursor: pointer;
+}

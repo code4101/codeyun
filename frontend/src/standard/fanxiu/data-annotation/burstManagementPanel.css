@@ -1,0 +1,125 @@
+.burst-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+}
+
+.burst-summary {
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.burst-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.burst-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  min-height: 260px;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 2px;
+}
+
+.burst-card {
+  position: relative;
+  min-width: 0;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  cursor: pointer;
+}
+
+.burst-card.is-selected {
+  border-color: #409eff;
+  box-shadow: 0 0 0 1px rgba(64, 158, 255, 0.35);
+}
+
+.burst-card-check {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  z-index: 1;
+}
+
+.burst-card img,
+.burst-card-empty {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  background: #0b0f14;
+}
+
+.burst-card-empty {
+  display: grid;
+  place-items: center;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.burst-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.burst-card-meta span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.burst-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.burst-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.burst-clear-question {
+  display: flex;
+  align-items: center;
+}
+
+.burst-clear-question svg {
+  width: 24px;
+  height: 24px;
+  margin-right: 12px;
+  color: #e6a23c;
+}
+
+.burst-clear-question p {
+  margin: 0;
+  line-height: 24px;
+}
+
+.burst-clear-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+}

@@ -95,9 +95,9 @@ export default defineConfig(({ command, mode }) => ({
     Components({
       // Only the regular dev server owns the generated declaration file.
       dts: command === 'serve' && !lingnet2Target ? 'src/components.d.ts' : false,
-      dirs: ['src/components', 'src/features', 'src/layout/components'],
-      exclude: [/sync-conflict/],
-      globsExclude: ['**/*sync-conflict*'],
+      // The remaining Vue tools import their own components. Only Element Plus
+      // template components and directives still need automatic resolution.
+      dirs: [],
       resolvers: [
         ElementPlusResolver({
           importStyle: 'css',

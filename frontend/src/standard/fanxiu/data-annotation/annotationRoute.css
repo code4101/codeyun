@@ -21,3 +21,4 @@
 .annotation-toolbar [data-connected="true"] { color: #16714c; }
 .annotation-toolbar [data-connecting="true"] { color: #805500; }
 .annotation-editor-host { min-width: 0; }
+.annotation-editor-host .scene-relation-host { display: contents; }

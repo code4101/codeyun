@@ -1,0 +1,102 @@
+body:has(.annotation-dialog[open]) {
+  overflow: hidden;
+}
+
+.annotation-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.annotation-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.annotation-dialog-box {
+  position: relative;
+  box-sizing: border-box;
+  width: 860px;
+  margin: 15vh auto 50px;
+  padding: 16px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 12px 32px 4px rgb(0 0 0 / 4%), 0 8px 20px rgb(0 0 0 / 8%);
+}
+
+.annotation-dialog-header {
+  padding: 0 32px 16px 0;
+}
+
+.annotation-dialog-header h2 {
+  display: inline;
+  margin: 0;
+  outline: none;
+  color: #303133;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.annotation-dialog-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #909399;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.annotation-dialog-close:hover,
+.annotation-dialog-close:focus-visible {
+  color: #409eff;
+}
+
+.annotation-dialog-close svg {
+  width: 1em;
+  height: 1em;
+}
+
+.annotation-dialog-body {
+  color: #606266;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.annotation-dialog-centered[open] {
+  display: grid;
+  place-items: center;
+}
+
+.annotation-dialog-centered .annotation-dialog-box {
+  width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px;
+}
+
+.annotation-dialog-centered .annotation-dialog-header {
+  padding: 0 28px 12px 0;
+}
+
+.annotation-dialog-centered h2 {
+  display: block;
+}
+
+.annotation-dialog-centered .annotation-dialog-close {
+  width: 40px;
+  height: 40px;
+}

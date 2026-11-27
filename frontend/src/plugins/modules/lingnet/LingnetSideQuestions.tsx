@@ -4,7 +4,7 @@ import { sideQuestionImagePayload } from '@lingnet/chat/sideQuestionImages'
 import { formatStamp } from '@lingnet/chat/time'
 import { errorMessage } from '@/api/httpErrors'
 import type { LingnetHostApi } from './lingnetHostApi'
-import MarkdownContent from './LingnetMarkdownContent'
+import MarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import { LingnetSideQuestionComposer } from './LingnetSideQuestionComposer'
 import './lingnetSideQuestions.css'
 

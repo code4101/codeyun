@@ -96,8 +96,13 @@ async def proxy_request(request: Request, path: str = ''):
         await asyncio.to_thread(ensure_runtime)
     except (RuntimeError, OSError) as exc:
         raise HTTPException(503, detail='灵网运行服务暂时不可用，请稍后重连') from exc
+    return await forward_lingnet_request(request, BASE)
+
+
+async def forward_lingnet_request(request: Request, base: str):
+    """Forward the original method, mount path and stream to a fixed local runtime."""
     client = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=5))
-    url = BASE + request.url.path + ('?' + request.url.query if request.url.query else '')
+    url = base + request.url.path + ('?' + request.url.query if request.url.query else '')
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     try:
         upstream = await client.send(client.build_request(request.method, url, headers=headers,
@@ -109,9 +114,11 @@ async def proxy_request(request: Request, path: str = ''):
     async def close():
         await upstream.aclose()
         await client.aclose()
-    return StreamingResponse(upstream.aiter_raw(), status_code=upstream.status_code,
-        headers={k: v for k, v in upstream.headers.items() if k.lower() not in _HOP},
-        background=BackgroundTask(close))
+    response = StreamingResponse(upstream.aiter_raw(), status_code=upstream.status_code,
+                                 background=BackgroundTask(close))
+    response.raw_headers = [(key.lower(), value) for key, value in upstream.headers.raw
+                            if key.decode('ascii').lower() not in _HOP]
+    return response
 
 
 def register_runtime_proxy(app: FastAPI) -> None:

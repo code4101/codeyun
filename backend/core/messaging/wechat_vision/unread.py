@@ -15,7 +15,7 @@ import numpy as np
 
 from . import actions
 from .actions import gui_entry
-from .window import STANDARD_LAYOUT
+from .window import MIN_CLIENT_SIZE
 
 
 def badge_components(image: np.ndarray) -> dict:
@@ -52,8 +52,8 @@ def badge_components(image: np.ndarray) -> dict:
 def visible_badges(context, identities: list[dict] | None, *, normal_only: bool = False) -> dict:
     actions._check_list_safe(context)
     frame = context.main_frame
-    if abs(frame.size[0] - STANDARD_LAYOUT['client_size'][0]) > 2:
-        raise ValueError(f'微信未读检查需要标准列宽，实际 {frame.size}')
+    if frame.size[0] < MIN_CLIENT_SIZE[0]:
+        raise ValueError(f'微信未读检查的客户区过窄，实际 {frame.size}')
     marks = badge_components(frame.image)
     session_marks = marks['sessions']
     if normal_only:

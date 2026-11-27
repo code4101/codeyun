@@ -293,7 +293,7 @@ def open_post_menu(context: WeChatContext, post: dict, *, timeout: float = 3.0) 
     """Click the post's ·· and return its 赞/评论 popover, proven to sit on that footer row."""
     frame = context.main_frame
     context.windows.click(frame.hwnd, frame.size[0] - DOTS_RIGHT, post['footer_y'])
-    row_y = frame.client[1] + post['footer_y']
+    row_y = frame.client[1] + post['footer_y'] * (frame.client[3] - frame.client[1]) / frame.size[1]
 
     def menu(item: WindowFrame) -> bool:
         texts = _lines(context, item)

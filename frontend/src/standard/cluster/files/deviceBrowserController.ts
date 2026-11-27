@@ -1,4 +1,5 @@
 import { createElement, type ReactNode } from 'react';
+import { getAbsoluteParentPath } from '@/features/files/pathConstraints'
 import { isProtectedMediaRoot } from '@/features/media/mediaRootProtection';
 import { showGalleryMessage } from '@/features/media/galleryMessage';
 import { DeviceGallerySortTools } from './DeviceGallerySortTools';
@@ -33,7 +34,6 @@ import {
   normalizePathInput,
   loadPersistedPath,
   persistSelectedPath,
-  getAbsoluteParentPath,
   getQueryString,
   getQueryBoolean,
 } from './fileBrowserPreferences';

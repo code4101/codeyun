@@ -28,3 +28,28 @@ export const isSameOrSubPath = (candidate: string, root: string) => {
   const normalizedRoot = normalizeComparablePath(root);
   return normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}\\`);
 };
+
+export const getAbsoluteParentPath = (value: string) => {
+  let current = (value || '').trim();
+  if (!current) {
+    return '';
+  }
+  if (/^[a-zA-Z]:[\\/]?$/.test(current)) {
+    return '';
+  }
+  if (/^\\\\[^\\/]+[\\/][^\\/]+[\\/]?$/.test(current)) {
+    return '';
+  }
+  current = current.replace(/[\\/]+$/, '');
+  const parent = current.replace(/[\\/][^\\/]+$/, '');
+  if (!parent || parent === current) {
+    return '';
+  }
+  if (/^[a-zA-Z]:$/.test(parent)) {
+    return `${parent}\\`;
+  }
+  if (/^\\\\[^\\/]+[\\/][^\\/]+$/.test(parent)) {
+    return `${parent}\\`;
+  }
+  return parent;
+};

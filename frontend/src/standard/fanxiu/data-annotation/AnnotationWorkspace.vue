@@ -252,7 +252,6 @@
                   v-if="selectedImageNode"
                   type="button"
                   class="image-compare-trigger"
-                  :disabled="imageCompareLoading"
                   title="图片对比"
                   aria-label="图片对比"
                   @click="openImageCompareDialog"
@@ -755,46 +754,7 @@
 
             <div v-else class="annotation-empty">选择一个图片节点后编辑标注</div>
 
-            <section
-              v-if="selectedSceneRelationGraphVisible"
-              class="scene-relation-graph"
-              :class="{ 'is-resizing': sceneRelationGraphResizing }"
-              :style="{ height: `${sceneRelationGraphHeight}px`, minHeight: `${sceneRelationGraphHeight}px` }"
-            >
-              <div class="scene-relation-tabs" role="tablist" aria-label="图结构类型">
-                <button
-                  v-for="tab in sceneRelationGraphTabs"
-                  :key="tab.value"
-                  type="button"
-                  class="scene-relation-tab"
-                  :class="{ 'is-active': activeSceneRelationGraphTab === tab.value }"
-                  role="tab"
-                  :aria-selected="activeSceneRelationGraphTab === tab.value"
-                  @click="activeSceneRelationGraphTab = tab.value"
-                >
-                  {{ tab.label }}
-                </button>
-              </div>
-              <SceneRelationGraphHost
-                :key="selectedSceneGraphKey"
-                class="scene-relation-flow"
-                :nodes="selectedSceneGraphNodes"
-                :edges="selectedSceneGraphEdges"
-                :layout-ready="sceneGraphLayoutReady"
-                @node-click="handleSceneGraphNodeClick"
-                @edge-click="handleSceneGraphEdgeClick"
-              />
-              <div v-if="!selectedSceneGraphEdges.length" class="scene-relation-empty">
-                {{ selectedSceneGraphEmptyText }}
-              </div>
-            </section>
-            <div
-              v-if="selectedSceneRelationGraphVisible"
-              class="scene-relation-resizer"
-              :class="{ 'is-resizing': sceneRelationGraphResizing }"
-              title="拖拽调整图结构高度"
-              @mousedown.prevent="startSceneRelationGraphResizing"
-            />
+            <div v-if="selectedSceneRelationGraphVisible" ref="sceneGraphHost" class="scene-relation-host" />
           </section>
 
 
@@ -809,166 +769,6 @@
 
 
     </section>
-    <el-dialog
-      v-model="burstDialogVisible"
-      title="连拍管理"
-      width="860px"
-      append-to-body
-      @opened="loadBurstFrames"
-      @closed="releaseBurstPreviewUrls"
-    >
-      <div class="burst-toolbar">
-        <span class="burst-summary">
-          {{ burstCaptureRunning ? '连拍中' : '已停止' }}，已存 {{ burstSavedCount }}，跳过 {{ burstSkippedCount }}，缓存 {{ burstTotal }}
-        </span>
-        <div class="burst-actions">
-          <el-button size="small" :type="burstCaptureRunning ? 'primary' : 'default'" :disabled="burstImporting" @click="toggleBurstCapture">
-            {{ burstCaptureRunning ? '停止连拍' : '开始连拍' }}
-          </el-button>
-          <el-button
-            size="small"
-            type="primary"
-            plain
-            :loading="burstImporting"
-            :disabled="!selectedBurstFilenames.length || burstImporting"
-            @click="importSelectedBurstFrames"
-          >
-            保存选中
-          </el-button>
-          <el-button size="small" :loading="burstLoading" @click="loadBurstFrames">刷新</el-button>
-          <el-button size="small" type="danger" plain :disabled="!burstTotal" @click="clearBurstFrames">清空</el-button>
-        </div>
-      </div>
-      <div v-loading="burstLoading" class="burst-grid">
-        <div
-          v-for="item in burstItems"
-          :key="item.filename"
-          class="burst-card"
-          :class="{ 'is-selected': selectedBurstFilenames.includes(item.filename) }"
-          @click="toggleBurstFrameSelection(item.filename)"
-        >
-          <el-checkbox
-            class="burst-card-check"
-            :model-value="selectedBurstFilenames.includes(item.filename)"
-            @click.stop
-            @change="toggleBurstFrameSelection(item.filename)"
-          />
-          <img v-if="burstPreviewUrls[item.filename]" :src="burstPreviewUrls[item.filename]" :alt="item.filename" />
-          <div v-else class="burst-card-empty">加载中</div>
-          <div class="burst-card-meta">
-            <span>{{ item.filename }}</span>
-          </div>
-        </div>
-        <div v-if="!burstItems.length" class="burst-empty">暂无连拍缓存</div>
-      </div>
-      <div class="burst-pager">
-        <VuePaginationHost
-          :page="burstPage"
-          :page-size="burstPageSize"
-          :page-count="burstPageCount"
-          :show-page-size="false"
-          @page-change="handleBurstPageChange"
-        />
-      </div>
-    </el-dialog>
-    <el-dialog
-      v-model="imageCompareDialogVisible"
-      title="图片对比"
-      width="min(96vw, 1320px)"
-      append-to-body
-      @opened="drawImageCompare"
-      @closed="closeImageCompareDialog"
-    >
-      <div v-loading="imageCompareLoading" class="image-compare-dialog">
-        <div v-if="imageCompareError" class="image-compare-error">{{ imageCompareError }}</div>
-        <template v-else>
-          <div class="image-compare-toolbar">
-            <span>{{ selectedImageTitleText }}</span>
-            <el-button size="small" @click="resetImageCompareView">重置视图</el-button>
-            <el-button size="small" @click="clearImageCompareRects">清空矩形</el-button>
-          </div>
-          <div class="image-compare-grid">
-            <div class="image-compare-pane">
-              <div class="image-compare-pane-title">截图</div>
-              <canvas
-                :key="`saved-${imageCompareSavedCanvasSize.width}x${imageCompareSavedCanvasSize.height}`"
-                ref="imageCompareSavedCanvasRef"
-                class="image-compare-canvas"
-                :width="imageCompareSavedCanvasSize.width"
-                :height="imageCompareSavedCanvasSize.height"
-                :style="imageCompareSavedCanvasStyle"
-                @wheel.prevent="event => handleImageCompareWheel(event, 'saved')"
-                @pointerdown="event => handleImageComparePointerDown(event, 'saved')"
-                @pointermove="event => handleImageComparePointerMove(event, 'saved')"
-                @pointerup="handleImageComparePointerUp"
-                @pointerleave="handleImageComparePointerLeave"
-              />
-            </div>
-            <div class="image-compare-pane">
-              <div class="image-compare-pane-title">直播帧</div>
-              <canvas
-                :key="`live-${imageCompareLiveCanvasSize.width}x${imageCompareLiveCanvasSize.height}`"
-                ref="imageCompareLiveCanvasRef"
-                class="image-compare-canvas"
-                :width="imageCompareLiveCanvasSize.width"
-                :height="imageCompareLiveCanvasSize.height"
-                :style="imageCompareLiveCanvasStyle"
-                @wheel.prevent="event => handleImageCompareWheel(event, 'live')"
-                @pointerdown="event => handleImageComparePointerDown(event, 'live')"
-                @pointermove="event => handleImageComparePointerMove(event, 'live')"
-                @pointerup="handleImageComparePointerUp"
-                @pointerleave="handleImageComparePointerLeave"
-              />
-            </div>
-          </div>
-        </template>
-      </div>
-    </el-dialog>
-    <el-dialog
-      v-model="gameMacroConfigVisible"
-      title="录制宏配置"
-      width="420px"
-      append-to-body
-    >
-      <div class="game-macro-config">
-        <label class="game-macro-config-row">
-          <span>默认尺寸</span>
-          <el-input-number
-            v-model="gameMacroConfig.defaultShapeSize"
-            size="small"
-            :min="8"
-            :max="240"
-            :step="2"
-            :controls="false"
-          />
-        </label>
-        <label class="game-macro-config-row">
-          <span>拖拽耗时模式</span>
-          <el-select v-model="gameMacroConfig.dragDurationMode" size="small">
-            <el-option label="真实耗时" value="real" />
-            <el-option label="固定耗时" value="fixed" />
-          </el-select>
-        </label>
-        <label v-if="gameMacroConfig.dragDurationMode === 'fixed'" class="game-macro-config-row">
-          <span>固定耗时 ms</span>
-          <el-input-number
-            v-model="gameMacroConfig.defaultDragDurationMs"
-            size="small"
-            :min="50"
-            :max="3000"
-            :step="50"
-            :controls="false"
-          />
-        </label>
-        <label class="game-macro-config-row">
-          <span>标注模式</span>
-          <el-select v-model="gameMacroConfig.annotationMode" size="small">
-            <el-option label="工程保底" value="simple" />
-            <el-option label="AI辅助" value="ai" />
-          </el-select>
-        </label>
-      </div>
-    </el-dialog>
     <el-dialog
       v-model="shapeMaskDialogVisible"
       class="shape-mask-dialog"
@@ -1278,76 +1078,11 @@
         <el-button type="primary" @click="shapeDetectDebugDialogVisible = false">关闭</el-button>
       </template>
     </el-dialog>
-    <el-dialog
-      v-model="schedulerLogDialogVisible"
-      class="scheduler-log-dialog"
-      title="任务调试台日志"
-      width="720px"
-      append-to-body
-      top="10vh"
-    >
-      <div v-if="schedulerLogs.length" class="scheduler-log-list">
-        <div
-          v-for="entry in pagedSchedulerLogs"
-          :key="entry.id"
-          class="scheduler-log-row"
-          :class="`is-${entry.kind}`"
-        >
-          <span class="scheduler-log-time">{{ entry.time }}</span>
-          <span class="scheduler-log-kind">{{ schedulerLogKindLabel(entry.kind) }}</span>
-          <span class="scheduler-log-message">{{ entry.message }}</span>
-        </div>
-      </div>
-      <div v-else class="scheduler-log-empty">暂无日志</div>
-      <div v-if="schedulerLogs.length" class="scheduler-log-pager">
-        <span>{{ schedulerLogPageStart }}-{{ schedulerLogPageEnd }} / {{ schedulerLogs.length }}</span>
-        <VuePaginationHost
-          v-model:page="schedulerLogPage"
-          :page-size="SCHEDULER_LOG_PAGE_SIZE"
-          :total="schedulerLogs.length"
-          :show-page-size="false"
-        />
-      </div>
-      <template #footer>
-        <el-button :disabled="!schedulerLogs.length" @click="clearSchedulerLogs">清空</el-button>
-        <el-button type="primary" @click="schedulerLogDialogVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="schedulerFactsDialogVisible"
-      class="scheduler-facts-dialog"
-      title="任务调试台事实"
-      width="780px"
-      append-to-body
-      top="10vh"
-    >
-      <div class="scheduler-facts-path">{{ schedulerFactsPath || 'world_facts.json' }}</div>
-      <pre class="scheduler-facts-json">{{ schedulerFactsJson }}</pre>
-      <template #footer>
-        <el-button :loading="schedulerFactsLoading" @click="loadSchedulerFacts">刷新</el-button>
-        <el-button type="primary" @click="schedulerFactsDialogVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
-    <el-dialog
-      v-model="schedulerPlanDialogVisible"
-      class="scheduler-facts-dialog"
-      title="任务调试台计划"
-      width="780px"
-      append-to-body
-      top="10vh"
-    >
-      <div class="scheduler-facts-path">{{ schedulerPlanPath || 'scheduler_tasks.json' }}</div>
-      <pre class="scheduler-facts-json">{{ schedulerPlanJson }}</pre>
-      <template #footer>
-        <el-button :loading="schedulerPlanLoading" @click="loadSchedulerPlan">刷新</el-button>
-        <el-button type="primary" @click="schedulerPlanDialogVisible = false">关闭</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect, type ComponentPublicInstance } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect, type ComponentPublicInstance } from 'vue';
 import type { BrowserQuery } from '@/router/resolveCompatibility';
 import { ElMessage, ElMessageBox as SharedMessageBox } from 'element-plus';
 import type { Edge, Node } from '@xyflow/react';
@@ -1362,7 +1097,6 @@ import {
   Setting,
 } from '@element-plus/icons-vue';
 import Sortable from 'sortablejs';
-import VuePaginationHost from '@/components/VuePaginationHost';
 import { createAsyncFrameSampler } from '@/utils/asyncFrameSampler';
 import { createLatestRequest } from '@/utils/latestRequest';
 import { buildFallbackSceneGraphNodes, layoutSceneGraph, SCENE_GRAPH_NODE_WIDTH, SCENE_GRAPH_NODE_HEIGHT } from './sceneGraphLayout';
@@ -1381,19 +1115,14 @@ import {
   type FanxiuPseudoCodeRunResponse,
 } from '@/api/fanxiu/scripts';
 import {
-  clearFanxiuKernelSchedulerLogs,
   getFanxiuKernelSchedulerStatus,
-  getFanxiuKernelSchedulerLogs,
-  getFanxiuDataAnnotationWorldFacts,
   getFanxiuInfoWindowStatus,
-  getFanxiuKernelSchedulerPlan,
   getFanxiuKernelSchedulerTasks,
   runDueFanxiuKernelSchedulerTasks,
   runNowFanxiuKernelSchedulerTask,
   stopFanxiuKernelSchedulerCurrentTask,
   type FanxiuKernelSchedulerStatus,
   type FanxiuKernelSchedulerTaskItem,
-  type FanxiuKernelSchedulerLogEntry,
 } from '@/api/fanxiu/scheduler';
 import {
   annotateFanxiuDataAnnotationMacroShape,
@@ -1449,17 +1178,15 @@ import {
   type FanxiuGameWindow2PreLabelBox,
   type FanxiuGameWindow2PreLabelPayload,
 } from '@/api/fanxiu/gameWindow';
-import SortableOrderHandle from '@/components/SortableOrderHandle.vue';
 import type { Device } from '@/api/deviceEntries';
-import type { AnnotationControls, AnnotationMode } from './annotationControls';
-import { useResizablePane } from '@/utils/useResizablePane';
+import type { AnnotationBurstPanel, AnnotationControls, AnnotationImageCompare, AnnotationMode, AnnotationSceneGraph, SceneRelationTab } from './annotationControls';
+import type { GameMacroConfig } from './gameMacroConfig';
 import { useSortableList } from '@/utils/useSortableList';
 import {
   buildRecognitionOpsTree,
   formatAmbiguitySelectionCounts,
   type RecognitionOpsTreeNode,
 } from './recognitionOpsModel';
-const SceneRelationGraphHost = defineAsyncComponent(() => import('./VueSceneRelationGraphHost'));
 
 const SCENE_GRAPH_ARROW_MARKER = 'arrowclosed' as const;
 
@@ -1676,21 +1403,11 @@ interface VisualMacroUiState {
   pseudoOutputTab?: PseudoOutputTab;
 }
 
-type GameMacroAnnotationMode = 'simple' | 'ai';
-type GameMacroDragDurationMode = 'real' | 'fixed';
 type ShapeMatchRole = 'off' | 'optional' | 'required';
 type FrameLayer = 1 | 2 | 3;
 type ShapeOcrMatchMode = 'contains' | 'exact' | 'wildcard' | 'regex';
 type ShapeOcrMaskMode = 'inherit-envelope' | 'custom' | 'off' | 'raw-alpha';
 type AssetTreeViewMode = 'business' | 'scene' | 'recognitionOps';
-
-type GameMacroConfig = {
-  version: number;
-  defaultShapeSize: number;
-  dragDurationMode: GameMacroDragDurationMode;
-  defaultDragDurationMs: number;
-  annotationMode: GameMacroAnnotationMode;
-};
 
 type GameMacroPendingJump = {
   imageId: string;
@@ -1710,7 +1427,11 @@ const props = defineProps<{
   mode: AnnotationMode;
   query: BrowserQuery;
   signal: AbortSignal;
+  getGameMacroConfig: () => GameMacroConfig;
   report: (state: AnnotationControls) => void;
+  reportSceneGraph: (graph: AnnotationSceneGraph | null) => void;
+  reportBurstPanel: (panel: AnnotationBurstPanel | null) => void;
+  openImageCompare: (request: AnnotationImageCompare) => void;
 }>();
 let openDialogs = 0;
 async function scopedDialog<T>(open: () => Promise<T>) {
@@ -1738,11 +1459,7 @@ const VISUAL_MACRO_DEFAULT_POINT_RADIUS_KEY = 'fanxiu.gameWindow2.visualMacro.de
 const VISUAL_MACRO_DEFAULT_PIXEL_TOLERANCE_KEY = 'fanxiu.gameWindow2.visualMacro.defaultPixelTolerance';
 const DEFAULT_VISUAL_MACRO_THRESHOLD = 0.8;
 const DEFAULT_SHAPE_PIXEL_TOLERANCE = 20;
-const GAME_MACRO_CONFIG_STORAGE_KEY = 'fanxiu.dataAnnotation.gameMacro.config.v1';
-const SCENE_RELATION_GRAPH_HEIGHT_STORAGE_PREFIX = 'fanxiu.dataAnnotation.sceneRelationGraphHeight.v1';
 const SCENE_RELATION_GRAPH_TAB_STORAGE_KEY = 'fanxiu.dataAnnotation.sceneRelationGraphTab.v1';
-const GAME_MACRO_CONFIG_VERSION = 2;
-const GAME_MACRO_DEFAULT_DRAG_DURATION_MS = 1500;
 const FALLBACK_FRAME_WIDTH = 900;
 const FALLBACK_FRAME_HEIGHT = 1600;
 const SCREENSHOT_MIN_ZOOM_PERCENT = 20;
@@ -1781,51 +1498,11 @@ const windowScenes: WindowScene[] = [
 
 const devices = computed(() => props.devices);
 const selectedEntryId = ref(props.entryId);
-type SceneRelationGraphTab = 'recognition' | 'jump';
-const sceneRelationGraphTabs: Array<{ value: SceneRelationGraphTab; label: string }> = [
-  { value: 'recognition', label: '识别结构' },
-  { value: 'jump', label: '跳转流转' },
-];
-const isSceneRelationGraphTab = (value: unknown): value is SceneRelationGraphTab => (
+const sceneGraphHost = ref<HTMLElement | null>(null);
+const isSceneRelationGraphTab = (value: unknown): value is SceneRelationTab => (
   value === 'recognition' || value === 'jump'
 );
-const activeSceneRelationGraphTab = ref<SceneRelationGraphTab>('recognition');
-const sceneRelationGraphHeightStorageKey = computed(() => (
-  `${SCENE_RELATION_GRAPH_HEIGHT_STORAGE_PREFIX}:${selectedEntryId.value || 'default'}`
-));
-const {
-  paneHeight: sceneRelationGraphHeight,
-  isResizing: sceneRelationGraphResizing,
-  isManualResized: sceneRelationGraphManualResized,
-  startResizing: startSceneRelationGraphResizing,
-} = useResizablePane({
-  initialHeight: 224,
-  getResizeBounds: () => {
-    const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
-    return {
-      min: 128,
-      max: Math.max(180, Math.floor(viewportHeight * 0.55)),
-    };
-  },
-});
-const clampSceneRelationGraphHeight = (value: number) => {
-  const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
-  const max = Math.max(180, Math.floor(viewportHeight * 0.55));
-  return Math.max(128, Math.min(max, Math.round(value)));
-};
-const restoreSceneRelationGraphHeight = () => {
-  if (typeof window === 'undefined') return;
-  const raw = window.localStorage.getItem(sceneRelationGraphHeightStorageKey.value);
-  const parsed = raw ? Number(raw) : NaN;
-  sceneRelationGraphHeight.value = Number.isFinite(parsed)
-    ? clampSceneRelationGraphHeight(parsed)
-    : clampSceneRelationGraphHeight(sceneRelationGraphHeight.value);
-};
-watch(selectedEntryId, restoreSceneRelationGraphHeight);
-watch(sceneRelationGraphHeight, (height) => {
-  if (!sceneRelationGraphManualResized.value || typeof window === 'undefined') return;
-  window.localStorage.setItem(sceneRelationGraphHeightStorageKey.value, String(clampSceneRelationGraphHeight(height)));
-});
+const activeSceneRelationGraphTab = ref<SceneRelationTab>('recognition');
 if (typeof window !== 'undefined') {
   const savedSceneRelationGraphTab = window.localStorage.getItem(SCENE_RELATION_GRAPH_TAB_STORAGE_KEY);
   if (isSceneRelationGraphTab(savedSceneRelationGraphTab)) {
@@ -1865,6 +1542,8 @@ const burstCaptureRunning = ref(false);
 const burstCaptureSaving = ref(false);
 const burstImporting = ref(false);
 const burstDialogVisible = ref(false);
+const burstClearing = ref(false);
+let burstListVersion = 0;
 const burstLoading = ref(false);
 const burstSavedCount = ref(0);
 const burstSkippedCount = ref(0);
@@ -1875,17 +1554,9 @@ const burstItems = ref<FanxiuGameWindow2BurstFrameItem[]>([]);
 const burstPreviewUrls = ref<Record<string, string>>({});
 const selectedBurstFilenames = ref<string[]>([]);
 const gameMacroRecording = ref(false);
-const gameMacroConfigVisible = ref(false);
 const gameMacroCapturePending = ref(false);
 const gameMacroStatusText = ref('');
 const gameMacroPendingJump = ref<GameMacroPendingJump | null>(null);
-const gameMacroConfig = ref<GameMacroConfig>({
-  version: GAME_MACRO_CONFIG_VERSION,
-  defaultShapeSize: 50,
-  dragDurationMode: 'real',
-  defaultDragDurationMs: GAME_MACRO_DEFAULT_DRAG_DURATION_MS,
-  annotationMode: 'simple',
-});
 const screenshotPanelOpen = ref(true);
 const screenshotLoaded = ref(false);
 const screenshotLoading = ref(false);
@@ -2427,41 +2098,6 @@ const loadVisualMacroDefaults = () => {
   setVisualMacroDefaultPointRadius(window.localStorage.getItem(VISUAL_MACRO_DEFAULT_POINT_RADIUS_KEY), false);
   const storedPixelTolerance = window.localStorage.getItem(VISUAL_MACRO_DEFAULT_PIXEL_TOLERANCE_KEY);
   setVisualMacroDefaultPixelTolerance(storedPixelTolerance === '5' ? DEFAULT_SHAPE_PIXEL_TOLERANCE : storedPixelTolerance, false);
-};
-
-const normalizeGameMacroConfig = (value: unknown): GameMacroConfig => {
-  const item = value && typeof value === 'object'
-    ? value as Partial<GameMacroConfig> & { recordRealDragDuration?: unknown }
-    : {};
-  const rawVersion = Math.round(Number(item.version));
-  const version = rawVersion === GAME_MACRO_CONFIG_VERSION ? GAME_MACRO_CONFIG_VERSION : 1;
-  const defaultShapeSize = Math.round(Number(item.defaultShapeSize));
-  const rawDefaultDragDurationMs = Math.round(Number(item.defaultDragDurationMs));
-  const defaultDragDurationMs = !Number.isFinite(rawDefaultDragDurationMs)
-    ? GAME_MACRO_DEFAULT_DRAG_DURATION_MS
-    : version < GAME_MACRO_CONFIG_VERSION && rawDefaultDragDurationMs === 300
-      ? GAME_MACRO_DEFAULT_DRAG_DURATION_MS
-      : clamp(rawDefaultDragDurationMs, 50, 3000);
-  const annotationMode = item.annotationMode === 'ai' ? 'ai' : 'simple';
-  const dragDurationMode = item.dragDurationMode === 'fixed' || item.dragDurationMode === 'real'
-    ? item.dragDurationMode
-    : (item.recordRealDragDuration === false ? 'fixed' : 'real');
-  return {
-    version: GAME_MACRO_CONFIG_VERSION,
-    defaultShapeSize: Number.isFinite(defaultShapeSize) ? clamp(defaultShapeSize, 8, 240) : 50,
-    dragDurationMode,
-    defaultDragDurationMs,
-    annotationMode,
-  };
-};
-
-const loadGameMacroConfig = () => {
-  if (typeof window === 'undefined') return;
-  try {
-    gameMacroConfig.value = normalizeGameMacroConfig(JSON.parse(window.localStorage.getItem(GAME_MACRO_CONFIG_STORAGE_KEY) || '{}'));
-  } catch {
-    gameMacroConfig.value = normalizeGameMacroConfig({});
-  }
 };
 
 const normalizeVisualProgram = (raw: unknown): VisualMacroProgram => {
@@ -3825,7 +3461,6 @@ const actualFpsText = computed(() => (streamEnabled.value && windowViewMode.valu
   ? `${actualFps.value.toFixed(1)}`
   : '-'
 ));
-const burstPageCount = computed(() => Math.max(1, Math.ceil(burstTotal.value / burstPageSize)));
 const connectionReady = computed(() => Boolean(
   selectedEntryId.value
   && streamEnabled.value
@@ -5052,26 +4687,41 @@ const releaseBurstPreviewUrls = () => {
   burstPreviewUrls.value = {};
 };
 
+const cancelBurstFrameList = () => {
+  burstListVersion += 1;
+  burstLoading.value = false;
+};
+
+const notifyBurst = (type: 'success' | 'error', message: string) => {
+  const appendTo = burstDialogVisible.value
+    ? document.querySelector<HTMLElement>('dialog[data-annotation-dialog="burst"][open]') ?? undefined
+    : undefined;
+  ElMessage({ type, message, appendTo });
+};
+
 const loadBurstFrames = async () => {
-  if (!selectedEntryId.value) return;
+  const entryId = selectedEntryId.value;
+  if (!entryId || !burstDialogVisible.value || props.signal.aborted) return;
+  const version = ++burstListVersion;
+  const active = () => version === burstListVersion && burstDialogVisible.value && !props.signal.aborted;
   burstLoading.value = true;
   try {
-    const response = await listFanxiuGameWindow2BurstFrames(selectedEntryId.value, burstPage.value, burstPageSize);
+    const response = await listFanxiuGameWindow2BurstFrames(entryId, burstPage.value, burstPageSize);
+    if (!active()) return;
     burstTotal.value = response.total;
     burstItems.value = response.items;
     const names = new Set(response.items.map((item) => item.filename));
     selectedBurstFilenames.value = selectedBurstFilenames.value.filter((name) => names.has(name));
     releaseBurstPreviewUrls();
-    const previews: Record<string, string> = {};
-    await Promise.all(response.items.map(async (item) => {
-      const blob = await getFanxiuGameWindow2BurstFrameImage(selectedEntryId.value, item.filename);
-      previews[item.filename] = URL.createObjectURL(blob);
-    }));
-    burstPreviewUrls.value = previews;
+    const blobs = await Promise.all(response.items.map(item => getFanxiuGameWindow2BurstFrameImage(entryId, item.filename)));
+    if (!active()) return;
+    burstPreviewUrls.value = Object.fromEntries(response.items.map((item, index) => [
+      item.filename, URL.createObjectURL(blobs[index]),
+    ]));
   } catch (error) {
-    ElMessage.error(getErrorMessage(error));
+    if (active()) notifyBurst('error', getErrorMessage(error));
   } finally {
-    burstLoading.value = false;
+    if (active()) burstLoading.value = false;
   }
 };
 
@@ -5095,9 +4745,9 @@ const importSelectedBurstFrames = async () => {
     }));
     for (const node of importedNodes) addSavedFrameToAssetTree(node);
     selectedBurstFilenames.value = [];
-    ElMessage.success(`已保存 ${response.imported_count} 张到资产树`);
+    notifyBurst('success', `已保存 ${response.imported_count} 张到资产树`);
   } catch (error) {
-    ElMessage.error(getErrorMessage(error));
+    notifyBurst('error', getErrorMessage(error));
   } finally {
     stopBurstCapture();
     burstImporting.value = false;
@@ -5123,7 +4773,7 @@ const saveBurstFrameOnce = async (token: number) => {
     }
   } catch (error) {
     stopBurstCapture();
-    ElMessage.error(getErrorMessage(error));
+    notifyBurst('error', getErrorMessage(error));
   } finally {
     burstCaptureSaving.value = false;
   }
@@ -5163,16 +4813,25 @@ const openBurstDialog = () => {
   void loadBurstFrames();
 };
 
+const closeBurstDialog = () => {
+  burstDialogVisible.value = false;
+  cancelBurstFrameList();
+  releaseBurstPreviewUrls();
+};
+
 const handleBurstPageChange = (page: number) => {
   burstPage.value = page;
   void loadBurstFrames();
 };
 
 const clearBurstFrames = async () => {
-  if (!selectedEntryId.value) return;
+  const entryId = selectedEntryId.value;
+  if (!entryId || !burstDialogVisible.value || !burstTotal.value || burstClearing.value) return;
+  burstClearing.value = true;
   try {
-    await ElMessageBox.confirm('清空全部连拍缓存？', '清空连拍', { type: 'warning' });
-    const result = await clearFanxiuGameWindow2BurstFrames(selectedEntryId.value);
+    const result = await clearFanxiuGameWindow2BurstFrames(entryId);
+    if (props.signal.aborted) return;
+    cancelBurstFrameList();
     burstSavedCount.value = 0;
     burstSkippedCount.value = 0;
     burstPage.value = 1;
@@ -5180,10 +4839,11 @@ const clearBurstFrames = async () => {
     burstItems.value = [];
     selectedBurstFilenames.value = [];
     releaseBurstPreviewUrls();
-    ElMessage.success(`已清空 ${result.cleared} 张`);
+    notifyBurst('success', `已清空 ${result.cleared} 张`);
   } catch (error) {
-    if (error === 'cancel' || error === 'close') return;
-    ElMessage.error(getErrorMessage(error));
+    if (!props.signal.aborted) notifyBurst('error', getErrorMessage(error));
+  } finally {
+    burstClearing.value = false;
   }
 };
 
@@ -5372,7 +5032,7 @@ const recordGameMacroInput = async (
     const shape = createRecordedGameShape(frame.image, action, point, endPoint, durationMs, { box: fallbackBox });
     const frameText = frame.created ? `新帧 ${frame.image.title}` : `${assetImageIdMark(frame.image)} ${frame.image.title}`;
     gameMacroStatusText.value = `录制宏：${frameText}，已生成 ${shape.title}`;
-    if (gameMacroConfig.value.annotationMode === 'ai') {
+    if (props.getGameMacroConfig().annotationMode === 'ai') {
       void refineRecordedGameShapeWithAi(
         frame.image,
         shape,
@@ -6633,14 +6293,15 @@ const undoLastScreenshotBox = () => {
 };
 
 const handleKeydown = (event: KeyboardEvent) => {
+  if (burstDialogVisible.value) return;
   const target = event.target as HTMLElement | null;
+  if (target instanceof HTMLElement && target.closest('dialog.annotation-dialog[open]')) return;
   const isTextEditing =
     !!target &&
     (target.tagName === 'TEXTAREA' || target.isContentEditable);
 
   if (!isTextEditing && event.code === 'Space') {
     screenshotSpacePressed.value = true;
-    imageCompareSpacePressed.value = imageCompareDialogVisible.value;
     event.preventDefault();
     return;
   }
@@ -6694,13 +6355,11 @@ const handleKeydown = (event: KeyboardEvent) => {
 const handleKeyup = (event: KeyboardEvent) => {
   if (event.code === 'Space') {
     screenshotSpacePressed.value = false;
-    imageCompareSpacePressed.value = false;
   }
 };
 
 const handleWindowBlur = () => {
   screenshotSpacePressed.value = false;
-  imageCompareSpacePressed.value = false;
   stopLivePan();
   stopScreenshotPan();
   shapeMaskManualPointer.value = null;
@@ -6768,13 +6427,7 @@ watch(visualMacroDefaultPointRadius, (value) => {
 watch(visualMacroDefaultPixelTolerance, (value) => {
   setVisualMacroDefaultPixelTolerance(value);
 });
-watch(gameMacroConfig, (value) => {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(GAME_MACRO_CONFIG_STORAGE_KEY, JSON.stringify(normalizeGameMacroConfig(value)));
-}, { deep: true });
-
 onMounted(async () => {
-  loadGameMacroConfig();
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('keyup', handleKeyup);
   window.addEventListener('blur', handleWindowBlur);
@@ -6924,13 +6577,6 @@ type SceneJumpEntry = {
 
 type SchedulerLogKind = 'start' | 'wait' | 'action' | 'success' | 'stop' | 'error' | 'detail';
 
-type SchedulerLogEntry = FanxiuKernelSchedulerLogEntry & {
-  id: string;
-  time: string;
-  kind: SchedulerLogKind | string;
-  message: string;
-};
-
 type DiscriminatorGroupMember = {
   imageId: number;
   shapeId: string;
@@ -6989,35 +6635,6 @@ type ShapeDraftState = {
   rect: DOMRect;
 };
 
-type ImageCompareSide = 'saved' | 'live';
-
-type ImageComparePoint = {
-  x: number;
-  y: number;
-};
-
-type ImageCompareRect = ImageComparePoint & {
-  id: string;
-  w: number;
-  h: number;
-};
-
-type ImageCompareDragState =
-  | {
-      mode: 'rect';
-      pointerId: number;
-      start: ImageComparePoint;
-      rectId: string;
-    }
-  | {
-      mode: 'pan';
-      pointerId: number;
-      startClientX: number;
-      startClientY: number;
-      startOffsetX: number;
-      startOffsetY: number;
-    };
-
 const DATA_ANNOTATION_DELETED_SHAPES_STORAGE_KEY = 'fanxiu.dataAnnotation.deletedShapes.v1';
 const DATA_ANNOTATION_DISCRIMINATOR_GROUPS_KEY = 'fanxiu.dataAnnotation.discriminatorGroups.v1';
 const DATA_ANNOTATION_UI_STATE_STORAGE_KEY = 'fanxiu.dataAnnotation.uiState.v1';
@@ -7026,8 +6643,6 @@ const getDataAnnotationUiStateStorageKey = (entryId = selectedEntryId.value) => 
   entryId ? `${DATA_ANNOTATION_UI_STATE_STORAGE_KEY}.${entryId}` : DATA_ANNOTATION_UI_STATE_STORAGE_KEY
 );
 const GAME_MACRO_FRAME_MATCH_THRESHOLD = 80;
-const SCHEDULER_LOG_PAGE_SIZE = 20;
-const SCHEDULER_LOG_PREVIEW_LIMIT = 80;
 const annotationCanvasRef = ref<HTMLElement | null>(null);
 const selectedAssetId = ref<string | null>(null);
 const selectedShapeId = ref<string | null>(null);
@@ -7047,22 +6662,6 @@ const assetImagePreviewMissingIds = ref<Record<string, boolean>>({});
 const assetImagePreviewRequests = new Map<string, Promise<string>>();
 const assetImagePreviewRenderRecoveryKeys = new Set<string>();
 let assetImagePreviewEpoch = 0;
-const imageCompareDialogVisible = ref(false);
-const imageCompareLoading = ref(false);
-const imageCompareError = ref('');
-const imageCompareSavedCanvasRef = ref<HTMLCanvasElement | null>(null);
-const imageCompareLiveCanvasRef = ref<HTMLCanvasElement | null>(null);
-const imageCompareSavedImage = ref<HTMLImageElement | null>(null);
-const imageCompareLiveImage = ref<HTMLImageElement | null>(null);
-const imageCompareCrosshair = ref<ImageComparePoint | null>(null);
-const imageCompareRects = ref<ImageCompareRect[]>([]);
-const imageCompareDrag = ref<ImageCompareDragState | null>(null);
-const imageCompareSpacePressed = ref(false);
-const imageCompareView = ref({
-  scale: 1,
-  offsetX: 0,
-  offsetY: 0,
-});
 const recognitionOpsLoading = ref(false);
 const recognitionOpsReport = ref<FanxiuDataAnnotationRecognitionOpsResponse | null>(null);
 const recognitionOpsError = ref('');
@@ -7076,61 +6675,10 @@ const recognitionAmbiguityLoading = ref(false);
 const recognitionAmbiguityError = ref('');
 const recognitionAmbiguityRecomputing = ref(false);
 let recognitionOpsPollTimer: number | null = null;
-const imageCompareCanvasSizeOf = (image: HTMLImageElement | null) => {
-  const fallbackImage = imageCompareSavedImage.value || imageCompareLiveImage.value;
-  const source = image || fallbackImage;
-  return {
-    width: Math.max(1, source?.naturalWidth || source?.width || 900),
-    height: Math.max(1, source?.naturalHeight || source?.height || 1600),
-  };
-};
-const imageCompareSavedCanvasSize = computed(() => imageCompareCanvasSizeOf(imageCompareSavedImage.value));
-const imageCompareLiveCanvasSize = computed(() => imageCompareCanvasSizeOf(imageCompareLiveImage.value));
-const imageCompareCanvasStyleOf = (size: { width: number; height: number }) => ({
-  aspectRatio: `${size.width} / ${size.height}`,
-  maxHeight: 'none',
-});
-const imageCompareSavedCanvasStyle = computed(() => imageCompareCanvasStyleOf(imageCompareSavedCanvasSize.value));
-const imageCompareLiveCanvasStyle = computed(() => imageCompareCanvasStyleOf(imageCompareLiveCanvasSize.value));
 const schedulerRunning = ref(false);
 const schedulerStopRequested = ref(false);
 const schedulerRunStatus = ref('');
-const schedulerLogDialogVisible = ref(false);
-const schedulerLogs = ref<SchedulerLogEntry[]>([]);
-const schedulerLogPage = ref(1);
-const schedulerLogPageCount = computed(() => Math.max(1, Math.ceil(schedulerLogs.value.length / SCHEDULER_LOG_PAGE_SIZE)));
-const schedulerLogPageStart = computed(() => {
-  if (!schedulerLogs.value.length) return 0;
-  return (schedulerLogPage.value - 1) * SCHEDULER_LOG_PAGE_SIZE + 1;
-});
-const schedulerLogPageEnd = computed(() => Math.min(schedulerLogs.value.length, schedulerLogPage.value * SCHEDULER_LOG_PAGE_SIZE));
-const pagedSchedulerLogs = computed(() => (
-  schedulerLogs.value.slice((schedulerLogPage.value - 1) * SCHEDULER_LOG_PAGE_SIZE, schedulerLogPage.value * SCHEDULER_LOG_PAGE_SIZE)
-));
-const goSchedulerLogFirstPage = () => {
-  schedulerLogPage.value = 1;
-};
-const schedulerLogKindLabel = (kind: SchedulerLogKind | string) => {
-  const labels: Record<string, string> = {
-    start: '开始',
-    wait: '等待',
-    action: '动作',
-    success: '成功',
-    stop: '停止',
-    error: '错误',
-    detail: '详情',
-  };
-  return labels[kind] || kind || '日志';
-};
 const schedulerTaskStatus = ref<FanxiuKernelSchedulerStatus | null>(null);
-const schedulerFactsDialogVisible = ref(false);
-const schedulerFactsLoading = ref(false);
-const schedulerFactsJson = ref('{}');
-const schedulerFactsPath = ref('');
-const schedulerPlanDialogVisible = ref(false);
-const schedulerPlanLoading = ref(false);
-const schedulerPlanJson = ref('{}');
-const schedulerPlanPath = ref('');
 const kernelSchedulerTasks = ref<FanxiuKernelSchedulerTaskItem[]>([]);
 const kernelSchedulerLoading = ref(false);
 const selectedSchedulerTaskType = ref('');
@@ -8675,7 +8223,7 @@ const sceneRelationColor = (kind: SceneRelationEdgeKind) => ({
   discriminator: '#7c3aed',
 }[kind]);
 
-const sceneRelationGraphKinds = (tab: SceneRelationGraphTab) => (
+const sceneRelationGraphKinds = (tab: SceneRelationTab) => (
   tab === 'recognition'
     ? new Set<SceneRelationEdgeKind>(['recognition'])
     : new Set<SceneRelationEdgeKind>(['jump', 'discriminator'])
@@ -10334,15 +9882,6 @@ watch(expandedAssetNodeIds, queueAssetTreeExpansionSync, { deep: true });
 
 watch(expandedShapeNodeIds, queueShapeTreeExpansionSync, { deep: true });
 
-watch(schedulerLogs, () => {
-  if (schedulerLogPage.value > schedulerLogPageCount.value) goSchedulerLogFirstPage();
-}, { deep: true });
-
-watch(schedulerLogDialogVisible, (visible) => {
-  if (visible && !schedulerLogs.value.length) void loadSchedulerLogs();
-  if (visible) goSchedulerLogFirstPage();
-});
-
 watch(shapeDiscriminatorNewImageId, () => {
   const firstCandidate = shapeDiscriminatorCandidateShapes.value[0];
   shapeDiscriminatorNewShapeId.value = firstCandidate?.shape.id ?? '';
@@ -10614,246 +10153,27 @@ watch(
   { immediate: true },
 );
 
-const loadImageCompareElement = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-  const image = new Image();
-  image.onload = () => resolve(image);
-  image.onerror = () => reject(new Error('图片加载失败'));
-  image.src = src;
-});
-
-const imageCompareCanvasOf = (side: ImageCompareSide) => (
-  side === 'saved' ? imageCompareSavedCanvasRef.value : imageCompareLiveCanvasRef.value
-);
-
-const imageCompareImageOf = (side: ImageCompareSide) => (
-  side === 'saved' ? imageCompareSavedImage.value : imageCompareLiveImage.value
-);
-
-const getImageCompareCanvasPoint = (event: PointerEvent | WheelEvent, side: ImageCompareSide) => {
-  const canvas = imageCompareCanvasOf(side);
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return null;
-  return {
-    x: (event.clientX - rect.left) * (canvas.width / rect.width),
-    y: (event.clientY - rect.top) * (canvas.height / rect.height),
-  };
-};
-
-const getImageCompareImagePoint = (event: PointerEvent | WheelEvent, side: ImageCompareSide) => {
-  const point = getImageCompareCanvasPoint(event, side);
-  const image = imageCompareImageOf(side);
-  if (!point || !image) return null;
-  const { scale, offsetX, offsetY } = imageCompareView.value;
-  const imageWidth = image.naturalWidth || image.width;
-  const imageHeight = image.naturalHeight || image.height;
-  const x = Math.max(0, Math.min(imageWidth, (point.x - offsetX) / scale));
-  const y = Math.max(0, Math.min(imageHeight, (point.y - offsetY) / scale));
-  return {
-    x: imageWidth ? x / imageWidth : 0,
-    y: imageHeight ? y / imageHeight : 0,
-  };
-};
-
-const drawImageCompareSide = (side: ImageCompareSide) => {
-  const canvas = imageCompareCanvasOf(side);
-  const image = imageCompareImageOf(side);
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!image) return;
-  const { scale, offsetX, offsetY } = imageCompareView.value;
-  const imageWidth = image.naturalWidth || image.width;
-  const imageHeight = image.naturalHeight || image.height;
-  const width = imageWidth * scale;
-  const height = imageHeight * scale;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(image, offsetX, offsetY, width, height);
-
-  ctx.lineWidth = 2;
-  for (const rect of imageCompareRects.value) {
-    const x = offsetX + Math.min(rect.x, rect.x + rect.w) * imageWidth * scale;
-    const y = offsetY + Math.min(rect.y, rect.y + rect.h) * imageHeight * scale;
-    const w = Math.abs(rect.w) * imageWidth * scale;
-    const h = Math.abs(rect.h) * imageHeight * scale;
-    const activeRectId = imageCompareDrag.value?.mode === 'rect' ? imageCompareDrag.value.rectId : '';
-    ctx.strokeStyle = rect.id === activeRectId ? '#f59e0b' : '#38bdf8';
-    ctx.strokeRect(x, y, w, h);
-  }
-
-  const crosshair = imageCompareCrosshair.value;
-  if (crosshair) {
-    const x = offsetX + crosshair.x * imageWidth * scale;
-    const y = offsetY + crosshair.y * imageHeight * scale;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
-    ctx.restore();
-  }
-};
-
-const drawImageCompare = () => {
-  drawImageCompareSide('saved');
-  drawImageCompareSide('live');
-};
-
-const resetImageCompareView = async () => {
-  await nextTick();
-  const canvas = imageCompareSavedCanvasRef.value || imageCompareLiveCanvasRef.value;
-  const image = imageCompareSavedImage.value || imageCompareLiveImage.value;
-  if (!canvas || !image) return;
-  const imageWidth = image.naturalWidth || image.width;
-  const imageHeight = image.naturalHeight || image.height;
-  const scale = Math.min(canvas.width / imageWidth, canvas.height / imageHeight);
-  imageCompareView.value = {
-    scale,
-    offsetX: (canvas.width - imageWidth * scale) / 2,
-    offsetY: (canvas.height - imageHeight * scale) / 2,
-  };
-  imageCompareCrosshair.value = { x: 0.5, y: 0.5 };
-  drawImageCompare();
-};
-
-const clearImageCompareRects = () => {
-  imageCompareRects.value = [];
-  drawImageCompare();
-};
-
-const openImageCompareDialog = async () => {
+const openImageCompareDialog = () => {
   const image = selectedImageNode.value;
-  if (!image) return;
-  imageCompareDialogVisible.value = true;
-  imageCompareLoading.value = true;
-  imageCompareError.value = '';
-  imageCompareRects.value = [];
-  imageCompareDrag.value = null;
-  try {
-    const savedDataUrl = await getAssetImageDataUrl(image);
-    const liveDataUrl = await captureCurrentFrameDataUrl();
-    if (!savedDataUrl) throw new Error('当前帧截图为空');
-    if (!liveDataUrl) throw new Error('当前直播帧为空');
-    const [savedImage, liveImage] = await Promise.all([
-      loadImageCompareElement(savedDataUrl),
-      loadImageCompareElement(liveDataUrl),
-    ]);
-    imageCompareSavedImage.value = savedImage;
-    imageCompareLiveImage.value = liveImage;
-    await resetImageCompareView();
-  } catch (error) {
-    imageCompareError.value = getErrorMessage(error);
-  } finally {
-    imageCompareLoading.value = false;
-  }
-};
-
-const closeImageCompareDialog = () => {
-  imageCompareSavedImage.value = null;
-  imageCompareLiveImage.value = null;
-  imageCompareCrosshair.value = null;
-  imageCompareRects.value = [];
-  imageCompareDrag.value = null;
-  imageCompareSpacePressed.value = false;
-  imageCompareError.value = '';
-};
-
-const handleImageCompareWheel = (event: WheelEvent, side: ImageCompareSide) => {
-  const point = getImageCompareCanvasPoint(event, side);
-  if (!point) return;
-  const current = imageCompareView.value;
-  const nextScale = Math.max(0.08, Math.min(8, current.scale * (event.deltaY > 0 ? 0.9 : 1.1)));
-  const imageX = (point.x - current.offsetX) / current.scale;
-  const imageY = (point.y - current.offsetY) / current.scale;
-  imageCompareView.value = {
-    scale: nextScale,
-    offsetX: point.x - imageX * nextScale,
-    offsetY: point.y - imageY * nextScale,
-  };
-  drawImageCompare();
-};
-
-const handleImageComparePointerDown = (event: PointerEvent, side: ImageCompareSide) => {
-  const canvas = imageCompareCanvasOf(side);
-  if (!canvas) return;
-  const imagePoint = getImageCompareImagePoint(event, side);
-  if (!imagePoint) return;
-  canvas.setPointerCapture(event.pointerId);
-  event.preventDefault();
-  imageCompareCrosshair.value = imagePoint;
-  if (event.shiftKey || event.button === 1 || imageCompareSpacePressed.value) {
-    imageCompareDrag.value = {
-      mode: 'pan',
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startOffsetX: imageCompareView.value.offsetX,
-      startOffsetY: imageCompareView.value.offsetY,
-    };
-  } else {
-    const rectId = createAssetId('compare-rect');
-    imageCompareRects.value = [
-      ...imageCompareRects.value,
-      { id: rectId, x: imagePoint.x, y: imagePoint.y, w: 0, h: 0 },
-    ];
-    imageCompareDrag.value = {
-      mode: 'rect',
-      pointerId: event.pointerId,
-      start: imagePoint,
-      rectId,
-    };
-  }
-  drawImageCompare();
-};
-
-const handleImageComparePointerMove = (event: PointerEvent, side: ImageCompareSide) => {
-  const drag = imageCompareDrag.value;
-  if (drag?.mode === 'pan' && drag.pointerId === event.pointerId) {
-    imageCompareView.value = {
-      ...imageCompareView.value,
-      offsetX: drag.startOffsetX + event.clientX - drag.startClientX,
-      offsetY: drag.startOffsetY + event.clientY - drag.startClientY,
-    };
-    drawImageCompare();
-    return;
-  }
-  const imagePoint = getImageCompareImagePoint(event, side);
-  if (!imagePoint) return;
-  imageCompareCrosshair.value = imagePoint;
-  if (drag?.mode === 'rect' && drag.pointerId === event.pointerId) {
-    imageCompareRects.value = imageCompareRects.value.map(rect => (
-      rect.id === drag.rectId
-        ? { ...rect, w: imagePoint.x - drag.start.x, h: imagePoint.y - drag.start.y }
-        : rect
-    ));
-  }
-  drawImageCompare();
-};
-
-const handleImageComparePointerUp = (event: PointerEvent) => {
-  const drag = imageCompareDrag.value;
-  if (drag?.pointerId !== event.pointerId) return;
-  if (drag.mode === 'rect') {
-    const image = imageCompareSavedImage.value || imageCompareLiveImage.value;
-    const minWidth = 3 / Math.max(1, image?.naturalWidth || image?.width || 900);
-    const minHeight = 3 / Math.max(1, image?.naturalHeight || image?.height || 1600);
-    imageCompareRects.value = imageCompareRects.value.filter(rect => (
-      rect.id !== drag.rectId || Math.abs(rect.w) >= minWidth || Math.abs(rect.h) >= minHeight
-    ));
-  }
-  imageCompareDrag.value = null;
-  drawImageCompare();
-};
-
-const handleImageComparePointerLeave = () => {
-  if (!imageCompareDrag.value) drawImageCompare();
+  if (!image || props.signal.aborted) return;
+  props.openImageCompare({
+    title: selectedImageTitleText.value,
+    async load(dialogSignal) {
+      const signal = AbortSignal.any([props.signal, dialogSignal]);
+      try {
+        signal.throwIfAborted();
+        const saved = await getAssetImageDataUrl(image);
+        signal.throwIfAborted();
+        if (!saved) throw new Error('当前帧截图为空');
+        const live = await captureCurrentFrameDataUrl('frontend', { signal, screencapTimeoutMs: 60000 });
+        signal.throwIfAborted();
+        if (!live) throw new Error('当前直播帧为空');
+        return { saved, live };
+      } catch (error) {
+        throw new Error(getErrorMessage(error));
+      }
+    },
+  });
 };
 
 const insertSavedFrameNode = (node: DataAnnotationAssetNode) => {
@@ -11030,7 +10350,7 @@ const boxToShapeRect = (
 };
 
 const pointShapeBox = (point: VisualPoint, image: DataAnnotationAssetNode) => {
-  const size = gameMacroConfig.value.defaultShapeSize;
+  const size = props.getGameMacroConfig().defaultShapeSize;
   const width = image.width || naturalWidth.value || selectedWindowScene.value.defaults.fixedWidth || size;
   const height = image.height || naturalHeight.value || selectedWindowScene.value.defaults.fixedHeight || size;
   const w = Math.min(size, width);
@@ -11044,7 +10364,7 @@ const pointShapeBox = (point: VisualPoint, image: DataAnnotationAssetNode) => {
 };
 
 const dragShapeBox = (start: VisualPoint, end: VisualPoint, image: DataAnnotationAssetNode) => {
-  const size = gameMacroConfig.value.defaultShapeSize;
+  const size = props.getGameMacroConfig().defaultShapeSize;
   const width = image.width || naturalWidth.value || selectedWindowScene.value.defaults.fixedWidth || size;
   const height = image.height || naturalHeight.value || selectedWindowScene.value.defaults.fixedHeight || size;
   const minX = Math.min(start.x, end.x);
@@ -11073,10 +10393,8 @@ const loadDirectionOfDrag = (start: VisualPoint, end: VisualPoint): DataAnnotati
   none: 'none',
 }[dragDirectionOf(start, end)] as DataAnnotationShape['loadDirection']);
 
-const gameMacroDragDurationMs = (durationMs: number) => (
-  gameMacroConfig.value.dragDurationMode === 'fixed'
-    ? gameMacroConfig.value.defaultDragDurationMs
-    : Math.round(durationMs)
+const gameMacroDragDurationMs = (durationMs: number, config = props.getGameMacroConfig()) => (
+  config.dragDurationMode === 'fixed' ? config.defaultDragDurationMs : Math.round(durationMs)
 );
 
 const buildGameMacroFallbackBox = (
@@ -11110,9 +10428,9 @@ const applyGameMacroShapeAnnotation = (
   if (label) shape.title = label;
   const descriptions: string[] = [];
   if (action === 'drag') {
-    const mode = gameMacroConfig.value.dragDurationMode;
-    descriptions.push(`duration=${gameMacroDragDurationMs(durationMs)}ms`);
-    descriptions.push(`duration_mode=${mode}`);
+    const config = props.getGameMacroConfig();
+    descriptions.push(`duration=${gameMacroDragDurationMs(durationMs, config)}ms`);
+    descriptions.push(`duration_mode=${config.dragDurationMode}`);
   }
   if (annotation.usedAi) {
     descriptions.push(`ai_confidence=${Math.round((annotation.confidence ?? 0) * 100)}%`);
@@ -11694,58 +11012,6 @@ const deleteShapeFromContextMenu = () => {
 
 const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
-const loadSchedulerLogs = async () => {
-  try {
-    const response = await getFanxiuKernelSchedulerLogs(SCHEDULER_LOG_PREVIEW_LIMIT);
-    schedulerLogs.value = [...response.entries].reverse();
-    goSchedulerLogFirstPage();
-  } catch {
-    // 日志读取失败不影响页面主体功能。
-  }
-};
-
-const clearSchedulerLogs = async () => {
-  const response = await clearFanxiuKernelSchedulerLogs();
-  schedulerLogs.value = [...response.entries].reverse();
-  goSchedulerLogFirstPage();
-};
-
-const loadSchedulerFacts = async () => {
-  schedulerFactsLoading.value = true;
-  try {
-    const response = await getFanxiuDataAnnotationWorldFacts();
-    schedulerFactsPath.value = response.path;
-    schedulerFactsJson.value = JSON.stringify(response.facts, null, 2);
-  } catch (error) {
-    schedulerFactsJson.value = JSON.stringify({ error: getErrorMessage(error) }, null, 2);
-  } finally {
-    schedulerFactsLoading.value = false;
-  }
-};
-
-const openSchedulerFactsDialog = async () => {
-  schedulerFactsDialogVisible.value = true;
-  await loadSchedulerFacts();
-};
-
-const loadSchedulerPlan = async () => {
-  schedulerPlanLoading.value = true;
-  try {
-    const response = await getFanxiuKernelSchedulerPlan();
-    schedulerPlanPath.value = response.path;
-    schedulerPlanJson.value = JSON.stringify(response, null, 2);
-  } catch (error) {
-    schedulerPlanJson.value = JSON.stringify({ error: getErrorMessage(error) }, null, 2);
-  } finally {
-    schedulerPlanLoading.value = false;
-  }
-};
-
-const openSchedulerPlanDialog = async () => {
-  schedulerPlanDialogVisible.value = true;
-  await loadSchedulerPlan();
-};
-
 const setSchedulerRunStatus = (message: string, _kind: SchedulerLogKind | 'start' | 'stop' | 'wait' = 'detail') => {
   schedulerRunStatus.value = message;
 };
@@ -11753,16 +11019,6 @@ const setSchedulerRunStatus = (message: string, _kind: SchedulerLogKind | 'start
 const applySchedulerTaskStatus = (status: FanxiuKernelSchedulerStatus) => {
   schedulerTaskStatus.value = status;
   schedulerRunStatus.value = status.message || status.status || '';
-  if (status.logs?.length) {
-    schedulerLogs.value = status.logs.map((entry, index) => ({
-      id: entry.id || `scheduler-${index}`,
-      time: entry.time,
-      kind: entry.kind as SchedulerLogKind,
-      message: entry.message,
-      ts: entry.ts || '',
-    })).reverse();
-    goSchedulerLogFirstPage();
-  }
 };
 
 const refreshSchedulerTaskStatus = async () => {
@@ -11831,7 +11087,6 @@ const runSchedulerTaskDefinition = async (task: FanxiuKernelSchedulerTaskItem) =
   const payloadOverride = buildSchedulerTaskPayloadOverride(task);
   schedulerRunning.value = true;
   schedulerStopRequested.value = false;
-  schedulerLogs.value = [];
   setSchedulerRunStatus(`Scheduler 手动任务：${task.label}`, 'start');
   try {
     const status = await runNowFanxiuKernelSchedulerTask(
@@ -11865,7 +11120,6 @@ const runSchedulerDueTasks = async () => {
   await ensureSchedulerSchedulerTasks();
   schedulerRunning.value = true;
   schedulerStopRequested.value = false;
-  schedulerLogs.value = [];
   setSchedulerRunStatus('Scheduler：执行全部到期任务', 'start');
   try {
     const status = await runDueFanxiuKernelSchedulerTasks(selectedEntryId.value);
@@ -13857,7 +13111,6 @@ const toolbarActions = {
   setScale: whileMounted((next: number) => { displayScale.value = next; }),
   setFps: whileMounted((next: number) => { fps.value = next; void restartStream(); }),
   toggleRecording: whileMounted<void>(() => { void toggleGameMacroRecording(); }),
-  openMacroSettings: whileMounted<void>(() => { gameMacroConfigVisible.value = true; }),
 };
 
 watchEffect(() => {
@@ -13871,6 +13124,52 @@ watchEffect(() => {
 watch(() => getQueryStringValue('focus_image_title'), () => {
   if (assetTreeLoadedEntryId && !props.signal.aborted) void focusImageFromRoute();
 });
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  const target = sceneGraphHost.value;
+  props.reportSceneGraph(target ? {
+    target,
+    graphKey: selectedSceneGraphKey.value,
+    tab: activeSceneRelationGraphTab.value,
+    selectTab: tab => { if (!props.signal.aborted) activeSceneRelationGraphTab.value = tab; },
+    nodes: selectedSceneGraphNodes.value,
+    edges: selectedSceneGraphEdges.value,
+    layoutReady: sceneGraphLayoutReady.value,
+    emptyText: selectedSceneGraphEmptyText.value,
+    selectNode: handleSceneGraphNodeClick,
+    selectEdge: handleSceneGraphEdgeClick,
+  } : null);
+}, { flush: 'post' });
+
+const burstActions = {
+  toggleCapture: whileMounted<void>(toggleBurstCapture),
+  saveSelected: whileMounted<void>(() => { void importSelectedBurstFrames(); }),
+  refresh: whileMounted<void>(() => { void loadBurstFrames(); }),
+  close: whileMounted<void>(closeBurstDialog),
+  clear: whileMounted<void>(() => { void clearBurstFrames(); }),
+  toggleSelection: whileMounted(toggleBurstFrameSelection),
+  changePage: whileMounted(handleBurstPageChange),
+};
+
+watchEffect(() => {
+  if (props.signal.aborted) return;
+  props.reportBurstPanel(burstDialogVisible.value ? {
+    running: burstCaptureRunning.value,
+    importing: burstImporting.value,
+    clearing: burstClearing.value,
+    loading: burstLoading.value,
+    saved: burstSavedCount.value,
+    skipped: burstSkippedCount.value,
+    total: burstTotal.value,
+    page: burstPage.value,
+    pageSize: burstPageSize,
+    items: burstItems.value,
+    selected: selectedBurstFilenames.value,
+    previews: burstPreviewUrls.value,
+    ...burstActions,
+  } : null);
+}, { flush: 'post' });
 
 defineExpose({
   flush: async () => props.signal.aborted || (assetTreeDirty ? await saveAssetTreeNow() : await assetTreeSaveChain),
@@ -14019,219 +13318,6 @@ defineExpose({
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.scheduler-log-list {
-  height: 50vh;
-  overflow: auto;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-}
-
-.scheduler-log-row {
-  display: grid;
-  grid-template-columns: 76px 44px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  min-height: 30px;
-  padding: 7px 10px;
-  color: #374151;
-  font-size: 12px;
-  line-height: 1.35;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.scheduler-log-row:last-child {
-  border-bottom: 0;
-}
-
-.scheduler-log-row.is-action {
-  background: #eff6ff;
-}
-
-.scheduler-log-row.is-success {
-  background: #f0fdf4;
-}
-
-.scheduler-log-row.is-error {
-  background: #fef2f2;
-}
-
-.scheduler-log-time,
-.scheduler-log-kind {
-  color: #6b7280;
-  white-space: nowrap;
-}
-
-.scheduler-log-message {
-  min-width: 0;
-  word-break: break-all;
-}
-
-.scheduler-log-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 8px;
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.scheduler-log-empty {
-  display: grid;
-  min-height: 180px;
-  place-items: center;
-  color: #9ca3af;
-  font-size: 13px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-}
-
-.scheduler-facts-path {
-  margin-bottom: 8px;
-  overflow: hidden;
-  color: #6b7280;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scheduler-facts-json {
-  height: 56vh;
-  margin: 0;
-  overflow: auto;
-  padding: 10px 12px;
-  color: #1f2937;
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: pre;
-  border: 1px solid #e5e7eb;
-  background: #f8fafc;
-}
-
-.burst-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
-}
-
-.burst-summary {
-  color: #4b5563;
-  font-size: 12px;
-}
-
-.burst-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.burst-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 10px;
-  min-height: 260px;
-  max-height: 50vh;
-  overflow: auto;
-  padding: 2px;
-}
-
-.burst-card {
-  position: relative;
-  min-width: 0;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-  cursor: pointer;
-}
-
-.burst-card.is-selected {
-  border-color: #409eff;
-  box-shadow: 0 0 0 1px rgba(64, 158, 255, 0.35);
-}
-
-.burst-card-check {
-  position: absolute;
-  top: 4px;
-  left: 6px;
-  z-index: 1;
-}
-
-.burst-card img,
-.burst-card-empty {
-  display: block;
-  width: 100%;
-  aspect-ratio: 9 / 16;
-  object-fit: contain;
-  background: #0b0f14;
-}
-
-.burst-card-empty {
-  display: grid;
-  place-items: center;
-  color: #9ca3af;
-  font-size: 12px;
-}
-
-.burst-card-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  color: #6b7280;
-  font-size: 12px;
-  line-height: 1.25;
-}
-
-.burst-card-meta span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.burst-empty {
-  grid-column: 1 / -1;
-  display: grid;
-  min-height: 220px;
-  place-items: center;
-  color: #9ca3af;
-  font-size: 13px;
-}
-
-.burst-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 10px;
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.game-macro-config {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.game-macro-config-row {
-  display: grid;
-  grid-template-columns: 120px max-content;
-  align-items: center;
-  gap: 12px;
-  color: #4b5563;
-  font-size: 12px;
-}
-
-.game-macro-config-row .el-input-number {
-  width: 72px;
-}
-
-.game-macro-config-row .el-select {
-  width: 140px;
 }
 
 .switch-field {
@@ -16207,81 +15293,6 @@ defineExpose({
   min-width: 72px;
 }
 
-.scene-relation-graph {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 224px;
-  min-height: 224px;
-  background: #fafafa;
-}
-
-.scene-relation-graph.is-resizing {
-  cursor: row-resize;
-}
-
-.scene-relation-tabs {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 4px;
-  align-items: center;
-  padding: 6px 8px 0;
-  background: #fff;
-  border-top: 1px solid #ebeef5;
-}
-
-.scene-relation-tab {
-  height: 24px;
-  padding: 0 10px;
-  color: #606266;
-  font-size: 12px;
-  line-height: 22px;
-  background: #fff;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px 4px 0 0;
-  cursor: pointer;
-}
-
-.scene-relation-tab:hover {
-  color: #409eff;
-}
-
-.scene-relation-tab.is-active {
-  color: #409eff;
-  background: #ecf5ff;
-  border-color: #b3d8ff;
-  border-bottom-color: #ecf5ff;
-}
-
-.scene-relation-flow {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-}
-
-.scene-relation-empty {
-  position: absolute;
-  left: 12px;
-  top: 38px;
-  color: #909399;
-  font-size: 12px;
-  pointer-events: none;
-}
-
-.scene-relation-resizer {
-  height: 7px;
-  border-top: 1px solid #ebeef5;
-  border-bottom: 1px solid #ebeef5;
-  background: linear-gradient(to bottom, #fafafa, #f2f3f5);
-  cursor: row-resize;
-}
-
-.scene-relation-resizer:hover,
-.scene-relation-resizer.is-resizing {
-  background: #ecf5ff;
-  border-color: #c6e2ff;
-}
-
 .scene-edge-column {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -17048,60 +16059,6 @@ defineExpose({
 
 .shape-mask-manual-canvas {
   display: block;
-  cursor: crosshair;
-}
-
-.image-compare-dialog {
-  min-height: 540px;
-}
-
-.image-compare-error {
-  padding: 12px;
-  color: #dc2626;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  border-radius: 4px;
-}
-
-.image-compare-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.image-compare-toolbar > span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: #303133;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.image-compare-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.image-compare-pane {
-  min-width: 0;
-}
-
-.image-compare-pane-title {
-  margin-bottom: 6px;
-  color: #606266;
-  font-size: 12px;
-}
-
-.image-compare-canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid #dcdfe6;
-  background: #0f172a;
   cursor: crosshair;
 }
 

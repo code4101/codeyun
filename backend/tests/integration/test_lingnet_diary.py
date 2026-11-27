@@ -36,12 +36,14 @@ def test_same_folder_keeps_distinct_tasks_and_counts_overlaps_once():
     data = source()
     duplicate_span = {**data['turn_records'][0], 'record_key': 'extra', 'start_at': data['turn_records'][0]['start_at']+30}
     data['turn_records'].append(duplicate_span)
-    blocks = build_blocks(data, {'f': 'docs'})
+    blocks = build_blocks(data)
     assert len(blocks) == 2
     assert [b['title'] for b in blocks] == ['星图日记', 'pgraph']
     assert blocks[0]['duration_seconds'] == 120
-    assert blocks[0]['note_categories'][0]['weight'] == 100
-    assert blocks[0]['block_key'] == build_blocks(data, {'f': 'renamed-category'})[0]['block_key']
+    assert blocks[0]['source_folder'] == '文档'
+    assert 'note_categories' not in blocks[0]
+    data['series'][0]['folder_name'] = '新文件夹'
+    assert blocks[0]['block_key'] == build_blocks(data)[0]['block_key']
 
 
 def test_model_input_retains_failed_turn_status_and_process_evidence():
@@ -53,7 +55,7 @@ def test_model_input_retains_failed_turn_status_and_process_evidence():
 
 
 def drafted_blocks():
-    blocks = build_blocks(source(), {'f': 'docs'})
+    blocks = build_blocks(source())
     for b in blocks:
         b['summary_items'] = ['完成：正文工具的小幅交互调整已核验']
     return blocks
@@ -242,7 +244,7 @@ def test_merge_then_split_reuses_anchor_without_duplicate_active_notes(session, 
     assert len(active) == 3  # two reports plus the untouched manual diary
 
 
-def test_moving_task_to_another_folder_preserves_id_and_syncs_taxonomy(session, monkeypatch):
+def test_moving_task_to_another_folder_preserves_id_and_category(session, monkeypatch):
     user, _, _ = setup_user_and_reports(session)
     state = {'folder': 'f'}
     def read(*a, **kw):
@@ -259,8 +261,60 @@ def test_moving_task_to_another_folder_preserves_id_and_syncs_taxonomy(session, 
     assert second['status'] == 'completed', second.get('error_message')
     assert second['created_note_ids'] == first['created_note_ids']
     for note in second['created_notes']:
-        assert note['note_categories'][0]['key'] == 'lingnet-folder-g'
+        assert note['note_categories'][0]['key'] == 'uncategorized'
         assert note['note_types'] == note['note_categories']
+    session.expire_all()
+    manually_classified = session.exec(select(NoteNode).where(
+        NoteNode.numeric_id == second['created_note_ids'][0])).one()
+    manually_classified.primary_category = 'project'
+    manually_classified.note_categories = [{'key': 'project', 'weight': 100}]
+    session.commit()
+    for _ in range(2):
+        result = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date='2026-11-13')
+        assert result['status'] == 'completed'
+        assert {n['primary_category'] for n in result['created_notes']} == {'uncategorized', 'project'}
+
+
+def test_generated_notes_match_high_weight_anchor_and_legacy_repair_keeps_entries_separate(session, monkeypatch):
+    user, manual, _ = setup_user_and_reports(session)
+    at = manual.start_at
+    anchor = NoteNode(id='domain-anchor', numeric_id=1051, user_id=user.id, title='文档', weight=2, start_at=at)
+    lower = NoteNode(id='not-an-anchor', numeric_id=1052, user_id=user.id, title='文档', weight=1, start_at=at)
+    session.add_all([anchor, lower])
+    session.commit()
+    grouping_model = notes.chat_with_provider
+
+    def model(**kwargs):
+        payload = json.loads(kwargs['messages'][0]['content'])
+        if isinstance(payload, list):
+            return grouping_model(**kwargs)
+        assert set(payload['anchors']) == {'domain-anchor'}
+        assert all('folder' not in item and item['anchors'] == ['domain-anchor'] for item in payload['entries'])
+        return {'content': json.dumps({'matches': {item['key']: 'domain-anchor' for item in payload['entries']}})}
+
+    monkeypatch.setattr(notes, 'chat_with_provider', model)
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_source', lambda *a, **kw: source())
+    monkeypatch.setattr(notes, '_draft_codex_diary_blocks_in_batches', draft)
+    result = notes.rebuild_lingnet_diary_day(session.get_bind(), user_id=user.id, date='2026-11-13')
+    assert result['status'] == 'completed', result.get('error_message')
+    assert {n['primary_category'] for n in result['created_notes']} == {'anchor:domain-anchor'}
+    session.expire_all()
+    reports = session.exec(select(NoteNode).where(NoteNode.user_id == user.id, NoteNode.weight == 0,
+                                                  NoteNode.deleted_at.is_(None), NoteNode.id != manual.id)).all()
+    assert len(reports) == 2
+    for note in reports:
+        note.primary_category = 'lingnet-folder-f'
+        note.note_categories = [{'key': 'lingnet-folder-f', 'weight': 100}]
+        note.content = '<p><strong>文档</strong></p>' + note.content
+    session.commit()
+    repaired = notes.repair_lingnet_diary_categories(session.get_bind(), user_id=user.id, start_date='2026-11-13',
+                                                    end_date='2026-11-13', apply=True)
+    assert {n['id'] for n in repaired['changed']} == set(map(str, result['created_note_ids']))
+    session.expire_all()
+    assert all(n.primary_category == 'anchor:domain-anchor' and n.deleted_at is None for n in reports)
+    assert all(n.content.startswith('<ol>') for n in reports)
+    assert notes.repair_lingnet_diary_categories(session.get_bind(), user_id=user.id,
+        start_date='2026-11-13', end_date='2026-11-13')['matched_count'] == 0
 
 
 def test_scheduler_refreshes_partial_day_then_skips_completed_day(session, monkeypatch):

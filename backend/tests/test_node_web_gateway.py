@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from datetime import datetime
+from hashlib import sha256
 from http.client import HTTPConnection
 import json
 import os
@@ -22,6 +23,7 @@ from websockets.sync.client import connect
 from backend.api.routes.access import access as access_api
 from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
+from backend.api.routes.library import pdf_documents as pdf_api
 from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
 from backend.api.routes.notes import notes as notes_api
 from backend.api.routes.personal_data import author_resume as resume_api
@@ -39,7 +41,7 @@ from backend.core.notes.semantics import build_note_category_palette_setting_key
 from backend.core.paper_research import discovery as papers_api
 from backend.core.resources import admin_downloads as bundles
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
-from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, User
+from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, PdfDocument, ResourceAccessGrant, User
 from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import (
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
@@ -1056,6 +1058,115 @@ def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch
         finally:
             candidate.stop_worker(process)
             engine.dispose()
+
+
+def test_hosted_pdf_stream_preserves_token_permissions_ranges_and_fallback(monkeypatch, tmp_path):
+    from sqlmodel import SQLModel
+    from backend.core.library import pdf_outline_sync, pdf_storage
+    from backend.db import get_session
+
+    monkeypatch.setattr(pdf_api, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(pdf_storage, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(pdf_outline_sync, 'renew_outline_reader', lambda _id: None)
+    root = tmp_path / 'pdf-documents'
+    content = b'%PDF-1.4\nfixture\n%%EOF\n'
+    digest = sha256(content).hexdigest()
+    path = root / 'user_1' / f'{digest}.pdf'
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+    legacy_path = root / 'older.pdf'
+    legacy_path.write_bytes(content)
+
+    engine = create_engine(f'sqlite:///{(tmp_path / "pdf.sqlite").as_posix()}')
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(User(id=1, username='pdf-fixture-owner', hashed_password='unused', is_active=True))
+        for number, filename, file_hash in [(71, path, digest), (72, legacy_path, None)]:
+            db.add(PdfDocument(numeric_id=number, owner_user_id=1, title='中文书.pdf',
+                               source_entry_id=pdf_api.PDF_HOSTED_ENTRY_ID, source_device_id='fixture',
+                               source_absolute_path=str(filename), content_hash=file_hash))
+            db.add(ResourceAccessGrant(resource_type='pdf', resource_id=str(number), subject_key='anonymous',
+                                       subject_type='anonymous', role='viewer'))
+        db.commit()
+
+    app = FastAPI()
+    app.add_api_route('/api/pdf-documents/{pdf_id}/content', pdf_api.get_pdf_content)
+    app.add_api_route('/api/pdf-documents/{pdf_id}/content-url', pdf_api.get_pdf_content_url, methods=['POST'])
+    old_python = False
+
+    def session_override():
+        with Session(engine) as db:
+            yield db
+
+    app.dependency_overrides[get_session] = session_override
+
+    @app.middleware('http')
+    async def simulate_previous_adapter(request, call_next):
+        if old_python:
+            request.scope['headers'] = [(key, val) for key, val in request.scope['headers'] if key != b'accept']
+        return await call_next(Request(request.scope, request.receive))
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    try:
+        with serve(app) as upstream:
+            release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                            hosted_pdf_root=str(root))
+            with socket.socket() as address:
+                address.bind(('127.0.0.1', 0))
+                port = address.getsockname()[1]
+            worker = candidate.start_worker(release, candidate.ROOT, port)
+            try:
+                def content_url(number):
+                    status, _, data = http(port, 'POST', f'/api/pdf-documents/{number}/content-url')
+                    assert status == 200, data
+                    return json.loads(data)['url']
+
+                def compare(url, expected, *, native=False, headers=None, method='GET'):
+                    status, original, payload = http(upstream, method, url, headers=headers or {})
+                    actual, result, body = http(port, method, url, headers=headers or {})
+                    assert actual == status == expected
+                    assert body == payload
+                    assert result.get('X-CodeYun-PDF-Media') == ('nodejs' if native else None)
+                    for key in ('Content-Type', 'Content-Length', 'Content-Disposition', 'ETag',
+                                'Last-Modified', 'Accept-Ranges', 'Content-Range', 'Allow'):
+                        assert result.get(key) == original.get(key), key
+                    return result
+
+                url = content_url(71)
+                headers = compare(url, 200, native=True)
+                assert headers['Content-Disposition'].startswith("inline; filename*=utf-8''")
+                compare(url, 206, native=True, headers={'Range': 'bytes=2-6', 'If-Range': headers['ETag']})
+                compare(url, 200, native=True, headers={'Range': 'bytes=2-6', 'If-Range': '"stale"'})
+                compare(url, 206, headers={'Range': 'bytes=-3'})
+                compare(url, 416, headers={'Range': 'bytes=999-'})
+                compare(url, 405, method='HEAD')
+                compare(content_url(72), 200)
+                compare(url.replace('/71/', '/72/'), 401)
+                compare('/api/pdf-documents/71/content?token=invalid', 401)
+                assert http(port, 'GET', '/api/pdf-documents/71/content')[0] == 422
+
+                internal = {'Accept': pdf_api.PDF_FILE_MEDIA_TYPE}
+                assert http(upstream, 'GET', url, headers=internal)[1]['Content-Type'] == pdf_api.PDF_FILE_MEDIA_TYPE
+                assert http(upstream, 'GET', url, headers={**internal, 'X-Forwarded-Proto': 'https'})[2] == content
+                assert http(port, 'GET', url, headers={**internal, 'Range': 'bytes=-3'})[2] == content[-3:]
+                assert http(port, 'GET', url, headers=internal)[2] == content
+                old_python = True
+                compare(url, 200)
+                old_python = False
+                with Session(engine) as db:
+                    grant = db.exec(ResourceAccessGrant.__table__.select().where(
+                        ResourceAccessGrant.resource_id == '71')).first()
+                    db.delete(db.get(ResourceAccessGrant, grant.id))
+                    db.commit()
+                status, revoked, _ = http(upstream, 'GET', url)
+                assert status in (403, 404)
+                assert revoked.get('X-CodeYun-PDF-Media') is None
+                compare(url, status)
+            finally:
+                candidate.stop_worker(worker)
+    finally:
+        engine.dispose()
 
 
 def test_music_job_media_preserves_fastapi_downloads_and_legacy_fallback(monkeypatch, tmp_path):

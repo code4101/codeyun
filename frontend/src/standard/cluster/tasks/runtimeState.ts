@@ -1,7 +1,9 @@
 import api, { getDeviceEntryPath } from '@/api'
 import type { Device } from '@/api/deviceEntries'
 import { fetchRuntimeStatus, type RuntimeItem, type RuntimeStatusResponse } from '@/api/runtime'
-import type { Task } from '@/store/taskStore'
+
+type LegacyTask = Pick<RuntimeItem, 'id' | 'command' | 'cwd' | 'description' | 'schedule'
+  | 'schedule_policy' | 'schedule_state' | 'schedule_status' | 'next_run_at' | 'timeout' | 'status'> & { name: string }
 
 const selectionKey = 'codeyun.runtime-selected-device.v1'
 const cacheTtl = 10 * 60 * 1000
@@ -53,7 +55,7 @@ export async function loadRuntime(device: Device, signal: AbortSignal): Promise<
   } catch (error) {
     if (signal.aborted || runtimeErrorStatus(error) !== 404) throw error
   }
-  const { data: tasks } = await api.get<Task[]>(getDeviceEntryPath(device.id, '/task/'), { signal })
+  const { data: tasks } = await api.get<LegacyTask[]>(getDeviceEntryPath(device.id, '/task/'), { signal })
   const group = { id: 'service:legacy', kind: 'service' as const, title: '兼容旧任务接口 · 服务' }
   const items = tasks.map<RuntimeItem>(task => ({
     id: `command:${task.id}`, key: task.id, kind: 'service', source: 'command',

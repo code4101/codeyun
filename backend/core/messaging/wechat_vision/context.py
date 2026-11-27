@@ -24,7 +24,7 @@ from pyxllib.autogui.model import index_images
 
 from . import assets
 from .match import Match, clamp_box, crop, foreground_mask, locate, ocr_lines, text_matches
-from .window import WeChatWindows, WindowFrame, raise_if_cancelled
+from .window import WeChatWindows, WindowFrame, input_top_for_height, raise_if_cancelled
 
 DEFAULT_THRESHOLD = 90.0  # pixel similarity (%) for an image-matched shape
 POLL_SECONDS = 0.25
@@ -124,8 +124,8 @@ class WeChatContext(AutomationContext):
     def _shape_box(self, shape: Shape, size: tuple[int, int]) -> tuple[int, int, int, int]:
         """Annotated box in pixels, anchored to the window edges, clamped to a ``size`` frame.
 
-        WeChat is a desktop UI at fixed DPI: windows grow or shrink with their
-        content instead of scaling, so boxes are never rescaled. ``anchor``
+        Captures are already normalized to the assets' 96-DPI units. Window
+        resizing moves anchors and extends pane regions without scaling icons. ``anchor``
         (``right``/``bottom``/``bottom-right``) keeps the distance to that edge
         of the reference frame; the default keeps the top-left offset.
         """
@@ -137,10 +137,17 @@ class WeChatContext(AutomationContext):
             x = size[0] - (ref_w - x)
         if 'bottom' in anchor:
             y = size[1] - (ref_h - y)
-        if shape.parent_view.title == '聊天面板' and shape.title == '消息区':
-            # Top fixed; bottom follows the aligned input splitter. Do not let
-            # message OCR/scroll/locator actions include the draft pane.
-            h = max(0, h + size[1] - ref_h)
+        view_title = shape.parent_view.title
+        if view_title == '聊天面板' and shape.title == '消息区':
+            # The transcript fills the space above the composer, with the
+            # reference gutters; do not OCR or scroll inside the draft.
+            w += size[0] - ref_w
+            h += input_top_for_height(size[1]) - input_top_for_height(ref_h)
+        elif (view_title, shape.title) in {('聊天面板', '输入框'), ('草稿待发送', '输入内容区')}:
+            w += size[0] - ref_w
+            bottom = y + h
+            y = max(y, input_top_for_height(size[1]) + 8)
+            h = max(0, bottom - y)
         return clamp_box((x, y, w, h), size)
 
     # -- matching -----------------------------------------------------------
@@ -250,6 +257,8 @@ class WeChatContext(AutomationContext):
                 raise SceneNotFound(f'未找到「{view.title}/{shape.title}」，未点击', self.frames)
             located = self._located[id(shape.raw)]
         frame, found = located
+        if isinstance(self.windows, WeChatWindows):
+            self.windows.verify_frame_geometry(frame)
         self.windows.click(frame.hwnd, *found.center, double=double)
 
     def click(self, view: View | int | str, title: str, *, double: bool = False) -> None:
@@ -258,6 +267,8 @@ class WeChatContext(AutomationContext):
 
     def click_box(self, frame: WindowFrame, box, *, double: bool = False) -> None:
         x, y, w, h = box
+        if isinstance(self.windows, WeChatWindows):
+            self.windows.verify_frame_geometry(frame)
         self.windows.click(frame.hwnd, x + w / 2, y + h / 2, double=double)
 
     def repair_layout_once(self) -> bool:

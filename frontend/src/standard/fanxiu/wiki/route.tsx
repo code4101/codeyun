@@ -1,17 +1,16 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { QuestionBank } from './QuestionBank'
 import { WikiSearch } from './WikiSearch'
-import { WikiCatalogFilters } from './WikiCatalogFilters'
 import { AUXILIARY_TOP_TAB_KEY, AUXILIARY_WIKI_TABS, isAuxiliaryWikiTab, normalizeWikiTab,
   PAGE_CONFIG_STORAGE_KEY, TOP_WIKI_TABS, type WikiTab } from './wikiTabs'
 import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
-import type { mountWikiCatalog } from './mountWikiCatalog'
 import { itemFilterKeys } from './itemWikiFilters'
 import './wikiShell.css'
+
+import type { WikiCatalogWorkspaceProps } from './WikiCatalogWorkspace'
 
 const panelImports = {
   item: () => import('./ItemCatalog'),
@@ -118,8 +117,7 @@ function WikiWorkspace(services: ReactRouteServices) {
     </nav>}
     {quiz ? <QuestionBank account={account} /> : nativePanel ? <NativePanel key={tab} tab={tab} services={services} /> : <>
       {snapshot && actions && <WikiSearch snapshot={snapshot} actions={actions} />}
-      {snapshot?.facets && createPortal(<WikiCatalogFilters rows={snapshot.facets.rows} />, snapshot.facets.target)}
-      <CatalogHost account={account} navigation={navigation} route={route} publish={(view, commands) => {
+      <CatalogHost account={account} navigation={navigation} route={route} snapshot={snapshot} publish={(view, commands) => {
         setSnapshot(view)
         setActions(commands)
       }} />
@@ -146,39 +144,18 @@ function NativePanel({ tab, services }: { tab: PanelTab; services: ReactRouteSer
     : <p role="status">正在加载图鉴…</p>
 }
 
-function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteServices, 'account' | 'navigation' | 'route'> & {
-  publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void
-}) {
-  const host = useRef<HTMLDivElement>(null)
-  const mounted = useRef<ReturnType<typeof mountWikiCatalog> | null>(null)
-  const location = useRef(route)
-  location.current = route
+function CatalogHost(props: WikiCatalogWorkspaceProps) {
+  const [Workspace, setWorkspace] = useState<React.ComponentType<WikiCatalogWorkspaceProps> | null>(null)
   const [error, setError] = useState('')
-  const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  useLayoutEffect(() => {
-    if (!host.current) return
-    const target = host.current
-    const controller = new AbortController()
-    const generation = account.getGeneration()
-    const stop = account.subscribe(() => { if (generation !== account.getGeneration()) controller.abort() })
+  useEffect(() => {
+    let cancelled = false
     setError('')
-    setReady(false)
-    void import('./mountWikiCatalog').then(module => {
-      if (controller.signal.aborted) return
-      const instance = module.mountWikiCatalog(target, navigation, location.current, controller.signal, (view, commands) => {
-        if (!controller.signal.aborted) publish(view, commands)
-      })
-      if (controller.signal.aborted) { instance.unmount(); return }
-      mounted.current = instance
-      setReady(true)
-    }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
-    return () => { stop(); controller.abort(); mounted.current?.unmount(); mounted.current = null }
-  }, [account, navigation, attempt])
-  useLayoutEffect(() => mounted.current?.setLocation(route), [route])
-  return <>
-    {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
-      : !ready && <p role="status">正在加载图鉴…</p>}
-    <div className="wiki-catalog-host" ref={host} />
-  </>
+    void import('./WikiCatalogWorkspace').then(module => {
+      if (!cancelled) setWorkspace(() => module.default)
+    }).catch(failure => { if (!cancelled) setError(errorMessage(failure)) })
+    return () => { cancelled = true }
+  }, [attempt])
+  if (error) return <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
+  return Workspace ? <Workspace {...props} /> : <p role="status">正在加载图鉴…</p>
 }

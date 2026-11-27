@@ -8,6 +8,7 @@ from backend.core.notes.queries import (
     get_note,
     list_notes,
 )
+from backend.core.notes.lingnet_diary import SOURCE_FIELD as LINGNET_DIARY_SOURCE_FIELD
 from backend.core.notes.diary_management import (
     CODEX_DIARY_AI_RECORD_LIMIT_PER_BLOCK,
     CODEX_DIARY_ATTENDANCE_ABSOLUTE_TERMS,
@@ -107,7 +108,6 @@ from backend.core.notes.diary_management import (
     _build_codex_diary_topic_groups,
     _build_codex_diary_topic_signature,
     _build_codex_diary_worklog,
-    _build_lingnet_diary_blocks,
     _build_note_type_palette_response,
     _can_merge_codex_diary_segment_into_current,
     _choose_primary_codex_diary_title_clause,
@@ -2391,7 +2391,8 @@ def ai_categorize_note(
             setattr(note, field, value)
         note.updated_at = time.time()
         session.add(note)
-        if str(note.primary_category or NOTE_CATEGORY_DEFAULT) != previous_primary_category:
+        if (str(note.primary_category or NOTE_CATEGORY_DEFAULT) != previous_primary_category
+                and not _get_custom_field_value(note.custom_fields, LINGNET_DIARY_SOURCE_FIELD)):
             diary_date = _get_custom_field_value(note.custom_fields, CODEX_DIARY_DATE_FIELD)
             if isinstance(diary_date, str) and diary_date.strip():
                 session.flush()
@@ -2558,7 +2559,8 @@ def merge_note_category_palette_item(
         note.updated_at = now
         session.add(note)
         diary_date = _get_custom_field_value(note.custom_fields, CODEX_DIARY_DATE_FIELD)
-        if isinstance(diary_date, str) and diary_date.strip():
+        if (isinstance(diary_date, str) and diary_date.strip()
+                and not _get_custom_field_value(note.custom_fields, LINGNET_DIARY_SOURCE_FIELD)):
             diary_groups_to_reaggregate.add(
                 (diary_date.strip(), str(note.primary_category or NOTE_CATEGORY_DEFAULT))
             )

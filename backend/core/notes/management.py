@@ -95,6 +95,8 @@ def save_note(
     from backend.core.notes.diary_management import (
         _get_custom_field_value, CODEX_DIARY_DATE_FIELD, _reaggregate_codex_diary_category_notes,
     )
+    from backend.core.notes.lingnet_diary import SOURCE_FIELD
+
     for _attempt in range(NOTE_SAVE_ATTEMPTS):
         db_note = _get_accessible_note(note_id, current_user, session)
         if not db_note:
@@ -108,7 +110,8 @@ def save_note(
     else:
         raise HTTPException(status_code=409, detail="文档更新频繁，请稍后重试")
     response_note = db_note
-    if str(db_note.primary_category or NOTE_CATEGORY_DEFAULT) != previous_primary_category:
+    if (str(db_note.primary_category or NOTE_CATEGORY_DEFAULT) != previous_primary_category
+            and not _get_custom_field_value(db_note.custom_fields, SOURCE_FIELD)):
         diary_date = _get_custom_field_value(db_note.custom_fields, CODEX_DIARY_DATE_FIELD)
         if isinstance(diary_date, str) and diary_date.strip():
             session.flush()
