@@ -11,7 +11,7 @@ type ReleaseMode = 'off' | 'enabled' | 'primary'
 
 export default function LingnetProduction(services: ReactRouteServices) {
   const [release, setRelease] = useState<{
-    generation: number; mode: ReleaseMode; checkedSession: string | null; sessionAvailable: boolean
+    generation: number; mode: ReleaseMode; checkedSession: string | null; sessionAvailable: boolean; revision: string
   }>()
   const { route, account } = services
   const generation = useSyncExternalStore(account.subscribe, account.getGeneration)
@@ -24,28 +24,49 @@ export default function LingnetProduction(services: ReactRouteServices) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let checked: { mode: ReleaseMode; revision: string } | undefined
+    let checking = false
     async function checkRelease() {
-      const response = await fetch('/api/lingnet-host/release', { cache: 'no-store', signal: controller.signal })
-      const data = response.ok ? await response.json() : null
-      const mode = data?.mode === 'primary' ? 'primary' : data?.mode === 'enabled' ? 'enabled' : 'off'
-      const checkedSession = mode === 'primary' ? target : null
-      let available = false
-      const token = account.getSnapshot().token
-      if (checkedSession && token) {
-        available = await fetch(checkedSession, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
-          signal: controller.signal }).then(result => {
+      if (checking || controller.signal.aborted) return
+      checking = true
+      try {
+        const response = await fetch('/api/lingnet-host/release', { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw new Error('暂时无法确认灵网入口')
+        const data = await response.json()
+        const mode = data?.mode === 'primary' ? 'primary' : data?.mode === 'enabled' ? 'enabled' : 'off'
+        const revision = typeof data?.revision === 'string' ? data.revision : ''
+        if (checked?.mode === mode && checked.revision === revision) return
+        const checkedSession = mode === 'primary' ? target : null
+        let available = false
+        const token = account.getSnapshot().token
+        if (checkedSession && token) {
+          const result = await fetch(checkedSession, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+            signal: controller.signal })
           void result.body?.cancel()
-          return result.ok
-        }).catch(() => false)
+          if (result.status >= 500) throw new Error('灵网会话暂不可用')
+          available = result.ok
+        }
+        if (!controller.signal.aborted) {
+          checked = { mode, revision }
+          setRelease({ generation, mode, checkedSession, sessionAvailable: available, revision })
+        }
+      } catch {
+        if (!controller.signal.aborted && !checked) setRelease({
+          generation, mode: 'off', checkedSession: null, sessionAvailable: false, revision: '',
+        })
+      } finally {
+        checking = false
       }
-      if (!controller.signal.aborted) setRelease({ generation, mode, checkedSession, sessionAvailable: available })
     }
-    void checkRelease().catch(() => {
-      if (!controller.signal.aborted) setRelease({
-        generation, mode: 'off', checkedSession: null, sessionAvailable: false,
-      })
-    })
-    return () => controller.abort()
+    const checkVisible = () => { if (!document.hidden) void checkRelease() }
+    void checkRelease()
+    const poll = forceLegacy ? undefined : window.setInterval(checkVisible, 5000)
+    if (!forceLegacy) document.addEventListener('visibilitychange', checkVisible)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', checkVisible)
+    }
   }, [account, forceLegacy, generation, route.hash, secondary, target])
 
   if (!release || release.generation !== generation) return <p role="status">正在连接灵网</p>
@@ -78,7 +99,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
       <a href={legacyHref}>旧版会话</a>
     </header>}
     <Suspense fallback={<p role="status">正在加载灵网</p>}>
-      {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production />
+      {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production connectionRevision={release.revision} />
         : <LegacyLingnet {...services} sessionReturnHash={mode === 'primary' && !forceLegacy && lastSession && lastSession.generation === generation
           ? lastSession.hash : undefined} />}
     </Suspense>

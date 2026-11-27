@@ -26,6 +26,7 @@ import { createPaperFileReader, isPaperFileRead, paperFileMediaType } from '../p
 import { paperReferencesPath, paperReferencesProjection } from '../paper_research/references.mts'
 import { paperAnalysisPath, paperAnalysisProjection } from '../paper_research/analysis.mts'
 import { paperArticlePath, paperArticleProjection } from '../paper_research/article.mts'
+import { paperCatalogPath, paperCatalogProjection } from '../paper_research/catalog.mts'
 import { createPaperReadingItemsReader, paperReadingItemsRoute } from '../paper_research/reading-items.mts'
 import { createHostedPdfReader, hostedPdfMediaType, isHostedPdfRead } from '../library/hosted-pdf.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
@@ -306,6 +307,7 @@ const server = createServer((request, response) => {
       if (paperReferencesPath.test(path)) projection = paperReferencesProjection
       else if (paperAnalysisPath.test(path)) projection = paperAnalysisProjection
       else if (paperArticlePath.test(path)) projection = paperArticleProjection
+      else if (paperCatalogPath.test(path)) projection = paperCatalogProjection
       else projection = gatewayProjections.get(path)
     } else if (request.method === 'POST' && path === calendarSummaryPath) {
       projection = calendarSummaryProjection

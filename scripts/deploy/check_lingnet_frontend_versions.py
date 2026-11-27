@@ -11,6 +11,20 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
+def shared_contract(version: dict) -> dict:
+    """Compare the UI and dependencies present in both hosts."""
+    runtime = dict(version["runtime_dependencies"])
+    runtime.pop("x-markdown-vue", None)
+    return {
+        "schema_version": version["schema_version"],
+        "source_sha256": version["source_sha256"],
+        "ui_contract": version["ui_contract"],
+        "prompt_rail": version["prompt_rail"],
+        "conversation_max_width": version["conversation_max_width"],
+        "runtime_dependencies": runtime,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", action="append", help="宿主 origin，默认核验两个公网入口")
@@ -30,7 +44,7 @@ def main() -> None:
         if version.get("schema_version") != 1 or len(version.get("source_sha256", "")) != 64:
             raise SystemExit(f"{origin}: 缺少有效灵网 UI 构建凭据")
         versions[origin] = version
-    same = len({json.dumps(v, sort_keys=True) for v in versions.values()}) == 1
+    same = len({json.dumps(shared_contract(v), sort_keys=True) for v in versions.values()}) == 1
     print(json.dumps({"aligned": same, "hosts": versions}, ensure_ascii=False, indent=2))
     if not same:
         raise SystemExit("灵网 UI 发布版本不一致，不能作为对齐完成交付")

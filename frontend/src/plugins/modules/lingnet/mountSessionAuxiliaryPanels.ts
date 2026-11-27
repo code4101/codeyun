@@ -7,8 +7,7 @@ import type { LingnetHostApi } from './lingnetHostApi'
 import { mountReactPanel } from './mountConversationPanels'
 import type { SessionExcerptsView } from './LingnetSessionExcerpts'
 import type { FolderPermissions, FolderUser } from '@lingnet/api'
-import type { PlacementOption } from './LingnetSessionPlacement'
-import type { SidebarPreferences, SidebarSettingOptions } from '@lingnet/sessionDocumentPanels'
+import type { SessionPlacementOption, SidebarPreferences, SidebarSettingOptions } from '@lingnet/sessionDocumentPanels'
 
 const Memos = lazy(() => import('./LingnetSessionMemos'))
 const Excerpts = lazy(() => import('./LingnetSessionExcerpts'))
@@ -80,7 +79,7 @@ export function sessionAuxiliaryPanels(api: LingnetHostApi, signal: AbortSignal)
     }),
     sessionPlacement: defineComponent({
       props: {
-        options: { type: Array as PropType<PlacementOption[]>, required: true },
+        options: { type: Array as PropType<SessionPlacementOption[]>, required: true },
         parent: { type: String, required: true }, rootId: { type: String, required: true },
       },
       emits: ['close', 'move'],

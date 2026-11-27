@@ -340,8 +340,11 @@ def deploy(client, password: str, command: str) -> dict:
         probes.update((path, local_http_baseline(path, {200})) for path in NOTE_CATEGORY_PALETTE_URLS)
         probes[CODEX_WEEKLY_QUOTA_URL] = local_http_baseline(CODEX_WEEKLY_QUOTA_URL, {401})
         probes[PAPER_DISCOVERY_URL] = local_http_baseline(PAPER_DISCOVERY_URL, {403})
+        probes['/api/paper-research/papers'] = local_http_baseline('/api/paper-research/papers', {403})
+        paper_detail = '/api/paper-research/papers/__codeyun_gateway_probe__'
+        probes[paper_detail] = local_http_baseline(paper_detail, {403})
         for suffix in ('pdf', 'zh', 'refs', 'refs/1.pdf', 'html', 'html/assets/example.png', 'faq', 'highlights', 'analysis'):
-            path = f'/api/paper-research/papers/__codeyun_gateway_probe__/{suffix}'
+            path = f'{paper_detail}/{suffix}'
             probes[path] = local_http_baseline(path, {403})
         demo_rules = f'{FREEBILL_RULES_URL}?dataset=demo'
         probes[demo_rules] = local_http_baseline(demo_rules, {401, 403})

@@ -67,16 +67,17 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
     return calls, chunks
 
 
-async def check_primary_handoff(browser):
-    page = await browser.new_page()
+async def check_primary_handoff(browser, width=1280):
+    page = await browser.new_page(viewport={'width': width, 'height': 900})
     entered, finish = asyncio.Event(), asyncio.Event()
     next_entered, next_ready = asyncio.Event(), asyncio.Event()
     checked = []
     runtime = []
+    release = {'mode': 'primary'}
     try:
         _calls, legacy = await attach(page)
         page.on('request', lambda request: runtime.append(request.url) if VUE_RUNTIME.search(request.url) else None)
-        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json=release))
         await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = (publish, hash) => ({
@@ -84,7 +85,12 @@ async def check_primary_handoff(browser):
               dispose: async () => {},
             })
             """))
-        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(body='灵网二代测试页'))
+        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(content_type='text/html', body="""
+          <input aria-label="待发草稿"><output></output>
+          <script>window.addEventListener('message', event => {
+            if (event.data?.type === 'lingnet2:reconnect') document.querySelector('output').textContent = '已重连'
+          })</script>
+        """))
 
         async def session(route):
             path = urlsplit(route.request.url).path
@@ -104,6 +110,12 @@ async def check_primary_handoff(browser):
         frame = page.get_by_title('灵网二代', exact=True)
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
         assert not legacy and not runtime
+        content = frame.content_frame
+        await content.get_by_role('textbox', name='待发草稿').fill('切换时保留的草稿')
+        release['revision'] = '1234567890abcdef'
+        await expect(content.locator('output')).to_have_text('已重连', timeout=12_000)
+        await expect(content.get_by_role('textbox', name='待发草稿')).to_have_value('切换时保留的草稿')
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
 
         await page.evaluate("location.hash = '#sessions/codex/retired'")
         await asyncio.wait_for(entered.wait(), timeout=15)
@@ -120,12 +132,14 @@ async def check_primary_handoff(browser):
         await expect(page.get_by_role('navigation', name='灵网主导航')).to_have_count(0)
         next_ready.set()
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
-        assert [path.rsplit('/', 1)[-1] for path in checked] == ['current', 'retired', 'next']
+        assert [path.rsplit('/', 1)[-1] for path in checked] == ['current', 'current', 'retired', 'next']
 
         nav = page.get_by_role('navigation', name='灵网主导航')
         for tab in ('会话', '评论收藏', '技能', '记忆', 'AI 搭配', '设备设置'):
             await expect(nav.get_by_role('link', name=tab, exact=True)).to_be_visible()
         await nav.get_by_role('link', name='技能').click()
+        if width < 600:
+            await page.get_by_role('button', name='选择技能', exact=True).click()
         await expect(page.get_by_placeholder('搜索名字、说明', exact=True)).to_be_visible()
         await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next')
         await nav.get_by_role('link', name='会话', exact=True).click()
@@ -1146,8 +1160,232 @@ async def check_combos(browser):
     await page.close()
 
 
-async def check_folder_dialogs(browser):
-    page = await browser.new_page(viewport={'width': 1280, 'height': 900}, has_touch=True)
+async def check_new_session_control(browser, phase=None):
+    for width in (1440, 390) if phase else (1440,):
+        page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
+        folder = {'id': 'chooser', 'name': '会话类型测试', 'permission': 'manage', 'settings': {'harness': 'codex'}}
+        readonly = {'id': 'chooser-read', 'name': '只读类型分组', 'permission': 'read'}
+        session = {'id': 'chooser-session', 'name': '当前测试会话', 'ai': 'codex', 'group': 'web', 'folder': folder['id'],
+                   'cwd': '', 'status': 'idle', 'updated_at': 1, 'control': False}
+        saved = []
+        await page.add_init_script("localStorage.setItem('lingnet:sessions:opened-shared:/api', '[\"chooser-read\"]')")
+
+        async def fixture(route):
+            request = route.request
+            path = urlsplit(request.url).path.removeprefix(ADMIN)
+            if path == 'sessions':
+                result = {'web': [session], 'terminal': [], 'auto': [], 'folders': [folder, readonly], 'terminal_label': '终端'}
+            elif path == 'chat':
+                result = [{'id': key, 'label': label, 'cwd': '', 'available': available, 'executable': 'fixture',
+                           'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}
+                          for key, label, available in [('codex', 'Codex', True), ('claude-code', 'Claude Code', True),
+                                                        ('dsh', 'DeepSeek', False)]]
+            elif path == 'sessions/folders/chooser/settings' and request.method == 'PUT':
+                assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                folder['settings'] = request.post_data_json
+                saved.append(folder['settings'])
+                result = {'settings': folder['settings']}
+            elif path.endswith('/messages'):
+                result = {'items': [], 'start': 0, 'total': 0, 'active_run': None}
+            elif path.endswith('/settings'):
+                result = {'settings': {}}
+            elif path.endswith('/channels'):
+                result = {'channels': [], 'auto': {}}
+            elif path.startswith('outbox/'):
+                result = {'items': [], 'paused': False}
+            else:
+                return False
+            await route.fulfill(json=result)
+            return True
+
+        try:
+            await attach(page, collection=fixture)
+            await page.goto(BASE + PATH + '#sessions/codex/chooser-session', wait_until='commit')
+            if width == 390:
+                await page.get_by_role('button', name='会话', exact=True).click()
+            group = page.locator('.group-head').filter(has_text='会话类型测试')
+            control = group.locator('.new-session')
+            arrow = control.get_by_role('button', name='选择新会话类型', exact=True)
+            primary = control.get_by_role('button', name='新建 Codex 会话', exact=True)
+            await expect(primary).to_be_enabled()
+            if width == 1440:
+                await group.hover()
+            if phase:
+                images = Path(os.environ['TEMP']) / 'codeyun' / 'new-session-control'
+                images.mkdir(parents=True, exist_ok=True)
+                await control.screenshot(path=images / f'{phase}-control-{width}.png', animations='disabled')
+            await arrow.click()
+            menu = page.locator('.new-session-menu:visible')
+            option = menu.get_by_text('Claude Code', exact=True)
+            await expect(option).to_be_visible()
+            if phase:
+                await menu.screenshot(path=images / f'{phase}-menu-{width}.png', animations='disabled')
+            if phase == 'before':
+                continue
+            await expect(menu.get_by_role('menuitemradio', name='Codex')).to_have_attribute('aria-checked', 'true')
+            await expect(menu.get_by_role('menuitemradio', name='DeepSeek')).to_be_disabled()
+            await page.keyboard.press('Escape')
+            await expect(menu).to_have_count(0)
+            await expect(arrow).to_be_focused()
+            if width == 1440:
+                await arrow.press('ArrowDown')
+                await expect(menu.get_by_role('menuitemradio', name='Codex')).to_be_focused()
+                await group.locator('.head-label').click(button='right')
+                await expect(menu).to_have_count(0)
+                await expect(page.get_by_role('menu', name='分组菜单')).to_be_visible()
+                await page.keyboard.press('Escape')
+            if width == 390:
+                await open_by_long_press(page, primary, option)
+            else:
+                await primary.click(button='right')
+            await expect(option).to_be_visible()
+            assert not saved
+            async with page.expect_response('**/sessions/folders/chooser/settings'):
+                await option.click()
+            assert saved == [{'harness': 'claude-code'}]
+            await expect(page).to_have_url(re.compile(r'#sessions/codex/chooser-session$'))
+            await expect(menu).to_have_count(0)
+            readonly_group = page.locator('.group-head').filter(has_text='只读类型分组')
+            await expect(readonly_group).to_be_visible()
+            await expect(readonly_group.locator('.new-session')).to_have_count(0)
+            await control.get_by_role('button', name='新建 Claude Code 会话', exact=True).press('Enter')
+            await expect(page.get_by_role('textbox', name='消息')).to_be_visible()
+            await expect(page).to_have_url(re.compile(r'#sessions/claude-code/new/'))
+        finally:
+            await page.close()
+
+
+async def check_sidebar_menus(browser, phase=None):
+    for width in (1440, 390) if phase else (1440,):
+        page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
+        owner = {'id': 'owner', 'name': '当前用户', 'superuser': False}
+        folders = [{'id': 'menu-manage', 'name': '可管理分组', 'permission': 'manage', 'owner': 'owner',
+                    'settings': {'harness': 'codex'}},
+                   {'id': 'menu-read', 'name': '只读分组', 'permission': 'read', 'owner': 'guest'},
+                   {'id': 'menu-hidden', 'name': '隐藏的分组', 'permission': 'manage', 'owner': 'owner'}]
+        session = {'id': 'menu-session', 'name': '测试菜单会话', 'ai': 'codex', 'group': 'web', 'folder': 'menu-manage',
+                   'cwd': '', 'status': 'idle', 'updated_at': 1, 'control': False}
+        sort_edits = []
+        await page.add_init_script("localStorage.setItem('lingnet:sessions:hidden-folders:/api', '[\"menu-hidden\"]')")
+        await page.add_init_script("localStorage.setItem('lingnet:sessions:opened-shared:/api', '[\"menu-read\"]')")
+        if phase != 'before' and width == 1440:
+            await page.add_init_script("""localStorage.setItem('lingnet:session-drafts:/api', JSON.stringify([
+              {id:'menu-draft', ai:'codex', folder:'menu-manage', name:'测试菜单草稿', cwd:'', at:Date.now()}
+            ])); localStorage.setItem('lingnet:chat:codex:draft:new/menu-draft', '待删除的测试正文')""")
+
+        async def fixture(route):
+            path = urlsplit(route.request.url).path.removeprefix(ADMIN)
+            if path == 'sessions':
+                result = {'web': [session], 'terminal': [], 'auto': [], 'folders': folders, 'viewer': owner,
+                          'terminal_label': '终端', 'users': [owner]}
+            elif path == 'chat':
+                result = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                           'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+            elif path.endswith('/messages'):
+                result = {'items': [], 'start': 0, 'total': 0, 'active_run': None}
+            elif path.endswith('/settings'):
+                result = {'settings': {}}
+            elif path.endswith('/channels'):
+                result = {'channels': [], 'auto': {}}
+            elif path.startswith('outbox/'):
+                result = {'items': [], 'paused': False}
+            elif path in ('sessions/folder-sort', 'sessions/web-order') and route.request.method == 'PUT':
+                assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                if path == 'sessions/folder-sort':
+                    sort_edits.append(route.request.post_data_json)
+                result = {'ok': True}
+            else:
+                return False
+            await route.fulfill(json=result)
+            return True
+
+        async def capture(menu, name):
+            if phase:
+                folder = Path(os.environ['TEMP']) / 'codeyun' / 'sidebar-menus'
+                folder.mkdir(parents=True, exist_ok=True)
+                await menu.screenshot(path=folder / f'{phase}-{name}-{width}.png', animations='disabled')
+
+        try:
+            await attach(page, collection=fixture)
+            await page.goto(BASE + PATH + '#sessions/codex/menu-session', wait_until='commit')
+            if width == 390:
+                await page.get_by_role('button', name='会话', exact=True).click()
+            group = page.locator('.group-head').filter(has_text='可管理分组')
+            sort = page.get_by_role('menuitem', name='排序', exact=True)
+            await group.click(button='right')
+            await expect(sort).to_be_visible()
+            await capture(page.get_by_role('menu').filter(has=sort), 'group')
+            await sort.click()
+            ordering = page.get_by_role('menu', name='排序', exact=True)
+            await expect(ordering.get_by_role('menuitemradio', name='升序')).to_be_visible()
+            await expect(ordering.get_by_role('menuitemradio', name='创建时间')).to_have_attribute('aria-checked', 'true')
+            await capture(ordering, 'sort')
+            if phase != 'before' and width == 1440:
+                await ordering.get_by_role('menuitemradio', name='创建时间').focus()
+                await page.keyboard.press('ArrowLeft')
+                await expect(ordering).to_have_count(0)
+                await expect(sort).to_be_focused()
+                await page.keyboard.press('ArrowRight')
+                await expect(ordering.get_by_role('menuitemradio', name='创建时间')).to_be_focused()
+                updated = ordering.get_by_role('menuitemradio', name='更新时间')
+                await page.keyboard.press('ArrowDown')
+                await expect(updated).to_be_focused()
+                async with page.expect_response('**/sessions/folder-sort'):
+                    await page.keyboard.press('Enter')
+                assert sort_edits == [{'folder': 'menu-manage', 'sort': 'updated-asc'}]
+                await expect(sort).to_have_count(0)
+            else:
+                await page.mouse.click(4, 4)
+            readonly = page.locator('.group-head').filter(has_text='只读分组')
+            await readonly.click(button='right')
+            await expect(page.get_by_role('menuitem', name='隐藏分组', exact=True)).to_be_visible()
+            await expect(page.get_by_role('menuitem', name='删除分组', exact=True)).to_have_count(0)
+            await expect(page.get_by_role('menuitem', name='分享权限...', exact=True)).to_have_count(0)
+
+            row = page.locator('a.row').filter(has_text='测试菜单会话')
+            copy = page.get_by_role('menuitem', name='复制ID', exact=True)
+            if width == 390 and phase != 'before':
+                await open_by_long_press(page, row, copy)
+            else:
+                await row.click(button='right')
+            await expect(copy).to_be_visible()
+            await capture(page.get_by_role('menu').filter(has=copy), 'row')
+            if phase != 'before':
+                await page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+                await copy.click()
+                assert await page.evaluate('navigator.clipboard.readText()') == 'menu-session'
+            else:
+                await page.mouse.click(4, 4)
+
+            await page.locator('.side .list:visible').click(button='right', position={'x': 6, 'y': 180})
+            show = page.get_by_role('checkbox', name='隐藏的分组', exact=True)
+            await expect(show).to_be_visible()
+            await capture(page.get_by_role('menu').filter(has=show), 'background')
+            await show.check()
+            await expect(show).to_be_checked()
+            await expect(page.locator('.group-head').filter(has_text='隐藏的分组')).to_be_visible()
+            if phase != 'before':
+                await page.keyboard.press('Escape')
+                await expect(show).to_have_count(0)
+                if width == 1440:
+                    draft = page.locator('a.draft-row:visible').filter(has_text='测试菜单草稿')
+                    await draft.click(button='right')
+                    await page.get_by_role('menuitem', name='删除草稿', exact=True).click()
+                    await expect(draft).to_have_count(0)
+                    assert await page.evaluate("localStorage.getItem('lingnet:chat:codex:draft:new/menu-draft')") is None
+        finally:
+            await page.close()
+
+
+async def capture_sidebar_dialog(dialog, phase, name, width):
+    if phase:
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'sidebar-dialogs'
+        folder.mkdir(parents=True, exist_ok=True)
+        await dialog.screenshot(path=folder / f'{phase}-{name}-{width}.png', animations='disabled')
+
+
+async def check_folder_dialogs(browser, phase=None, width=1280):
+    page = await browser.new_page(viewport={'width': width, 'height': 900}, has_touch=True)
     folder = {'id': 'fixture-folder', 'name': '迁移分组', 'owner': 'owner', 'permission': 'manage', 'default_cwd': ''}
     users = [{'id': uid, 'name': name, 'superuser': admin}
              for uid, name, admin in [('owner', '分组拥有者', False), ('guest', '阅读成员', False), ('root', '后台超管', True)]]
@@ -1215,6 +1453,8 @@ async def check_folder_dialogs(browser):
     await attach(page, collection=fixture)
     async with page.expect_response(lambda r: r.url.endswith('/fixture-folder/directory') and r.request.method == 'PUT'):
         await page.goto(BASE + PATH + '#sessions', wait_until='commit')
+    if width == 390:
+        await page.get_by_role('button', name='会话', exact=True).click()
     directory_write = 'sessions/folders/fixture-folder/directory'
     assert writes == [(directory_write, {'cwd': 'C:/restored'})]
 
@@ -1227,6 +1467,7 @@ async def check_folder_dialogs(browser):
     allow_permissions = True
     await access.get_by_role('button', name='重试').click()
     await expect(access.get_by_text('分组拥有者')).to_be_visible()
+    await capture_sidebar_dialog(access, phase, 'permissions', width)
     editor = access.get_by_role('combobox', name='编辑：添加成员')
     await editor.click()
     await expect(access.get_by_role('option', name='后台超管')).to_have_count(0)
@@ -1243,6 +1484,7 @@ async def check_folder_dialogs(browser):
     directory = page.get_by_role('dialog', name='工作目录')
     editor = directory.get_by_role('textbox', name='目录路径')
     await expect(editor).to_have_value('C:/restored')
+    await capture_sidebar_dialog(directory, phase, 'directory', width)
     await directory.get_by_role('button', name='常用和最近目录').click()
     await expect(directory.get_by_role('button', name='C:/project', exact=True)).to_be_visible()
     await expect(directory.get_by_text('C:/unscoped-recent', exact=True)).to_have_count(0)
@@ -1269,6 +1511,7 @@ async def check_folder_dialogs(browser):
     await page.get_by_role('menuitem', name='调整父会话', exact=True).click()
     placement = page.get_by_role('dialog', name='调整父会话')
     await expect(placement.get_by_role('button', name='分组顶层')).to_have_attribute('aria-pressed', 'true')
+    await capture_sidebar_dialog(placement, phase, 'placement', width)
     await expect(placement.get_by_role('button', name='原有子会话')).to_have_count(0)
     await placement.get_by_role('searchbox', name='筛选父会话').fill('目标')
     await placement.get_by_role('button', name='目标会话').click()
@@ -1411,8 +1654,8 @@ async def check_session_file_browser(browser):
     await page.close()
 
 
-async def check_sidebar_settings(browser):
-    page = await browser.new_page(viewport={'width': 1280, 'height': 900})
+async def check_sidebar_settings(browser, phase=None, width=1280):
+    page = await browser.new_page(viewport={'width': width, 'height': 900}, has_touch=width == 390)
     config = {'chat_retry_max': 2, 'chat_retry_delay_seconds': 90}
     attempts, sessions = [], []
     deny_read = True
@@ -1442,6 +1685,8 @@ async def check_sidebar_settings(browser):
 
     await attach(page, collection=fixture)
     await page.goto(BASE + PATH + '#sessions', wait_until='commit')
+    if width == 390:
+        await page.get_by_role('button', name='会话', exact=True).click()
     await page.get_by_title('会话栏配置').click()
     settings = page.get_by_role('dialog', name='会话栏设置')
     await expect(settings.get_by_role('alert')).to_contain_text('节点设置暂不可读取')
@@ -1461,6 +1706,7 @@ async def check_sidebar_settings(browser):
     await settings.get_by_role('button', name='重试').click()
     count = settings.get_by_role('spinbutton', name='自动继续次数')
     await expect(count).to_have_value('2')
+    await capture_sidebar_dialog(settings, phase, 'settings', width)
     await count.fill('6')
     await count.press('Enter')
     await expect(settings.get_by_role('alert')).to_contain_text('节点拒绝写入')
@@ -1474,6 +1720,8 @@ async def check_sidebar_settings(browser):
     await settings.get_by_role('button', name='完成').click()
     await expect(settings).to_have_count(0)
     await page.reload(wait_until='commit')
+    if width == 390:
+        await page.get_by_role('button', name='会话', exact=True).click()
     await page.get_by_title('会话栏配置').click()
     await expect(settings.get_by_role('radio', name='6 小时', exact=True)).to_be_checked()
     await expect(spin).to_have_value('65')
@@ -1481,8 +1729,14 @@ async def check_sidebar_settings(browser):
     await page.close()
 
 
-async def check_queued_rows(browser):
-    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+async def capture_conversation_control(locator, phase, name):
+    folder = Path(os.environ['TEMP']) / 'codeyun' / 'lingnet-conversation-controls'
+    folder.mkdir(parents=True, exist_ok=True)
+    await locator.screenshot(path=folder / f'{phase}-{name}.png', animations='disabled')
+
+
+async def check_queued_rows(browser, capture=None, width=1440):
+    page = await browser.new_page(viewport={'width': width, 'height': 900})
     legacy = []
     page.on('request', lambda request: legacy.append(request.url) if re.search(
         r'/(?:Queued(?:Message|Text|Image|Comments)|ModelConfiguration|ChannelPicker|SessionTriggers|SessionQueue|QueueControl|QueueModelEditor|QueuePlan|QueuePlanActions|QueueRowMenu)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
@@ -1628,6 +1882,15 @@ async def check_queued_rows(browser):
     row = queued.first
     await expect(row.get_by_text('测试排队文本', exact=True)).to_be_visible()
     rule = page.locator('.session-triggers .lingnet-queued-row')
+    if capture:
+        await expect(rule.get_by_role('button', name='暂停排队规则')).to_be_visible()
+        toolbar = page.locator('.lingnet-chat .composer-controls:visible')
+        await expect(toolbar.locator('.lingnet-model-config')).to_be_visible()
+        await capture_conversation_control(toolbar, capture, f'composer-{width}')
+        await capture_conversation_control(rule, capture, f'trigger-{width}')
+        assert not legacy, legacy
+        await page.close()
+        return
     await rule.get_by_role('button', name='暂停排队规则').click()
     await expect(rule.get_by_role('button', name='恢复排队规则')).to_be_visible()
     await row.get_by_role('button', name=re.compile('评.*1')).click()
@@ -1787,7 +2050,7 @@ async def check_queued_rows(browser):
     await page.close()
 
 
-async def check_transcript_navigation(browser):
+async def check_transcript_navigation(browser, capture=None):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     legacy = []
     page.on('request', lambda request: legacy.append(request.url) if re.search(
@@ -1850,12 +2113,16 @@ async def check_transcript_navigation(browser):
     }""")
     await page.mouse.wheel(0, distance)
     await expect(sticky).to_contain_text('导航提问 1')
+    if capture:
+        await capture_conversation_control(sticky, capture, 'sticky-prompt-1440')
     await sticky.click()
     await expect(sticky).to_have_count(0)
 
     second = rail.get_by_role('button', name='导航提问 2', exact=True)
     await second.hover()
     await expect(rail.get_by_role('tooltip')).to_contain_text('回复 2 第 0 段')
+    if capture:
+        await capture_conversation_control(rail.get_by_role('tooltip'), capture, 'prompt-rail-1440')
     await second.click()
     await page.wait_for_function("""() => {
       const box = [...document.querySelectorAll('.messages')].find(el => el.offsetHeight > 0);
@@ -1880,6 +2147,8 @@ async def check_transcript_navigation(browser):
     await previews.nth(1).click()
     gallery = page.get_by_role('dialog', name='草稿原图')
     await expect(gallery.get_by_role('img', name='draft-2.png')).to_be_visible()
+    if capture:
+        await capture_conversation_control(gallery, capture, 'draft-gallery-1440')
     await gallery.get_by_role('button', name='放大', exact=True).click()
     await expect(gallery.get_by_role('button', name='复位缩放与旋转')).to_have_text('120%')
     await gallery.get_by_role('button', name='顺时针旋转', exact=True).click()
@@ -1896,7 +2165,7 @@ async def check_transcript_navigation(browser):
     await expect(scroller.locator('.user-bubble')).to_have_count(3)
     await expect(rail).to_have_count(1)
     await expect(marks).to_have_count(3)
-    await expect(scroller.locator('.el-loading-mask')).to_have_count(0)
+    await expect(scroller.get_by_role('status', name='正在加载会话记录')).to_have_count(0)
     await scroller.evaluate("""el => {
       const first = el.querySelector('.user-bubble').getBoundingClientRect();
       el.scrollTop += first.bottom - el.getBoundingClientRect().top + 140;
@@ -1908,7 +2177,7 @@ async def check_transcript_navigation(browser):
     await page.close()
 
 
-async def check_execution_steps(browser):
+async def check_execution_steps(browser, capture=None):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     legacy, reads = [], []
     allow_full_output = asyncio.Event()
@@ -1989,11 +2258,13 @@ async def check_execution_steps(browser):
     await expect(group.get_by_text('先核对样例结果', exact=True)).to_be_visible()
     await group.get_by_role('button', name='编辑失败 fixture.txt', exact=True).click()
     await expect(group.locator('[data-state=error] .execution-output')).to_have_text('写入被拒绝')
+    if capture:
+        await capture_conversation_control(group, capture, 'execution-1440')
 
     await page.evaluate("location.hash = 'sessions/claude-code/execution-terminal'")
     terminal_view = page.locator('.terminal .messages:visible')
     await expect(terminal_view.get_by_role('button', name='运行状态待确认 echo fixture', exact=True)).to_be_visible()
-    await expect(terminal_view.locator('.el-loading-mask')).to_have_count(0)
+    await expect(terminal_view.get_by_role('status', name='正在加载会话记录')).to_have_count(0)
     await terminal_view.get_by_role('button', name='运行状态待确认 echo fixture', exact=True).click()
     await expect(terminal_view.get_by_text('$ echo fixture', exact=True)).to_be_visible()
     await terminal_view.get_by_role('button', name='处理过程', exact=True).click()
@@ -2127,7 +2398,226 @@ async def check_permission_cards(browser, capture=None):
             await page.close()
 
 
-async def check_message_markdown(browser):
+async def check_terminal_composer(browser, phase=None):
+    for width in (1440, 390) if phase else (1440,):
+        page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
+        terminal = {'id': 'composer-terminal', 'name': '输入框终端', 'ai': 'claude-code', 'group': 'terminal',
+                    'folder': 'composer-manage', 'cwd': 'C:/fixture', 'status': 'busy', 'updated_at': 1, 'control': True}
+        other = {**terminal, 'id': 'composer-other', 'name': '另一个可写终端', 'status': 'idle'}
+        readonly = {**terminal, 'id': 'composer-readonly', 'name': '只读终端', 'folder': 'composer-read', 'control': False}
+        writes, keys = [], []
+        release_upload = asyncio.Event()
+        release_upload.set()
+
+        async def fixture(route):
+            request = route.request
+            parsed = urlsplit(request.url)
+            path = parsed.path.removeprefix(ADMIN)
+            if path == 'sessions':
+                result = {'web': [], 'terminal': [terminal, other, readonly], 'auto': [], 'terminal_label': '终端',
+                          'folders': [{'id': 'composer-manage', 'name': '可操作', 'permission': 'manage'},
+                                      {'id': 'composer-read', 'name': '只读', 'permission': 'read'}]}
+            elif path == 'chat':
+                result = [{'id': 'claude-code', 'label': 'Claude Code', 'cwd': '', 'available': True, 'executable': 'fixture',
+                           'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+            elif path.startswith('terminals/') and path.endswith('/items'):
+                items = [] if parse_qs(parsed.query) else [{'kind': 'user', 'text': '终端已有提问', 'mid': 't1'}]
+                result = {'items': items, 'offset': 1, 'start': 0}
+            elif path.startswith('terminals/') and path.endswith('/screen'):
+                result = {'text': ''}
+            elif path == 'terminals/composer-terminal/key' and request.method == 'POST':
+                assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                keys.append(request.post_data_json['key'])
+                result = {'ok': True}
+            elif path.startswith('outbox/claude-code/'):
+                if request.method == 'POST':
+                    assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                    writes.append((path, request.post_data_json))
+                    result = {'run': None}
+                else:
+                    result = {'items': [], 'paused': False}
+            elif path == 'chat/uploads':
+                assert request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                await release_upload.wait()
+                result = [{'path': 'C:/fixture/clipboard.png', 'name': 'clipboard.png', 'kind': 'image',
+                           'media_type': 'image/png', 'size': 68}]
+            else:
+                return False
+            await route.fulfill(json=result)
+            return True
+
+        async def paste_picture(field):
+            await field.evaluate("""node => {
+              const input = new DataTransfer();
+              const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+              input.items.add(new File([png], 'clipboard.png', {type:'image/png'}));
+              node.dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true, clipboardData:input}));
+            }""")
+
+        try:
+            await attach(page, collection=fixture)
+            await page.goto(BASE + PATH + '#sessions/claude-code/composer-terminal', wait_until='commit')
+            composer = page.locator('.terminal .composer:visible')
+            field = composer.get_by_role('textbox')
+            await expect(field).to_have_attribute('placeholder', re.compile('回车发送，Shift\\+回车换行'))
+            await expect(field).to_have_css('height', '31px' if width == 1440 else '52px')
+            await field.fill('终端草稿')
+            await field.press('End')
+            await field.press('Shift+Enter')
+            await field.press('End')
+            await field.press('a')
+            await expect(field).to_have_value('终端草稿\na')
+            await expect(field).to_be_focused()
+            await expect(field).to_have_css('height', '52px')
+            await field.fill('\n'.join(f'第 {line} 行' for line in range(16)))
+            await expect(field).to_have_css('height', '178px')
+            await field.fill('终端草稿\n续行')
+            await page.reload(wait_until='commit')
+            await expect(field).to_have_value('终端草稿\n续行')
+            await field.evaluate("node => { node.focus(); node.setSelectionRange(4, 4) }")
+            await paste_picture(field)
+            await expect(field).to_have_value('终端草稿[Image #1]\n续行')
+            await expect(composer.get_by_role('button', name='查看原图')).to_be_visible()
+            assert await field.evaluate('node => node.selectionStart === 14 && node.selectionEnd === 14')
+            if phase:
+                folder = Path(os.environ['TEMP']) / 'codeyun' / 'terminal-composer'
+                folder.mkdir(parents=True, exist_ok=True)
+                await composer.screenshot(path=folder / f'{phase}-{width}.png', animations='disabled')
+            await composer.get_by_role('button', name='查看原图').click()
+            await expect(page.get_by_role('dialog', name='草稿原图')).to_be_visible()
+            await page.keyboard.press('Escape')
+            await expect(page.get_by_role('dialog', name='草稿原图')).to_have_count(0)
+            await composer.get_by_title('去掉', exact=True).click()
+            await expect(field).to_have_value('终端草稿\n续行')
+            await field.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True})
+            await field.dispatch_event('keydown', {'key': 'Enter', 'repeat': True})
+            await expect(field).to_have_value('终端草稿\n续行')
+            assert not writes and not keys
+            async with page.expect_response(lambda response: response.url.endswith('/outbox/claude-code/composer-terminal')
+                                            and response.request.method == 'POST'):
+                await field.press('Control+Enter')
+            await expect(field).to_have_value('')
+            async with page.expect_response('**/terminals/composer-terminal/key'):
+                await field.press('Escape')
+            assert len(writes) == 1 and keys == ['esc'], (writes, keys)
+            path, payload = writes[0]
+            assert path == 'outbox/claude-code/composer-terminal'
+            assert payload['channel'] == 'terminal' and payload['text'] == '终端草稿\n续行' and payload['steer'] is True
+
+            if phase != 'before' and width == 1440:
+                await field.fill('原终端')
+                release_upload.clear()
+                async with page.expect_request('**/chat/uploads'):
+                    await paste_picture(field)
+                await page.evaluate("location.hash = 'sessions/claude-code/composer-other'")
+                await expect(field).to_have_attribute('placeholder', re.compile('另一个可写终端'))
+                await field.fill('新终端')
+                async with page.expect_response('**/chat/uploads') as result:
+                    release_upload.set()
+                await (await result.value).json()
+                await page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+                await expect(field).to_have_value('新终端')
+                await expect(composer.get_by_role('button', name='查看原图')).to_have_count(0)
+                async with page.expect_response(lambda response: response.url.endswith('/outbox/claude-code/composer-other')
+                                                and response.request.method == 'POST'):
+                    await field.press('Enter')
+                assert writes[-1][1]['text'] == '新终端' and writes[-1][1]['steer'] is False
+            await page.evaluate("location.hash = 'sessions/claude-code/composer-readonly'")
+            await expect(page.get_by_text('终端已有提问', exact=True)).to_be_visible()
+            await expect(composer).to_have_count(0)
+        finally:
+            release_upload.set()
+            await page.close()
+
+
+async def check_conversation_history(browser, phase=None):
+    for width in (1440, 390) if phase else (1440,):
+        page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
+        initial, older, terminal_ready = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        requests = []
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'conversation-history'
+        web = {'id': 'history-web', 'name': '历史网页会话', 'ai': 'codex', 'group': 'web', 'folder': 'history-fixture',
+               'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'control': False}
+        terminal = {**web, 'id': 'history-terminal', 'ai': 'claude-code', 'group': 'terminal', 'name': '历史终端会话'}
+        messages = [{'kind': 'user', 'text': '最近的提问', 'mid': 'recent-user'},
+                    {'kind': 'text', 'text': '最近的回答', 'mid': 'recent-reply'}]
+        old_messages = [{'kind': 'user', 'text': '更早的提问', 'mid': 'old-user'},
+                        {'kind': 'text', 'text': '更早的回答', 'mid': 'old-reply'}]
+
+        async def fixture(route):
+            parsed = urlsplit(route.request.url)
+            path = parsed.path.removeprefix(ADMIN)
+            if path == 'sessions':
+                result = {'web': [web], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                          'folders': [{'id': 'history-fixture', 'name': '历史分组', 'permission': 'read'}]}
+            elif path == 'chat':
+                result = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                           'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+            elif path == 'chat/codex/sessions/history-web/messages':
+                assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                before = parse_qs(parsed.query).get('before')
+                requests.append(before)
+                if before:
+                    assert before == ['2']
+                    await older.wait()
+                    result = {'items': old_messages, 'start': 0, 'total': 4, 'remaining_turns': 0}
+                else:
+                    await initial.wait()
+                    result = {'items': messages, 'start': 2, 'total': 4, 'remaining_turns': 1, 'active_run': None}
+            elif path == 'terminals/history-terminal/items':
+                assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                await terminal_ready.wait()
+                result = {'items': [] if 'after' in parse_qs(parsed.query) else messages, 'start': 0, 'offset': len(messages)}
+            elif path.endswith('/settings'):
+                result = {'settings': {}}
+            elif path.endswith('/channels'):
+                result = {'channels': [], 'auto': {}}
+            elif path.startswith('outbox/'):
+                result = {'items': [], 'paused': False}
+            else:
+                return False
+            await route.fulfill(json=result)
+            return True
+
+        try:
+            await attach(page, collection=fixture)
+            await page.goto(BASE + PATH + '#sessions/codex/history-web', wait_until='commit')
+            history = page.locator('.lingnet-chat .messages:visible')
+            loader = history.locator('.el-loading-mask') if phase == 'before' else history.get_by_role('status', name='正在加载会话记录')
+            await expect(loader).to_be_visible()
+            if phase:
+                folder.mkdir(parents=True, exist_ok=True)
+                await history.screenshot(path=folder / f'{phase}-loading-{width}.png', animations='disabled')
+            initial.set()
+            await expect(loader).to_have_count(0)
+            await expect(history.get_by_text('最近的回答', exact=True)).to_be_visible()
+            previous = history.get_by_role('button', name=re.compile('加载更早的对话.*还有 1 轮提问'))
+            await expect(previous).to_be_visible()
+            if phase:
+                await history.screenshot(path=folder / f'{phase}-earlier-{width}.png', animations='disabled')
+            await previous.click()
+            await expect(previous).to_be_disabled()
+            older.set()
+            await expect(history.get_by_text('更早的回答', exact=True)).to_be_visible()
+            await expect(history.get_by_text('最近的回答', exact=True)).to_be_visible()
+            await expect(previous).to_have_count(0)
+            assert requests.count(['2']) == 1, requests
+            await page.evaluate("location.hash = 'sessions/claude-code/history-terminal'")
+            terminal_history = page.locator('.terminal .messages:visible')
+            terminal_loader = terminal_history.locator('.el-loading-mask') if phase == 'before' else terminal_history.get_by_role('status', name='正在加载会话记录')
+            await expect(terminal_loader).to_be_visible()
+            terminal_ready.set()
+            await expect(terminal_history.get_by_text('最近的回答', exact=True)).to_be_visible()
+            await expect(terminal_loader).to_have_count(0)
+            await expect(page.locator('.terminal .composer')).to_have_count(0)
+        finally:
+            initial.set()
+            older.set()
+            terminal_ready.set()
+            await page.close()
+
+
+async def check_message_markdown(browser, phase=None):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     await page.context.grant_permissions(['clipboard-write'])
     fallback, local_reads = [], []
@@ -2145,12 +2635,14 @@ async def check_message_markdown(browser):
           options.signal.addEventListener('abort', () => {
             if (connections.delete(controller)) controller.close();
           }, {once: true});
-          window.sendFixtureDelta = (seq, text) => {
+          window.sendFixtureEvent = event => {
+            const {seq} = event;
             const frame = new TextEncoder().encode('data: ' + JSON.stringify(
-              {type: 'delta', kind: 'text', seq, text, ts: Date.now()}) + String.fromCharCode(10, 10));
+              {...event, ts: Date.now()}) + String.fromCharCode(10, 10));
             frames.push([seq, frame]);
             for (const active of connections) active.enqueue(frame);
           };
+          window.sendFixtureDelta = (seq, text) => window.sendFixtureEvent({type: 'delta', kind: 'text', seq, text});
         }});
         return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'text/event-stream'}}));
       };
@@ -2224,7 +2716,20 @@ async def check_message_markdown(browser):
     await body.get_by_role('button', name='展开代码').click()
     await body.get_by_role('button', name='复制代码').click()
     await expect(body.get_by_role('status').filter(has_text='已复制')).to_have_count(1)
+    await local_image.click()
+    viewer = page.get_by_role('dialog', name='消息原图')
+    await expect(viewer.locator('img')).to_have_attribute('src', re.compile(r'^blob:'))
+    async with page.expect_download() as download:
+        await viewer.get_by_role('button', name='下载图片', exact=True).click()
+    assert (await download.value).suggested_filename == 'safe.png'
+    await viewer.get_by_role('button', name='关闭原图', exact=True).click()
     assert local_reads == [('C:/fixture/safe.png', True)], local_reads
+    await page.evaluate("window.sendFixtureEvent({type:'error', seq:22, message:'本轮执行遇到错误'})")
+    alert = page.get_by_role('alert').filter(has_text='本轮执行遇到错误')
+    await expect(alert).to_be_visible()
+    if phase:
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'conversation-history'
+        await alert.screenshot(path=folder / f'{phase}-error.png', animations='disabled')
 
     await page.evaluate("location.hash = 'sessions/claude-code/markdown-terminal'")
     terminal_body = page.locator('.terminal .lingnet-react-markdown:visible')
@@ -2234,11 +2739,15 @@ async def check_message_markdown(browser):
     await page.close()
 
 
-async def check_message_metrics(browser, capture=None, feedback=False):
+async def check_message_surfaces(browser, capture=None, mode='metrics'):
+    feedback = mode == 'feedback'
+    menus = mode == 'menus'
+    gallery = mode == 'gallery'
     for width in ((1440, 390) if capture else (1440,)):
         page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
         legacy = []
-        old_components = 'FeedbackBar|FeedbackEditor|TagInput' if feedback else 'PriceDetails|QuestionSize'
+        old_components = {'feedback': 'FeedbackBar|FeedbackEditor|TagInput', 'metrics': 'PriceDetails|QuestionSize',
+                          'menus': 'MessageMenu', 'gallery': 'MessageImageViewer|MessageImagePreview'}[mode]
         page.on('request', lambda request: legacy.append(request.url) if re.search(
             rf'/(?:{old_components})(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
         web = {'id': 'metric-web', 'name': '用量会话', 'ai': 'codex', 'group': 'web', 'folder': 'metric',
@@ -2246,20 +2755,38 @@ async def check_message_metrics(browser, capture=None, feedback=False):
         terminal = {**web, 'id': 'metric-terminal', 'name': '用量终端', 'ai': 'claude-code', 'group': 'terminal'}
         image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII='
         items = [
-            {'kind': 'user', 'text': '用量检查 [Image #1]', 'mid': 'question', 'ts': 1},
+            {'kind': 'user', 'text': '用量检查' if menus else '用量检查 [Image #1]', 'mid': 'question', 'ts': 1},
             {'kind': 'image', 'src': image},
             {'kind': 'text', 'text': '统计已记录', 'mid': 'reply', 'model': '样例模型', 'ts': 2,
              'tokens': {'input': 2500, 'output': 0}, 'cost': {'usd': 0.02, 'breakdown': [
                  {'kind': 'input', 'label': '输入', 'tokens': 2500, 'usd': 0.02},
                  {'kind': 'output', 'label': '输出', 'tokens': 0, 'usd': 0}]}},
         ]
+        if gallery:
+            from base64 import b64encode
+            from io import BytesIO
+            from PIL import Image, ImageDraw
+            for i, color in enumerate(('#608ac2', '#d38042')):
+                pic = Image.new('RGB', (480, 270), color)
+                painter = ImageDraw.Draw(pic)
+                painter.rectangle((30, 32, 449, 236), fill='#edf2f8')
+                painter.line((70, 197, 169, 143, 215, 174, 330, 91, 400, 130 - i * 16), fill=color, width=7)
+                buffer = BytesIO()
+                pic.save(buffer, format='PNG')
+                source = 'data:image/png;base64,' + b64encode(buffer.getvalue()).decode()
+                if i == 0:
+                    items[1]['src'] = source
+                else:
+                    items.insert(2, {'kind': 'image', 'src': source})
         writes = []
         records = []
         stars = []
         deny_comment = feedback and capture != 'before'
+        deny_excerpt = menus and capture != 'before'
+        excerpts = []
 
         async def fixture(route):
-            nonlocal deny_comment
+            nonlocal deny_comment, deny_excerpt
             parsed = urlsplit(route.request.url)
             path = parsed.path.removeprefix(ADMIN)
             method = route.request.method
@@ -2307,6 +2834,21 @@ async def check_message_metrics(browser, capture=None, feedback=False):
                 elif method == 'DELETE':
                     stars.clear()
                 result = list(stars)
+            elif menus and path == 'chat/codex/sessions/metric-web/excerpts':
+                result = excerpts
+            elif menus and path == 'chat/codex/sessions/metric-web/excerpts/question':
+                assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                if method == 'PUT':
+                    if deny_excerpt:
+                        deny_excerpt = False
+                        await route.fulfill(status=403, json={'detail': '当前账号不能加入摘录'})
+                        return True
+                    result = {'message_id': 'question', 'role': 'user', 'text': '用量检查', 'ts': 1}
+                    excerpts[:] = [result]
+                else:
+                    assert method == 'DELETE'
+                    excerpts.clear()
+                    result = {'ok': True}
             else:
                 return False
             await route.fulfill(json=result)
@@ -2318,6 +2860,18 @@ async def check_message_metrics(browser, capture=None, feedback=False):
         await page.goto(BASE + PATH + '#sessions/codex/metric-web', wait_until='commit')
         await expect(page.get_by_text('用量检查', exact=False).first).to_be_visible(timeout=10000)
         assert any(path.endswith('/metric-web/messages') for path, _ in calls), calls
+        if gallery:
+            await check_message_gallery(page, width, capture)
+            if capture != 'before':
+                assert not legacy and not writes, (legacy, writes)
+            await page.close()
+            continue
+        if menus:
+            await check_message_menus(page, width, capture, image)
+            if capture != 'before':
+                assert not legacy and not writes, (legacy, writes)
+            await page.close()
+            continue
         if feedback:
             await check_message_feedback(page, width, capture, calls)
             if capture != 'before':
@@ -2374,6 +2928,140 @@ async def check_message_metrics(browser, capture=None, feedback=False):
         await page.close()
 
 
+async def check_message_menus(page, width, phase, image):
+    message = page.locator('.msg.user-msg').filter(has_text='用量检查')
+    text = message.locator('.user-bubble')
+    picture = message.locator('.image-thumb img')
+    if phase:
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'message-menus'
+        folder.mkdir(parents=True, exist_ok=True)
+    for target, label, name in ((text, '引用这条消息', 'text'), (picture, '复制图片地址', 'image')):
+        entry = page.get_by_role('menuitem', name=label, exact=True)
+        if width == 390 and phase != 'before' and name == 'text':
+            await open_by_long_press(page, target, entry)
+        else:
+            await target.click(button='right')
+        await expect(entry).to_be_visible()
+        menu = page.get_by_role('menu').filter(has=entry)
+        if phase:
+            await page.evaluate('document.fonts.ready')
+            await menu.screenshot(path=folder / f'{phase}-{name}-{width}.png', animations='disabled')
+        if phase == 'before':
+            await page.mouse.click(2, 2)
+            continue
+        await page.keyboard.press('Escape')
+        await expect(menu).to_have_count(0)
+    if phase == 'before':
+        return
+    await page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    await picture.click(button='right')
+    await page.get_by_role('menuitem', name='复制图片地址', exact=True).click()
+    assert await page.evaluate('navigator.clipboard.readText()') == image
+    if width == 1440:
+        await picture.click()
+        viewer = page.get_by_role('dialog', name='消息原图')
+        await viewer.locator('img').click(button='right')
+        viewer_menu = viewer.get_by_role('menu', name='图片操作')
+        await expect(viewer_menu.get_by_role('menuitem', name='下载图片', exact=True)).to_be_visible()
+        await page.keyboard.press('Escape')
+        await expect(viewer_menu).to_have_count(0)
+        await expect(viewer).to_be_visible()
+        await viewer.get_by_role('button', name='关闭原图', exact=True).click()
+        await expect(viewer).to_have_count(0)
+    assert await text.evaluate("""node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const allowed = node.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+      const text = selection.toString();
+      selection.removeAllRanges();
+      return allowed && text === '用量检查';
+    }""")
+    await expect(page.get_by_role('menu', name='消息操作')).to_have_count(0)
+    await text.click(button='right')
+    await page.keyboard.press('Home')
+    await expect(page.get_by_role('menuitem', name='引用这条消息', exact=True)).to_be_focused()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.quote-item').get_by_text('用量检查', exact=True)).to_be_visible()
+    await text.click(button='right')
+    await page.get_by_role('menuitem', name='加入会话摘录', exact=True).click()
+    await expect(page.get_by_text('当前账号不能加入摘录', exact=True)).to_be_visible()
+    await text.click(button='right')
+    await page.get_by_role('menuitem', name='加入会话摘录', exact=True).click()
+    await expect(page.get_by_text('已加入会话摘录', exact=True)).to_be_visible()
+    await text.click(button='right')
+    await page.get_by_role('menuitem', name='移除会话摘录', exact=True).click()
+    await text.click(button='right')
+    await expect(page.get_by_role('menuitem', name='加入会话摘录', exact=True)).to_be_visible()
+
+
+async def check_message_gallery(page, width, phase):
+    message = page.locator('.msg.user-msg').filter(has_text='用量检查')
+    thumbnail = message.locator('.image-thumb')
+    if phase:
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'message-gallery'
+        folder.mkdir(parents=True, exist_ok=True)
+    if width == 1440:
+        await thumbnail.hover()
+        preview = page.locator('img.peek:visible')
+        await expect(preview).to_have_count(1)
+        if phase:
+            await preview.screenshot(path=folder / f'{phase}-peek.png', animations='disabled')
+    await thumbnail.click()
+    viewer = page.locator('.el-image-viewer__wrapper') if phase == 'before' else page.get_by_role('dialog', name='消息原图')
+    await expect(viewer.locator('img').first).to_be_visible()
+    if phase:
+        await page.evaluate('document.fonts.ready')
+        await page.screenshot(path=folder / f'{phase}-gallery-{width}.png', animations='disabled')
+    if phase == 'before':
+        return
+    await expect(viewer.locator('.gallery-count')).to_have_text('2 / 2')
+    picture = viewer.locator('img')
+    await page.keyboard.press('Space')
+    await expect(viewer).to_have_attribute('data-original', 'true')
+    await page.keyboard.press('Space')
+    await expect(viewer).to_have_attribute('data-original', 'false')
+    await viewer.get_by_role('button', name='放大', exact=True).click()
+    await expect(picture).to_have_attribute('style', re.compile(r'scale\(1\.2\)'))
+    await viewer.get_by_role('button', name='顺时针旋转', exact=True).click()
+    await expect(picture).to_have_attribute('style', re.compile(r'rotate\(90deg\)'))
+    await viewer.get_by_role('button', name='按原始大小查看', exact=True).click()
+    await expect(picture).to_have_attribute('style', re.compile(r'scale\(1\)'))
+    await page.keyboard.press('ArrowLeft')
+    await expect(viewer.locator('.gallery-count')).to_have_text('1 / 2')
+    if width == 1440:
+        await page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        await viewer.get_by_role('button', name='复制图片', exact=True).click()
+        await expect(viewer.get_by_text('已复制图片，可直接粘贴', exact=True)).to_be_visible()
+        assert await page.evaluate("(async () => (await navigator.clipboard.read()).some(item => item.types.includes('image/png')))()")
+    async with page.expect_download() as download:
+        await viewer.get_by_role('button', name='下载图片', exact=True).click()
+    assert (await download.value).suggested_filename == 'image-1.png'
+    await page.keyboard.press('Escape')
+    await expect(viewer).to_have_count(0)
+    await expect(thumbnail).to_be_focused()
+    await message.get_by_role('button', name='[Image #1]', exact=True).click()
+    await expect(viewer.locator('.gallery-count')).to_have_text('1 / 2')
+    await viewer.get_by_role('button', name='关闭原图', exact=True).click()
+
+
+async def open_by_long_press(page, target, expected):
+    await target.scroll_into_view_if_needed()
+    bounds = await target.bounding_box()
+    assert bounds is not None
+    touch = await page.context.new_cdp_session(page)
+    await touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
+        {'x': bounds['x'] + bounds['width'] / 2, 'y': bounds['y'] + bounds['height'] / 2},
+    ]})
+    try:
+        await expect(expected).to_be_visible()
+    finally:
+        await touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        await touch.detach()
+
+
 async def check_message_feedback(page, width, phase, calls):
     message = page.locator('.msg.user-msg').filter(has_text='用量检查')
     await message.hover()
@@ -2381,18 +3069,7 @@ async def check_message_feedback(page, width, phase, calls):
     quick = bar.get_by_role('button', name='标记问题', exact=True)
     scope = page.get_by_role('menu', name='问题范围')
     if width == 390 and phase != 'before':
-        await quick.scroll_into_view_if_needed()
-        bounds = await quick.bounding_box()
-        assert bounds is not None
-        touch = await page.context.new_cdp_session(page)
-        await touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
-            {'x': bounds['x'] + bounds['width'] / 2, 'y': bounds['y'] + bounds['height'] / 2},
-        ]})
-        try:
-            await expect(scope).to_be_visible()
-        finally:
-            await touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-            await touch.detach()
+        await open_by_long_press(page, quick, scope)
         assert not [path for path, method in calls if method != 'GET' and path == 'feedback']
     else:
         await quick.press('ArrowDown')
@@ -2466,11 +3143,42 @@ async def main():
             if capture := os.environ.get('LINGNET_PERMISSION_CAPTURE'):
                 await check_permission_cards(browser, capture)
                 return
+            if capture := os.environ.get('LINGNET_CONVERSATION_CONTROLS_CAPTURE'):
+                for width in (1440, 390):
+                    await check_queued_rows(browser, capture, width)
+                await check_transcript_navigation(browser, capture)
+                await check_execution_steps(browser, capture)
+                await check_permission_cards(browser, capture)
+                return
             if capture := os.environ.get('LINGNET_METRICS_CAPTURE'):
-                await check_message_metrics(browser, capture)
+                await check_message_surfaces(browser, capture)
                 return
             if capture := os.environ.get('LINGNET_FEEDBACK_CAPTURE'):
-                await check_message_metrics(browser, capture, feedback=True)
+                await check_message_surfaces(browser, capture, 'feedback')
+                return
+            if capture := os.environ.get('LINGNET_MENU_CAPTURE'):
+                await check_message_surfaces(browser, capture, 'menus')
+                return
+            if capture := os.environ.get('LINGNET_GALLERY_CAPTURE'):
+                await check_message_surfaces(browser, capture, 'gallery')
+                return
+            if capture := os.environ.get('LINGNET_HISTORY_CAPTURE'):
+                await check_conversation_history(browser, capture)
+                await check_message_markdown(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_TERMINAL_COMPOSER_CAPTURE'):
+                await check_terminal_composer(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_SIDEBAR_MENU_CAPTURE'):
+                await check_sidebar_menus(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_NEW_SESSION_CAPTURE'):
+                await check_new_session_control(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_SIDEBAR_DIALOGS_CAPTURE'):
+                for width in (1280, 390):
+                    await check_folder_dialogs(browser, capture, width)
+                    await check_sidebar_settings(browser, capture, width)
                 return
             await check_primary_handoff(browser)
             await check_navigation(browser)
@@ -2483,6 +3191,8 @@ async def main():
             await check_side_questions(browser)
             await check_device_messages(browser)
             await check_combos(browser)
+            await check_sidebar_menus(browser)
+            await check_new_session_control(browser)
             await check_folder_dialogs(browser)
             await check_session_file_browser(browser)
             await check_sidebar_settings(browser)
@@ -2490,9 +3200,13 @@ async def main():
             await check_transcript_navigation(browser)
             await check_execution_steps(browser)
             await check_permission_cards(browser)
+            await check_terminal_composer(browser)
+            await check_conversation_history(browser)
             await check_message_markdown(browser)
-            await check_message_metrics(browser)
-            await check_message_metrics(browser, feedback=True)
+            await check_message_surfaces(browser)
+            await check_message_surfaces(browser, mode='feedback')
+            await check_message_surfaces(browser, mode='menus')
+            await check_message_surfaces(browser, mode='gallery')
             await check_denial_and_logout(browser)
         finally:
             await browser.close()

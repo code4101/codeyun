@@ -1,4 +1,5 @@
 """宿主只持有观察连接；同一运行核心跨宿主实例保留请求、ID 和事件游标。"""
+import asyncio
 import json
 import threading
 import pytest
@@ -8,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from backend.core.runtime import lingnet_service as runtime
 
@@ -110,3 +112,19 @@ def test_unavailable_core_returns_connection_error_without_retrying_submit(monke
         response = client.post('/api/lingnet/admin/chat/codex/runs', json={'prompt':'保留原文'})
         assert response.status_code == 503
         assert '重连' in response.json()['detail']
+
+
+def test_client_disconnect_during_forwarding_closes_upstream_without_a_server_error(monkeypatch):
+    async def receive():
+        return {'type': 'http.disconnect'}
+
+    def endpoint(request):
+        pytest.fail('must not deliver an incomplete request')
+
+    upstream = httpx.AsyncClient(transport=httpx.MockTransport(endpoint))
+    monkeypatch.setattr(runtime.httpx, 'AsyncClient', lambda **_: upstream)
+    request = Request({'type': 'http', 'method': 'POST', 'scheme': 'http', 'headers': [],
+                       'path': '/api/lingnet/admin/chat/codex/runs', 'query_string': b''}, receive)
+    response = asyncio.run(runtime.forward_lingnet_request(request, 'http://127.0.0.1:8792'))
+    assert response.status_code == 499
+    assert upstream.is_closed

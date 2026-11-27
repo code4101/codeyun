@@ -1,0 +1,14 @@
+.lingnet-message-menu-host { display: contents; }
+.lingnet-context-menu {
+  position: fixed; z-index: 3300; width: max-content; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px);
+  box-sizing: border-box; overflow: auto; outline: 0; background: #fff; border: 1px solid #e4e7ed; border-radius: 4px;
+  box-shadow: 0 0 12px rgba(0, 0, 0, .12);
+}
+.lingnet-context-menu ul { margin: 0; padding: 5px 0; list-style: none; }
+.lingnet-context-menu li[role=separator] { margin: 6px 0; border-top: 1px solid #ebeef5; }
+.lingnet-context-menu button {
+  display: block; width: 100%; margin: 0; padding: 5px 16px; border: 0; background: none; color: #606266;
+  font: inherit; font-size: 14px; line-height: 22px; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.lingnet-context-menu button:disabled { cursor: not-allowed; color: #c0c4cc; }
+.lingnet-context-menu button:enabled:is(:hover, :focus-visible) { outline: 0; background: #ecf5ff; color: #409eff; }

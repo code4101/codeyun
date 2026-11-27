@@ -6,8 +6,10 @@ type PreviewModule = {
   createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
 }
 
-export default function LingnetPreview({ account, route, production = false }: ReactRouteServices & { production?: boolean }) {
+export default function LingnetPreview({ account, route, production = false, connectionRevision = '' }:
+  ReactRouteServices & { production?: boolean; connectionRevision?: string }) {
   const initialHash = useRef(route.hash)
+  const refreshConnection = useRef<() => void>(undefined)
   const iframe = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState({ src: '', message: '' })
   const title = production ? '灵网二代' : '灵网二代隔离预演'
@@ -15,11 +17,14 @@ export default function LingnetPreview({ account, route, production = false }: R
     let stopped = false
     let bridge: PreviewBridge | undefined
     let token = account.getSnapshot().token
-    const update = () => {
-      void bridge?.update(token).catch(() => {
+    const update = (reconnect = false) => {
+      void bridge?.update(token).then(() => {
+        if (!stopped && reconnect) iframe.current?.contentWindow?.postMessage({ type: 'lingnet2:reconnect' }, window.location.origin)
+      }).catch(() => {
         if (!stopped) setFrame({ src: '', message: `${title}服务不可用` })
       })
     }
+    refreshConnection.current = () => update(true)
     const unsubscribe = account.subscribe(() => {
       const next = account.getSnapshot().token
       if (next === token) return
@@ -33,8 +38,9 @@ export default function LingnetPreview({ account, route, production = false }: R
       bridge = module.createHostPreview((src, message) => { if (!stopped) setFrame({ src, message }) }, initialHash.current)
       update()
     }).catch(() => { if (!stopped) setFrame({ src: '', message: `${title}服务不可用` }) })
-    return () => { stopped = true; unsubscribe(); void bridge?.dispose().catch(() => {}) }
+    return () => { stopped = true; refreshConnection.current = undefined; unsubscribe(); void bridge?.dispose().catch(() => {}) }
   }, [account, production, title])
+  useEffect(() => { refreshConnection.current?.() }, [connectionRevision])
   useEffect(() => {
     if (!production) return
     const currentPath = window.location.pathname

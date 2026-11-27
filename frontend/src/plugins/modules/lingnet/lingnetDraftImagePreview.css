@@ -3,21 +3,3 @@
 }
 .lingnet-draft-preview > img { max-width: 120px; max-height: 48px; border-radius: 4px; object-fit: cover; }
 .image-chip .lingnet-draft-preview > img { width: 28px; height: 28px; }
-.lingnet-draft-gallery[open] {
-  position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-  box-sizing: border-box; width: 100%; height: 100dvh; max-width: none; max-height: none;
-  margin: 0; padding: 0; border: 0; background: #172130ec; color: #fff; overflow: hidden;
-}
-.lingnet-draft-gallery::backdrop { background: #101724; }
-.lingnet-draft-gallery :is(header, footer) { display: flex; align-items: center; gap: 8px; padding: 8px 16px; z-index: 1; }
-.lingnet-draft-gallery header { justify-content: space-between; }
-.lingnet-draft-gallery footer { justify-content: center; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-.lingnet-draft-gallery button {
-  min-width: 32px; height: 32px; padding: 0 8px; border: 1px solid #f2f4f54d; border-radius: 5px;
-  color: #fff; background: #ffffff1c; font: inherit; cursor: pointer;
-}
-.lingnet-draft-gallery button:hover { background: #ffffff35; }
-.lingnet-draft-stage { display: grid; place-items: center; min-width: 0; overflow: hidden; touch-action: none; }
-.lingnet-draft-stage[data-pannable=true] { cursor: grab; }
-.lingnet-draft-stage[data-pannable=true]:active { cursor: grabbing; }
-.lingnet-draft-stage img { max-width: 94vw; max-height: 100%; object-fit: contain; user-select: none; }

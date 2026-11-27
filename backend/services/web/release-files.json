@@ -17,6 +17,7 @@
   "backend/services/paper_research/discovery.mts",
   "backend/services/paper_research/analysis.mts",
   "backend/services/paper_research/article.mts",
+  "backend/services/paper_research/catalog.mts",
   "backend/services/paper_research/reading-items.mts",
   "backend/services/paper_research/media.mts",
   "backend/services/paper_research/references.mts",

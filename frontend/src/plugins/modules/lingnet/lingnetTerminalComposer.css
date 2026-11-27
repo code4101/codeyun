@@ -1,0 +1,16 @@
+.lingnet-terminal-composer-host { display: contents; }
+.lingnet-terminal-input {
+  appearance: none; display: block; box-sizing: border-box; width: 100%; min-height: 31px; resize: none;
+  padding: 5px 11px; border: 0; border-radius: var(--el-border-radius-base, 4px);
+  background: var(--el-fill-color-blank, #fff); color: var(--el-text-color-regular, #606266);
+  font: inherit; font-size: var(--el-font-size-base, 14px); line-height: 1.5;
+  box-shadow: 0 0 0 1px var(--el-border-color, #dcdfe6) inset; outline: none;
+  transition: box-shadow var(--el-transition-duration, .3s);
+}
+.lingnet-terminal-input::placeholder { color: var(--el-text-color-placeholder, #a8abb2); }
+.lingnet-terminal-input:hover { box-shadow: 0 0 0 1px var(--el-border-color-hover, #c0c4cc) inset; }
+.lingnet-terminal-input:focus { box-shadow: 0 0 0 1px var(--el-color-primary, #409eff) inset; }
+.lingnet-terminal-measure {
+  position: absolute; top: 0; left: 0; width: 0; height: 0; min-height: 0; overflow: hidden;
+  visibility: hidden; pointer-events: none;
+}

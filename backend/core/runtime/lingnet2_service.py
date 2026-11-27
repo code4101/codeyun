@@ -3,11 +3,18 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request, Response
 
+from backend.core.runtime.lingnet_cutover import read_takeover_selection
 from backend.core.runtime.lingnet_service import forward_lingnet_request
 from backend.core.settings import get_settings
 
 MOUNT = '/api/lingnet2'
 ORIGIN = 'http://127.0.0.1:8793'
+CANDIDATE_ORIGIN = 'http://127.0.0.1:8795'
+PRODUCTION_BINDING = {
+    'issuer': 'codeyun',
+    'verifier': 'http://127.0.0.1:8000/api/lingnet-host/production-identity',
+    'origin': 'https://code4101.com',
+}
 
 
 def release_mode() -> str:
@@ -34,15 +41,45 @@ def require_release() -> None:
 def status(response: Response) -> dict[str, str]:
     response.headers['Cache-Control'] = 'no-store'
     mode = release_mode()
-    return {'mode': mode if mode != 'staging' else 'off'}
+    result = {'mode': mode if mode != 'staging' else 'off'}
+    if mode in ('enabled', 'primary'):
+        try:
+            selection = read_takeover_selection(get_settings().data_dir)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, '灵网接管入口暂不可核验') from exc
+        if selection and selection['state'] != 'standby':
+            result['revision'] = selection['preparedSha256'][:16]
+    return result
 
 
 async def proxy(request: Request):
     require_release()
-    response = await forward_lingnet_request(request, ORIGIN)
+    try:
+        origin = serving_origin()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, '灵网接管入口暂不可核验') from exc
+    response = await forward_lingnet_request(request, origin)
     if response.headers.get('content-type', '').startswith('text/event-stream'):
         response.headers['X-Accel-Buffering'] = 'no'
+        stream = response.body_iterator
+
+        async def current_stream():
+            # Let EventSource reconnect after a route change, including idle keepalives.
+            async for chunk in stream:
+                try:
+                    if origin != serving_origin():
+                        return
+                except (OSError, ValueError):
+                    return
+                yield chunk
+
+        response.body_iterator = current_stream()
     return response
+
+
+def serving_origin() -> str:
+    selection = read_takeover_selection(get_settings().data_dir)
+    return CANDIDATE_ORIGIN if selection and selection['state'] in ('serving', 'live') else ORIGIN
 
 
 def register(app: FastAPI) -> None:

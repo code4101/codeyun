@@ -38,6 +38,8 @@ PAPER_REFERENCES_MEDIA_TYPE = "application/vnd.codeyun.paper-references-snapshot
 PAPER_REFERENCES_MAX_BYTES = 2 * 1024 * 1024
 PAPER_ARTICLE_MEDIA_TYPE = "application/vnd.codeyun.paper-article-snapshot+json"
 PAPER_ARTICLE_MAX_BYTES = 8 * 1024 * 1024
+PAPER_CATALOG_MEDIA_TYPE = "application/vnd.codeyun.paper-catalog-snapshot+json"
+PAPER_CATALOG_MAX_BYTES = 8 * 1024 * 1024
 
 
 def accepts_local_paper_snapshot(request: Request, media_type: str) -> bool:
@@ -103,25 +105,54 @@ def meta(key: str) -> dict[str, Any] | None:
 
 
 @lru_cache(maxsize=256)
-def _zh_title(path: str, mtime: float) -> str:
+def _zh_title_markup(path: str, mtime: float) -> str:
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     title = next((b for b in doc["blocks"] if b["t"] == "title"), None)
-    return re.sub(r"<[^>]+>", "", (title or {}).get("zh") or "").strip()
+    markup = (title or {}).get("zh") or ""
+    if not isinstance(markup, str):
+        raise TypeError("Paper title markup must be text")
+    return markup
 
 
-def summary(key: str) -> dict[str, Any]:
+def _summary_inputs(key: str) -> dict[str, Any]:
     src = sources(key)
     doc = src / "paper_html" / "doc.json"
     return {"has_pdf": (src / "paper.pdf").exists(), "has_html": doc.exists(), "meta": meta(key),
-            "title_zh": _zh_title(str(doc), doc.stat().st_mtime) if doc.exists() else ""}
+            "title_markup": _zh_title_markup(str(doc), doc.stat().st_mtime) if doc.exists() else ""}
 
 
-@router.get("")
-def list_papers(user: Optional[User] = guard) -> dict[str, Any]:
-    out = []
-    for c in collections():
-        out.append({**c, "papers": [{**p, **summary(p["id"])} for p in c["papers"]]})
-    return {"collections": out}
+def _render_summary(inputs: dict[str, Any]) -> dict[str, Any]:
+    result = dict(inputs)
+    result["title_zh"] = re.sub(r"<[^>]+>", "", result.pop("title_markup")).strip()
+    return result
+
+
+def summary(key: str) -> dict[str, Any]:
+    return _render_summary(_summary_inputs(key))
+
+
+def _catalog_snapshot(request: Request | None, body: dict[str, Any]) -> JSONResponse | None:
+    if request is None or not accepts_local_paper_snapshot(request, PAPER_CATALOG_MEDIA_TYPE):
+        return None
+    if not _uses_safe_json_numbers(body):
+        return None
+    response = JSONResponse(body, media_type=PAPER_CATALOG_MEDIA_TYPE)
+    return response if len(response.body) <= PAPER_CATALOG_MAX_BYTES else None
+
+
+@router.get("", response_model=dict[str, Any])
+def list_papers(user: Optional[User] = guard, *, request: Request = None) -> dict[str, Any] | JSONResponse:
+    catalog = collections()
+    keys = dict.fromkeys(paper["id"] for collection in catalog for paper in collection["papers"])
+    inputs = {key: _summary_inputs(key) for key in keys}
+    snapshot = _catalog_snapshot(request, {"collections": catalog, "summaries": inputs})
+    if snapshot is not None:
+        return snapshot
+    summaries = {key: _render_summary(value) for key, value in inputs.items()}
+    return {"collections": [
+        {**collection, "papers": [{**paper, **summaries[paper["id"]]} for paper in collection["papers"]]}
+        for collection in catalog
+    ]}
 
 
 @router.post("/html/build-missing")
@@ -156,12 +187,17 @@ def build_html(key: str, force: bool = False, user: Optional[User] = guard) -> d
         raise HTTPException(422, str(exc)) from exc
 
 
-@router.get("/{key}")
-def get_paper(key: str, user: Optional[User] = guard) -> dict[str, Any]:
+@router.get("/{key}", response_model=dict[str, Any])
+def get_paper(key: str, user: Optional[User] = guard, *, request: Request = None) -> dict[str, Any] | JSONResponse:
     for c in collections():
         for p in c["papers"]:
             if p["id"] == key:
-                return {**p, "collection": {k: c[k] for k in ("id", "name")}, **summary(key)}
+                collection = {k: c[k] for k in ("id", "name")}
+                inputs = _summary_inputs(key)
+                snapshot = _catalog_snapshot(request, {"paper": p, "collection": collection, "summary": inputs})
+                if snapshot is not None:
+                    return snapshot
+                return {**p, "collection": collection, **_render_summary(inputs)}
     raise HTTPException(404, "没有这篇论文")
 
 

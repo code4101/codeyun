@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react'
-import { createPopper, type Placement } from '@popperjs/core'
+import { createPopper, type Placement, type PositioningStrategy } from '@popperjs/core'
 
 /** An open native dialog paints in the top layer and inerts body-level portals. */
 export function conversationPopoverTarget(anchor: HTMLElement | null) {
@@ -8,13 +8,14 @@ export function conversationPopoverTarget(anchor: HTMLElement | null) {
 
 /** Use the same placement and overflow settings as the original conversation popovers. */
 export function useConversationPopover(open: boolean, anchorRef: RefObject<HTMLElement | null>,
-  surfaceRef: RefObject<HTMLElement | null>, placement: Placement, arrowRef?: RefObject<HTMLElement | null>) {
+  surfaceRef: RefObject<HTMLElement | null>, placement: Placement, arrowRef?: RefObject<HTMLElement | null>, strategy?: PositioningStrategy) {
   useLayoutEffect(() => {
     const anchor = anchorRef.current
     const surface = surfaceRef.current
     if (!open || !anchor || !surface) return
     const popper = createPopper(anchor, surface, {
       placement,
+      ...(strategy ? { strategy } : {}),
       modifiers: [
         { name: 'offset', options: { offset: [0, arrowRef ? 12 : 6] } },
         { name: 'flip', options: { padding: 5 } },
@@ -25,5 +26,5 @@ export function useConversationPopover(open: boolean, anchorRef: RefObject<HTMLE
     observer.observe(anchor)
     observer.observe(surface)
     return () => { observer.disconnect(); popper.destroy() }
-  }, [open, anchorRef, surfaceRef, arrowRef, placement])
+  }, [open, anchorRef, surfaceRef, arrowRef, placement, strategy])
 }

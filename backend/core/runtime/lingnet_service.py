@@ -14,7 +14,8 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from starlette.background import BackgroundTask
-from starlette.responses import StreamingResponse
+from starlette.requests import ClientDisconnect
+from starlette.responses import Response, StreamingResponse
 
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -107,6 +108,12 @@ async def forward_lingnet_request(request: Request, base: str):
     try:
         upstream = await client.send(client.build_request(request.method, url, headers=headers,
                                     content=request.stream()), stream=True)
+    except ClientDisconnect:
+        await client.aclose()
+        return Response(status_code=499)
+    except asyncio.CancelledError:
+        await client.aclose()
+        raise
     except httpx.HTTPError as exc:
         await client.aclose()
         raise HTTPException(503, detail='灵网连接暂时断开，请重新连接原运行') from exc

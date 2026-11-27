@@ -1,12 +1,11 @@
 import React, { useState } from 'react'
+import type { SessionPlacementOption } from '@lingnet/sessionDocumentPanels'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
 import { useScrollTail } from '@/components/useScrollTail'
 import './lingnetFolderDialogs.css'
 
-export interface PlacementOption { id: string; label: string; depth: number }
-
 export default function LingnetSessionPlacement({ options, parent, rootId, close, move }: {
-  options: PlacementOption[]; parent: string; rootId: string; close: () => void; move: (parent: string) => void
+  options: SessionPlacementOption[]; parent: string; rootId: string; close: () => void; move: (parent: string) => void
 }) {
   const [selected, setSelected] = useState(parent)
   const [query, setQuery] = useState('')

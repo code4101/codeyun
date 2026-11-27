@@ -227,12 +227,14 @@ def _iter_frontend_inputs() -> list[Path]:
         files.append(venue_policy)
     lingnet_web = _lingnet_web_dir()
     if lingnet_web.is_dir():
-        for path in lingnet_web.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in {"node_modules", "__pycache__"} for part in path.relative_to(lingnet_web).parts):
-                continue
-            files.append(path)
+        for directory, subdirs, names in os.walk(lingnet_web):
+            root = Path(directory)
+            excluded = {"node_modules", "__pycache__"}
+            if root == lingnet_web:
+                # Vite aliases the standalone fallback entry points to host components.
+                excluded.add("standalone")
+            subdirs[:] = [name for name in subdirs if name not in excluded]
+            files.extend(path for name in names if name not in excluded and (path := root / name).is_file())
     return sorted(set(files), key=lambda item: _frontend_input_key(item, frontend_dir))
 
 

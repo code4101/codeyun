@@ -1,0 +1,37 @@
+.lingnet-history-earlier-host { align-self: center; }
+.lingnet-history-earlier {
+  width: auto; max-width: 100%; padding: 2px; border: 0; background: none; color: #606266;
+  font: inherit; font-size: 12px; line-height: 1; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+.lingnet-history-earlier:hover { color: #909399; }
+.lingnet-history-earlier:disabled { color: #a8abb2; cursor: wait; }
+.lingnet-history-earlier:focus-visible { outline: 2px solid #409eff; outline-offset: 2px; border-radius: 2px; }
+.lingnet-history-busy {
+  display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; vertical-align: -1px; border: 1px solid currentColor;
+  border-right-color: transparent; border-radius: 50%; animation: lingnet-history-spin .9s linear infinite;
+}
+.lingnet-history-loading-host { display: contents; }
+.lingnet-history-loading {
+  position: absolute; z-index: 2000; inset: 0; display: grid; place-items: center;
+  background: var(--el-mask-color, rgb(255 255 255 / 90%));
+}
+.lingnet-history-loading svg { width: 42px; height: 42px; animation: lingnet-history-spin 2s linear infinite; }
+.lingnet-history-loading circle {
+  fill: none; stroke: var(--el-color-primary, #409eff); stroke-width: 2; stroke-linecap: round;
+  stroke-dasharray: 90 150; animation: lingnet-history-dash 1.5s ease-in-out infinite;
+}
+.lingnet-message-failure {
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; padding: 8px 16px;
+  border-radius: 4px; background: var(--el-color-error-light-9, #fef0f0); color: var(--el-color-error, #f56c6c);
+  font-size: 14px; line-height: 24px; overflow-wrap: anywhere;
+}
+.lingnet-message-failure svg { flex: none; width: 16px; height: 16px; }
+@keyframes lingnet-history-spin { to { transform: rotate(360deg); } }
+@keyframes lingnet-history-dash {
+  0% { stroke-dasharray: 1 200; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 90 150; stroke-dashoffset: -40px; }
+  100% { stroke-dasharray: 90 150; stroke-dashoffset: -120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lingnet-history-busy, .lingnet-history-loading svg, .lingnet-history-loading circle { animation: none; }
+}

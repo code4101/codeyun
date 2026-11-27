@@ -1096,8 +1096,14 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
     references.write_text(json.dumps(citations), encoding='utf-8')
     (source / 'paper_metrics.json').write_text(json.dumps({'refs': {'r1': {'citations': 42}}}), encoding='utf-8')
     monkeypatch.setattr(paper_files_api, 'get_settings', lambda: SimpleNamespace(data_dir=root))
-    monkeypatch.setattr(paper_files_api, 'sources', lambda _key: source)
+    monkeypatch.setattr(paper_files_api, 'sources',
+                        lambda key: source if key == 'demo' else source.parent.parent / key / 'sources')
     monkeypatch.setattr(paper_files_api, 'key_by_arxiv', lambda: {'1000.1001': 'related-paper', '1000.1002': 'demo'})
+    paper = {'id': 'demo', 'arxiv': '1000.1002', 'topic': 'Fixture topic'}
+    monkeypatch.setattr(paper_files_api, 'collections', lambda: [
+        {'id': 'first', 'name': 'First', 'desc': 'Collection description', 'papers': [paper]},
+        {'id': 'second', 'name': 'Second', 'papers': [{**paper, 'topic': 'Repeated entry'}, {'id': 'unpublished'}]},
+    ])
     app = FastAPI()
     app.include_router(paper_files_api.router, prefix='/api/paper-research')
     app.include_router(paper_faq_api.router, prefix='/api/paper-research')
@@ -1143,7 +1149,8 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
 
     revision, _ = release_content(candidate.ROOT)
     node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
-    url = '/api/paper-research/papers/demo/'
+    catalog_url = '/api/paper-research/papers'
+    url = catalog_url + '/demo/'
     with serve(app) as upstream:
         release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
                                         paper_discovery_root=str(root))
@@ -1175,8 +1182,8 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
                 return json.loads(body)
 
             def compare_items(path, marker, expected, native, headers):
-                status, original, payload = http(upstream, 'GET', url + path, headers=headers)
-                actual, result, body = http(port, 'GET', url + path, headers=headers)
+                status, original, payload = http(upstream, 'GET', path, headers=headers)
+                actual, result, body = http(port, 'GET', path, headers=headers)
                 assert actual == status == expected
                 assert result.get(marker) == ('typescript' if native else None)
                 for key in ('Content-Type', 'Cache-Control', 'WWW-Authenticate'):
@@ -1185,21 +1192,35 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
                 return json.loads(body)
 
             def compare_faq(expected=200, *, native=True, headers=auth_headers):
-                return compare_items('faq', 'X-CodeYun-Paper-Faq', expected, native, headers)
+                return compare_items(url + 'faq', 'X-CodeYun-Paper-Faq', expected, native, headers)
 
             def compare_highlights(expected=200, *, native=True, headers=auth_headers):
-                return compare_items('highlights', 'X-CodeYun-Paper-Highlights', expected, native, headers)
+                return compare_items(url + 'highlights', 'X-CodeYun-Paper-Highlights', expected, native, headers)
 
             def compare_analysis(expected=200, *, native=True, headers=auth_headers):
-                return compare_items('analysis', 'X-CodeYun-Paper-Analysis', expected, native, headers)
+                return compare_items(url + 'analysis', 'X-CodeYun-Paper-Analysis', expected, native, headers)
 
             def compare_article(expected=200, *, native=True, headers=auth_headers):
-                return compare_items('html', 'X-CodeYun-Paper-Article', expected, native, headers)
+                return compare_items(url + 'html', 'X-CodeYun-Paper-Article', expected, native, headers)
+
+            def compare_catalog(suffix='', expected=200, *, native=True, headers=reader_headers):
+                return compare_items(catalog_url + suffix, 'X-CodeYun-Paper-Catalog', expected, native, headers)
+
+            compare_catalog(expected=403, native=False, headers={})
+            compare_catalog('/demo', 403, native=False, headers={})
+            compare_catalog('/unknown', 404, native=False)
+            assert compare_catalog('/demo') == {
+                **paper, 'collection': {'id': 'first', 'name': 'First'},
+                'has_pdf': True, 'has_html': False, 'meta': None, 'title_zh': '',
+            }
 
             compare_article(404, native=False)
             article_file = source / 'paper_html' / 'doc.json'
             article = {
-                'blocks': [{'id': 'p1', 't': 'p', 'en': '<p>Original [1]</p>', 'zh': '<p>译文 [1]</p>'}],
+                'blocks': [
+                    {'id': 'title', 't': 'title', 'zh': '\x85<h1>论文标题</h1>\x1f'},
+                    {'id': 'p1', 't': 'p', 'en': '<p>Original [1]</p>', 'zh': '<p>译文 [1]</p>'},
+                ],
                 'affiliations': ['University A', 'University A', 'author@example.org'],
                 'affiliations_original': ['original attribution'],
                 'author_groups': ['Published Team'],
@@ -1217,6 +1238,29 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
             assert article_result['affiliations'] == ['University A', 'Institute B']
             assert article_result['affiliations_original'] == ['original attribution', 'University A', 'Institute B']
             assert article_result['author_groups'] == ['Published Team', 'Recovered Team']
+            paper_meta = source / 'paper.meta.json'
+            meta = {'title': 'Fixture paper', 'authors': [], 'custom': {'edition': 3}}
+            paper_meta.write_text(json.dumps(meta), encoding='utf-8')
+            detail = compare_catalog('/demo')
+            assert detail['has_html'] and detail['title_zh'] == '论文标题'
+            assert detail['meta']['custom'] == {'edition': 3} and 'people' in detail['meta']
+            groups = compare_catalog()['collections']
+            assert [group['id'] for group in groups] == ['first', 'second']
+            assert groups[0]['desc'] == 'Collection description'
+            assert groups[1]['papers'][0]['topic'] == 'Repeated entry'
+            assert groups[1]['papers'][1] == {
+                'id': 'unpublished', 'has_pdf': False, 'has_html': False, 'meta': None, 'title_zh': '',
+            }
+            internal = {**reader_headers, 'Accept': paper_files_api.PAPER_CATALOG_MEDIA_TYPE, 'X-Forwarded-Proto': 'https'}
+            assert compare_catalog('/demo', headers=internal) == detail
+            paper_meta.write_text(json.dumps({**meta, 'legacy_number': 2**53 + 1}), encoding='utf-8')
+            assert compare_catalog('/demo', native=False)['meta']['legacy_number'] == 2**53 + 1
+            assert compare_catalog(native=False)['collections'][0]['papers'][0]['meta']['legacy_number'] == 2**53 + 1
+            paper_meta.write_text(json.dumps(meta), encoding='utf-8')
+            with monkeypatch.context() as smaller_budget:
+                smaller_budget.setattr(paper_files_api, 'PAPER_CATALOG_MAX_BYTES', 64)
+                assert compare_catalog('/demo', native=False) == detail
+                assert compare_catalog(native=False)['collections'] == groups
             article_file.write_text(json.dumps({**article, 'legacy_number': 2**53 + 1}), encoding='utf-8')
             assert compare_article(native=False)['legacy_number'] == 2**53 + 1
             article_file.write_text(json.dumps(article), encoding='utf-8')
@@ -1347,6 +1391,8 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
             assert compare_highlights(native=False)['items'][0]['note'] == highlight['note']
             assert compare_analysis(native=False)['questions'][0]['answer'] == '管理员个人答案'
             assert compare_article(native=False) == article_result
+            assert compare_catalog('/demo', native=False) == detail
+            assert compare_catalog(native=False)['collections'] == groups
             legacy = False
             assert http(port, 'DELETE', edit_url + '?base_version=' + updated['version'], headers=auth_headers)[0] == 200
             assert compare_faq(headers=reader_headers) == {'items': [], 'editable': False}
@@ -1362,6 +1408,8 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
             compare_highlights(403, native=False)
             compare_analysis(403, native=False)
             compare_article(403, native=False)
+            compare_catalog('/demo', 403, native=False, headers=auth_headers)
+            compare_catalog(expected=403, native=False, headers=auth_headers)
             with Session(engine) as session:
                 save_feature_access_policy_overrides(session, subject_type='anonymous',
                                                      overrides={'paper-research': 'allow', 'paper-research.papers': 'allow'})

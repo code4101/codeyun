@@ -275,3 +275,27 @@ def test_frontend_fingerprint_tracks_contents_not_mtimes(monkeypatch, tmp_path):
     source.write_text("changed bytes", encoding="utf-8")
     changed = public_frontend_deploy.compute_frontend_fingerprint()
     assert changed["fingerprint"] != first["fingerprint"]
+
+
+def test_frontend_fingerprint_tracks_shared_lingnet_but_not_its_archive(monkeypatch, tmp_path):
+    frontend = tmp_path / "frontend"
+    lingnet = tmp_path / "lingnet-web"
+    shared = lingnet / "SessionsPanel.vue"
+    archive = lingnet / "standalone" / "conversation" / "FolderDirectoryDialog.vue"
+    nested_shared = lingnet / "chat" / "standalone" / "shared.ts"
+    for source in (shared, archive, nested_shared):
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("before", encoding="utf-8")
+
+    monkeypatch.setattr(public_frontend_deploy, "_frontend_dir", lambda: frontend)
+    monkeypatch.setenv("CODEYUN_LINGNET_WEB", str(lingnet))
+    first = public_frontend_deploy.compute_frontend_fingerprint(exclude_plugins=True, include_files=True)
+    assert set(first["files"]) == {shared.as_posix(), nested_shared.as_posix()}
+
+    archive.write_text("after", encoding="utf-8")
+    archived = public_frontend_deploy.compute_frontend_fingerprint(exclude_plugins=True, include_files=True)
+    assert archived == first
+
+    shared.write_text("after", encoding="utf-8")
+    changed = public_frontend_deploy.compute_frontend_fingerprint(exclude_plugins=True)
+    assert changed["fingerprint"] != first["fingerprint"]

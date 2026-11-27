@@ -1,5 +1,5 @@
-import React, { useLayoutEffect, useRef } from 'react'
-import { createPortal } from 'react-dom'
+import React from 'react'
+import { LingnetContextMenu } from './LingnetContextMenu'
 import type { QueuePlan } from '@lingnet/api'
 import { queuePlanOptions, type QueueMenuTarget, type QueueRowCommand } from '@lingnet/chat/queuePlanOptions'
 import './lingnetQueuePlanning.css'
@@ -59,59 +59,10 @@ const rowCommands = {
 
 function QueueMenu({ target, movable, plan, auto, start, setAuto, closeMenu, rowAction }:
   Pick<QueuePlanningProps, 'movable' | 'plan' | 'auto' | 'start' | 'setAuto' | 'closeMenu' | 'rowAction'> & { target: QueueMenuTarget }) {
-  const surface = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const element = surface.current
-    if (!element) return
-    const x = Math.max(4, Math.min(target.x, window.innerWidth - element.offsetWidth - 4))
-    const y = Math.max(4, Math.min(target.y, window.innerHeight - element.offsetHeight - 4))
-    element.style.left = `${x}px`
-    element.style.top = `${y}px`
-    element.focus({ preventScroll: true })
-    const outside = (event: Event) => {
-      if (event.target instanceof Node && !element.contains(event.target)) closeMenu()
-    }
-    window.addEventListener('pointerdown', outside)
-    window.addEventListener('scroll', outside, true)
-    window.addEventListener('resize', closeMenu)
-    window.addEventListener('blur', closeMenu)
-    return () => {
-      window.removeEventListener('pointerdown', outside)
-      window.removeEventListener('scroll', outside, true)
-      window.removeEventListener('resize', closeMenu)
-      window.removeEventListener('blur', closeMenu)
-    }
-  }, [closeMenu, target])
-
-  function invoke(action?: () => void) {
-    closeMenu()
-    if (target.origin?.isConnected) target.origin.focus({ preventScroll: true })
-    action?.()
-  }
-
   const options = queuePlanOptions(movable, auto, plan?.state === 'running')
   const row = target.row
   const commands = row ? rowCommands[row.kind] : []
-  return createPortal(<div ref={surface} className="lingnet-queue-menu" tabIndex={-1}
-    onContextMenu={event => event.preventDefault()} onKeyDown={event => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        invoke()
-        return
-      }
-      if (event.key === 'Tab') { closeMenu(); return }
-      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
-      event.preventDefault()
-      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
-      if (!buttons.length) return
-      const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-        : current < 0 ? (event.key === 'ArrowUp' ? buttons.length - 1 : 0)
-          : (current + buttons.length + (event.key === 'ArrowUp' ? -1 : 1)) % buttons.length
-      buttons[next]?.focus({ preventScroll: true })
-    }}>
-    <ul role="menu" aria-label="队列操作">
+  return <LingnetContextMenu target={target} label="队列操作" close={closeMenu}>{invoke => <>
       {row && commands.map(([command, label]) => <React.Fragment key={command}>
         {command === 'remove-control' && <li role="separator" />}
         <li role="none"><button type="button" role="menuitem" tabIndex={-1}
@@ -122,6 +73,5 @@ function QueueMenu({ target, movable, plan, auto, start, setAuto, closeMenu, row
         disabled={options.start.disabled} onClick={() => invoke(start)}>{options.start.text}</button></li>
       <li role="none"><button type="button" role="menuitem" tabIndex={-1} title={options.auto.title}
         disabled={options.auto.disabled} onClick={() => invoke(() => setAuto(!auto))}>{options.auto.text}</button></li>
-    </ul>
-  </div>, document.body)
+  </>}</LingnetContextMenu>
 }

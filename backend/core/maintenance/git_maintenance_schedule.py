@@ -56,14 +56,17 @@ def _wake_git_maintenance(reason: str) -> None:
     import httpx
     from backend.core.access.auth import create_local_owner_session
     from backend.core.runtime.lingnet_service import BASE, runtime_health
+    from backend.core.runtime.lingnet2_service import MOUNT, ORIGIN, release_mode
 
-    if not runtime_health():
+    primary = release_mode() == 'primary'
+    if not primary and not runtime_health():
         raise RuntimeError('本机灵网维护入口未就绪')
+    base_url = ORIGIN + MOUNT + '/api/' if primary else BASE + '/api/lingnet/admin/'
     config_path = get_settings().data_dir / 'git-maintenance' / 'notification.json'
     config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     grant = create_local_owner_session(username=config.get('owner_username'), expires_minutes=5)
     headers = {'Authorization': 'Bearer ' + grant['access_token']}
-    with httpx.Client(base_url=BASE + '/api/lingnet/admin/', headers=headers,
+    with httpx.Client(base_url=base_url, headers=headers,
                       timeout=10, trust_env=False) as client:
         response = client.get('session-triggers')
         response.raise_for_status()
@@ -72,7 +75,10 @@ def _wake_git_maintenance(reason: str) -> None:
             raise RuntimeError('Git 维护会话须配置为启用的事件规则')
         ai = quote(rule['ai'], safe='')
         sid = quote(rule['session_id'], safe='')
-        response = client.post(f'chat/{ai}/sessions/{sid}/triggers/{TRIGGER_NAME}/wake',
+        if (release_mode() == 'primary') != primary:
+            raise RuntimeError('灵网正在切换，Git 维护事件仍待派发')
+        path = f'sessions/{ai}/{sid}' if primary else f'chat/{ai}/sessions/{sid}'
+        response = client.post(f'{path}/triggers/{TRIGGER_NAME}/wake',
                                json={'reason': reason})
         response.raise_for_status()
         if response.json().get('state') not in {'queued', 'already_queued'}:

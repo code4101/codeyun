@@ -35,29 +35,6 @@
 .chevron { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .anchor > .chevron { pointer-events: none; }
 .anchor[data-open=true] > .chevron { transform: rotate(180deg); }
-.newSession { flex: none; display: inline-flex; align-items: center; color: var(--ai, #909399); }
-.newSession button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 20px;
-  padding: 0 3px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.newSession button:hover { background: color-mix(in srgb, var(--ai, #409eff) 8%, transparent); }
-.newSession button:focus-visible { outline: 2px solid #409eff; outline-offset: -2px; }
-.newSession button:disabled { cursor: default; color: #c0c4cc; }
-.newSession button span:last-child { max-width: 60px; overflow: hidden; text-overflow: clip; }
-.switchType { min-width: 18px; }
-.switchType .chevron { width: 10px; height: 10px; }
 
 .popup {
   position: fixed;
@@ -122,23 +99,6 @@
 .unread { min-width: 14px; padding: 0 4px; border-radius: 7px; background: #f56c6c; color: #fff; font-size: 10px; line-height: 14px; text-align: center; }
 .spin { width: 11px; height: 11px; fill: none; stroke: var(--ai, #409eff); stroke-width: 1.5; animation: spin 4s linear infinite; }
 .empty { margin: 0; padding: 10px 0; color: #909399; text-align: center; }
-.types { width: max-content; max-height: min(260px, calc(100dvh - 80px)); overflow-y: auto; }
-.types button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: 5px 16px;
-  border: 0;
-  background: transparent;
-  color: var(--ai, #606266);
-  font: inherit;
-  line-height: 22px;
-  text-align: start;
-  cursor: pointer;
-}
-.types button span { width: 16px; }
-.types button:hover:not(:disabled), .types button:focus-visible { outline: 0; background: #ecf5ff; }
-.types button:disabled { color: #c0c4cc; cursor: default; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .spin, .waiting { animation: none; } }

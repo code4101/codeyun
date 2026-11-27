@@ -244,74 +244,53 @@ def find_secret_legacy_candidate(context):
     return None
 
 
-def quick_fusion(context, *, response_timeout=60.0, silent_retry_seconds=20.0):
+def quick_fusion(context, *, response_timeout=60.0):
     """Open the fusion batch, then observe its dedicated response despite queued tips.
 
     The tap only opens #782; fusion commits solely on its 确认, pressed once.
-    Other cultivation messages are neither an empty batch nor permission to
-    click again. A second opening tap is allowed only after a silent window:
-    every frame stayed exactly on the book page and SystemTips gained nothing,
-    i.e. the first tap was provably dropped (e.g. during page settling).
-    Timeout preserves uncertainty and its frame; only the native empty message
-    or the real confirmation page permits the next decision.
+    Verify the book page and locate its Shape on a fresh frame before opening.
+    Use the native tip baseline immediately before input so unrelated tips
+    from prior stages cannot acknowledge the request. A timeout preserves
+    uncertainty and its frame.
     """
     from backend.core.fanxiu.instrumentation.system_tips import read_system_tips_snapshot, new_system_tip_messages
-    yield from require_scene(context, BOOK)
     # The tab switch lands on #781 before the page accepts input.
     yield from context.wait_action_settle(1.0)
-    yield from require_scene(context, BOOK)
-    before_tips = read_system_tips_snapshot()
-    # Resolve required FIFO keys before the tap even when its panel is closed.
-    # Keep the response-sensitive tap path rather than substituting a swipe.
-    input_receipt = context.click_shape_center_fast(BOOK, "快速融合")
-    submission_clicks = 1
-    started = time.monotonic()
-    deadline = started + response_timeout
-    silent = True
+    before_tips = {}
+
+    def capture_tip_baseline():
+        before_tips.update(read_system_tips_snapshot())
+
+    input_receipt = yield from context.wait_click(BOOK, "快速融合", before_click=capture_tip_baseline)
+    deadline = time.monotonic() + response_timeout
     sampled_texts = []
     feedback_frames = 0
     while True:
         current_tips = read_system_tips_snapshot()
         new_messages = new_system_tip_messages(before_tips, current_tips)
-        # 周天加成轮播与本次打开确认框无关，不能把它当作输入已落地。
-        # 其它未知消息继续保留不确定性；只有原页持续存在才允许下方
-        # 已有的一次导航重试，真正的融合确认始终只提交一次。
-        relevant_messages = [message for message in new_messages if not any(
-            text in message for text in ("获得额外", "真元自然恢复", "每周天功法经验"))]
-        if relevant_messages:
-            silent = False
         if any('暂无可融合功法' in message for message in new_messages):
-            return {'outcome': 'nothing_to_fuse', 'submission_clicks': submission_clicks,
+            return {'outcome': 'nothing_to_fuse', 'submission_clicks': 1,
                     'feedback_frames': feedback_frames, 'feedback_source': 'native_SystemTips_FIFO',
                     'response_messages': new_messages, 'input_receipt': input_receipt}
         frame = context.cur_frame(update=True)
         matched, _, _ = context.match_view(782, frame_data_url=frame)
         if matched:
             break
-        if not context.match_view(BOOK, frame_data_url=frame)[0]:
-            silent = False
         text = context.ocr_text_in_shapes(
             BOOK, ["操作反馈"], crop=True, padding=0, frame_data_url=frame)
         feedback_frames += 1
         sampled_texts.append(text)
         sampled_texts = sampled_texts[-16:]
         if "暂无可融合功法" in text:
-            return {"outcome": "nothing_to_fuse", "submission_clicks": submission_clicks,
+            return {"outcome": "nothing_to_fuse", "submission_clicks": 1,
                     "feedback_frames": feedback_frames}
-        if (submission_clicks == 1 and silent
-                and time.monotonic() - started >= silent_retry_seconds):
-            input_receipt = context.click_shape_center_fast(BOOK, "快速融合")
-            submission_clicks = 2
-            started = time.monotonic()
-            deadline = started + response_timeout
-            continue
         if time.monotonic() >= deadline:
             from backend.core.fanxiu.data_annotation.scene_diagnostics import save_scene_diagnostic_frame
             evidence = save_scene_diagnostic_frame(
                 context.runner, frame, kind='gongfa_fusion_response',
                 label='快速融合响应未确认', expected_scene_ids=[BOOK, 782])
             raise RuntimeError(
-                f"快速融合提交 {submission_clicks} 次未见空批次提示或确认框，禁止重放；"
+                "快速融合提交 1 次未见空批次提示或确认框，禁止重放；"
                 f"OCR={sampled_texts!r}；响应帧={evidence}"
             )
         yield from context.wait_action_settle(0.25)
@@ -320,7 +299,7 @@ def quick_fusion(context, *, response_timeout=60.0, silent_retry_seconds=20.0):
     yield from require_scene(context, 783)
     yield from context.wait_click(783, "继续")
     yield from require_scene(context, BOOK)
-    return {"outcome": "fused", "submission_clicks": submission_clicks,
+    return {"outcome": "fused", "submission_clicks": 1,
             "feedback_frames": feedback_frames}
 
 

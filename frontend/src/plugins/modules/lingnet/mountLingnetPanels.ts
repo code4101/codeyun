@@ -1,4 +1,3 @@
-import { ElLoading } from 'element-plus'
 import { createApp, defineAsyncComponent, h, shallowRef } from 'vue'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { API_KEY, createApi } from '@lingnet/api'
@@ -9,7 +8,6 @@ import { sessionAuxiliaryPanels } from './mountSessionAuxiliaryPanels'
 import { conversationPanels } from './mountConversationPanels'
 import type { LingnetHostApi } from './lingnetHostApi'
 import '@/directives/contextMenu.css'
-import 'element-plus/es/components/loading/style/css'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 
@@ -38,7 +36,6 @@ export function mountLingnetPanels(
     ...sessionDocumentPanels(api, signal), ...sessionAuxiliaryPanels(api, signal), ...conversationPanels(chatApi, signal, api.getUserId),
   })
   app.directive('context-menu', contextMenuDirective)
-  app.directive('loading', ElLoading.directive)
   app.mount(host)
   const unsubscribe = api.subscribeFeedbackCategories(() => {
     void app.runWithContext(() => useCategories().reload()).catch(() => {})
