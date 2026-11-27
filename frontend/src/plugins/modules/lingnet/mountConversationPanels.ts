@@ -1,13 +1,22 @@
 import { createElement, lazy, Suspense, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { defineComponent, h, onBeforeUnmount, ref, Teleport, watchPostEffect, type PropType } from 'vue'
-import type { LingnetApi, OutboxAttachment, PermissionAnswer, PermissionRequest, SessionChannel } from '@lingnet/api'
+import { defineComponent, h, onActivated, onBeforeUnmount, onDeactivated, ref, Teleport, watchPostEffect, type PropType } from 'vue'
+import type { AutoRecovery, CostEstimate, Goal, LingnetApi, OutboxAttachment, OutboxItem, PermissionAnswer, PermissionRequest, QueuePlan, SessionChannel, TokenUsage } from '@lingnet/api'
 import type { QueuedMessageItem } from '@lingnet/chat/queuedMessageProps'
+import type { ComposerDraftAttachment, ComposerDraftQuote } from '@lingnet/chat/composerDraftDetails'
 import type { ComposerFieldBindings } from '@lingnet/chat/composerFieldBindings'
 import { executionStepProps } from '@lingnet/chat/executionStepView'
 import type { RunStep } from '@lingnet/chat/transcript'
 import type { TurnStyle } from '@lingnet/chat/turnStyle'
-import type { LingnetModelApi } from './LingnetModelConfiguration'
+import type { SessionTriggersApi } from './LingnetSessionTriggers'
+import type { GoalAction } from './LingnetConversationStatus'
+import type { SessionQueueApi } from './LingnetSessionQueue'
+import type { QueueControlRequest } from '@lingnet/chat/sessionQueueProps'
+import { requestErrorMessage } from '@lingnet/requestError'
+import type { ImageSize } from '@lingnet/chat/questionSize'
+import { priceDetails } from '@lingnet/chat/tokenUsage'
+import { useFeedback } from '@lingnet/chat/feedback'
+import type { FeedbackInput } from '@lingnet/workspaceApi'
 
 const QueuedMessage = lazy(() => import('./LingnetQueuedMessage'))
 const TranscriptNavigation = lazy(() => import('./LingnetTranscriptNavigation'))
@@ -24,6 +33,20 @@ const AttachmentAction = lazy(() => import('./LingnetComposerActions').then(modu
 const QueueAction = lazy(() => import('./LingnetComposerActions').then(module => ({ default: module.LingnetQueueAction })))
 const SendAction = lazy(() => import('./LingnetComposerActions').then(module => ({ default: module.LingnetSendAction })))
 const ComposerField = lazy(() => import('./LingnetComposerField'))
+const ComposerDraft = lazy(() => import('./LingnetComposerDraft'))
+const SessionTriggers = lazy(() => import('./LingnetSessionTriggers'))
+const GoalStatus = lazy(() => import('./LingnetConversationStatus').then(module => ({ default: module.LingnetGoalStatus })))
+const RunStatus = lazy(() => import('./LingnetConversationStatus').then(module => ({ default: module.LingnetRunStatus })))
+const SessionQueue = lazy(() => import('./LingnetSessionQueue'))
+const MessageMetrics = lazy(() => import('./LingnetMessageMetrics'))
+const MessageFeedback = lazy(() => import('./LingnetMessageFeedback'))
+
+function mountMessageMetric(signal: AbortSignal, render: (active: boolean) => ReactNode) {
+  const active = ref(true)
+  onActivated(() => { active.value = true })
+  onDeactivated(() => { active.value = false })
+  return mountReactPanel(signal, () => render(active.value), 'lingnet-message-metric-host', null, 'span')
+}
 
 function snapshotStep(step: RunStep): RunStep {
   if (step.kind === 'thinking') return { ...step }
@@ -47,11 +70,147 @@ export function mountReactPanel(signal: AbortSignal, render: () => ReactNode, ho
 }
 
 export function conversationPanels(
-  api: Pick<LingnetApi, 'chatLocalBlob' | 'uploadFiles' | 'directories' | 'projectDirectories'> & LingnetModelApi,
+  api: Pick<LingnetApi, 'directories' | 'projectDirectories'> & SessionQueueApi & SessionTriggersApi,
   signal: AbortSignal,
   getUserId: () => number | undefined,
 ) {
   return {
+    messageFeedback: defineComponent({
+      props: {
+        mid: String, align: String as PropType<'start' | 'end'>,
+        role: String as PropType<'user' | 'assistant'>,
+      },
+      setup(props, { slots }) {
+        const feedback = useFeedback()
+        const before = ref<HTMLSpanElement>()
+        const after = ref<HTMLSpanElement>()
+        const active = ref(true)
+        onActivated(() => { active.value = true })
+        onDeactivated(() => { active.value = false })
+        const editorApi = {
+          feedbackTags: api.feedbackTags,
+          addFeedbackCategory: (label: string) => feedback!.addCategory(label),
+        }
+        const beforeSlot = (node: HTMLSpanElement | null) => { before.value = node ?? undefined }
+        const afterSlot = (node: HTMLSpanElement | null) => { after.value = node ?? undefined }
+        const panel = mountReactPanel(signal, () => {
+          const mid = props.mid
+          const session = feedback?.sessionId.value
+          const records = mid ? feedback?.records.value.get(mid) ?? [] : []
+          async function write(action: (id: string) => Promise<void>) {
+            if (!active.value || signal.aborted || !mid || !session || feedback?.sessionId.value !== session || props.mid !== mid) {
+              throw new Error('当前消息不可编辑')
+            }
+            await action(mid)
+          }
+          return createElement(MessageFeedback, {
+            key: JSON.stringify([session, mid, props.role]),
+            api: editorApi, signal, active: active.value, enabled: !!(mid && session),
+            align: props.align, role: props.role, beforeSlot, afterSlot,
+            records: records.map(record => ({ ...record, categories: [...record.categories], derived: [...record.derived] })),
+            categories: feedback?.categories.value.map(category => ({ ...category })) ?? [],
+            starred: !!(mid && feedback?.starred.value.has(mid)),
+            errorMessage: requestErrorMessage,
+            save: (input: FeedbackInput, id?: string) => write(message => feedback!.save(message, input, id)),
+            remove: (id: string) => write(message => feedback!.remove(message, id)),
+            toggleStar: () => write(message => feedback!.toggleStar(message)),
+          })
+        }, 'lingnet-message-feedback-host', null)
+        return () => [panel(),
+          before.value && slots.before ? h(Teleport, { to: before.value }, slots.before()) : null,
+          after.value && slots.default ? h(Teleport, { to: after.value }, slots.default()) : null,
+        ]
+      },
+    }),
+    messagePrice: defineComponent({
+      props: { label: { type: String, required: true }, tokens: Object as PropType<TokenUsage>, cost: Object as PropType<CostEstimate | null> },
+      setup(props) {
+        // Keep tracking the same reactive exchange-rate quote used by the inline label.
+        return mountMessageMetric(signal, active => createElement(MessageMetrics, {
+          active, metrics: { kind: 'price', label: props.label, detail: priceDetails(props.tokens, props.cost) },
+        }))
+      },
+    }),
+    questionSize: defineComponent({
+      props: {
+        text: { type: String, required: true }, images: { type: Array as PropType<(ImageSize | undefined)[]>, required: true },
+        files: { type: Number, required: true },
+      },
+      setup(props) {
+        return mountMessageMetric(signal, active => createElement(MessageMetrics, {
+          active, metrics: { kind: 'question', text: props.text, files: props.files,
+            images: props.images.map(size => size && { ...size }) },
+        }))
+      },
+    }),
+    sessionQueue: defineComponent({
+      props: {
+        items: { type: Array as PropType<OutboxItem[]>, required: true }, ai: String, session: String,
+        paused: Boolean, manualPaused: Boolean, failedTurn: Boolean, readonly: Boolean,
+        active: { type: Boolean, default: true }, barrierId: String, canGuide: Boolean, auto: Boolean,
+        autoRecovery: Object as PropType<AutoRecovery | null>, plan: Object as PropType<QueuePlan | null>,
+        modelLabels: Object as PropType<Record<string, string>>, resourceLabels: Object as PropType<Record<string, string>>,
+      },
+      emits: ['update:items', 'changed', 'plan', 'dismiss', 'auto', 'control'],
+      setup(props, { emit }) {
+        const attached = ref(true)
+        onActivated(() => { attached.value = true })
+        onDeactivated(() => { attached.value = false })
+        return mountReactPanel(signal, () => createElement(SessionQueue, {
+          ...props, api, signal, key: JSON.stringify([props.ai, props.session]), errorMessage: requestErrorMessage,
+          active: props.active && attached.value,
+          items: props.items.map(item => ({
+            ...item, control: { ...item.control }, attachments: item.attachments.map(file => ({ ...file })),
+            comments: item.comments?.map(comment => ({ ...comment })),
+          })),
+          autoRecovery: props.autoRecovery && { ...props.autoRecovery },
+          plan: props.plan && { ...props.plan, reasons: { ...props.plan.reasons },
+            parallel: props.plan.parallel?.map(row => ({ ...row, texts: [...row.texts] })) },
+          replace: (items: OutboxItem[]) => emit('update:items', items),
+          changed: (result?: unknown) => emit('changed', result),
+          startPlan: () => emit('plan'), dismissPlan: () => emit('dismiss'),
+          setAuto: (on: boolean) => emit('auto', on),
+          addControl: (request: QueueControlRequest) => emit('control', request),
+        }), 'lingnet-session-queue-host', null)
+      },
+    }),
+    goalStatus: defineComponent({
+      props: {
+        goal: { type: Object as PropType<Goal>, required: true },
+        label: { type: String, required: true }, tip: String, tokens: String,
+        running: Boolean, readonly: Boolean, busy: Boolean, active: Boolean,
+      },
+      emits: { manage: (_action: GoalAction) => true },
+      setup(props, { emit }) {
+        return mountReactPanel(signal, () => createElement(GoalStatus, {
+          ...props, goal: { ...props.goal },
+          manage: action => { if (props.active && !props.readonly && !signal.aborted) emit('manage', action) },
+        }), 'lingnet-goal-host', null)
+      },
+    }),
+    runStatus: defineComponent({
+      props: { showProgress: Boolean, progress: String, readonly: Boolean, stopping: Boolean, active: Boolean },
+      emits: ['stop'],
+      setup(props, { emit }) {
+        return mountReactPanel(signal, () => createElement(RunStatus, {
+          ...props,
+          stop: () => { if (props.active && !props.readonly && !signal.aborted) emit('stop') },
+        }), 'lingnet-run-status-host', null)
+      },
+    }),
+    sessionTriggers: defineComponent({
+      props: {
+        ai: { type: String, required: true }, session: { type: String, required: true },
+        active: Boolean, readonly: Boolean,
+      },
+      setup(props, { expose }) {
+        const createRequest = ref(0)
+        expose({ create: () => { if (props.active && !props.readonly && !signal.aborted) createRequest.value++ } })
+        return mountReactPanel(signal, () => createElement(SessionTriggers, {
+          ...props, api, signal, createRequest: createRequest.value, errorMessage: requestErrorMessage,
+        }), 'lingnet-session-triggers-host', null)
+      },
+    }),
     composerField: defineComponent({
       props: {
         bindings: { type: Object as PropType<ComposerFieldBindings>, required: true },
@@ -59,6 +218,26 @@ export function conversationPanels(
       },
       setup(props) {
         return mountReactPanel(signal, () => createElement(ComposerField, { ...props }), 'lingnet-composer-field-host', null)
+      },
+    }),
+    composerDraftDetails: defineComponent({
+      props: {
+        quotes: { type: Array as PropType<ComposerDraftQuote[]>, required: true },
+        attachments: { type: Array as PropType<ComposerDraftAttachment[]>, required: true },
+        suggestion: String, active: Boolean, readonly: Boolean,
+      },
+      emits: ['fill-suggestion', 'remove-quote', 'remove-attachment', 'retry-attachment'],
+      setup(props, { emit }) {
+        const dispatch = (name: Parameters<typeof emit>[0], ...args: string[]) => {
+          if (props.active && !signal.aborted) emit(name, ...args)
+        }
+        return mountReactPanel(signal, () => createElement(ComposerDraft, {
+          ...props, signal,
+          fillSuggestion: () => dispatch('fill-suggestion'),
+          removeQuote: key => dispatch('remove-quote', key),
+          removeAttachment: key => dispatch('remove-attachment', key),
+          retryAttachment: key => dispatch('retry-attachment', key),
+        }), 'lingnet-composer-draft-host', null)
       },
     }),
     attachmentAction: defineComponent({

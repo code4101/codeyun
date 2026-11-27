@@ -48,6 +48,25 @@
 .chips button[aria-pressed='true'] { border-color: #8cb9ec; background: #ecf5ff; color: #246dc5; }
 .actions { justify-content: flex-end; }
 .actions button[type='submit'] { color: #fff; background: #286fbb; border-color: #286fbb; }
+.compactEditor { width: 578px; max-width: 100%; box-sizing: border-box; }
+.compactEditor input { box-sizing: border-box; height: 24px; min-height: 0; padding: 0 7px; border-radius: 4px; }
+.compactEditor :global(.lingnet-comment-tags) input { width: 100%; padding-right: 24px; }
+.compactEditor textarea {
+  box-sizing: border-box; min-height: calc(4.5em + 10px); max-height: calc(21em + 10px); field-sizing: content;
+  padding: 4px 10px; border-radius: 4px; font-size: 14px; line-height: 1.5;
+}
+.compactEditor textarea::placeholder, .compactEditor input::placeholder { color: #a8abb2; }
+.compactEditor .actions { gap: 12px; }
+.compactEditor .actions button {
+  min-height: 24px; padding: 0 11px; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: #606266;
+}
+.compactEditor .actions button[type='submit'] { color: #fff; background: #409eff; border-color: #409eff; }
+.scopeChoice { display: flex; gap: 4px; }
+.scopeChoice button {
+  min-height: 0; padding: 3px 7px; border: 0; border-radius: 4px; color: #909399; background: transparent;
+}
+.scopeChoice button[aria-pressed='true'] { background: #ecf5ff; color: #409eff; }
 @media (max-width: 768px) {
   .side { display: none; }
   .filters .sidePick { display: inline-block; width: 96px; }

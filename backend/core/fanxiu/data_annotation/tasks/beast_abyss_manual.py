@@ -1,6 +1,7 @@
 """Manual natural-point clearing; never enable native auto or consume talismans.
 
-Expired obligations may only reconcile receipts and record their outcome.
+The live action branch remains outside production admission until a complete
+open-window Job succeeds. Expired obligations reconcile existing receipts.
 """
 from datetime import datetime
 import time

@@ -111,6 +111,11 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           assignments.set(module, 'account-avatar')
           continue
         }
+        // The React message metrics and the Vue conversation host use the same formatter.
+        if (logicalKey(module) === '/lingnet/lingnet/web/numberFormat.ts') {
+          assignments.set(module, 'lingnet-number-format')
+          continue
+        }
         if (['src/layout/AppGate.tsx', 'src/layout/renderMainFrame.ts'].some(file => module === root + file)) {
           assignments.set(module, 'react-shell')
           continue

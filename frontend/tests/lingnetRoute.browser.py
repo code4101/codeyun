@@ -1485,13 +1485,15 @@ async def check_queued_rows(browser):
     page = await browser.new_page(viewport={'width': 1440, 'height': 900})
     legacy = []
     page.on('request', lambda request: legacy.append(request.url) if re.search(
-        r'/(?:Queued(?:Message|Text|Image)|ModelConfiguration|ChannelPicker)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+        r'/(?:Queued(?:Message|Text|Image|Comments)|ModelConfiguration|ChannelPicker|SessionTriggers|SessionQueue|QueueControl|QueueModelEditor|QueuePlan|QueuePlanActions|QueueRowMenu)(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
     session = {'id': 'queue-react', 'name': '队列会话', 'ai': 'codex', 'group': 'web', 'folder': 'queue-fixture',
                'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
     readonly_session = {**session, 'id': 'queue-readonly', 'name': '只读队列会话', 'folder': 'queue-read'}
     outbox = 'outbox/codex/queue-react'
     terminal = {**session, 'id': 'queue-terminal', 'ai': 'claude-code', 'group': 'terminal', 'control': True}
     terminal_outbox = 'outbox/claude-code/queue-terminal'
+    terminal_plan_writes = []
+    terminal_retries = []
     rows = [{'id': id, 'ai': 'codex', 'session_id': 'queue-react', 'channel': 'chat', 'kind': 'message',
              'control': {}, 'text': text, 'attachments': [], 'state': 'pending', 'error': '', 'steer': False,
              'created_at': 1, 'updated_at': 1, 'sent_at': 0}
@@ -1526,18 +1528,44 @@ async def check_queued_rows(browser):
         elif path == outbox:
             response = {'items': rows, 'paused': True}
         elif path == terminal_outbox:
-            response = {'items': [terminal_row], 'paused': True}
+            response = {'items': [terminal_row], 'paused': True, 'plan': {'state': 'done', 'summary': '终端排程结果'},
+                        'autoplan': not terminal_plan_writes}
+        elif path == terminal_outbox + '/autoplan' and method == 'PUT':
+            on = request.post_data_json['on']
+            terminal_plan_writes.append(on)
+            response = {'autoplan': on}
+        elif path == terminal_outbox + '/terminal-message/resend' and method == 'POST':
+            terminal_retries.append(path)
+            terminal_row['state'] = 'pending'
+            response = {'item': terminal_row, 'run': None}
         elif path.startswith('outbox/codex/queue-readonly'):
             if method != 'GET':
                 readonly_writes.append((method, path))
                 await route.fulfill(status=403, json={'detail': '只读会话'})
                 return True
-            response = {'items': [], 'paused': True}
+            response = {'items': [{**control_row, 'id': 'readonly-model', 'session_id': 'queue-readonly'},
+                                  {**control_row, 'id': 'readonly-message', 'session_id': 'queue-readonly',
+                                   'kind': 'message', 'control': {}, 'text': '只读排队文本',
+                                   'comments': [{'id': 'readonly-comment', 'remark': '只读评论', 'tag': '评论'}]}],
+                        'paused': True,
+                        'plan': {'state': 'done', 'summary': '只读会话排程结果'}, 'autoplan': True}
         elif path.endswith('/queue-react/triggers'):
             response = [trigger]
         elif path.endswith('/queue-react/triggers/rule') and method == 'PUT':
             trigger.update(request.post_data_json)
             response = trigger
+        elif '/queue-readonly/triggers' in path:
+            if method != 'GET':
+                readonly_writes.append((method, path))
+                await route.fulfill(status=403, json={'detail': '只读会话'})
+                return True
+            response = [{**trigger, 'session_id': 'queue-readonly', 'label': '只读定时规则', 'enabled': True}]
+        elif '/queue-readonly/goal' in path:
+            if method != 'GET':
+                readonly_writes.append((method, path))
+                await route.fulfill(status=403, json={'detail': '只读会话'})
+                return True
+            response = {'goal': {'objective': '保留只读目标信息', 'status': 'active', 'tokens_used': 20}}
         elif path == f'{terminal_outbox}/terminal-message' and method == 'PUT':
             edit = request.post_data_json
             edits.append(edit)
@@ -1644,6 +1672,12 @@ async def check_queued_rows(browser):
     await expect(model_row.locator('.lingnet-model-config')).to_contain_text('队列样例模型')
     await model_row.dblclick()
     draft = page.get_by_role('dialog', name='调整模型切换')
+    effort = draft.get_by_role('combobox', name='思考强度')
+    await effort.click()
+    await expect(draft.get_by_role('listbox', name='思考强度')).to_be_visible()
+    await effort.press('Escape')
+    await expect(draft.get_by_role('listbox', name='思考强度')).to_have_count(0)
+    await expect(draft).to_be_visible()
     await draft.get_by_role('button', name='选择模型：队列样例模型', exact=True).click()
     await page.get_by_role('button', name='队列备用模型', exact=True).click()
     assert control_writes == [{'editing': True}], control_writes
@@ -1657,6 +1691,9 @@ async def check_queued_rows(browser):
     await expect(model_row.locator('.lingnet-model-config')).to_contain_text('队列备用模型')
     assert control_writes == [{'editing': True}, {'editing': False}, {'editing': True},
                               {'editing': False, 'control': {'resource': 'fixture-supplier', 'model': 'fixture-alt', 'effort': 'high'}}]
+    async with page.expect_response(lambda r: r.url.endswith('/queue-react/order') and r.request.method == 'PUT'):
+        await model_row.drag_to(queued.first.locator('.queued-state'))
+    assert orders[-1] == ['queue-model', 'qa']
     await page.get_by_role('button', name='添加队列项', exact=True).click()
     pause_menu = page.get_by_role('menuitem', name='暂停器', exact=True)
     await expect(pause_menu).to_be_visible()
@@ -1674,6 +1711,29 @@ async def check_queued_rows(browser):
         await editor.press('Enter')
     await expect(terminal_view.get_by_role('button', name='预览 [Image #2]', exact=True)).to_be_visible()
     assert terminal_row['attachments'][-1]['tag'] == '[Image #2]'
+    await expect(page.locator('.session-queue:visible').get_by_text('终端排程结果', exact=True)).to_be_visible()
+    await terminal_view.locator('.queued-text').click(button='right')
+    plan_menu = page.get_by_role('menu', name='队列操作')
+    await plan_menu.get_by_role('menuitem', name='评论', exact=True).click()
+    terminal_comment = page.get_by_role('tooltip').filter(has=page.get_by_role('textbox', name='评论', exact=True))
+    await expect(terminal_comment).to_be_visible()
+    await terminal_comment.get_by_role('button', name='收起', exact=True).click()
+    await terminal_view.locator('.queued-text').click(button='right')
+    await expect(plan_menu.get_by_role('menuitem', name=re.compile('^AI 排程'))).to_be_disabled()
+    async with page.expect_response(lambda response: response.url.endswith('/queue-terminal/autoplan') and response.request.method == 'PUT'):
+        await plan_menu.get_by_role('menuitem', name=re.compile('^✓ AI 调度')).click()
+    assert terminal_plan_writes == [False]
+    terminal_row['state'] = 'uncertain'
+    retry = terminal_view.get_by_role('button', name='重试', exact=True)
+    await retry.click()
+    confirmation = page.get_by_role('dialog', name='可能已经发过')
+    await expect(confirmation).to_be_visible()
+    await confirmation.get_by_role('button', name='取消', exact=True).click()
+    assert terminal_retries == []
+    await retry.click()
+    await confirmation.get_by_role('button', name='重试', exact=True).click()
+    await expect(retry).to_have_count(0)
+    assert len(terminal_retries) == 1
     await page.evaluate("location.hash = 'sessions/codex/queue-readonly'")
     readonly_chat = page.locator('.lingnet-chat .composer:visible')
     field = readonly_chat.get_by_role('textbox', name='消息', exact=True)
@@ -1682,6 +1742,32 @@ async def check_queued_rows(browser):
     await expect(readonly_chat.get_by_role('separator', name='调整输入框高度')).to_have_count(0)
     await expect(readonly_chat.get_by_role('button', name='添加图片或文件', exact=True)).to_be_disabled()
     await expect(readonly_chat.get_by_role('button', name='添加队列项', exact=True)).to_be_disabled()
+    readonly_rule = readonly_chat.locator('.lingnet-session-triggers-host .lingnet-queued-row')
+    await expect(readonly_rule).to_be_visible()
+    await expect(readonly_rule.get_by_role('button')).to_have_count(0)
+    await readonly_rule.press('Enter')
+    await readonly_rule.press('Delete')
+    await expect(page.get_by_role('dialog', name='定时入队规则')).to_have_count(0)
+    readonly_goal = readonly_chat.locator('.lingnet-goal-host .goal')
+    await expect(readonly_goal.get_by_text('保留只读目标信息')).to_be_visible()
+    await expect(readonly_goal.get_by_role('button')).to_have_count(0)
+    readonly_queue = readonly_chat.locator('.session-queue').filter(has_text='只读排队文本')
+    readonly_model = readonly_queue.locator('.lingnet-queue-control-host .queue-control.model')
+    await expect(readonly_model).to_be_visible()
+    await expect(readonly_model).to_have_attribute('draggable', 'false')
+    await expect(readonly_model.get_by_role('button')).to_have_count(0)
+    await readonly_model.dblclick()
+    await expect(page.get_by_role('dialog', name='调整模型切换')).to_have_count(0)
+    readonly_plan = readonly_queue.locator('.lingnet-queue-planning-host .plan')
+    await expect(readonly_plan.get_by_text('只读会话排程结果', exact=True)).to_be_visible()
+    await expect(readonly_plan.get_by_role('button')).to_have_count(0)
+    await readonly_model.click(button='right')
+    await expect(page.get_by_role('menu', name='队列操作')).to_have_count(0)
+    readonly_message = readonly_queue.get_by_text('只读排队文本', exact=True)
+    await expect(readonly_message).to_be_visible()
+    await readonly_message.click(button='right')
+    await expect(page.get_by_role('menu', name='队列操作')).to_have_count(0)
+    await expect(readonly_queue.get_by_role('button', name='评1', exact=True)).to_have_count(0)
     send = readonly_chat.get_by_role('button', name='发送', exact=True)
     await expect(send).to_have_attribute('aria-disabled', 'true')
     await send.evaluate('button => button.click()')
@@ -2148,6 +2234,206 @@ async def check_message_markdown(browser):
     await page.close()
 
 
+async def check_message_metrics(browser, capture=None, feedback=False):
+    for width in ((1440, 390) if capture else (1440,)):
+        page = await browser.new_page(viewport={'width': width, 'height': 860}, has_touch=width == 390)
+        legacy = []
+        old_components = 'FeedbackBar|FeedbackEditor|TagInput' if feedback else 'PriceDetails|QuestionSize'
+        page.on('request', lambda request: legacy.append(request.url) if re.search(
+            rf'/(?:{old_components})(?:-[^.]+)?\.(?:vue|js)(?:\?|$)', request.url) else None)
+        web = {'id': 'metric-web', 'name': '用量会话', 'ai': 'codex', 'group': 'web', 'folder': 'metric',
+               'cwd': '', 'status': 'idle', 'updated_at': 1, 'run_id': None, 'pid': None, 'control': False}
+        terminal = {**web, 'id': 'metric-terminal', 'name': '用量终端', 'ai': 'claude-code', 'group': 'terminal'}
+        image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII='
+        items = [
+            {'kind': 'user', 'text': '用量检查 [Image #1]', 'mid': 'question', 'ts': 1},
+            {'kind': 'image', 'src': image},
+            {'kind': 'text', 'text': '统计已记录', 'mid': 'reply', 'model': '样例模型', 'ts': 2,
+             'tokens': {'input': 2500, 'output': 0}, 'cost': {'usd': 0.02, 'breakdown': [
+                 {'kind': 'input', 'label': '输入', 'tokens': 2500, 'usd': 0.02},
+                 {'kind': 'output', 'label': '输出', 'tokens': 0, 'usd': 0}]}},
+        ]
+        writes = []
+        records = []
+        stars = []
+        deny_comment = feedback and capture != 'before'
+
+        async def fixture(route):
+            nonlocal deny_comment
+            parsed = urlsplit(route.request.url)
+            path = parsed.path.removeprefix(ADMIN)
+            method = route.request.method
+            if path.startswith('outbox/') and route.request.method != 'GET':
+                writes.append(path)
+            if path == 'sessions':
+                result = {'web': [web], 'terminal': [terminal], 'auto': [], 'terminal_label': '终端',
+                          'folders': [{'id': 'metric', 'name': '用量分组', 'permission': 'read'}]}
+            elif path == 'chat':
+                result = [{'id': 'codex', 'label': 'Codex', 'cwd': '', 'available': True, 'executable': 'fixture',
+                           'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': [], 'default_model': ''}]
+            elif path == 'chat/codex/sessions/metric-web/messages':
+                result = {'items': items, 'start': 0, 'total': len(items), 'active_run': None}
+            elif path == 'terminals/metric-terminal/items':
+                result = {'items': [] if set(parse_qs(parsed.query)) & {'before', 'after'} else items, 'offset': len(items), 'start': 0}
+            elif path == 'terminals/metric-terminal/screen':
+                result = {'text': ''}
+            elif path.endswith('/channels'):
+                result = {'channels': [], 'auto': {}}
+            elif path.endswith('/settings'):
+                result = {'settings': {}}
+            elif path.startswith('outbox/'):
+                result = {'items': [], 'paused': False}
+            elif path == 'feedback' and method == 'GET':
+                result = {'items': records, 'total': len(records)}
+            elif path == 'feedback/tags':
+                result = ['评论', '待办']
+            elif path == 'feedback' and method == 'POST':
+                assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
+                orig = route.request.post_data_json
+                if orig.get('remark') and deny_comment:
+                    deny_comment = False
+                    await route.fulfill(status=403, json={'detail': '当前账号没有评论权限'})
+                    return True
+                record = {**orig, 'id': orig.get('id') or 'feedback-id', 'role': 'user', 'derived': [],
+                          'created_at': 1, 'updated_at': 1, 'snapshot': {'role': 'user', 'text': '用量检查'}}
+                records[:] = [record]
+                result = {'item': record}
+            elif path == 'feedback/feedback-id' and method == 'DELETE':
+                records.clear()
+                result = {'ok': True}
+            elif path == 'favorites':
+                if method == 'POST':
+                    stars[:] = [route.request.post_data_json['message_id']]
+                elif method == 'DELETE':
+                    stars.clear()
+                result = list(stars)
+            else:
+                return False
+            await route.fulfill(json=result)
+            return True
+
+        calls, _ = await attach(page, collection=fixture)
+        await page.route('**/api/exchange-rates', lambda route: route.fulfill(
+            json={'base': 'USD', 'rates': {'CNY': 7.2}, 'rate_date': '2026-11-27', 'provider': 'fixture'}))
+        await page.goto(BASE + PATH + '#sessions/codex/metric-web', wait_until='commit')
+        await expect(page.get_by_text('用量检查', exact=False).first).to_be_visible(timeout=10000)
+        assert any(path.endswith('/metric-web/messages') for path, _ in calls), calls
+        if feedback:
+            await check_message_feedback(page, width, capture, calls)
+            if capture != 'before':
+                if width == 1440:
+                    await page.evaluate("location.hash = 'sessions/claude-code/metric-terminal'")
+                    reply = page.locator('.terminal .msg.assistant').filter(has_text='统计已记录')
+                    await reply.hover()
+                    await reply.get_by_role('button', name='点踩', exact=True).click(button='right')
+                    scope = page.get_by_role('menu', name='问题范围')
+                    await expect(scope).to_be_visible()
+                    await page.keyboard.press('Escape')
+                    await expect(scope).to_have_count(0)
+                assert not legacy, legacy
+            await page.close()
+            continue
+        question = page.locator('.question-size:visible')
+        price = page.locator('.price-trigger:visible')
+        for anchor, text, name in ((question, '图片 1', 'estimate'), (price, '已估算合计', 'price')):
+            await expect(anchor).to_be_visible()
+            await anchor.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " msg ")][1]').hover()
+            await anchor.hover()
+            popup = page.get_by_role('tooltip').filter(has_text=text)
+            await expect(popup).to_be_visible()
+            if name == 'estimate':
+                await expect(popup.get_by_text('1 × 1 px', exact=True)).to_be_visible()
+            else:
+                await expect(popup.get_by_role('table', name='本轮费用明细')).to_be_visible()
+                await expect(popup.get_by_role('row').filter(has_text='输出').get_by_role('cell', name='0', exact=True)).to_be_visible()
+            if capture:
+                folder = Path(os.environ['TEMP']) / 'codeyun' / 'message-metrics'
+                folder.mkdir(parents=True, exist_ok=True)
+                await page.evaluate('document.fonts.ready')
+                await popup.screenshot(path=folder / f'{capture}-{name}-{width}.png', animations='disabled')
+            if capture != 'before':
+                await page.keyboard.press('Escape')
+                await expect(popup).to_have_count(0)
+                if width == 390:
+                    await anchor.tap()
+                    await expect(popup).to_be_visible()
+                    await anchor.tap()
+                else:
+                    await anchor.focus()
+                    await expect(popup).to_be_visible()
+                    await page.keyboard.press('Escape')
+                await expect(popup).to_have_count(0)
+        if capture != 'before':
+            assert not legacy and not writes, (legacy, writes)
+            if width == 1440:
+                await page.evaluate("location.hash = 'sessions/claude-code/metric-terminal'")
+                terminal_price = page.locator('.terminal .price-trigger:visible')
+                await terminal_price.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " msg ")][1]').hover()
+                await terminal_price.hover()
+                await expect(page.get_by_role('table', name='本轮费用明细')).to_be_visible()
+        await page.close()
+
+
+async def check_message_feedback(page, width, phase, calls):
+    message = page.locator('.msg.user-msg').filter(has_text='用量检查')
+    await message.hover()
+    bar = message.locator('.feedback')
+    quick = bar.get_by_role('button', name='标记问题', exact=True)
+    scope = page.get_by_role('menu', name='问题范围')
+    if width == 390 and phase != 'before':
+        await quick.scroll_into_view_if_needed()
+        bounds = await quick.bounding_box()
+        assert bounds is not None
+        touch = await page.context.new_cdp_session(page)
+        await touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
+            {'x': bounds['x'] + bounds['width'] / 2, 'y': bounds['y'] + bounds['height'] / 2},
+        ]})
+        try:
+            await expect(scope).to_be_visible()
+        finally:
+            await touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+            await touch.detach()
+        assert not [path for path, method in calls if method != 'GET' and path == 'feedback']
+    else:
+        await quick.press('ArrowDown')
+    await expect(scope).to_be_visible()
+    if phase:
+        folder = Path(os.environ['TEMP']) / 'codeyun' / 'message-feedback'
+        folder.mkdir(parents=True, exist_ok=True)
+        await page.evaluate('document.fonts.ready')
+        await scope.screenshot(path=folder / f'{phase}-scope-{width}.png', animations='disabled')
+    await scope.get_by_role('menuitemradio', name=re.compile('^个人偏好未对齐')).click()
+    await expect(bar.get_by_role('button', name='取消标记问题', exact=True)).to_be_visible()
+    await message.hover()
+    await bar.get_by_title('写一条评论', exact=True).click()
+    comment = bar.get_by_placeholder(re.compile(r'^评论'))
+    await expect(comment).to_be_visible()
+    if phase:
+        await bar.screenshot(path=folder / f'{phase}-editor-{width}.png', animations='disabled')
+    if phase == 'before':
+        return
+    await comment.fill('补充一条问题线索')
+    await comment.press('Control+Enter')
+    await expect(bar.get_by_role('alert')).to_have_text('当前账号没有评论权限')
+    await expect(comment).to_have_value('补充一条问题线索')
+    await comment.press('Control+Enter')
+    entry = bar.get_by_title('补充一条问题线索', exact=True)
+    await expect(entry).to_be_visible()
+    await bar.get_by_role('button', name='取消标记问题', exact=True).click()
+    await expect(entry).to_be_visible()
+    await expect(quick).to_have_attribute('aria-pressed', 'false')
+    await bar.get_by_title('收藏', exact=True).click()
+    await expect(bar.get_by_title('取消收藏', exact=True)).to_be_visible()
+    await bar.get_by_title('取消收藏', exact=True).click()
+    await expect(bar.get_by_title('收藏', exact=True)).to_be_visible()
+    await entry.hover()
+    await entry.locator('..').get_by_title('删除这条评论', exact=True).click()
+    await expect(entry).to_have_count(0)
+    assert [method for path, method in calls if method != 'GET' and path.startswith(('feedback', 'favorites'))] == [
+        'POST', 'POST', 'POST', 'POST', 'POST', 'DELETE', 'DELETE',
+    ]
+
+
 async def check_denial_and_logout(browser):
     denied = await browser.new_page()
     calls, chunks = await attach(denied, allowed=False)
@@ -2180,6 +2466,12 @@ async def main():
             if capture := os.environ.get('LINGNET_PERMISSION_CAPTURE'):
                 await check_permission_cards(browser, capture)
                 return
+            if capture := os.environ.get('LINGNET_METRICS_CAPTURE'):
+                await check_message_metrics(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_FEEDBACK_CAPTURE'):
+                await check_message_metrics(browser, capture, feedback=True)
+                return
             await check_primary_handoff(browser)
             await check_navigation(browser)
             await check_collection(browser)
@@ -2199,6 +2491,8 @@ async def main():
             await check_execution_steps(browser)
             await check_permission_cards(browser)
             await check_message_markdown(browser)
+            await check_message_metrics(browser)
+            await check_message_metrics(browser, feedback=True)
             await check_denial_and_logout(browser)
         finally:
             await browser.close()

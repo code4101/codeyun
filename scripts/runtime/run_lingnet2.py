@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "xlproject" / "src"
 import xlproject.loadenv  # noqa: F401
 from filelock import FileLock
 
+from backend.core.runtime.lingnet2_quota import shared_codex_quota
+from backend.core.runtime.lingnet_cutover import hold_marker
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -27,6 +29,7 @@ def main() -> None:
     settings.update(values)
     settings.update(
         LINGNET2_NATIVE="1",
+        LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('native', data.parent)),
         LINGNET2_DATA_DIR=str(data / "workspace"),
         LINGNET2_PORT="8793",
         LINGNET2_MOUNT_PATH="/api/lingnet2",
@@ -57,8 +60,10 @@ def main() -> None:
     log = get_settings().data_dir / "logs" / "lingnet2.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(data / "service.lock"), timeout=0), log.open("ab") as output:
-        result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
-                           stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+        with shared_codex_quota(settings, Path.home() / ".codex") as quota:
+            settings.update(quota)
+            result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
+                               stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     raise SystemExit(result.returncode)
 
 

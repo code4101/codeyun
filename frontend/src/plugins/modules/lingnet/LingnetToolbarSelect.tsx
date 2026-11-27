@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { modelControlWidth } from '@lingnet/chat/modelConfiguration'
-import { useConversationPopover } from './useConversationPopover'
+import { conversationPopoverTarget, useConversationPopover } from './useConversationPopover'
 import './lingnetComposerControls.css'
 
 export function LingnetToolbarSelect({ value, options, ariaLabel, className, arrow: showArrow, disabled, onChange }: {
@@ -84,6 +84,6 @@ export function LingnetToolbarSelect({ value, options, ariaLabel, className, arr
           onClick={() => select(index)}>{text}</li>)}
       </ul>
       <span ref={arrow} className="lingnet-composer-arrow" aria-hidden="true" />
-    </div>, document.body)}
+    </div>, conversationPopoverTarget(anchor.current))}
   </>
 }

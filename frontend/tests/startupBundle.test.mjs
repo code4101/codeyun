@@ -1004,7 +1004,8 @@ test('paper chat shares the Lingnet React transcript tools with the Vue conversa
   const immediate = staticFiles([paperReading])
   const components = ['LingnetDraftImagePreview', 'LingnetTranscriptNavigation', 'LingnetExecutionStep', 'LingnetQueuedMessage',
     'LingnetTurnStyle', 'LingnetPermissionCard', 'LingnetConversationDirectory', 'LingnetContextMeter', 'LingnetPermissionMode',
-    'LingnetModelConfiguration', 'LingnetComposerActions', 'LingnetComposerField']
+    'LingnetModelConfiguration', 'LingnetComposerActions', 'LingnetComposerField', 'LingnetComposerDraft', 'LingnetSessionTriggers',
+    'LingnetConversationStatus', 'LingnetSessionQueue', 'LingnetMessageMetrics', 'LingnetMessageFeedback']
     .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
   for (const component of [lingnetMarkdown, ...components]) {
     const entry = manifest[component]
@@ -1014,15 +1015,40 @@ test('paper chat shares the Lingnet React transcript tools with the Vue conversa
   for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetPermissionCard.tsx',
     'src/plugins/modules/lingnet/LingnetConversationDirectory.tsx', 'src/plugins/modules/lingnet/LingnetContextMeter.tsx',
     'src/plugins/modules/lingnet/LingnetPermissionMode.tsx', 'src/plugins/modules/lingnet/LingnetComposerActions.tsx',
-    'src/plugins/modules/lingnet/LingnetComposerField.tsx'])) {
+    'src/plugins/modules/lingnet/LingnetComposerField.tsx', 'src/plugins/modules/lingnet/LingnetComposerDraft.tsx',
+    'src/plugins/modules/lingnet/LingnetSessionTriggers.tsx', 'src/plugins/modules/lingnet/LingnetConversationStatus.tsx',
+    'src/plugins/modules/lingnet/LingnetSessionQueue.tsx'])) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
   }
-  for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetModelConfiguration.tsx'], { includeDynamic: true })) {
+  for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetModelConfiguration.tsx',
+    'src/plugins/modules/lingnet/LingnetSessionQueue.tsx', 'src/plugins/modules/lingnet/LingnetMessageMetrics.tsx',
+    'src/plugins/modules/lingnet/LingnetMessageFeedback.tsx'], { includeDynamic: true })) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
   }
   assert.ok(![...chat].some(file => /(?:^|\/)PaperChat[-.]/.test(file)))
   for (const file of chat) assert.doesNotMatch(file, /(?:^|[/_-])pinia(?:[-_.]|$)|userStore/i)
   assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
+})
+
+test('CodeYun excludes the standalone Lingnet queue views from every build entry', () => {
+  for (const [key, asset] of Object.entries(manifest)) {
+    assert.doesNotMatch(key, /\/standalone\/queue\/|\/(?:SessionQueue|QueueControl|QueueModelEditor|QueuePlan|QueuePlanActions|QueueRowMenu|QueuedMessage|QueuedImage|QueuedText|QueuedComments)\.vue$/)
+    assert.doesNotMatch(asset.file, /\/(?:SessionQueue|QueueControl|QueueModelEditor|QueuePlan|QueuePlanActions|QueueRowMenu|QueuedMessage|QueuedImage|QueuedText|QueuedComments)-[^/]+\.js$/)
+  }
+})
+
+test('CodeYun bundles the React message metrics without their standalone Vue tooltips', () => {
+  for (const [key, asset] of Object.entries(manifest)) {
+    assert.doesNotMatch(key, /\/standalone\/message-metrics\/|\/(?:PriceDetails|QuestionSize)\.vue$/)
+    assert.doesNotMatch(asset.file, /\/(?:PriceDetails|QuestionSize)-[^/]+\.js$/)
+  }
+})
+
+test('CodeYun excludes the standalone Lingnet feedback controls', () => {
+  for (const [key, asset] of Object.entries(manifest)) {
+    assert.doesNotMatch(key, /\/standalone\/message-feedback\/|\/(?:FeedbackBar|FeedbackEditor|TagInput)\.vue$/)
+    assert.doesNotMatch(asset.file, /\/(?:FeedbackBar|FeedbackEditor|TagInput)-[^/]+\.js$/)
+  }
 })
 
 test('the shared conversation hosts omit the retired bubble and standalone Markdown runtimes', async () => {

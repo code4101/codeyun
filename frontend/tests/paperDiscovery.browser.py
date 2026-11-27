@@ -300,6 +300,470 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         try:
+            if phase := os.environ.get("PAPER_QUEUED_COMMENTS_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-queued-comments"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 820}, has_touch=width == 390, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    base = f"/outbox/claude-code/{SOURCE_SESSION}"
+                    comments = [{"id": "fixture", "remark": "先核对来源", "tag": "待办", "created_at": 1}]
+                    row = {"id": "q1", "ai": "claude-code", "session_id": SOURCE_SESSION, "channel": "chat",
+                           "kind": "message", "state": "pending", "control": {}, "attachments": [], "text": "检查任务",
+                           "error": "", "steer": False, "created_at": 1, "updated_at": 1, "sent_at": 0}
+                    writes = []
+                    deny = phase != "before"
+
+                    async def outbox(route):
+                        nonlocal deny
+                        method = route.request.method
+                        path = urlsplit(route.request.url).path
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        if method == "GET":
+                            await route.fulfill(json={"items": [{**row, "comments": comments}], "paused": True})
+                        elif method == "POST":
+                            values = route.request.post_data_json
+                            writes.append((method, values))
+                            if deny:
+                                deny = False
+                                await route.fulfill(status=403, json={"detail": "评论权限已撤销"})
+                                return
+                            record = {"id": "added", **values, "created_at": 2}
+                            comments.append(record)
+                            await route.fulfill(json=record)
+                        elif method == "PUT":
+                            values = route.request.post_data_json
+                            writes.append((method, values))
+                            next(item for item in comments if item["id"] == path.rsplit("/", 1)[-1]).update(values)
+                            await route.fulfill(json={"ok": True})
+                        else:
+                            writes.append((method, path.rsplit("/", 1)[-1]))
+                            comments[:] = [item for item in comments if item["id"] != path.rsplit("/", 1)[-1]]
+                            await route.fulfill(json={"ok": True})
+
+                    await page.route(re.compile(base + r"(?:/q1/comments(?:/[^/?]+)?)?(?:\?|$)"), outbox)
+                    async def feedback_tags(route):
+                        await route.fulfill(json=["评论", "待办", "核对"])
+
+                    await page.route(re.compile(r"/feedback/tags(?:\?|$)"), feedback_tags)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    entry = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(entry).to_be_visible(timeout=30000)
+                    if await entry.get_attribute("aria-pressed") != "true":
+                        await entry.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(10):
+                            await resize.press("ArrowLeft")
+                    queue = page.locator(".session-queue")
+                    await queue.get_by_role("button", name="评1", exact=True).click()
+                    panel = page.get_by_role("tooltip").filter(has=page.get_by_placeholder(re.compile("^评论")))
+                    text = panel.get_by_placeholder(re.compile("^评论"))
+                    await expect(text).to_be_visible()
+                    await page.evaluate("document.fonts.ready")
+                    await panel.screenshot(path=folder / f"{phase}-{width}.png", animations="disabled")
+                    if phase == "before":
+                        await page.close()
+                        continue
+                    await text.fill("比较不同版本")
+                    await text.press("Control+Enter")
+                    await expect(panel.get_by_role("alert")).to_have_text("评论权限已撤销")
+                    await expect(text).to_have_value("比较不同版本")
+                    tag = panel.get_by_role("combobox", name="标签")
+                    await tag.fill("待办，核")
+                    await expect(panel.get_by_role("option", name="待办，核对", exact=True)).to_be_visible()
+                    await tag.press("ArrowDown")
+                    await tag.press("Enter")
+                    await expect(tag).to_have_value("待办，核对")
+                    await text.press("Control+Enter")
+                    await expect(panel.get_by_title("比较不同版本", exact=True)).to_be_visible()
+                    await panel.get_by_title("先核对来源", exact=True).click()
+                    await expect(text).to_have_value("先核对来源")
+                    await text.fill("先核对主文来源")
+                    await panel.get_by_role("button", name="保存", exact=True).click()
+                    await expect(panel.get_by_title("先核对主文来源", exact=True)).to_be_visible()
+                    updated = panel.get_by_title("先核对主文来源", exact=True)
+                    await updated.hover()
+                    await updated.locator("..").get_by_title("删除这条评论").click()
+                    await expect(queue.get_by_role("button", name="评1", exact=True)).to_be_visible()
+                    assert [method for method, _ in writes] == ["POST", "POST", "PUT", "DELETE"], writes
+                    assert writes[1][1]["tag"] == "待办，核对", writes
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_QUEUE_PLAN_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-queue-plan"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 820}, has_touch=width == 390, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    base = f"/outbox/claude-code/{SOURCE_SESSION}"
+                    items = [{"id": f"q{n}", "ai": "claude-code", "session_id": SOURCE_SESSION,
+                              "channel": "chat", "kind": "message", "state": "pending", "control": {},
+                              "attachments": [], "text": f"检查任务 {n}", "error": "", "steer": False,
+                              "created_at": 1, "updated_at": 1, "sent_at": 0} for n in range(1, 6)]
+                    plan = None
+                    auto = False
+                    actions = []
+
+                    async def outbox(route):
+                        nonlocal plan, auto
+                        method = route.request.method
+                        path = urlsplit(route.request.url).path
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        if method == "GET" and path.endswith(base):
+                            await route.fulfill(json={"items": items, "paused": True, "manual_paused": True,
+                                                      "plan": plan, "autoplan": auto})
+                        elif method == "POST" and path.endswith(base + "/plan"):
+                            actions.append("plan")
+                            plan = {"state": "running", "count": len(items)}
+                            await route.fulfill(json=plan)
+                        elif method == "PUT" and path.endswith(base + "/autoplan"):
+                            auto = route.request.post_data_json["on"]
+                            actions.append("auto:on" if auto else "auto:off")
+                            await route.fulfill(json={"autoplan": auto})
+                        elif method == "DELETE" and path.endswith(base + "/plan"):
+                            actions.append("dismiss")
+                            plan = None
+                            await route.fulfill(json={"ok": True})
+                        elif method == "POST" and path.endswith(base + "/controls"):
+                            data = route.request.post_data_json
+                            actions.append((data["kind"], data["anchor_id"], data["placement"]))
+                            await route.fulfill(json={"item": None, "run": None})
+                        else:
+                            await route.fallback()
+
+                    await page.route(re.compile(base + r"(?:/(?:plan|autoplan|controls))?(?:\?|$)"), outbox)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    entry = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(entry).to_be_visible(timeout=30000)
+                    if await entry.get_attribute("aria-pressed") != "true":
+                        await entry.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(10):
+                            await resize.press("ArrowLeft")
+                    queue = page.locator(".session-queue")
+                    first = queue.get_by_text("检查任务 1", exact=True)
+                    await expect(queue.get_by_text("队列已暂停", exact=True)).to_be_visible()
+                    if shell_phase := os.environ.get("PAPER_QUEUE_SHELL_CAPTURE"):
+                        shell_folder = folder.parent / "paper-queue-shell"
+                        shell_folder.mkdir(parents=True, exist_ok=True)
+                        await first.wait_for()
+                        await page.evaluate("document.fonts.ready")
+                        await queue.screenshot(path=shell_folder / f"{shell_phase}-{width}.png", animations="disabled")
+                    await first.click(button="right")
+                    schedule = page.get_by_role("menuitem", name=re.compile("^AI 排程："))
+                    await expect(schedule).to_be_visible()
+                    await page.evaluate("document.fonts.ready")
+                    await page.get_by_role("menu").filter(has=schedule).screenshot(
+                        path=folder / f"{phase}-menu-{width}.png", animations="disabled")
+                    if phase != "before":
+                        await expect(page.get_by_role("menu", name="队列操作")).to_be_visible()
+                        await page.keyboard.press("Escape")
+                        await expect(schedule).to_have_count(0)
+                        assert await first.evaluate("""element => {
+                          const range = document.createRange();
+                          range.selectNodeContents(element);
+                          const selection = window.getSelection();
+                          selection.removeAllRanges();
+                          selection.addRange(range);
+                          const allowed = element.dispatchEvent(new MouseEvent('contextmenu',
+                            {button: 2, bubbles: true, cancelable: true}));
+                          selection.removeAllRanges();
+                          return allowed;
+                        }""")
+                        await expect(schedule).to_have_count(0)
+                        await queue.locator(".plan-menu").evaluate("""element => {
+                          const rect = element.getBoundingClientRect();
+                          element.dispatchEvent(new MouseEvent('contextmenu', {button: 2, bubbles: true, cancelable: true,
+                            clientX: rect.left + 4, clientY: rect.top + 4}));
+                        }""")
+                        await expect(schedule).to_be_visible()
+                        await expect(page.get_by_role("menuitem", name="在此前暂停")).to_have_count(0)
+                        await page.keyboard.press("Escape")
+                        await expect(schedule).to_have_count(0)
+                        await first.click(button="right")
+                    await schedule.click()
+                    await expect(queue.get_by_text(re.compile("正在分析 5 条"))).to_be_visible()
+                    if phase != "before":
+                        await expect(queue.locator(".lingnet-queue-planning-host .plan")).to_be_visible()
+                    await queue.locator(".plan").screenshot(path=folder / f"{phase}-banner-{width}.png", animations="disabled")
+                    plan = {"state": "done", "summary": "完成样例排序", "reasons": {"q1": "优先核对来源"},
+                            "parallel": [{"ids": ["q2"], "run_id": "follow", "task": "对照", "texts": ["独立核查"]}]}
+                    await expect(queue.get_by_text(re.compile("完成样例排序；另开 1 个会话并行"))).to_be_visible(timeout=10000)
+                    await expect(first).to_have_attribute("title", re.compile("优先核对来源"))
+                    await queue.get_by_title("收起", exact=True).click()
+                    await expect(queue.locator(".plan")).to_have_count(0)
+                    await first.click(button="right")
+                    await page.get_by_role("menuitem", name=re.compile("AI 调度：")).click()
+                    await first.click(button="right")
+                    await expect(page.get_by_role("menuitem", name=re.compile("^✓ AI 调度"))).to_be_visible()
+                    await page.get_by_role("menuitem", name=re.compile("^✓ AI 调度")).click()
+                    await first.click(button="right")
+                    await page.get_by_role("menuitem", name="在此前暂停", exact=True).click()
+                    assert actions == ["plan", "dismiss", "auto:on", "auto:off", ("pause", "q1", "before")], actions
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_QUEUE_CONTROL_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-queue-controls"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 820}, has_touch=width == 390, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    base = f"/outbox/claude-code/{SOURCE_SESSION}"
+                    item = {"ai": "claude-code", "session_id": SOURCE_SESSION, "channel": "chat", "state": "pending",
+                            "attachments": [], "text": "", "error": "", "steer": False, "created_at": 1, "updated_at": 1, "sent_at": 0}
+                    controls = {
+                        "hold": {**item, "id": "hold", "kind": "pause", "control": {"resume_at": 1796000400}},
+                        "switch": {**item, "id": "switch", "kind": "model", "control": {
+                            "resource": "fixture-supplier", "model": "fixture-model", "effort": ""}},
+                    }
+                    writes = []
+                    reject_save = phase != "before"
+
+                    async def queue(route):
+                        nonlocal reject_save
+                        path = urlsplit(route.request.url).path
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        if route.request.method == "GET" and path.endswith(base):
+                            await route.fulfill(json={"items": list(controls.values()), "paused": False})
+                        elif route.request.method == "PUT" and "/controls/" in path:
+                            name = path.rsplit("/", 1)[-1]
+                            change = route.request.post_data_json
+                            writes.append((name, change))
+                            if reject_save and name == "switch" and "control" in change:
+                                reject_save = False
+                                await route.fulfill(status=403, json={"detail": "队列编辑权限已撤销"})
+                                return
+                            controls[name] = {**controls[name], **change}
+                            await route.fulfill(json={"item": controls[name], "run": None})
+                        else:
+                            await route.fallback()
+
+                    await page.route(re.compile(base + r"(?:/controls/[^/?]+)?(?:\?|$)"), queue)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    entry = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(entry).to_be_visible(timeout=30000)
+                    if await entry.get_attribute("aria-pressed") != "true":
+                        await entry.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(10):
+                            await resize.press("ArrowLeft")
+                    rows = page.locator(".session-queue .queue-rows")
+                    pause = rows.locator(".queue-control.pause")
+                    model = rows.locator(".queue-control.model")
+                    await expect(model.locator(".lingnet-model-config")).to_be_visible()
+                    if phase != "before":
+                        await expect(rows.locator(".lingnet-queue-control-host")).to_have_count(2)
+                    await page.evaluate("document.fonts.ready")
+                    await rows.screenshot(path=folder / f"{phase}-rows-{width}.png", animations="disabled")
+                    await pause.get_by_role("button", name="预约", exact=True).click()
+                    schedule = pause.get_by_label("预约继续时间")
+                    await schedule.fill("2026-12-02T10:15")
+                    await schedule.press("Enter")
+                    await expect(pause.get_by_text("12月2日 10:15 后解除")).to_be_visible()
+                    assert writes[0][0] == "hold" and writes[0][1]["control"]["resume_at"] > 0, writes
+                    await model.dblclick()
+                    dialog = page.get_by_role("dialog", name="调整模型切换")
+                    picker = dialog.get_by_role("button", name="选择模型：样例模型")
+                    await expect(picker).to_be_enabled()
+                    if phase != "before":
+                        await expect(page.locator("dialog.lingnet-queue-model-dialog")).to_be_visible()
+                    await page.screenshot(path=folder / f"{phase}-dialog-{width}.png", animations="disabled")
+                    await picker.click()
+                    await page.get_by_role("button", name="备用模型", exact=True).click()
+                    save = dialog.get_by_role("button", name="保存", exact=True)
+                    await save.click()
+                    if phase != "before":
+                        await expect(dialog.get_by_role("alert")).to_have_text("队列编辑权限已撤销")
+                        await expect(dialog.get_by_role("button", name="选择模型：备用模型")).to_be_visible()
+                        await save.click()
+                    await expect(dialog).to_have_count(0)
+                    await expect(model.locator(".lingnet-model-config")).to_contain_text("备用模型")
+                    assert controls["switch"]["control"]["model"] == "fixture-alt" and not controls["switch"]["editing"]
+                    assert [entry for entry in writes if entry[0] == "switch"][0][1] == {"editing": True}
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_STATUS_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-conversation-status"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 820}, has_touch=width == 390, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[])
+                    await page.add_init_script("""(() => {
+                      const fetch = window.fetch.bind(window);
+                      window.fetch = (input, options) => String(input).includes('/runs/paper-composer/events')
+                        ? Promise.resolve(new Response(new ReadableStream(), {headers: {'Content-Type': 'text/event-stream'}}))
+                        : fetch(input, options);
+                    })()""")
+                    key = f"/chat/claude-code/sessions/{SOURCE_SESSION}/goal"
+                    target = {"objective": "核对论文原文和参考文献", "status": "active", "tokens_used": 15000,
+                              "token_budget": 50000, "rounds": 2, "reason": "样例目标"}
+                    actions = []
+                    probe_stale_read = False
+                    read_started, release_read = asyncio.Event(), asyncio.Event()
+
+                    async def goal_api(route):
+                        nonlocal target
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        if route.request.method == "POST":
+                            action = urlsplit(route.request.url).path.rsplit("/", 1)[-1]
+                            actions.append(action)
+                            if action == "clear":
+                                target = None
+                            else:
+                                target = {**target, "status": "paused" if action == "pause" else "active"}
+                        snapshot = target
+                        if route.request.method == "GET" and probe_stale_read and not read_started.is_set():
+                            read_started.set()
+                            await release_read.wait()
+                        await route.fulfill(json={"goal": snapshot, "message": "目标已更新"})
+
+                    await page.route(re.compile(key + r"(?:/(?:pause|resume|clear))?(?:\?|$)"), goal_api)
+                    interrupts = []
+
+                    async def interrupt(route):
+                        assert route.request.method == "POST"
+                        assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+                        interrupts.append(route.request.method)
+                        await route.fulfill(json={"ok": True})
+
+                    interrupt_suffix = "/runs/paper-composer/interrupt"
+                    await page.route("**" + interrupt_suffix, interrupt)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    entry = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(entry).to_be_visible(timeout=30000)
+                    if await entry.get_attribute("aria-pressed") != "true":
+                        await entry.click()
+                    if width == 1440:
+                        resize = page.get_by_role("separator", name="调整右侧区域大小")
+                        for _ in range(10):
+                            await resize.press("ArrowLeft")
+                    goal = page.locator(".composer .goal")
+                    working = page.locator(".lingnet-chat .working")
+                    await expect(goal.locator(".goal-text")).to_have_text("核对论文原文和参考文献")
+                    await expect(working.get_by_role("button", name="停止", exact=True)).to_be_visible()
+                    if phase != "before":
+                        await expect(goal.locator(".goal-toggle")).to_have_attribute("aria-pressed", "true")
+                        await expect(page.locator(".lingnet-goal-host .goal")).to_have_count(1)
+                        await expect(page.locator(".lingnet-run-status-host .working")).to_have_count(1)
+                    await page.evaluate("document.fonts.ready")
+                    await goal.screenshot(path=folder / f"{phase}-goal-{width}.png", animations="disabled")
+                    await working.screenshot(path=folder / f"{phase}-working-{width}.png", animations="disabled")
+                    if phase != "before" and width == 1440:
+                        probe_stale_read = True
+                        await asyncio.wait_for(read_started.wait(), timeout=8)
+                    await goal.get_by_role("button", name="目标 · 已启用").click()
+                    await expect(goal.get_by_role("button", name="目标 · 已暂停")).to_be_visible()
+                    if probe_stale_read:
+                        async with page.expect_response(lambda response: response.url.endswith(key) and response.request.method == "GET"):
+                            release_read.set()
+                        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                        await expect(goal.get_by_role("button", name="目标 · 已暂停")).to_be_visible()
+                    await expect(working.get_by_role("button", name="停止", exact=True)).to_be_visible()
+                    await goal.get_by_role("button", name="目标 · 已暂停").click()
+                    await expect(goal.get_by_text("正在执行", exact=True)).to_be_visible()
+                    await goal.get_by_role("button", name="移除", exact=True).click()
+                    await expect(goal).to_have_count(0)
+                    assert actions == ["pause", "resume", "clear"], actions
+                    assert not interrupts
+                    async with page.expect_response(lambda response: response.url.endswith(interrupt_suffix)):
+                        await working.get_by_role("button", name="停止", exact=True).click()
+                    assert interrupts == ["POST"]
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
+            if phase := os.environ.get("PAPER_TRIGGER_CAPTURE"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-session-triggers"
+                folder.mkdir(parents=True, exist_ok=True)
+                for width in (1440, 390):
+                    page = await browser.new_page(viewport={"width": width, "height": 820}, has_touch=width == 390, reduced_motion="reduce")
+                    await intercept(page, chat_allowed=True, article_tools=True, picker_tools=True, composer_settings=[], model_picker=True)
+                    endpoint = f"/chat/claude-code/sessions/{SOURCE_SESSION}/triggers"
+                    original = {"name": "rule", "label": "巡查规则", "ai": "claude-code", "session_id": SOURCE_SESSION,
+                                "message": "核对仪表板", "interval_seconds": 1800, "enabled": True, "mode": "idle",
+                                "observer": "", "event_template": "{reason}", "schedule": {"kind": "idle", "seconds": 1800}}
+                    rules, writes = [original.copy()], []
+                    denied = True
+
+                    async def triggers(route):
+                        nonlocal denied
+                        request = route.request
+                        path = urlsplit(request.url).path
+                        assert request.headers.get("authorization") == "Bearer " + TOKEN
+                        if path.endswith("/session-triggers"):
+                            await route.fulfill(json=[original])
+                        elif request.method == "GET":
+                            await route.fulfill(json=rules)
+                        elif request.method == "PUT":
+                            rule = request.post_data_json
+                            writes.append(rule)
+                            if denied:
+                                denied = False
+                                await route.fulfill(status=403, json={"detail": "规则保存权限已撤销"})
+                                return
+                            rules[:] = [item for item in rules if item["name"] != rule["name"]] + [rule]
+                            await route.fulfill(json=rule)
+                        elif request.method == "DELETE":
+                            name = path.rsplit("/", 1)[-1]
+                            rules[:] = [item for item in rules if item["name"] != name]
+                            await route.fulfill(json={"ok": True})
+
+                    await page.route(re.compile(r"/api/lingnet/admin/(?:session-triggers|chat/claude-code/sessions/[^/]+/triggers(?:/[^/?]+)?)(?:\?|$)"), triggers)
+                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
+                    chat = page.get_by_role("button", name="AI 对话", exact=True)
+                    await expect(chat).to_be_visible(timeout=30000)
+                    if await chat.get_attribute("aria-pressed") != "true":
+                        await chat.click()
+                    composer = page.locator(".composer")
+                    await expect(composer.locator(".session-triggers").get_by_text("核对仪表板", exact=True)).to_be_visible()
+                    await composer.get_by_role("button", name="添加队列项", exact=True).click()
+                    await page.get_by_role("menuitem", name="自动化", exact=True).click()
+                    dialog = page.get_by_role("dialog", name="定时入队规则")
+                    await expect(dialog.get_by_label("从已有规则复制")).to_be_visible()
+                    if phase != "before":
+                        await expect(page.locator("dialog.lingnet-trigger-dialog")).to_be_visible()
+                    await dialog.get_by_label("从已有规则复制").select_option("rule")
+                    await expect(dialog.get_by_label("名称", exact=True)).to_have_value("巡查规则 副本")
+                    await expect(dialog.get_by_label("启用此规则")).not_to_be_checked()
+                    await page.evaluate("document.fonts.ready")
+                    await dialog.screenshot(path=folder / f"{phase}-{width}.png", animations="disabled")
+                    if phase != "before":
+                        await dialog.get_by_label("时间规则").select_option("cron")
+                        await dialog.get_by_label("Cron 表达式").fill("15 8 * * mon")
+                        await dialog.get_by_label("名称", exact=True).fill("晨间巡查")
+                        save = dialog.get_by_role("button", name="保存", exact=True)
+                        await save.click()
+                        await expect(dialog.get_by_role("alert")).to_have_text("规则保存权限已撤销")
+                        await expect(dialog.get_by_label("Cron 表达式")).to_have_value("15 8 * * mon")
+                        await save.click()
+                        await expect(dialog).to_have_count(0)
+                        assert len(writes) == 2 and writes[0] == writes[1], writes
+                        assert writes[-1]["schedule"] == {"kind": "cron", "expression": "15 8 * * mon",
+                                                           "timezone": "Asia/Shanghai"} and not writes[-1]["enabled"]
+                        rule_row = composer.locator(".session-triggers .lingnet-queued-row").filter(
+                            has=page.get_by_title(re.compile("^晨间巡查")))
+                        await rule_row.press("Enter")
+                        await expect(dialog.get_by_label("名称", exact=True)).to_have_value("晨间巡查")
+                        await page.keyboard.press("Escape")
+                        await expect(dialog).to_have_count(0)
+                        await rule_row.press("Delete")
+                        await expect(rule_row).to_have_count(0)
+                        original_row = composer.locator(".session-triggers .lingnet-queued-row")
+                        await original_row.press("Delete")
+                        await expect(composer.locator(".composer-extras")).to_be_hidden()
+                        await composer.get_by_role("button", name="添加队列项", exact=True).click()
+                        await page.get_by_role("menuitem", name="自动化", exact=True).click()
+                        await expect(dialog.get_by_label("名称", exact=True)).to_have_value("定时检查")
+                        await page.keyboard.press("Escape")
+                        await expect(dialog).to_have_count(0)
+                    await page.close()
+                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
+                    return
             if phase := os.environ.get("PAPER_FIELD_CAPTURE"):
                 folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-field"
                 folder.mkdir(parents=True, exist_ok=True)
@@ -400,8 +864,9 @@ async def main():
                     await page.close()
                 if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
                     return
-            if phase := os.environ.get("PAPER_ACTION_CAPTURE"):
-                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-composer-actions"
+            draft_phase = os.environ.get("PAPER_DRAFT_CAPTURE")
+            if phase := os.environ.get("PAPER_ACTION_CAPTURE") or (draft_phase and "after"):
+                folder = Path(os.environ["TEMP"]) / "codeyun" / ("paper-composer-draft" if draft_phase else "paper-composer-actions")
                 folder.mkdir(parents=True, exist_ok=True)
                 for width in (1440, 390):
                     mobile = width == 390
@@ -421,6 +886,9 @@ async def main():
                         if url.path.endswith("/chat/uploads"):
                             filename = "样例照片.png" if mobile else "样例附件.txt"
                             uploads.append(filename)
+                            if draft_phase and len(uploads) == 1:
+                                await route.fulfill(status=422, json={"detail": "样例上传失败"})
+                                return
                             await route.fulfill(json=[{"path": "C:/fixture/" + filename, "name": filename,
                                 "kind": "image" if mobile else "file"}])
                         elif url.path.endswith(outbox + "/controls"):
@@ -491,11 +959,46 @@ async def main():
                         await chooser.set_files({"name": "样例附件.txt", "mimeType": "text/plain", "buffer": b"fixture"})
                     await expect(send).to_have_attribute("aria-disabled", "false")
                     field = composer.get_by_role("textbox", name="消息", exact=True)
+                    if draft_phase:
+                        extras = composer.locator(".composer-extras")
+                        card = extras.locator(".pending-item")
+                        await expect(card).to_have_class(re.compile(r"\bfailed\b"))
+                        if draft_phase == "after":
+                            await expect(extras.locator(".lingnet-composer-draft-host .pending-item")).to_have_count(1)
+                        await card.get_by_text("上传失败，点击重传", exact=True).click()
+                        await expect(card).not_to_have_class(re.compile(r"\bfailed\b"))
+                        assert len(uploads) == 2
+                        if mobile:
+                            await card.get_by_role("button", name="查看原图").click()
+                            gallery = page.get_by_role("dialog", name="草稿原图")
+                            await expect(gallery).to_be_visible()
+                            await gallery.get_by_role("button", name="关闭原图").click()
+                            await expect(card.get_by_text("[Image #1]", exact=True)).to_be_visible()
+                        await chat.click()
+                        await select_text(page.locator('#body [data-lang="zh"]'))
+                        await page.get_by_role("button", name="引用", exact=True).click()
+                        quote = extras.locator(".quote-item")
+                        await expect(quote.get_by_text("引言", exact=True)).to_be_visible()
+                        await expect(quote).to_contain_text("论文合成正文")
+                        await page.evaluate("document.fonts.ready")
+                        await extras.screenshot(path=folder / f"{draft_phase}-draft-{width}.png", animations="disabled")
+                        await quote.get_by_title("移除这条引用", exact=True).click()
+                        await expect(quote).to_have_count(0)
+                        if draft_phase == "after":
+                            await chat.click()
+                            await select_text(page.locator('#body [data-lang="zh"]'))
+                            await page.get_by_role("button", name="引用", exact=True).click()
+                            await expect(quote).to_have_count(1)
                     await field.fill("测试附件与发送")
                     async with page.expect_response(lambda response: response.url.endswith(outbox) and response.request.method == "POST"):
                         await send.click()
-                    assert len(messages) == 1 and messages[0]["text"] == "测试附件与发送", messages
-                    assert len(uploads) == 1 and messages[0]["attachments"][0]["name"] == uploads[0], (messages, uploads)
+                    assert len(messages) == 1, messages
+                    if draft_phase == "after":
+                        assert messages[0]["text"] == "> 论文合成正文\n> —— 引言\n\n测试附件与发送", messages
+                        await expect(extras.locator(".lingnet-composer-draft-host")).to_have_count(0)
+                    else:
+                        assert messages[0]["text"] == "测试附件与发送", messages
+                    assert len(uploads) == (2 if draft_phase else 1) and messages[0]["attachments"][0]["name"] == uploads[-1], (messages, uploads)
                     await expect(field).to_have_value("")
                     if not mobile and phase != "before":
                         await page.evaluate("""() => {
@@ -512,7 +1015,7 @@ async def main():
                               delete navigator.onLine;
                               window.dispatchEvent(new Event('online'));
                             }""")
-                        assert [message["text"] for message in messages] == ["测试附件与发送", "离线发送样例"]
+                        assert len(messages) == 2 and messages[1]["text"] == "离线发送样例", messages
                     await page.close()
                 if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
                     return

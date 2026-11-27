@@ -8,7 +8,7 @@ import { effortLabel } from '@lingnet/chat/modelConfiguration'
 import { updateOverflowTitle } from '@lingnet/overflowTitle'
 import { LingnetToolbarSelect } from './LingnetToolbarSelect'
 import { LingnetQuotaDetails, LingnetSupplierQuota } from './LingnetQuotaDetails'
-import { useConversationPopover } from './useConversationPopover'
+import { conversationPopoverTarget, useConversationPopover } from './useConversationPopover'
 import './lingnetModelConfiguration.css'
 
 type ModelPickSource = 'supplier' | 'model'
@@ -259,7 +259,7 @@ export default function LingnetModelConfiguration({
         </div>
       </>}
       <span ref={arrow} className="lingnet-composer-arrow" aria-hidden="true" />
-    </div>, document.body)}
+    </div>, conversationPopoverTarget(activeAnchor.current))}
   </span>
 }
 

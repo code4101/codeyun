@@ -1,6 +1,11 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { createPopper, type Placement } from '@popperjs/core'
 
+/** An open native dialog paints in the top layer and inerts body-level portals. */
+export function conversationPopoverTarget(anchor: HTMLElement | null) {
+  return anchor?.closest('dialog[open]') ?? document.body
+}
+
 /** Use the same placement and overflow settings as the original conversation popovers. */
 export function useConversationPopover(open: boolean, anchorRef: RefObject<HTMLElement | null>,
   surfaceRef: RefObject<HTMLElement | null>, placement: Placement, arrowRef?: RefObject<HTMLElement | null>) {

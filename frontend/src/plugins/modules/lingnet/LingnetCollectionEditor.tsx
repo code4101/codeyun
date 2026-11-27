@@ -1,22 +1,23 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { shortcutModifier } from '@lingnet/keyboardPlatform'
-import type { FeedbackCategory, FeedbackInput, FeedbackRecord } from '@lingnet/workspaceApi'
+import type { FeedbackCategory, FeedbackInput } from '@lingnet/workspaceApi'
 import { errorMessage } from '@/api/httpErrors'
 import styles from './lingnetCollection.module.css'
 import type { LingnetHostApi } from './lingnetHostApi'
+import { LingnetCommentTagInput } from './LingnetCommentTagInput'
 
-export function CollectionEditor({ api, signal, item, draft, update: setDraft, categories, busy, save, close }: {
+export function CollectionEditor({ api, signal, remark, draft, update: setDraft, categories, busy, save, close, compact = false }: {
   api: Pick<LingnetHostApi, 'feedbackTags' | 'addFeedbackCategory'>
   signal: AbortSignal
-  item: FeedbackRecord
+  remark: boolean
   draft: FeedbackInput
   update: (change: (draft: FeedbackInput) => FeedbackInput) => void
   categories: FeedbackCategory[]
   busy: boolean
   save: (draft: FeedbackInput) => void
   close: () => void
+  compact?: boolean
 }) {
-  const remark = !!(item.remark || item.comment_type)
   const [tags, setTags] = useState(['评论'])
   const [label, setLabel] = useState<string>()
   const [adding, setAdding] = useState(false)
@@ -55,7 +56,7 @@ export function CollectionEditor({ api, signal, item, draft, update: setDraft, c
   const used = new Set(prefix.split(/[,，、]/).map(value => value.trim()))
   const disabled = busy || adding
 
-  return <form className={styles.editor} aria-label="修改评论" onSubmit={event => {
+  return <form className={compact ? `${styles.editor} ${styles.compactEditor}` : styles.editor} aria-label="修改评论" onSubmit={event => {
     event.preventDefault()
     if (!disabled) save(draft)
   }} onKeyDown={event => {
@@ -63,16 +64,19 @@ export function CollectionEditor({ api, signal, item, draft, update: setDraft, c
     if (event.key === 'Escape') { event.preventDefault(); close() }
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); save(draft) }
   }}>
-    {(draft.comment_type || draft.feedback_scope) && <div className={styles.chips} aria-label="问题范围">
+    {(draft.comment_type || draft.feedback_scope) && <div className={compact ? styles.scopeChoice : styles.chips} aria-label="问题范围">
       <button type="button" disabled={disabled} aria-pressed={draft.feedback_scope !== 'personal'}
         onClick={() => setDraft(old => ({ ...old, feedback_scope: 'general' }))}>通用问题</button>
       <button type="button" disabled={disabled} aria-pressed={draft.feedback_scope === 'personal'}
         onClick={() => setDraft(old => ({ ...old, feedback_scope: 'personal' }))}>个人偏好未对齐</button>
     </div>}
     {remark ? <>
-      <input aria-label="标签" placeholder="标签" list={tagList} maxLength={40} value={tag} disabled={disabled}
-        onChange={event => setDraft(old => ({ ...old, tag: event.target.value }))} />
-      <datalist id={tagList}>{tags.filter(value => !used.has(value)).map(value => <option key={value} value={prefix + value} />)}</datalist>
+      {compact ? <LingnetCommentTagInput tags={tags} value={tag} disabled={disabled}
+        change={value => setDraft(old => ({ ...old, tag: value }))} /> : <>
+        <input aria-label="标签" placeholder="标签" list={tagList} maxLength={40} value={tag} disabled={disabled}
+          onChange={event => setDraft(old => ({ ...old, tag: event.target.value }))} />
+        <datalist id={tagList}>{tags.filter(value => !used.has(value)).map(value => <option key={value} value={prefix + value} />)}</datalist>
+      </>}
       <textarea rows={3} aria-label="评论" placeholder={`评论（${shortcutModifier}+Enter 保存）`} value={draft.remark}
         disabled={disabled} onChange={event => setDraft(old => ({ ...old, remark: event.target.value }))} />
     </> : <>

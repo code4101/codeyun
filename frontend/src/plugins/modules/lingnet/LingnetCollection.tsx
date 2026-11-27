@@ -226,7 +226,7 @@ export default function LingnetCollection({ api, signal, href, onOpenSession }: 
             })}
             busy={busy || loading} edit={() => edit(item)} remove={() => remove(item)}
             editor={item.kind === 'comment' && editing?.id === item.id ? <CollectionEditor key={item.id}
-              item={item} draft={editing.draft} update={change => {
+              remark={!!(item.remark || item.comment_type)} draft={editing.draft} update={change => {
                 setEditing(old => old?.id === item.id ? { ...old, draft: change(old.draft) } : old)
               }} api={api} signal={signal} categories={categories}
               busy={busy || loading} save={draft => save(item, draft)} close={() => setEditing(undefined)} /> : null} />

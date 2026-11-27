@@ -7,7 +7,7 @@ import { quotaView } from '@lingnet/quota/view'
 import { quotaTitle } from '@lingnet/quota/summary'
 import { compareRingPace } from '@lingnet/quota/chartPaces'
 import type { ProviderQuotaSnapshot } from '@lingnet/quota/types'
-import { useConversationPopover } from './useConversationPopover'
+import { conversationPopoverTarget, useConversationPopover } from './useConversationPopover'
 
 const QuotaLineChart = lazy(() => import('@/standard/ai/reset-codex/QuotaLineChart'))
 const HahaModelDailyChart = lazy(() => import('./LingnetHahaModelDailyChart'))
@@ -70,7 +70,7 @@ function QuotaHintButton({ className, text, label, light, onClick, children }: {
       role="tooltip">
       {text.split('\n').map((line, index) => <div key={index}>{line}</div>)}
       <span ref={arrow} className="lingnet-composer-arrow" aria-hidden="true" />
-    </div>, document.body)}
+    </div>, conversationPopoverTarget(anchor.current))}
   </>
 }
 

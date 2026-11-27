@@ -1,0 +1,39 @@
+.lingnet-message-metric-host { display: contents; }
+.lingnet-message-metric-host :is(.price-trigger, .question-size) {
+  flex: none; color: #a8abb2; font-size: 11px; line-height: 22px; white-space: nowrap;
+}
+.lingnet-metric-tooltip {
+  position: absolute; z-index: 3300; box-sizing: border-box;
+  padding: 5px 11px; border: 1px solid #e4e7ed; border-radius: 4px; background: #fff;
+}
+.lingnet-metric-tooltip .metric-arrow, .lingnet-metric-tooltip .metric-arrow::before {
+  position: absolute; width: 10px; height: 10px; pointer-events: none;
+}
+.lingnet-metric-tooltip .metric-arrow::before {
+  content: ''; transform: rotate(45deg); border: solid #e4e7ed; background: #fff;
+}
+.lingnet-metric-tooltip[data-popper-placement^="top"] .metric-arrow { bottom: -6px; }
+.lingnet-metric-tooltip[data-popper-placement^="top"] .metric-arrow::before { border-width: 0 1px 1px 0; }
+.lingnet-metric-tooltip[data-popper-placement^="bottom"] .metric-arrow { top: -6px; }
+.lingnet-metric-tooltip[data-popper-placement^="bottom"] .metric-arrow::before { border-width: 1px 0 0 1px; }
+.lingnet-metric-tooltip .price-detail {
+  width: max-content; max-width: calc(100vw - 48px); font-size: 12px; line-height: 1.6; color: #606266;
+}
+.lingnet-metric-tooltip table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lingnet-metric-tooltip .price-detail table { width: max-content; }
+.lingnet-metric-tooltip .price-detail th { color: #909399; font-weight: normal; }
+.lingnet-metric-tooltip .price-detail :is(th, td) { padding: 2px 0; text-align: right; white-space: nowrap; }
+.lingnet-metric-tooltip .price-detail :is(th, td):first-child { text-align: left; padding-right: 12px; }
+.lingnet-metric-tooltip .price-detail :is(th, td):nth-child(2) { padding-right: 10px; }
+.lingnet-metric-tooltip .tree-branch { color: #c0c4cc; font-family: monospace; white-space: pre; }
+.lingnet-metric-tooltip .aggregate td:first-child { font-weight: 500; }
+.lingnet-metric-tooltip .total td { border-top: 1px solid #ebeef5; padding-top: 5px; }
+.lingnet-metric-tooltip .amount-value { display: inline-grid; grid-template-columns: auto auto var(--amount-unit-width); font-variant-numeric: tabular-nums; }
+.lingnet-metric-tooltip .question-size-detail { width: max-content; max-width: min(320px, calc(100vw - 48px)); font-size: 12px; line-height: 1.6; }
+.lingnet-metric-tooltip .question-size-detail td { padding: 1px 0; white-space: nowrap; }
+.lingnet-metric-tooltip .question-size-detail td:first-child { padding-right: 14px; }
+.lingnet-metric-tooltip .question-size-detail td:nth-child(2) { text-align: right; }
+.lingnet-metric-tooltip .question-size-detail .dimensions { padding-left: 12px; color: #909399; }
+@media (max-width: 420px) {
+  .lingnet-metric-tooltip .price-detail :is(th, td):is(:first-child, :nth-child(2)) { padding-right: 8px; }
+}

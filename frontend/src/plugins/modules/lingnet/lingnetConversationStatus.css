@@ -1,0 +1,8 @@
+.lingnet-goal-host, .lingnet-run-status-host { display: contents; }
+.lingnet-chat .goal { flex-shrink: 0; }
+.lingnet-chat .goal-remove {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px; border: 0; background: none; color: #606266; font: inherit; font-weight: 500; line-height: 1; cursor: pointer;
+}
+.lingnet-chat .goal-remove:hover { color: #909399; }
+.lingnet-chat .goal-remove:disabled { color: #a8abb2; cursor: wait; }

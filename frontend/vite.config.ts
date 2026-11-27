@@ -114,6 +114,9 @@ export default defineConfig(({ command, mode }) => ({
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@lingnet': lingnetWeb,
+      '#lingnet-queue-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneQueueViews.ts'),
+      '#lingnet-message-metrics-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageMetricViews.ts'),
+      '#lingnet-message-feedback-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageFeedbackView.ts'),
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
     dedupe: ['vue', 'element-plus', 'mermaid', 'echarts', 'zrender'],

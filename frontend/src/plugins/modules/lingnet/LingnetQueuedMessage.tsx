@@ -6,7 +6,8 @@ import { LingnetQueuedEditor } from './LingnetQueuedEditor'
 import './lingnetQueuedMessage.css'
 
 interface Props extends QueuedMessageProps {
-  api: Pick<LingnetApi, 'chatLocalBlob' | 'uploadFiles'>; signal: AbortSignal; comments: (node: HTMLElement | null) => void
+  api: Pick<LingnetApi, 'chatLocalBlob' | 'uploadFiles'>; signal: AbortSignal; comments?: (node: HTMLElement | null) => void
+  children?: React.ReactNode
   edit: () => void; save: () => void; keydown: (event: KeyboardEvent) => void; change: (text: string) => void
   remove: () => void; guide: () => void; retry: () => void; setFiles: (files: OutboxAttachment[]) => void
   filesBusy: (busy: boolean) => void; startDrag: (event: DragEvent) => void
@@ -47,7 +48,7 @@ export default function LingnetQueuedMessage(props: Props) {
       {untagged.map(file => <LingnetQueuedAttachment key={file.path} item={file} api={api} signal={signal} />)}
     </span>}
     {editable && <span className="queued-tools">
-      <span ref={props.comments} className="lingnet-queued-comments-slot" />
+      {props.children ?? <span ref={props.comments} className="lingnet-queued-comments-slot" />}
       {canGuide && <button type="button" title="不等这一轮结束，立刻引导" onClick={props.guide}>引导</button>}
       {canRetry && <button type="button" title="重新发送" onClick={props.retry}>重试</button>}
       <button type="button" aria-label="删除排队提问" title="删除" onClick={props.remove}>✕</button>

@@ -10,11 +10,12 @@ import time
 
 def run_worker():
     import uvicorn
+    from backend.core.runtime.lingnet_cutover import hold_marker
     from backend.core.runtime.lingnet_service import PORT, runtime_identity
     from backend.plugins.modules.lingnet import CodeYunHost
     from lingnet.server import Service
     host = CodeYunHost()
-    service = Service(host.lingnet_dir(), host_adapter=host)
+    service = Service(host.lingnet_dir(), host_adapter=host, migration_hold=hold_marker('legacy'))
     service.lingnet.startup()
 
     @service.app.get('/_runtime/health')
