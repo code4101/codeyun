@@ -139,6 +139,8 @@ async def verify(page, fixture):
     first = page.get_by_role('dialog', name='第一次确认')
     second = page.get_by_role('dialog', name='第二次确认')
     await execute.click()
+    await page.keyboard.press('Escape')
+    await expect(first).to_be_visible()
     await first.get_by_role('button', name='继续确认').click()
     await second.get_by_role('button', name='取消').click()
     assert not payments()
@@ -148,6 +150,22 @@ async def verify(page, fixture):
     await expect(page.get_by_role('heading', name='退款结果')).to_be_visible()
     assert len(payments()) == 1
     assert fixture.execution_chunks
+
+
+async def verify_mobile(browser):
+    page = await browser.new_page(viewport={'width': 390, 'height': 844})
+    try:
+        await Fixture().attach(page)
+        await page.goto(BASE + PATH, wait_until='domcontentloaded')
+        await expect(page.get_by_role('heading', name='查询结果')).to_be_visible(timeout=30000)
+        button = page.get_by_role('button', name='查询已返款')
+        await expect(button).to_be_visible()
+        assert await button.evaluate('(el) => el.getBoundingClientRect().right <= window.innerWidth')
+        holder = page.locator('.sheet-frame').nth(1).locator('.ht_master .wtHolder')
+        await expect(holder).to_be_visible()
+        assert await holder.evaluate('(el) => el.scrollWidth > el.clientWidth')
+    finally:
+        await page.close()
 
 
 async def main():
@@ -164,6 +182,7 @@ async def main():
             await denied.goto(BASE + PATH + '?tab=detail', wait_until='domcontentloaded')
             await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=30000)
             assert not denied_fixture.calls and not denied_fixture.execution_chunks
+            await verify_mobile(browser)
         finally:
             await browser.close()
     print('Attendance orders: lazy execution, scoped drafts, refund details/history, two confirmations, and permissions passed')

@@ -9,14 +9,13 @@ import 'element-plus/es/components/message-box/style/css'
 export function mountConfigSettings(
   host: HTMLElement,
   account: AccountSession,
-  mode: 'providers' | 'apps',
   provider: string,
   isCurrent: () => boolean,
   overview: () => void,
 ) {
   const pinia = createPinia()
   const app = createApp({
-    render: () => h(ConfigSettings, { mode, initialProviderId: provider, isCurrent, onOverview: overview }),
+    render: () => h(ConfigSettings, { initialProviderId: provider, isCurrent, onOverview: overview }),
   })
   app.use(pinia)
   app.provide(accountSessionKey, account)

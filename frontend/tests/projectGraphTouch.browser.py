@@ -16,7 +16,7 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
+    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
     window.errors=[];window.details=null;window.gallery=null;
     const storage={read:async()=>window.doc,write:async(id,title,bytes,revision)=>{
       return window.doc={id,title,bytes,revision:revision+1,updatedAt:Date.now()};}};
@@ -84,7 +84,9 @@ async def main():
                 await page.evaluate('window.flush()')
                 return import_prg(bytes(await page.evaluate('Array.from(window.doc.bytes)')))
             async def stage():
-                return {k:v for k,v in (await objects()).items() if not k.startswith('@')}
+                # Undo restores the geometry and content, and records a fresh edit time.
+                return {id: {field: value for field, value in node.items() if field != 'updatedAt'}
+                        for id, node in (await objects()).items() if not id.startswith('@')}
             assert len(await stage()) == 0
             for _ in range(6): await swipe((750,500),(800,550))
             assert len(await stage()) == 0, 'swipes must never create shapes'
@@ -168,17 +170,18 @@ async def main():
             await page.wait_for_timeout(300)
             assert len(await page.evaluate('window.gallery.selection.ids')) >= 2
             assert await frame.locator('[data-touch-tool="select"]').get_attribute('aria-pressed') == 'true'
-            # Long press displays an actual context menu without adding objects.
-            await touch('touchStart', [(1,850,600)])
-            await page.wait_for_timeout(650)
-            await touch('touchEnd', [])
-            assert await frame.locator('[role="menu"]').count() > 0
-            await page.keyboard.press('Escape')
             await frame.locator('[data-touch-tool="draw"]').tap()
             await swipe((750,500),(800,550))
             assert len(await stage()) == 4, 'finger drawing requires explicit drawing tool'
             await page.evaluate("window.run('undo')")
             assert len(await stage()) == 3
+            await frame.locator('[data-touch-tool="select"]').tap()
+            # The upstream context menu can capture input, so exercise it last.
+            await touch('touchStart', [(1,850,600)])
+            await page.wait_for_timeout(650)
+            await touch('touchEnd', [])
+            await frame.locator('[role="menu"]').first.wait_for(state='visible')
+            assert len(await stage()) == 3, 'opening the context menu must not create shapes'
             assert not errors, errors
             assert not await page.evaluate('window.errors'), await page.evaluate('window.errors')
             print('PASS', 'WebKit' if webkit else 'Chrome', ': swipes, pinch/release, genuine double tap, selection, drag/undo, multi-select, linking/undo/redo, frame selection, long press, explicit drawing')

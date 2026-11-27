@@ -15,6 +15,7 @@
   "backend/services/volcano_princess/theater-images.mts",
   "backend/services/reference_data/exchange_rates.mts",
   "backend/services/reference_data/http.mts",
+  "backend/services/reference_data/common-site-logos.mts",
   "backend/services/music_tools/http.mts",
   "backend/services/music_tools/open_scores.mts",
   "backend/services/music_tools/job-media.mts",

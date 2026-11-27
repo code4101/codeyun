@@ -20,8 +20,8 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Graph from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
-    import Details from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';
+    import Graph from '/tests/fixtures/VueGraphCanvasHarness.ts';
+    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
     localStorage.setItem('hover-fixture',JSON.stringify({x:-90,y:7260,scale:1}));
     window.boot=(bytes)=>{
       const graph=ref(),details=ref(null),storage={

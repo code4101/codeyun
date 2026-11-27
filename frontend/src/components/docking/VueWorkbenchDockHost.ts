@@ -2,7 +2,6 @@ import { createElement, useCallback, useLayoutEffect, type ComponentProps, type 
 import { createRoot, type Root } from 'react-dom/client'
 import { defineComponent, h, onBeforeUnmount, shallowRef, Teleport, watchEffect, type PropType, type Slots } from 'vue'
 import type { DockLayout } from './dockLayout'
-import type { DockController } from './useDockLayout'
 import { WorkbenchDock } from './WorkbenchDock'
 
 type SetSlot = (name: string, node: HTMLDivElement | null) => void
@@ -16,7 +15,15 @@ function SlotTarget({ name, setSlot, active, setActive }: {
 }
 
 type WorkbenchProps = ComponentProps<typeof WorkbenchDock>
-type HostOptions = Pick<WorkbenchProps, 'contentOnly' | 'contentScroll' | 'onResized' | 'onContextMenu'> & { dock: DockController }
+type DockBinding = WorkbenchProps['actions'] & {
+  tools: WorkbenchProps['tools']
+  state: Readonly<{ value: DockLayout }>
+  toolRequest: Readonly<{ value: WorkbenchProps['request'] }>
+}
+type HostOptions = Pick<WorkbenchProps, 'contentOnly' | 'contentScroll' | 'nestedMoveMenu' | 'onResized' | 'onContextMenu'> & {
+  dock: DockBinding
+  onToolVisibility?: (id: string, visible: boolean) => void
+}
 
 /** Vue slots retain their providers while the React surface owns layout and tool interaction. */
 export function useVueWorkbenchDockHost(slots: Slots, readOptions: () => HostOptions,
@@ -34,19 +41,21 @@ export function useVueWorkbenchDockHost(slots: Slots, readOptions: () => HostOpt
     targets.value = next
   }
   const setActive = (name: string, active: boolean) => {
-    if (!disposed && activeTools.value[name] !== active) activeTools.value = { ...activeTools.value, [name]: active }
+    if (disposed || activeTools.value[name] === active) return
+    activeTools.value = { ...activeTools.value, [name]: active }
+    readOptions().onToolVisibility?.(name, active)
   }
   const outlet = (name: string, active?: boolean) => slots[name] ? createElement(SlotTarget, { name, setSlot, active, setActive }) : null
   const onResized = () => { if (!disposed) readOptions().onResized?.() }
   const onContextMenu = (event: MouseEvent) => { if (!disposed) readOptions().onContextMenu?.(event) }
   watchEffect(() => {
     if (!host.value) return
-    const { dock, contentOnly, contentScroll } = readOptions()
+    const { dock, contentOnly, contentScroll, nestedMoveMenu, onContextMenu: handlesContextMenu } = readOptions()
     const layout = JSON.parse(JSON.stringify(dock.state.value)) as DockLayout
     root ??= createRoot(host.value)
     root.render(render({
       layout, tools: dock.tools, actions: dock, request: dock.toolRequest.value,
-      contentOnly, contentScroll, onResized, onContextMenu,
+      contentOnly, contentScroll, nestedMoveMenu, onResized, onContextMenu: handlesContextMenu ? onContextMenu : undefined,
       header: outlet('content-header'), children: outlet('default'),
       renderTool: outlet, renderTitle: id => outlet(`${id}-title`), renderActions: id => outlet(`${id}-actions`),
     }))
@@ -61,12 +70,12 @@ export function useVueWorkbenchDockHost(slots: Slots, readOptions: () => HostOpt
 
 export const VueWorkbenchDockHost = defineComponent({
   inheritAttrs: false,
-  props: { dock: { type: Object as PropType<DockController>, required: true }, contentOnly: Boolean,
-    contentScroll: String as PropType<'auto' | 'hidden'> },
-  emits: { resized: () => true, contextMenu: (_event: MouseEvent) => true },
+  props: { dock: { type: Object as PropType<DockBinding>, required: true }, contentOnly: Boolean, nestedMoveMenu: Boolean,
+    contentScroll: String as PropType<'auto' | 'hidden'>, onContextMenu: Function as PropType<(event: MouseEvent) => void> },
+  emits: { resized: () => true, toolVisibility: (_id: string, _visible: boolean) => true },
   setup(props, { slots, emit }) {
     const onResized = () => emit('resized')
-    const onContextMenu = (event: MouseEvent) => emit('contextMenu', event)
-    return useVueWorkbenchDockHost(slots, () => ({ ...props, onResized, onContextMenu }))
+    const onToolVisibility = (id: string, visible: boolean) => emit('toolVisibility', id, visible)
+    return useVueWorkbenchDockHost(slots, () => ({ ...props, onResized, onToolVisibility }))
   },
 })

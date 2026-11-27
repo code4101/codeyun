@@ -21,11 +21,11 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:900px"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Details from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';
+    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
     const selected=ref(null);window.loads=0;window.changes=0;
     window.load=(value,id)=>selected.value={id,title:id,value};
     window.addEventListener('message',e=>{if(e.data.type==='presented')window.loads++});
-    createApp({setup:()=>()=>h(Details,{node:selected.value,onChange:()=>window.changes++})}).mount('#app');
+    createApp({setup:()=>()=>h(Details,{node:selected.value,warmEditor:true,onChange:()=>window.changes++})}).mount('#app');
     </script>'''.replace('VUE_URL', vue)
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
@@ -45,9 +45,10 @@ async def main():
                 await page.wait_for_function('n=>window.loads>n', arg=count, timeout=10000)
                 times.append((asyncio.get_running_loop().time()-start)*1000)
                 print(f'load {i}: {times[-1]:.1f} ms', flush=True)
-                body = page.frame_locator('iframe').locator('[data-slate-editor]')
-                await body.click(position={'x': 12, 'y': 20})
-                await body.press('Control+a')
+                if i % 2 == 0:
+                    body = page.frame_locator('iframe').locator('[data-slate-editor]')
+                    await body.click(position={'x': 12, 'y': 20})
+                    await body.press('Control+a')
             await page.wait_for_timeout(300)
             print(f'{statistics.mean(times):.1f} ± {statistics.stdev(times):.1f} ms (n=10); '
                   f'unsolicited changes={await page.evaluate("window.changes")}', flush=True)

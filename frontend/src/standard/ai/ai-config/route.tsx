@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { AccountSession } from '@/features/account/accountSession'
 import { compatibilityHref, type BrowserQuery } from '@/router/resolveCompatibility'
 import type { ReactRouteServices } from '@/router/reactRoute'
@@ -7,6 +7,7 @@ import './aiConfig.css'
 
 type ConfigView = 'overview' | 'providers' | 'apps'
 const savedAssetMode = 'codeyun_ai_config_asset_mode'
+const AiAppSettings = lazy(() => import('./AiAppSettings'))
 const views: { key: ConfigView; label: string }[] = [
   { key: 'overview', label: '聚合查看' }, { key: 'providers', label: '来源' }, { key: 'apps', label: '业务' },
 ]
@@ -44,14 +45,14 @@ function ConfigWorkspace({ account, route, navigation }: ReactRouteServices) {
     </nav>
     {current === 'overview'
       ? <ResourceOverview account={account} openProvider={id => show('providers', id)} />
-      : <SettingsHost key={`${current}:${provider}`} account={account} mode={current} provider={provider}
-        overview={() => show('overview')} />}
+      : current === 'apps'
+        ? <Suspense fallback={<p role="status">正在加载配置…</p>}><AiAppSettings account={account} /></Suspense>
+        : <SettingsHost key={provider} account={account} provider={provider} overview={() => show('overview')} />}
   </main>
 }
 
-function SettingsHost({ account, mode, provider, overview }: {
+function SettingsHost({ account, provider, overview }: {
   account: AccountSession
-  mode: 'providers' | 'apps'
   provider: string
   overview: () => void
 }) {
@@ -79,11 +80,11 @@ function SettingsHost({ account, mode, provider, overview }: {
     setFailed(false)
     void import('./mountConfigSettings').then(({ mountConfigSettings }) => {
       if (!isCurrent()) return
-      unmount = mountConfigSettings(element, account, mode, provider, isCurrent, () => showOverview.current())
+      unmount = mountConfigSettings(element, account, provider, isCurrent, () => showOverview.current())
       setReady(true)
     }).catch(() => { if (isCurrent()) setFailed(true) })
     return () => { stop(); close() }
-  }, [account, mode, provider, retry])
+  }, [account, provider, retry])
 
   return <>
     {failed ? <p role="alert">无法加载配置视图。 <button type="button" onClick={() => setRetry(value => value + 1)}>重试</button></p>

@@ -19,6 +19,7 @@ import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
+import { commonSiteLogoMetadataPath, commonSiteLogoPath, createCommonSiteLogoReader } from '../reference_data/common-site-logos.mts'
 
 const guidePath = '/api/guigubahuang/guide'
 const theaterPath = '/api/volcano-princess/theater'
@@ -58,6 +59,8 @@ const downloadsRoot = process.env.CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT
 const adminDownloads = defaultApi && downloadsRoot ? createAdminDownloadHandler(downloadsRoot, pythonPort) : null
 const resumeConfig: ResumeReaderConfig | null = JSON.parse(process.env.CODEYUN_WEB_AUTHOR_RESUME || 'null')
 const authorResume = defaultApi && resumeConfig ? createAuthorResumeReader(resumeConfig, pythonPort, runtimeHeaders) : null
+const logoCache = process.env.CODEYUN_WEB_COMMON_SITE_LOGO_CACHE
+const commonSiteLogo = defaultApi && logoCache ? createCommonSiteLogoReader(logoCache, pythonPort, runtimeHeaders) : null
 const furnaceConfig: { path: string } | null = JSON.parse(process.env.CODEYUN_WEB_ZAOHUA_FURNACES || 'null')
 const furnaces = defaultApi && furnaceConfig ? createFurnaceHandler(furnaceConfig.path) : null
 const openScoreCache: OpenScoreCacheConfig | null = JSON.parse(process.env.CODEYUN_WEB_OPEN_SCORE_CACHE || 'null')
@@ -189,6 +192,18 @@ const server = createServer((request, response) => {
   const musicRead = isMusicJobMediaRead(path, request.method)
   if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
+  if (path === commonSiteLogoMetadataPath) {
+    if (!applyCors(request, response)) sendJson(response, 404, { detail: 'Not Found' })
+    return
+  }
+  if (gateway && commonSiteLogo && path === commonSiteLogoPath && request.method === 'GET') {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void commonSiteLogo(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   if (gateway && adminDownloads && isAdminDownloadRead(path, request.method)) {
     applyCors(request, response)
     void adminDownloads(request, response, path, sendJson).catch(() => {

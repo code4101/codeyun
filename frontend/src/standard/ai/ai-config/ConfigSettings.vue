@@ -3,7 +3,7 @@
     <div class="workspace-grid">
       <aside class="provider-panel">
         <section class="panel-card">
-          <div v-if="assetMode === 'providers'" ref="providerListRef" class="provider-list">
+          <div ref="providerListRef" class="provider-list">
             <div
               v-for="provider in visibleProviders"
               :key="provider.id"
@@ -42,7 +42,7 @@
               </button>
             </div>
           </div>
-          <div v-if="assetMode === 'providers' && isAuthenticated" class="provider-footer">
+          <div v-if="isAuthenticated" class="provider-footer">
             <el-button
               class="asset-add-button"
               size="large"
@@ -59,71 +59,11 @@
               已隐藏 {{ hiddenProviders.length }} 个
             </el-button>
           </div>
-          <div v-if="assetMode === 'apps' && aiAppStore.appDefinitions.length" ref="appTreeRef" class="app-tree">
-            <div
-              v-for="(group, groupIndex) in appDefinitionTree"
-              :key="group.key"
-              class="app-tree-group"
-            >
-              <div class="app-tree-group-header">
-                <SortableOrderHandle
-                  :index="groupIndex"
-                  :total="appDefinitionTree.length"
-                  class="app-group-order-handle"
-                  size="xs"
-                  title="拖拽调整分组顺序"
-                  aria-label="拖拽调整分组顺序"
-                />
-                <button
-                  type="button"
-                  class="app-tree-group-toggle"
-                  @click="toggleAppGroup(group.key)"
-                >
-                  <span class="app-tree-caret" :class="{ expanded: isAppGroupExpanded(group.key) }">›</span>
-                  <span class="app-tree-group-label">{{ group.label }}</span>
-                  <span class="app-tree-count">{{ group.children.length }}</span>
-                </button>
-              </div>
-              <div
-                v-if="isAppGroupExpanded(group.key)"
-                :ref="el => setAppListRef(group.key, el)"
-                class="provider-list app-list"
-              >
-                <div
-                  v-for="(appDefinition, appIndex) in group.children"
-                  :key="appDefinition.id"
-                  class="provider-item app-tree-item"
-                  :class="{ active: selectedAppId === appDefinition.id }"
-                >
-                  <SortableOrderHandle
-                    :index="appIndex"
-                    :total="group.children.length"
-                    class="app-item-order-handle"
-                    size="xs"
-                    title="拖拽调整业务顺序"
-                    aria-label="拖拽调整业务顺序"
-                  />
-                  <button
-                    type="button"
-                    class="app-tree-item-button"
-                    @click="handleAppAssetChange(appDefinition.id)"
-                  >
-                    <div class="provider-item-main">
-                      <span class="provider-item-label">{{ appDefinition.label }}</span>
-                      <span class="provider-item-model">
-                        {{ getAppSummaryModel(appDefinition.id) }}
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
         </section>
       </aside>
 
       <section class="editor-panel">
-        <section v-if="assetMode === 'providers'" class="panel-card">
+        <section class="panel-card">
           <div
             v-if="savingProviderConfig || currentProviderSharingLabel || currentProviderDisabled || canToggleCurrentProviderDisabled || (isAuthenticated && currentProvider?.is_custom && currentProviderCanManage)"
             class="panel-header editor-header"
@@ -599,88 +539,6 @@
           />
         </section>
 
-        <section v-else class="panel-card">
-          <div class="panel-header">
-            <div>
-              <p class="panel-kicker">应用设置</p>
-              <h2>{{ currentAppDefinition?.label || '应用配置' }}</h2>
-            </div>
-            <div class="panel-header-actions">
-              <el-tag :type="getCurrentAppStatusType()" effect="light">
-                {{ getCurrentAppStatusLabel() }}
-              </el-tag>
-              <el-tag type="info" effect="plain">
-                本地设置
-              </el-tag>
-            </div>
-          </div>
-
-          <el-form label-position="top" class="settings-form">
-            <el-form-item label="AI来源">
-              <el-select
-                v-model="currentAppProviderId"
-                filterable
-                placeholder="选择一个已配置来源"
-                class="app-provider-select"
-              >
-                <el-option
-                  v-for="provider in providers"
-                  :key="provider.id"
-                  :label="provider.label"
-                  :value="provider.id"
-                />
-              </el-select>
-            </el-form-item>
-
-            <el-form-item label="模型">
-              <div class="app-model-row">
-                <el-select
-                  v-model="currentAppModel"
-                  filterable
-                  allow-create
-                  default-first-option
-                  clearable
-                  placeholder="留空则跟随来源首选模型"
-                  class="app-model-select"
-                >
-                  <el-option
-                    v-for="modelName in currentAppModelOptions"
-                    :key="`${resolvedCurrentAppProviderId}-${modelName}`"
-                    :label="modelName"
-                    :value="modelName"
-                  />
-                </el-select>
-                <el-button text @click="clearCurrentAppModel">
-                  跟随首选
-                </el-button>
-              </div>
-            </el-form-item>
-            <template v-if="selectedAppId === 'codex-diary'">
-              <el-form-item v-for="task in diaryTasks" :key="task.id" :label="task.label">
-                <el-select :model-value="currentAppConfig.task_models?.[task.id] || ''"
-                  filterable allow-create default-first-option clearable placeholder="跟随上方默认模型"
-                  @update:model-value="value => setDiaryTaskModel(task.id, value)">
-                  <el-option v-for="name in currentAppModelOptions" :key="name" :label="name" :value="name" />
-                </el-select>
-              </el-form-item>
-            </template>
-          </el-form>
-
-          <el-alert
-            v-if="currentAppDescription"
-            :title="currentAppDescription"
-            type="info"
-            :closable="false"
-            class="status-alert"
-          />
-          <el-alert
-            v-if="!currentAppIsReady"
-            title="请先为这个应用绑定一个已可用的来源和模型。"
-            type="warning"
-            :closable="false"
-            class="status-alert"
-          />
-        </section>
       </section>
     </div>
 
@@ -737,10 +595,9 @@
 
 <script setup lang="ts">
 import DsPrivacyPanel from './DsPrivacyPanel.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Hide, Minus, Plus, QuestionFilled, RefreshRight, View } from '@element-plus/icons-vue'
-import Sortable from 'sortablejs'
 
 import {
   createAiChatCodexAccessKey,
@@ -765,14 +622,13 @@ import {
   type AiChatStatusResponse,
 } from '@/api/aiChat'
 import SortableOrderHandle from '@/components/SortableOrderHandle.vue'
-import { useAiAppStore, type AiAppDefinition } from '@/store/aiAppStore'
+import { useAiAppStore } from '@/store/aiAppStore'
 import { useAiProviderStore } from '@/store/aiProviderStore'
 import { useUserStore } from '@/store/userStore'
 import { useSortableList } from '@/utils/useSortableList'
 import { sortVisibleProviders } from './resourceModels'
 
 const props = defineProps<{
-  mode: 'providers' | 'apps'
   initialProviderId: string
   isCurrent: () => boolean
 }>()
@@ -790,71 +646,6 @@ interface CustomProviderDraft {
 }
 
 type AiChatSystemAccessKeySummary = AiChatOllamaAccessKeySummary | AiChatCodexAccessKeySummary
-type AssetMode = 'providers' | 'apps'
-const APP_TREE_ORDER_STORAGE_KEY = 'codeyun_ai_config_app_tree_order'
-
-interface AppDefinitionGroup {
-  key: string
-  label: string
-  children: AiAppDefinition[]
-}
-
-interface AppTreeOrderPayload {
-  version: 1
-  groups: string[]
-  items: Record<string, string[]>
-}
-
-const FALLBACK_APP_GROUPS: Record<string, string> = {
-  'note-taxonomy': '星图笔记',
-  'codex-diary': '星图笔记',
-  'codex-daily-summary': '开发工具',
-  'note-sheet-clockin-link-detection': '考勤',
-  'note-sheet-excel-import': '考勤',
-  'ai-git-commit': '开发工具',
-  'rime-lint': '文本工具',
-  'fanxiu-pseudocode': '凡修',
-  'attendance-precheck': '考勤',
-}
-
-const APP_GROUP_ORDER = ['星图笔记', '考勤', '开发工具', '文本工具', '凡修', '其他']
-
-function resolveAppGroup(definition: AiAppDefinition) {
-  return definition.group?.trim() || FALLBACK_APP_GROUPS[definition.id] || '其他'
-}
-
-function loadAppTreeOrder(): AppTreeOrderPayload {
-  if (typeof window === 'undefined') {
-    return { version: 1, groups: [], items: {} }
-  }
-  try {
-    const payload = JSON.parse(window.localStorage.getItem(APP_TREE_ORDER_STORAGE_KEY) || '{}') as Partial<AppTreeOrderPayload>
-    const groups = Array.isArray(payload.groups)
-      ? payload.groups.filter((item): item is string => typeof item === 'string' && !!item.trim())
-      : []
-    const rawItems = payload.items && typeof payload.items === 'object' ? payload.items : {}
-    const items = Object.fromEntries(
-      Object.entries(rawItems).map(([groupKey, ids]) => [
-        groupKey,
-        Array.isArray(ids)
-          ? ids.filter((item): item is string => typeof item === 'string' && !!item.trim())
-          : [],
-      ]),
-    )
-    return { version: 1, groups, items }
-  } catch {
-    return { version: 1, groups: [], items: {} }
-  }
-}
-
-function saveAppTreeOrder(groups: string[], items: Record<string, string[]>) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const payload: AppTreeOrderPayload = { version: 1, groups, items }
-  window.localStorage.setItem(APP_TREE_ORDER_STORAGE_KEY, JSON.stringify(payload))
-}
-
 function moveItem<T>(items: T[], oldIndex: number, newIndex: number) {
   const nextItems = [...items]
   const [moved] = nextItems.splice(oldIndex, 1)
@@ -868,17 +659,7 @@ const aiProviderStore = useAiProviderStore()
 const aiAppStore = useAiAppStore()
 const userStore = useUserStore()
 
-const assetMode = computed<AssetMode>(() => props.mode)
 const selectedProviderId = ref(props.initialProviderId)
-const selectedAppId = ref('note-taxonomy')
-const expandedAppGroups = ref<Set<string>>(new Set())
-const appTreeOrderPayload = loadAppTreeOrder()
-const appGroupOrder = ref<string[]>(appTreeOrderPayload.groups)
-const appItemOrders = ref<Record<string, string[]>>(appTreeOrderPayload.items)
-const appTreeRef = ref<HTMLElement | null>(null)
-const appListRefs = new Map<string, HTMLElement>()
-let appTreeSortable: Sortable | null = null
-let appListSortables = new Map<string, Sortable>()
 const hiddenProviderIds = ref<string[]>([])
 const providerOrderIds = ref<string[]>([])
 const providerListRef = ref<HTMLElement | null>(null)
@@ -966,49 +747,6 @@ const hiddenProviders = computed(() => {
 const currentProvider = computed(() => aiProviderStore.getProviderById(selectedProviderId.value))
 const currentProviderConfig = computed(() => aiProviderStore.getProviderConfig(selectedProviderId.value))
 const currentProviderCanManage = computed(() => currentProvider.value?.can_manage ?? false)
-const appDefinitionTree = computed<AppDefinitionGroup[]>(() => {
-  const groupMap = new Map<string, AppDefinitionGroup>()
-  for (const definition of aiAppStore.appDefinitions) {
-    const groupLabel = resolveAppGroup(definition)
-    const key = groupLabel
-    if (!groupMap.has(key)) {
-      groupMap.set(key, {
-        key,
-        label: groupLabel,
-        children: [],
-      })
-    }
-    groupMap.get(key)?.children.push(definition)
-  }
-  return Array.from(groupMap.values()).map(group => {
-    const itemOrder = appItemOrders.value[group.key] || []
-    if (!itemOrder.length) {
-      return group
-    }
-    const itemRanks = new Map(itemOrder.map((id, index) => [id, index]))
-    return {
-      ...group,
-      children: [...group.children].sort((a, b) => {
-        const rankA = itemRanks.get(a.id) ?? Number.MAX_SAFE_INTEGER
-        const rankB = itemRanks.get(b.id) ?? Number.MAX_SAFE_INTEGER
-        return rankA - rankB
-      }),
-    }
-  }).sort((a, b) => {
-    const savedOrderA = appGroupOrder.value.indexOf(a.key)
-    const savedOrderB = appGroupOrder.value.indexOf(b.key)
-    if (savedOrderA >= 0 || savedOrderB >= 0) {
-      const rankA = savedOrderA >= 0 ? savedOrderA : Number.MAX_SAFE_INTEGER
-      const rankB = savedOrderB >= 0 ? savedOrderB : Number.MAX_SAFE_INTEGER
-      return rankA - rankB || a.label.localeCompare(b.label)
-    }
-    const orderA = APP_GROUP_ORDER.indexOf(a.label)
-    const orderB = APP_GROUP_ORDER.indexOf(b.label)
-    const rankA = orderA === -1 ? APP_GROUP_ORDER.length : orderA
-    const rankB = orderB === -1 ? APP_GROUP_ORDER.length : orderB
-    return rankA - rankB || a.label.localeCompare(b.label)
-  })
-})
 const currentProviderSharingMode = computed(() => currentProvider.value?.sharing_mode || 'builtin')
 const currentProviderRequiresApiKey = computed(() => currentProvider.value?.requires_api_key ?? status.requires_api_key)
 const currentProviderHasSavedConfig = computed(() => currentProviderConfig.value.hasAccountConfig)
@@ -1113,50 +851,6 @@ const customProviderDefaultModelPlaceholder = computed(() => (
     ? `默认已填 ${DEFAULT_CODEX_MODEL}`
     : '可选，留空后再在配置页单独填写'
 ))
-const currentAppDefinition = computed(() => aiAppStore.getDefinition(selectedAppId.value))
-const currentAppDescription = computed(() => currentAppDefinition.value?.description?.trim() || '')
-const currentAppConfig = computed(() => aiAppStore.getAppConfig(selectedAppId.value))
-const resolvedCurrentAppProviderId = computed(() =>
-  currentAppConfig.value.provider.trim()
-  || aiProviderStore.defaultProviderId
-  || providers.value[0]?.id
-  || ''
-)
-const currentAppProviderId = computed({
-  get: () => currentAppConfig.value.provider.trim() || resolvedCurrentAppProviderId.value,
-  set: (value: string) => {
-    void aiAppStore.updateAppConfig(selectedAppId.value, {
-      provider: value,
-      model: currentAppConfig.value.provider.trim() === value ? currentAppConfig.value.model : '',
-    })
-  },
-})
-const diaryTasks = [{ id: 'summary', label: '日记总结模型' }, { id: 'taxonomy', label: '笔记分类模型' }, { id: 'month-title', label: '月份标题模型' }, { id: 'year-title', label: '年度标题模型' }]
-const setDiaryTaskModel = (task: string, model: string) => {
-  void aiAppStore.updateAppConfig(selectedAppId.value, {
-    task_models: { ...currentAppConfig.value.task_models, [task]: model || '' },
-  })
-}
-const currentAppModel = computed({
-  get: () => currentAppConfig.value.model,
-  set: (value: string) => {
-    void aiAppStore.updateAppConfig(selectedAppId.value, { model: value })
-  },
-})
-const currentAppProvider = computed(() => aiProviderStore.getProviderById(resolvedCurrentAppProviderId.value))
-const currentAppModelOptions = computed(() => (
-  resolvedCurrentAppProviderId.value
-    ? aiProviderStore.getEffectiveModels(resolvedCurrentAppProviderId.value)
-    : []
-))
-const currentAppEffectiveModel = computed(() => currentAppConfig.value.model.trim() || currentAppModelOptions.value[0] || '')
-const followsAccountModel = (providerId: string) => ['codex', 'codex-cli', 'custom-codex-cli'].includes(providerId)
-const currentAppIsReady = computed(() => followsAccountModel(resolvedCurrentAppProviderId.value) || (
-  Boolean(resolvedCurrentAppProviderId.value)
-  && Boolean(currentAppEffectiveModel.value)
-  && aiProviderStore.hasEffectiveConnection(resolvedCurrentAppProviderId.value)
-))
-
 const currentBaseUrl = computed({
   get: () => aiProviderStore.getProviderConfig(selectedProviderId.value).baseUrl,
   set: (value: string) => {
@@ -1194,39 +888,6 @@ watch(
 )
 
 watch(
-  appDefinitionTree,
-  groups => {
-    const nextExpanded = new Set(expandedAppGroups.value)
-    if (!nextExpanded.size) {
-      groups.forEach(group => nextExpanded.add(group.key))
-    }
-    const knownKeys = new Set(groups.map(group => group.key))
-    for (const key of Array.from(nextExpanded)) {
-      if (!knownKeys.has(key)) {
-        nextExpanded.delete(key)
-      }
-    }
-    expandedAppGroups.value = nextExpanded
-    if (!groups.some(group => group.children.some(item => item.id === selectedAppId.value))) {
-      selectedAppId.value = groups[0]?.children[0]?.id || 'note-taxonomy'
-    }
-  },
-  { immediate: true },
-)
-
-watch(
-  () => [
-    assetMode.value,
-    appDefinitionTree.value.map(group => `${group.key}:${group.children.map(item => item.id).join(',')}`).join('|'),
-    Array.from(expandedAppGroups.value).sort().join(','),
-  ] as const,
-  () => {
-    void initAppTreeSortable()
-  },
-  { immediate: true },
-)
-
-watch(
   () => customProviderDraft.kind,
   kind => {
     if (kind !== 'codex_cli') {
@@ -1245,12 +906,6 @@ onMounted(async () => {
   await loadProvidersAndStatus()
 })
 
-onUpdated(() => {
-  if (assetMode.value === 'apps') {
-    void initAppTreeSortable()
-  }
-})
-
 onBeforeUnmount(() => {
   lifetime.abort()
   if (passwordPromptOpen) ElMessageBox.close()
@@ -1259,7 +914,6 @@ onBeforeUnmount(() => {
   clearOllamaAccessKeyState()
   clearCodexAccessKeyState()
   for (const providerId of Object.keys(apiKeyDrafts)) delete apiKeyDrafts[providerId]
-  destroyAppTreeSortable()
 })
 
 useSortableList({
@@ -1272,7 +926,7 @@ useSortableList({
 
 useSortableList({
   listRef: providerListRef,
-  getDeps: () => [assetMode.value, visibleProviders.value.map(provider => provider.id).join('|')] as const,
+  getDeps: () => [visibleProviders.value.map(provider => provider.id).join('|')] as const,
   isEnabled: () => isAuthenticated.value && visibleProviders.value.length > 1,
   handle: '.provider-card',
   draggable: '.provider-card',
@@ -1291,102 +945,6 @@ function ensureSelectedProvider() {
 
 function handleProviderAssetChange(id: string) {
   void handleProviderChange(id)
-}
-
-function handleAppAssetChange(id: string) {
-  selectedAppId.value = id
-}
-
-function setAppListRef(groupKey: string, el: unknown) {
-  if (el instanceof HTMLElement) {
-    appListRefs.set(groupKey, el)
-  } else {
-    appListRefs.delete(groupKey)
-  }
-}
-
-function destroyAppTreeSortable() {
-  appTreeSortable?.destroy()
-  appTreeSortable = null
-  for (const sortable of appListSortables.values()) {
-    sortable.destroy()
-  }
-  appListSortables = new Map()
-}
-
-async function initAppTreeSortable() {
-  destroyAppTreeSortable()
-  if (assetMode.value !== 'apps') {
-    return
-  }
-  await nextTick()
-  if (appTreeRef.value && appDefinitionTree.value.length > 1) {
-    appTreeSortable = Sortable.create(appTreeRef.value, {
-      draggable: '.app-tree-group',
-      handle: '.app-group-order-handle',
-      animation: 150,
-      ghostClass: 'app-tree-ghost',
-      onEnd: ({ oldIndex, newIndex }) => {
-        if (oldIndex == null || newIndex == null || oldIndex === newIndex) {
-          return
-        }
-        reorderAppGroup(oldIndex, newIndex)
-      },
-    })
-  }
-  for (const group of appDefinitionTree.value) {
-    const listEl = appListRefs.get(group.key)
-    if (!listEl || group.children.length <= 1) {
-      continue
-    }
-    appListSortables.set(group.key, Sortable.create(listEl, {
-      draggable: '.app-tree-item',
-      handle: '.app-item-order-handle',
-      animation: 150,
-      ghostClass: 'app-tree-ghost',
-      onEnd: ({ oldIndex, newIndex }) => {
-        if (oldIndex == null || newIndex == null || oldIndex === newIndex) {
-          return
-        }
-        reorderAppDefinition(group.key, oldIndex, newIndex)
-      },
-    }))
-  }
-}
-
-function persistAppTreeOrder() {
-  saveAppTreeOrder(appGroupOrder.value, appItemOrders.value)
-}
-
-function reorderAppGroup(oldIndex: number, newIndex: number) {
-  appGroupOrder.value = moveItem(appDefinitionTree.value.map(group => group.key), oldIndex, newIndex)
-  persistAppTreeOrder()
-}
-
-function reorderAppDefinition(groupKey: string, oldIndex: number, newIndex: number) {
-  const group = appDefinitionTree.value.find(item => item.key === groupKey)
-  if (!group) {
-    return
-  }
-  appItemOrders.value = {
-    ...appItemOrders.value,
-    [groupKey]: moveItem(group.children.map(item => item.id), oldIndex, newIndex),
-  }
-  persistAppTreeOrder()
-}
-
-function isAppGroupExpanded(key: string) {
-  return expandedAppGroups.value.has(key)
-}
-
-function toggleAppGroup(key: string) {
-  const nextExpanded = new Set(expandedAppGroups.value)
-  if (nextExpanded.has(key)) {
-    nextExpanded.delete(key)
-  } else {
-    nextExpanded.add(key)
-  }
-  expandedAppGroups.value = nextExpanded
 }
 
 function getBaseUrlDraft(providerId: string) {
@@ -1444,7 +1002,7 @@ async function loadProvidersAndStatus() {
   try {
     await aiProviderStore.loadProviders(isAuthenticated.value, lifetime.signal)
     if (!props.isCurrent()) return
-    await aiAppStore.loadAppConfigs(isAuthenticated.value)
+    await aiAppStore.loadAppConfigs(isAuthenticated.value, lifetime.signal)
     if (!props.isCurrent()) return
     await loadHiddenProviders()
     if (!props.isCurrent()) return
@@ -1452,10 +1010,8 @@ async function loadProvidersAndStatus() {
     getBaseUrlDraft(selectedProviderId.value)
     getApiKeyDraft(selectedProviderId.value)
     getNewModelDraft(selectedProviderId.value)
-    if (assetMode.value === 'providers') {
-      await syncSystemAccessKeysForSelection()
-      await refreshStatus(selectedProviderId.value)
-    }
+    await syncSystemAccessKeysForSelection()
+    await refreshStatus(selectedProviderId.value)
   } catch (error) {
     if (!props.isCurrent()) return
     const message = getErrorMessage(error)
@@ -1473,23 +1029,6 @@ function getProviderSummaryModel(providerId: string) {
     return models[0]
   }
   return `${models[0]} 等 ${models.length} 个`
-}
-
-function getAppSummaryModel(appId: string) {
-  const config = aiAppStore.getAppConfig(appId)
-  const providerId = config.provider.trim() || aiProviderStore.defaultProviderId || providers.value[0]?.id || ''
-  const provider = aiProviderStore.getProviderById(providerId)
-  const resolvedModel = config.model.trim() || (providerId ? aiProviderStore.getEffectiveModel(providerId) : '')
-  if (!provider && !resolvedModel) {
-    return '未绑定来源'
-  }
-  if (!provider) {
-    return resolvedModel || '未绑定来源'
-  }
-  if (!resolvedModel) {
-    return `${provider.label} / ${followsAccountModel(providerId) ? '跟随账号默认模型' : '未选模型'}`
-  }
-  return `${provider.label} / ${resolvedModel}`
 }
 
 function getProviderStateLabel(providerId: string) {
@@ -1514,49 +1053,6 @@ function getProviderStateClass(providerId: string) {
     return 'is-neutral'
   }
   return 'is-pending'
-}
-
-function getAppStateLabel(appId: string) {
-  const config = aiAppStore.getAppConfig(appId)
-  if (!config.enabled) {
-    return '已停用'
-  }
-  const providerId = config.provider.trim() || aiProviderStore.defaultProviderId || providers.value[0]?.id || ''
-  const modelName = config.model.trim() || (providerId ? aiProviderStore.getEffectiveModel(providerId) : '')
-  if (followsAccountModel(providerId) || providerId && modelName && aiProviderStore.hasEffectiveConnection(providerId)) {
-    return '已就绪'
-  }
-  return '待配置'
-}
-
-function getAppStateClass(appId: string) {
-  const label = getAppStateLabel(appId)
-  if (label === '已就绪') {
-    return 'is-connected'
-  }
-  if (label === '已停用') {
-    return 'is-neutral'
-  }
-  return 'is-pending'
-}
-
-function getCurrentAppStatusLabel() {
-  return getAppStateLabel(selectedAppId.value)
-}
-
-function getCurrentAppStatusType() {
-  const label = getCurrentAppStatusLabel()
-  if (label === '已就绪') {
-    return 'success'
-  }
-  if (label === '已停用') {
-    return 'info'
-  }
-  return 'warning'
-}
-
-function clearCurrentAppModel() {
-  void aiAppStore.updateAppConfig(selectedAppId.value, { model: '' })
 }
 
 async function handleProviderChange(providerId: string) {
@@ -3178,111 +2674,6 @@ function getErrorMessage(error: unknown) {
   min-width: 0;
 }
 
-.app-list {
-  margin-top: 4px;
-  padding-left: 12px;
-}
-
-.app-tree {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.app-tree-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.app-tree-group-header {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 6px 4px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.app-tree-group-toggle {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-}
-
-.app-tree-group-toggle:hover {
-  color: #0f172a;
-}
-
-.app-tree-caret {
-  width: 14px;
-  height: 14px;
-  line-height: 12px;
-  text-align: center;
-  color: #64748b;
-  transform: rotate(0deg);
-  transition: transform 0.16s ease;
-}
-
-.app-tree-caret.expanded {
-  transform: rotate(90deg);
-}
-
-.app-tree-group-label {
-  flex: 1;
-  min-width: 0;
-}
-
-.app-tree-count {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #475569;
-  font-size: 12px;
-  line-height: 18px;
-  text-align: center;
-}
-
-.app-tree-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  cursor: default;
-}
-
-.app-tree-item-button {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-}
-
-.app-tree-ghost {
-  opacity: 0.72;
-  background: #eff6ff;
-}
-
 .provider-footer {
   padding: 10px 0 4px;
   display: flex;
@@ -3534,24 +2925,6 @@ function getErrorMessage(error: unknown) {
 
 .api-key-save-button {
   min-width: 76px;
-}
-
-.app-model-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  flex-wrap: wrap;
-}
-
-.app-provider-select,
-.app-model-select {
-  width: 100%;
-}
-
-.app-model-row :deep(.el-select) {
-  flex: 1;
-  min-width: 220px;
 }
 
 .model-list-editor {

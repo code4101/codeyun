@@ -306,6 +306,8 @@ function WorkbenchDockIcon({ icon }: { icon: DockTool['icon'] }) {
     ocr: 'M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M8 9h8m-4 0v7',
     'view-grid': 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
     filter: 'M3.5 5h17L14 12.5V18l-4 2v-7.5z',
+    todo: 'm8 12 3 3 5-6',
+    agent: 'M12 4v4M9 13h.01M15 13h.01M9.5 16h5M3 12v3M21 12v3',
     wrench: 'M14 4a6 6 0 0 0-7 8L3 16a3 3 0 0 0 5 5l5-5a6 6 0 0 0 7-8l-4 4-4-4 4-4ZM6 18h.01',
     settings: 'm9 3 6 0 .5 3 2 1.2 2.8-1 3 5.2-2.3 2v2.3l2.3 2-3 5.2-2.8-1-2 1.2-.5 3H9l-.5-3-2-1.2-2.8 1-3-5.2 2.3-2v-2.3l-2.3-2 3-5.2 2.8 1 2-1.2Z',
   }
@@ -313,6 +315,8 @@ function WorkbenchDockIcon({ icon }: { icon: DockTool['icon'] }) {
     {icon === 'settings' && <circle cx="12" cy="12" r="3" />}
     {icon === 'subtitles' && <rect x="3" y="5" width="18" height="14" rx="2" />}
     {icon === 'chat' && <path d="M7 11h.01M12 11h.01M17 11h.01" strokeWidth="2.5" />}
+    {icon === 'todo' && <rect x="4" y="4" width="16" height="16" rx="3" />}
+    {icon === 'agent' && <rect x="5" y="8" width="14" height="11" rx="2" />}
     <path d={paths[icon] ?? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 10v7M12 7v.1'}
       transform={icon === 'settings' ? 'translate(2 0) scale(.83)' : undefined} />
   </svg>

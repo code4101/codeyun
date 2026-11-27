@@ -172,8 +172,18 @@ function ExecutionConfirmation({ confirmation, settle }: {
   }, [])
   return <dialog ref={dialog} className="order-execute-dialog" data-safety={Boolean(confirmation.safety)}
     aria-labelledby={title} aria-describedby={description}
-    onCancel={event => { event.preventDefault(); if (!confirmation.safety) settle(false) }}>
-    <header><h2 id={title}>{confirmation.title}</h2></header>
+    onCancel={event => { event.preventDefault(); if (!confirmation.safety) settle(false) }}
+    onClick={event => {
+      if (confirmation.safety || event.target !== event.currentTarget) return
+      const bounds = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < bounds.left || event.clientX > bounds.right
+        || event.clientY < bounds.top || event.clientY > bounds.bottom) settle(false)
+    }}>
+    <header>
+      <h2 id={title}>{confirmation.title}</h2>
+      {!confirmation.safety && <button type="button" className="order-execute-dialog-close"
+        aria-label="关闭" onClick={() => settle(false)}>×</button>}
+    </header>
     <div className="order-execute-dialog-message">
       <OrderIcon name="WarningFilled" size={22} /><p id={description}>{confirmation.message}</p>
     </div>

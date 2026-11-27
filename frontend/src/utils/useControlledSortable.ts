@@ -3,7 +3,7 @@ import type Sortable from 'sortablejs'
 
 /** Undo Sortable's DOM move before applying the controlled array order. */
 export function useControlledSortable(list: RefObject<HTMLDivElement | null>, enabled: boolean,
-  draggable: string, move: (from: number, to: number) => void, ghostClass?: string) {
+  draggable: string, move: (from: number, to: number) => void, ghostClass?: string, handle = '.sortable-order-handle') {
   const latest = useRef(move)
   useLayoutEffect(() => { latest.current = move })
   useEffect(() => {
@@ -14,7 +14,7 @@ export function useControlledSortable(list: RefObject<HTMLDivElement | null>, en
     void import('sortablejs').then(({ default: SortableList }) => {
       if (!active) return
       sortable = SortableList.create(element, {
-        draggable, handle: '.sortable-order-handle', animation: 150, ghostClass,
+        draggable, handle, animation: 150, ghostClass,
         onEnd({ oldIndex: from, newIndex: to }) {
           if (from === undefined || to === undefined || from === to) return
           const moved = element.children[to]
@@ -25,5 +25,5 @@ export function useControlledSortable(list: RefObject<HTMLDivElement | null>, en
       })
     }).catch(() => { /* Keyboard reordering remains available. */ })
     return () => { active = false; sortable?.destroy() }
-  }, [enabled, list, draggable, ghostClass])
+  }, [enabled, list, draggable, ghostClass, handle])
 }

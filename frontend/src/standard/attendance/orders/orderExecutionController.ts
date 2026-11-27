@@ -74,6 +74,7 @@ function measureRenderedTableHeight(
   return Math.max(totalHeight, minimumHeight)
 }
 
+/** Owns the editable table data, member-scoped drafts, and the refund confirmation sequence. */
 export function createOrderExecutionController(
   initial: OrderExecutionState,
   signal: AbortSignal,
@@ -463,7 +464,7 @@ export function createOrderExecutionController(
   }
 
   async function queryOrders() {
-    if (!props.active || signal.aborted || querying.value || refunding.value || confirmingRefund.value) return
+    if (disposed || !props.active || signal.aborted || querying.value || refunding.value || confirmingRefund.value) return
     if (!currentExecutionDevice.value?.entry_id) {
       showNotice('warning', '请先去考勤配置里设置全局执行设备')
       return
@@ -488,13 +489,13 @@ export function createOrderExecutionController(
         rows: candidateRows.map(mapInspectPayloadRow),
         order_lookup_mode: currentOrderLookupMode.value,
       })
-      if (signal.aborted) return
+      if (disposed || signal.aborted) return
       loadQueryRowsToGrid(result.rows.map(mapQueryRowFromBackend))
       loadRefundRowsToGrid([])
       refreshHistory()
       showNotice('success', '订单状态已刷新')
     } catch (error: any) {
-      if (!signal.aborted) showNotice('error', error.response?.data?.detail || '订单查询失败')
+      showNotice('error', error.response?.data?.detail || '订单查询失败')
     } finally {
       querying.value = false
     }
@@ -514,7 +515,7 @@ export function createOrderExecutionController(
       confirmingClear.value = false
     }
 
-    if (!props.active || signal.aborted) return
+    if (disposed || !props.active || signal.aborted) return
     commitPendingInputEdit()
     commitPendingQueryEdit()
     clearDraftStorageKey('input')
@@ -553,7 +554,7 @@ export function createOrderExecutionController(
     } finally {
       confirmingRefund.value = false
     }
-    if (!confirmed || !props.active || signal.aborted) return
+    if (!confirmed || disposed || !props.active || signal.aborted) return
 
     refunding.value = true
     refundErrorMessage.value = ''
@@ -563,14 +564,14 @@ export function createOrderExecutionController(
         rows: candidateRows.map(mapRefundPayloadRow),
         order_lookup_mode: currentOrderLookupMode.value,
       })
-      if (signal.aborted) return
+      if (disposed || signal.aborted) return
       loadQueryRowsToGrid(result.rows.map(mapQueryRowFromBackend))
       loadRefundRowsToGrid(result.rows.map(mapRefundRowFromBackend))
       refreshHistory()
       refundErrorMessage.value = ''
       showNotice('success', '退款流程已执行')
     } catch (error: any) {
-      if (signal.aborted) return
+      if (disposed || signal.aborted) return
       const detail = error.response?.data?.detail || '退款任务执行失败'
       refundErrorMessage.value = detail
       showNotice('error', detail)

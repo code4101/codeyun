@@ -13,12 +13,22 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/
 PATH = '/tools/ai-config'
 API = re.compile(r'^https?://[^/]+/api(?:/|$)')
 BRIDGE = re.compile(r'/mountConfigSettings(?:-[^.]+)?\.(?:js|ts)(?:\?|$)')
+LEGACY_RUNTIME = re.compile(r'/(?:vue|pinia|element-plus|app-shared)(?:[-./][^?]*)?\.(?:js|ts)(?:\?|$)', re.I)
 KEY = 'fixture-visible-in-memory-only'
 PROVIDERS = [
     dict(id=id_, label=label, kind='openai_compatible', is_custom=False, sharing_mode='builtin',
          can_manage=False, configured=True, requires_api_key=True, base_url='http://example.invalid',
          default_model='gpt-fixture', models=['gpt-fixture'], supports_stream=True, supports_vision=False)
     for id_, label in [('fixture-a', '模拟来源甲'), ('fixture-b', '模拟来源乙')]
+]
+APPS = [
+    dict(id=id_, group=group, label=label, description=description, enabled=True, provider='fixture-a',
+         model='', task_models={}, updated_at=1700000000000)
+    for id_, group, label, description in [
+        ('note-taxonomy', '星图笔记', '笔记分类', '仅分析当前标题，并参考已有条目的标题、分类、形态、阶段后回写结果。'),
+        ('codex-diary', '星图笔记', 'Codex 星图日记', '按日期读取 Codex 会话，按主题拆分后写入星图笔记节点。'),
+        ('ai-git-commit', '开发工具', 'AI提交', '生成 Git 提交信息。'),
+    ]
 ]
 
 
@@ -35,6 +45,7 @@ async def attach(page, context, allowed):
                     preferred_model='gpt-fixture', preferred_models=['gpt-fixture'], has_api_key=True,
                     active_key_id='key-a', key_count=1, keys=[saved_key]) for item in PROVIDERS]
     preferences = {'hidden-providers': [], 'provider-order': [], 'hidden-models': [], 'model-channel-order': {}}
+    apps = {item['id']: {**item} for item in APPS}
 
     async def serve(route):
         request = route.request
@@ -60,7 +71,11 @@ async def attach(page, context, allowed):
         if suffix == 'saved-configs':
             return await route.fulfill(json={'signed_in': True, 'items': configs})
         if suffix == 'app-configs':
-            return await route.fulfill(json={'items': [], 'signed_in': True})
+            return await route.fulfill(json={'items': list(apps.values()), 'signed_in': True})
+        if suffix.startswith('app-configs/') and request.method == 'PUT':
+            item = apps[suffix.removeprefix('app-configs/')]
+            item.update(request.post_data_json)
+            return await route.fulfill(json=item)
         if suffix == 'status':
             assert not request.post_data_json.get('api_key')
             provider = next(item for item in PROVIDERS if item['id'] == request.post_data_json['provider'])
@@ -72,6 +87,78 @@ async def attach(page, context, allowed):
     await page.route(API, serve)
     await page.route_web_socket('**/api/**', lambda _: None)
     return calls, chunks, preferences
+
+
+async def assert_business_bindings(browser, context):
+    page = await browser.new_page()
+    calls, chunks, _ = await attach(page, context, allowed=True)
+    runtime_requests = []
+    page.on('request', lambda request: runtime_requests.append(request.url) if LEGACY_RUNTIME.search(request.url) else None)
+    await page.goto(BASE + PATH + '?view=apps', wait_until='domcontentloaded')
+    await expect(page.get_by_role('heading', name='笔记分类')).to_be_visible(timeout=25000)
+    await page.get_by_role('button', name=re.compile('星图笔记')).click()
+    await expect(page.get_by_role('button', name=re.compile('Codex 星图日记'))).to_have_count(0)
+    await page.get_by_role('button', name=re.compile('星图笔记')).click()
+    await page.get_by_role('button', name=re.compile('Codex 星图日记')).click()
+
+    def field(label):
+        return page.get_by_role('combobox', name=label, exact=True)
+
+    async def set_model(label, value):
+        await field(label).fill(value)
+        await field(label).press('Enter')
+        await expect(field(label)).to_have_value(value)
+
+    await expect(field('AI来源')).to_have_value('模拟来源甲')
+    await expect(field('AI来源')).to_be_enabled()
+    await set_model('模型', 'custom-default')
+    await set_model('日记总结模型', 'custom-summary')
+    await set_model('年度标题模型', 'custom-year')
+    await field('月份标题模型').fill('unsaved-model')
+    await field('月份标题模型').press('Escape')
+    await expect(field('月份标题模型')).to_have_value('')
+    await field('AI来源').fill('来源乙')
+    await expect(page.get_by_role('option', name='模拟来源甲')).to_have_count(0)
+    await page.get_by_role('option', name='模拟来源乙').click()
+    await expect(field('模型')).to_have_value('')
+    await expect(field('日记总结模型')).to_have_value('custom-summary')
+    await expect(field('年度标题模型')).to_have_value('custom-year')
+    def saved_diary(response, model):
+        request = response.request
+        return request.method == 'PUT' and response.url.endswith('/app-configs/codex-diary') \
+            and request.post_data_json['provider'] == 'fixture-b' and request.post_data_json['model'] == model
+
+    async with page.expect_response(lambda response: saved_diary(response, 'gpt-fixture')):
+        await set_model('模型', 'gpt-fixture')
+    async with page.expect_response(lambda response: saved_diary(response, '')) as response:
+        await page.get_by_role('button', name='跟随首选').click()
+    saved = await (await response.value).json()
+    assert saved['provider'] == 'fixture-b' and saved['model'] == ''
+    assert saved['task_models'] == {'summary': 'custom-summary', 'year-title': 'custom-year'}
+    assert sum(method == 'PUT' for method, _ in calls) == 6
+    assert not chunks and not runtime_requests and ('POST', 'status') not in calls, (chunks, runtime_requests, calls)
+
+    groups = page.locator('.app-tree-group')
+    rows = groups.first.locator('.app-tree-item')
+    source = rows.first.get_by_role('button', name='拖拽调整业务顺序')
+    target = rows.nth(1).get_by_role('button', name='拖拽调整业务顺序')
+    await source.drag_to(target, target_position={'x': 10, 'y': 19})
+    await expect(rows.first).to_contain_text('Codex 星图日记')
+    await rows.first.get_by_role('button', name='拖拽调整业务顺序').press('Alt+ArrowDown')
+    await expect(rows.first).to_contain_text('笔记分类')
+    await groups.first.get_by_role('button', name='拖拽调整分组顺序').press('Alt+ArrowDown')
+    await expect(groups.first).to_contain_text('开发工具')
+    rows = groups.nth(1).locator('.app-tree-item')
+    await rows.first.get_by_role('button', name='拖拽调整业务顺序').press('Alt+ArrowDown')
+    await expect(rows.first).to_contain_text('Codex 星图日记')
+    await page.reload(wait_until='domcontentloaded')
+    await expect(groups.first).to_contain_text('开发工具')
+    await expect(rows.first).to_contain_text('Codex 星图日记')
+    await rows.first.get_by_role('button', name=re.compile('Codex 星图日记')).click()
+    await expect(field('AI来源')).to_have_value('模拟来源乙')
+    await expect(field('日记总结模型')).to_have_value('custom-summary')
+    assert not chunks and not runtime_requests, (chunks, runtime_requests)
+    await page.close()
 
 
 async def main():
@@ -131,15 +218,18 @@ async def main():
             assert [('GET', 'saved-configs/fixture-a/keys/key-a')] == [call for call in calls if '/keys/' in call[1]]
             await page.close()
 
-            denied = await browser.new_page()
-            calls, chunks, _ = await attach(denied, context, allowed=False)
-            await denied.goto(BASE + PATH + '?view=providers&provider=fixture-a', wait_until='domcontentloaded')
-            await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=25000)
-            assert not calls and not chunks
+            await assert_business_bindings(browser, context)
+            for query in ('?view=providers&provider=fixture-a', '?view=apps'):
+                denied = await browser.new_page()
+                calls, chunks, _ = await attach(denied, context, allowed=False)
+                await denied.goto(BASE + PATH + query, wait_until='domcontentloaded')
+                await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=25000)
+                assert not calls and not chunks
+                await denied.close()
         finally:
             await browser.close()
 
-    print('AI configuration: React catalog, preferences, lazy settings, key isolation, and route denial passed')
+    print('AI configuration: React catalog and business bindings, preferences, provider key isolation, and route denial passed')
 
 
 if __name__ == '__main__':

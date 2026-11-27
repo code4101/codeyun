@@ -3,7 +3,8 @@ import type { Directive } from 'vue'
 import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
 import { isAuxiliaryWikiTab, normalizeWikiTab, PAGE_CONFIG_STORAGE_KEY, WIKI_TABS, type WikiTab } from './wikiTabs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import type { ReactRouteLocation } from '@/router/reactRoute'
+import type { BrowserQuery } from '@/router/resolveCompatibility'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Close, QuestionFilled, Search, TopRight } from '@element-plus/icons-vue'
 import UniversalNoteEditor from '@/features/notes/components/UniversalNoteEditor.vue'
@@ -220,6 +221,9 @@ import {
 
 const props = defineProps<{
   signal: AbortSignal
+  route: ReactRouteLocation
+  replaceQuery: (query: BrowserQuery) => void
+  resolveHref: (path: string) => string
   publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void
 }>()
 
@@ -733,8 +737,6 @@ const digitDoorLevelDetailCache = new Map<string, { item: FanxiuDigitDoorLevelCo
 const digitDoorEnhanceDetailCache = new Map<string, FanxiuDigitDoorEnhanceGroup>()
 const doupoTDDetailCache = new Map<string, FanxiuDoupoTDPartnerCard>()
 const doupoTDRewardDetailCache = new Map<string, FanxiuDoupoTDRewardConfigSearchItem>()
-const route = useRoute()
-const router = useRouter()
 let listRequestSeq = 0
 let detailRequestSeq = 0
 let activityNoteRequestSeq = 0
@@ -773,17 +775,17 @@ function normalizeRouteObjectId(tab: WikiTab | null, value: unknown) {
 }
 
 function applyRouteState() {
-  const routeTab = normalizeWikiTab(route.query.tab, selectedAuxiliaryTab.value)
-  const hasRouteId = Object.prototype.hasOwnProperty.call(route.query, 'id')
-  const routeId = normalizeRouteObjectId(routeTab, route.query.id)
-  const routeSearch = queryValue(route.query.q)
-  const routeItemQualityFilter = queryValue(route.query.quality_name)
-  const routeItemTypeFilter = queryValue(route.query.type_key)
-  const routeItemSubTypeFilter = queryValue(route.query.sub_type_key)
-  const routeItemIconQualityFilter = queryValue(route.query.icon_quality)
-  const routeItemIconNameFilter = queryValue(route.query.icon_name)
-  const routeItemSmallIconQualityFilter = queryValue(route.query.small_icon_quality)
-  const routeItemSmallIconNameFilter = queryValue(route.query.small_icon_name)
+  const routeTab = normalizeWikiTab(props.route.query.tab, selectedAuxiliaryTab.value)
+  const hasRouteId = Object.prototype.hasOwnProperty.call(props.route.query, 'id')
+  const routeId = normalizeRouteObjectId(routeTab, props.route.query.id)
+  const routeSearch = queryValue(props.route.query.q)
+  const routeItemQualityFilter = queryValue(props.route.query.quality_name)
+  const routeItemTypeFilter = queryValue(props.route.query.type_key)
+  const routeItemSubTypeFilter = queryValue(props.route.query.sub_type_key)
+  const routeItemIconQualityFilter = queryValue(props.route.query.icon_quality)
+  const routeItemIconNameFilter = queryValue(props.route.query.icon_name)
+  const routeItemSmallIconQualityFilter = queryValue(props.route.query.small_icon_quality)
+  const routeItemSmallIconNameFilter = queryValue(props.route.query.small_icon_name)
   let changed = false
   applyingRouteState = true
   try {
@@ -843,14 +845,14 @@ function applyRouteState() {
 
 function syncRouteState() {
   if (applyingRouteState) return
-  const nextQuery = { ...route.query }
+  const nextQuery = { ...props.route.query }
   nextQuery.tab = activeTab.value
   if (selectedId.value) {
     nextQuery.id = selectedId.value
   } else {
     delete nextQuery.id
   }
-  if (queryValue(route.query.q) && query.value) {
+  if (queryValue(props.route.query.q) && query.value) {
     nextQuery.q = query.value
   } else {
     delete nextQuery.q
@@ -872,17 +874,17 @@ function syncRouteState() {
     delete nextQuery.small_icon_quality
     delete nextQuery.small_icon_name
   }
-  const routeMatches = queryValue(route.query.tab) === activeTab.value
-    && queryValue(route.query.id) === selectedId.value
-    && queryValue(route.query.quality_name) === queryValue(nextQuery.quality_name)
-    && queryValue(route.query.type_key) === queryValue(nextQuery.type_key)
-    && queryValue(route.query.sub_type_key) === queryValue(nextQuery.sub_type_key)
-    && queryValue(route.query.icon_quality) === queryValue(nextQuery.icon_quality)
-    && queryValue(route.query.icon_name) === queryValue(nextQuery.icon_name)
-    && queryValue(route.query.small_icon_quality) === queryValue(nextQuery.small_icon_quality)
-    && queryValue(route.query.small_icon_name) === queryValue(nextQuery.small_icon_name)
+  const routeMatches = queryValue(props.route.query.tab) === activeTab.value
+    && queryValue(props.route.query.id) === selectedId.value
+    && queryValue(props.route.query.quality_name) === queryValue(nextQuery.quality_name)
+    && queryValue(props.route.query.type_key) === queryValue(nextQuery.type_key)
+    && queryValue(props.route.query.sub_type_key) === queryValue(nextQuery.sub_type_key)
+    && queryValue(props.route.query.icon_quality) === queryValue(nextQuery.icon_quality)
+    && queryValue(props.route.query.icon_name) === queryValue(nextQuery.icon_name)
+    && queryValue(props.route.query.small_icon_quality) === queryValue(nextQuery.small_icon_quality)
+    && queryValue(props.route.query.small_icon_name) === queryValue(nextQuery.small_icon_name)
   if (routeMatches) return
-  void router.replace({ query: nextQuery }).catch(() => {})
+  props.replaceQuery(nextQuery)
 }
 
 function canUseLocalStorage() {
@@ -4853,7 +4855,7 @@ function getActivityNoteDocRouteRef(note: Pick<NoteNode, 'id' | 'numeric_id'> | 
 
 function getActivityNoteDocHref(note: Pick<NoteNode, 'id' | 'numeric_id'> | null | undefined) {
   const routeRef = getActivityNoteDocRouteRef(note)
-  return routeRef ? router.resolve(`/doc/${encodeURIComponent(routeRef)}`).href : ''
+  return routeRef ? props.resolveHref(`/doc/${encodeURIComponent(routeRef)}`) : ''
 }
 
 function getActivityNoteStartAt(activity: FanxiuActivityCard) {
@@ -10783,7 +10785,7 @@ function searchWikiObject(tab: WikiTab, text: string) {
     page.value = 1
     sortMode.value = 'default'
     void loadCurrentCards()
-    void router.replace({ query: { ...route.query, tab, q: nextQuery } }).catch(() => {})
+    props.replaceQuery({ ...props.route.query, tab, q: nextQuery })
   } finally {
     window.setTimeout(() => {
       internalTabNavigation = false
@@ -11353,16 +11355,16 @@ watch(selectedStaticAsset, item => {
 })
 watch(
   () => [
-    route.query.tab,
-    route.query.id,
-    route.query.q,
-    route.query.quality_name,
-    route.query.type_key,
-    route.query.sub_type_key,
-    route.query.icon_quality,
-    route.query.icon_name,
-    route.query.small_icon_quality,
-    route.query.small_icon_name,
+    props.route.query.tab,
+    props.route.query.id,
+    props.route.query.q,
+    props.route.query.quality_name,
+    props.route.query.type_key,
+    props.route.query.sub_type_key,
+    props.route.query.icon_quality,
+    props.route.query.icon_name,
+    props.route.query.small_icon_quality,
+    props.route.query.small_icon_name,
   ],
   () => {
     if (applyRouteState()) {

@@ -87,7 +87,6 @@ declare module 'vue' {
     HelloWorld: typeof import('./components/HelloWorld.vue')['default']
     HorizontalToolbar: typeof import('./components/HorizontalToolbar.vue')['default']
     IcicleTree: typeof import('./components/filetree/IcicleTree.vue')['default']
-    LabelmeWorkspace: typeof import('./features/annotation/LabelmeWorkspace.vue')['default']
     MarkdownRenderer: typeof import('./components/rich-text/MarkdownRenderer.vue')['default']
     ModelViewer3D: typeof import('./components/ModelViewer3D.vue')['default']
     NoteFormBadge: typeof import('./features/notes/components/NoteFormBadge.vue')['default']

@@ -1,4 +1,4 @@
-import { useUserStore } from '@/store/userStore'
+import type { AccountSession } from '@/features/account/accountSession'
 import type { NodeDocumentAction } from './documentRefs'
 import { createDocumentCache } from './documentCache'
 import { transientError } from './transientError'
@@ -40,14 +40,19 @@ const document = (row: any): GraphDocument => ({ id: String(row.id), title: row.
 
 /** One adapter belongs to one authenticated user. A late autosave must never
  * follow an account switch into somebody else's space. */
-export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: AbortSignal } = {}) {
+export function createGraphLibrary(account: Pick<AccountSession, 'getSnapshot' | 'getGeneration' | 'refreshAccessToken'>,
+  options: { readTimeoutMs?: number; signal?: AbortSignal } = {},
+) {
   const readTimeoutMs = options.readTimeoutMs ?? 30000
-  const user = useUserStore(), ownerId = user.user?.id ?? sessionUserId(user.token) ?? undefined
+  const initial = account.getSnapshot()
+  const generation = account.getGeneration()
+  const ownerId = initial.user?.id ?? sessionUserId(initial.token) ?? undefined
   const cache = createDocumentCache(ownerId)
   // One early read per document (started before the file list), consumed by the editor's first read.
   const prefetched = new Map<string, { at: number; result: Promise<GraphDocument | undefined> }>()
   const check = () => {
     options.signal?.throwIfAborted()
+    const user = account.getSnapshot()
     let subject: unknown, scope: unknown
     try { ({ sub: subject, scope } = JSON.parse(atob((user.token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')))) } catch { /* Invalid/absent session. */ }
     // Login updates the token before fetching the new profile. Guard both so
@@ -55,10 +60,11 @@ export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: A
     // Match create_user_access_token: identity is the immutable numeric ID;
     // usernames can change without changing ownership of this library.
     // Until /auth/me answers, the session token alone identifies the user.
-    if (!ownerId || (user.user && ownerId !== user.user.id) || scope !== 'user-session' || subject !== String(ownerId)) throw new Error('用户已切换，请重新打开文件')
+    if (!user.token || generation !== account.getGeneration() || !ownerId || (user.user && ownerId !== user.user.id) || scope !== 'user-session' || subject !== String(ownerId)) throw new Error('用户已切换，请重新打开文件')
+    return user.token
   }
   async function request(path = '', method = 'GET', body?: unknown, retry = true, transientAttempt = 0): Promise<any> {
-    check()
+    const token = check()
     // Reads get a bounded attempt; a write has no safe timeout because aborting
     // after the server received it would hide an applied (or lost) save.
     const read = method === 'GET', controller = read ? new AbortController() : undefined
@@ -67,10 +73,10 @@ export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: A
     try {
       const signal = controller && options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller?.signal
       response = await fetch(`/api/project-graph/files${path}`, { method, signal,
-        headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body) })
       check()
-      if (response.status === 401 && retry && await user.refreshAccessToken()) { clearTimeout(deadline); return request(path, method, body, false, transientAttempt) }
+      if (response.status === 401 && retry && await account.refreshAccessToken()) { clearTimeout(deadline); return request(path, method, body, false, transientAttempt) }
       if (read && [502, 503, 504].includes(response.status)) result = undefined
       else result = await response.json().catch(() => {
         if (controller?.signal.aborted) throw new DOMException('timeout', 'AbortError')
@@ -108,13 +114,12 @@ export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: A
   const storage: GraphStorage = {
     clipboardScope: `codeyun.pg:user:${ownerId}`,
     async collaborationCredentials(id) {
-      check()
-      const claims = JSON.parse(atob(user.token!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
-      if (claims.exp * 1000 < Date.now() + 15000 && !await user.refreshAccessToken()) throw new Error('登录已过期，请重新登录')
-      check()
+      const claims = JSON.parse(atob(check().split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+      if (claims.exp * 1000 < Date.now() + 15000 && !await account.refreshAccessToken()) throw new Error('登录已过期，请重新登录')
+      const token = check()
       const url = new URL(`/api/project-graph/files/${id}/collaboration/socket`, location.href)
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-      return { url: url.href, token: user.token! }
+      return { url: url.href, token }
     },
     // Lazy by default: an object-stored graph opens without downloading its PRG; the canvas
     // starts from the collaboration snapshot and falls back to read(id, { content: true }).
@@ -223,12 +228,14 @@ export function createGraphLibrary(options: { readTimeoutMs?: number; signal?: A
   }
   /** Explicit portable download: the saved PRG plus readable document snapshots. */
   async function portable(id: string): Promise<{ bytes: Uint8Array; unavailable: number }> {
-    check()
-    let response = await fetch(`/api/project-graph/files/${id}/portable`, { headers: { Authorization: `Bearer ${user.token}` } })
-    if (response.status === 401 && await user.refreshAccessToken()) response = await fetch(`/api/project-graph/files/${id}/portable`, { headers: { Authorization: `Bearer ${user.token}` } })
+    const read = () => fetch(`/api/project-graph/files/${id}/portable`, { signal: options.signal, headers: { Authorization: `Bearer ${check()}` } })
+    let response = await read()
+    if (response.status === 401 && await account.refreshAccessToken()) response = await read()
     check()
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? `下载失败（${response.status}）`)
-    return { bytes: new Uint8Array(await response.arrayBuffer()), unavailable: Number(response.headers.get('X-CodeYun-Unavailable-Documents') || 0) }
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    check()
+    return { bytes, unavailable: Number(response.headers.get('X-CodeYun-Unavailable-Documents') || 0) }
   }
   /** Readable graphs whose nodes reference a document (reverse of a node reference). */
   const documentGraphs = (documentId: string): Promise<{ graphs: { id: string; title: string; nodes: number }[] }> => request(`/documents/${encodeURIComponent(documentId)}/graphs`)

@@ -20,7 +20,7 @@ async def main():
     <div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
     import {VueWorkspaceMenuHost as Menu} from '/src/components/editor-workspace/VueWorkspaceMenuHost.ts';
-    import Editor from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
+    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
     import '/node_modules/element-plus/dist/index.css';
     window.errors=[];window.commands=[];window.writes=0;window.doc=undefined;
     const storage={read:async()=>window.doc,write:async(id,title,bytes,revision)=>{

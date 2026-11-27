@@ -40,14 +40,13 @@ def dependency(path, name):
 
 
 PAGE = '''<div id="app" style="height:900px;display:flex"></div><script type="module">
-import {createApp,h,ref} from 'VUE'; import {createPinia} from 'PINIA'; import {routerKey} from 'ROUTER';
-import Panel from '/src/plugins/modules/project-graph/LinkedDocumentPanel.vue';
-const reading = ref(new URLSearchParams(location.search).has('read'));
+import React from 'REACT_URL'; import ReactDOM from 'REACT_DOM_URL';
+import { NoteDocumentEditor as Panel } from '/src/features/notes/components/NoteDocumentEditor.tsx';
+const reading = new URLSearchParams(location.search).has('read');
 const graphReadonly = new URLSearchParams(location.search).has('graph-readonly');
-window.panel = ref(); window.errors = [];
-const app = createApp({setup: () => () => h(Panel, {ref: window.panel, documentId: 'DOC', reading: reading.value, readonly: graphReadonly})});
-app.use(createPinia()); app.provide(routerKey, {resolve: path => ({href: path})});
-app.config.errorHandler = e => window.errors.push(String(e)); app.mount('#app');
+window.errors = [];
+ReactDOM.createRoot(document.getElementById('app'), {onUncaughtError: error => window.errors.push(String(error))})
+  .render(React.createElement(Panel, {documentRef: 'DOC', reading, readonly: graphReadonly, compact: true}));
 </script>'''
 
 # Page hide keepalive goes through fetch(); record it but never apply it, so a
@@ -62,9 +61,9 @@ INIT = '''(() => {
 
 
 async def main():
-    bridge = '/src/standard/notes/components/mountNoteSheetGrid.ts'
-    html = (PAGE.replace('VUE', dependency(bridge, 'vue')).replace('PINIA', dependency(bridge, 'pinia'))
-            .replace('ROUTER', dependency(bridge, 'vue-router')).replace('DOC', DOC))
+    bridge = '/tests/fixtures/VueGraphNodeDetailsHarness.ts'
+    html = (PAGE.replace('REACT_URL', dependency(bridge, 'react'))
+            .replace('REACT_DOM_URL', dependency(bridge, 'react-dom_client')).replace('DOC', DOC))
     now = 1_800_000_000
     doc = {'id': int(DOC), 'numeric_id': int(DOC), 'title': '草稿恢复验收', 'format_type': 'plate', 'content': plate('初始正文'),
            'version': 1, 'user_id': 1, 'weight': 0, 'private_level': 0, 'created_at': now, 'updated_at': now, 'start_at': now,

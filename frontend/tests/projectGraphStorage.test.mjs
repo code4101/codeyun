@@ -6,13 +6,12 @@ import { fileURLToPath } from 'node:url'
 const user = { user: { id: 1, username: 'one' }, token: '' }
 const token = (sub, scope = 'user-session') => `header.${Buffer.from(JSON.stringify({sub, scope})).toString('base64url')}.sig`
 user.token = token('1')
-globalThis.graphTestUser = user
+let generation = 0
+const account = { getSnapshot: () => user, getGeneration: () => generation, refreshAccessToken: async () => false }
 const compiled = await build({ entryPoints:[fileURLToPath(new URL('../src/plugins/modules/project-graph/storage.ts', import.meta.url))],
-  bundle:true,write:false,format:'esm',platform:'node', plugins:[{name:'user',setup(b){
-    b.onResolve({filter:/^@\/store\/userStore$/},()=>({path:'user',namespace:'mock'}))
-    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const useUserStore=()=>globalThis.graphTestUser'}))
-  }}] })
-const {createGraphLibrary} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+  bundle:true,write:false,format:'esm',platform:'node' })
+const {createGraphLibrary: createLibrary} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const createGraphLibrary = options => createLibrary(account, options)
 
 test('save sends the editor baseline and adopts canonical merged archive bytes', async()=>{
   const library=createGraphLibrary()
@@ -58,6 +57,20 @@ test('server adapter preserves numeric IDs and isolates pending requests across 
   user.user={id:2,username:'two'};user.token=token('2')
   finish({ok:true,status:200,json:async()=>({entries:[]})})
   await assert.rejects(pending,/用户已切换/)
+})
+
+test('ending the account session invalidates its graph library even if the same user signs back in', async()=>{
+  user.user={id:1,username:'one'};user.token=token('1')
+  const library=createGraphLibrary()
+  let finish
+  globalThis.fetch=async()=>({ok:true,status:200,headers:new Headers(),arrayBuffer:()=>new Promise(resolve=>{finish=resolve})})
+  const download=library.portable('7')
+  await Promise.resolve()
+  await Promise.resolve()
+  generation++
+  finish(new Uint8Array([1,2]).buffer)
+  await assert.rejects(download,/用户已切换/)
+  await assert.rejects(library.create('expired session'),/用户已切换/)
 })
 
 test('transient gateway reads recover, while writes are never replayed', async()=>{

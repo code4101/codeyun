@@ -52,7 +52,6 @@
 
 .ai-chat-page .view-mode-btn[aria-pressed="true"] { background: #fff; color: #0e7490; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
 .ai-chat-page .workspace-grid { display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; }
-.ai-chat-page .chat-view-host { display: contents; }
 .ai-chat-page .chat-model-card { display: flex; flex-direction: column; padding: 22px; gap: 16px; }
 .ai-chat-page .chat-status-alert { margin: 0; border-radius: 4px; padding: 8px 12px; color: #854d0e; background: #fefce8; }
 

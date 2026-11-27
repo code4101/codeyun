@@ -55,9 +55,10 @@ export function serializeNoteDocUpdate(data: NoteDocUpdatePayload): NoteDocUpdat
   return updateData;
 }
 
-export async function updateNoteDoc(noteRef: string, data: NoteDocUpdatePayload): Promise<NoteNode> {
+export async function updateNoteDoc(noteRef: string, data: NoteDocUpdatePayload, signal?: AbortSignal): Promise<NoteNode> {
   const response = await api.put(`/note-docs/${encodeURIComponent(noteRef)}`, serializeNoteDocUpdate(data), {
     timeout: NOTE_DOC_REQUEST_TIMEOUT_MS,
+    signal,
   });
   return normalizeNote(response.data);
 }

@@ -53,6 +53,7 @@ ADMIN_DOWNLOAD_METADATA_URL = '/api/admin-downloads/codeyun-node-probe/metadata'
 ADMIN_DOWNLOAD_HEADER = 'X-CodeYun-Admin-Downloads'
 AUTHOR_RESUME_URL = '/api/admin/author-resume'
 AUTHOR_RESUME_HEADER = 'X-CodeYun-Author-Resume'
+COMMON_SITE_LOGO_PROBE = '/api/common-sites/logo?site_url=https%3A%2F%2Fexample.com'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -168,6 +169,10 @@ def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str
 
 def default_api_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     return {path: local_http_baseline(path, {status}, port=port) for path, status in DEFAULT_API_PROBES}
+
+
+def common_site_logo_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
+    return {COMMON_SITE_LOGO_PROBE: local_http_baseline(COMMON_SITE_LOGO_PROBE, {401}, port=port)}
 
 
 def author_resume_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:

@@ -14,7 +14,7 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
+    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
     window.details=null;window.errors=[];window.snapshots=[];
     const docs=new Map();const storage={read:async id=>docs.get(id),write:async(id,title,bytes,revision)=>{
       const doc={id,title,bytes,revision:revision+1,updatedAt:Date.now()};docs.set(id,doc);return doc;}};

@@ -45,7 +45,7 @@ async def main():
             page = await browser.new_page(viewport={'width': 1440, 'height': 900})
             requests, runtime_requests, errors = [], [], []
             page.on('request', lambda request: requests.append(request.url)
-                    if 'mountGraphWorkspace' in request.url and request.resource_type == 'script' else None)
+                    if 'GraphWorkspace' in request.url and request.resource_type == 'script' else None)
             page.on('request', lambda request: runtime_requests.append(request.url) if LEGACY_ASSET.search(request.url) else None)
             page.on('pageerror', lambda error: errors.append(str(error)))
             await attach(page, context)
@@ -108,7 +108,7 @@ async def main():
             denied = await browser.new_page()
             await attach(denied, context)
             denied_requests = []
-            denied.on('request', lambda request: denied_requests.append(request.url) if 'mountGraphWorkspace' in request.url else None)
+            denied.on('request', lambda request: denied_requests.append(request.url) if 'GraphWorkspace' in request.url else None)
             await denied.goto(BASE + GRAPH_PATH, wait_until='domcontentloaded')
             await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=30000)
             assert not denied_requests and denied.url == BASE + GRAPH_PATH, denied_requests
@@ -122,7 +122,7 @@ async def main():
                 attempts.append(route.request.url)
                 await route.abort()
 
-            await broken.route('**/mountGraphWorkspace*', block_outlet)
+            await broken.route('**/GraphWorkspace*', block_outlet)
             try:
                 await broken.goto(BASE + GRAPH_PATH + '?keep=1#palette', wait_until='commit')
             except PlaywrightError as error:

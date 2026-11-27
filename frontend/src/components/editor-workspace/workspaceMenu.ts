@@ -17,12 +17,12 @@
  *
  * 当前框架由以下组件组合，尚无单一 Workbench.vue：
  * - 本目录 WorkspaceMenuView.tsx / EditorTabsView.tsx：顶层菜单与中央标签。
- * - ../docking/DockWorkspace.vue / useDockLayout.ts：活动栏、工具停靠与分栏布局。
+ * - ../docking/WorkbenchDock.tsx / workbenchDockState.ts：活动栏、工具停靠与分栏布局。
  * - ../resource-explorer/ResourceExplorerView.tsx：可复用资源目录树。
- * - DockWorkspace 等本地组件转接 ../lingnet/lingnet/web/workbench/ 的共享实现
- *   （路径相对 CodeYun 仓库根目录）；修改交互前同时检查真实实现，宿主声明业务内容。
+ * - 布局模型与几何计算来自 ../lingnet/lingnet/web/workbench/ 的共享实现
+ *   （路径相对 CodeYun 仓库根目录）；DockWorkspace.vue 转接仍在使用的 Vue 渲染器。
  * - ../../standard/library/library/ReaderWorkspace.tsx：图书馆的业务装配入口。
- * - ../../plugins/modules/project-graph/GraphWorkspace.vue：PG 的业务装配入口。
+ * - ../../plugins/modules/project-graph/GraphWorkspace.tsx：PG 的业务装配入口。
  *
  * 修改框架交互时先定位共享组件，再检查受影响的业务入口；格式解析、保存与权限归业务层。
  * 现有 Editor/Reader/Workspace 命名兼容保留，不代表另有一套 UI；工作台也不是仓库/目录工作区。

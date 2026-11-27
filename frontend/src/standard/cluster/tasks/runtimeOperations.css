@@ -1,0 +1,432 @@
+.runtime-operations {
+  .muted {
+    color: #909399;
+    font-size: 12px;
+  }
+
+  .runtime-section {
+    margin-top: 16px;
+  }
+
+  .runtime-section-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 8px;
+    color: #303133;
+    font-weight: 600;
+  }
+
+  .runtime-table {
+    width: max-content;
+    max-width: 100%;
+  }
+
+  .runtime-order-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 7px;
+    background: rgba(226, 232, 240, 0.92);
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .command-cell {
+    max-width: 720px;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+  }
+
+  .status-action,
+  .job-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .runtime-next-cell {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .runtime-next-trigger {
+    color: #606266;
+    font-size: 13px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .runtime-next-trigger.running {
+    color: #67c23a;
+    font-weight: 600;
+  }
+
+  .runtime-next-trigger.disabled {
+    color: #a8abb2;
+  }
+
+  .runtime-context-menu {
+    position: fixed;
+    z-index: 3000;
+    min-width: 118px;
+    padding: 5px;
+    border: 1px solid #dcdfe6;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
+  }
+
+  .context-menu-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 3px;
+    color: #303133;
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .context-menu-item:hover {
+    background: #f5f7fa;
+  }
+
+  .context-menu-item.danger {
+    color: #f56c6c;
+  }
+
+  .job-catalog {
+    min-height: 180px;
+  }
+
+  .job-catalog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .job-catalog-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid #ebeef5;
+  }
+
+  .job-catalog-row:first-child {
+    padding-top: 0;
+  }
+
+  .job-catalog-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .job-catalog-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 1.3;
+  }
+
+  .job-catalog-title strong {
+    color: #1f2937;
+    font-size: 14px;
+  }
+
+  .job-catalog-title span {
+    color: #909399;
+    font-size: 12px;
+  }
+
+  .job-catalog-main p {
+    margin: 4px 0 2px;
+    color: #606266;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .job-catalog-main small {
+    color: #909399;
+    font-size: 12px;
+  }
+
+  .device-toolbar {
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .device-edit-panel {
+    margin-bottom: 20px;
+    padding: 15px;
+    border: 1px solid #e4e7ed;
+    border-radius: 4px;
+    background-color: #fff;
+  }
+
+  .device-token-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 340px;
+  }
+
+  .device-token-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .task-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.28;
+    display: inline-flex;
+    align-items: center;
+    max-width: 108px;
+    overflow-wrap: anywhere;
+  }
+
+  .form-tip {
+    font-size: 12px;
+    color: #909399;
+    line-height: 1.2;
+    margin-top: 4px;
+  }
+
+  .schedule-editor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .schedule-mode-select,
+  .schedule-unit-select {
+    width: 92px;
+  }
+
+  .schedule-number {
+    width: 82px;
+  }
+
+  .schedule-time {
+    width: 116px;
+  }
+
+  .schedule-once {
+    width: 190px;
+  }
+
+  .schedule-weekdays {
+    width: 170px;
+  }
+
+  .schedule-cron {
+    width: 220px;
+  }
+
+  .schedule-action-select {
+    width: 140px;
+  }
+
+  .schedule-text {
+    color: #606266;
+    font-size: 13px;
+  }
+
+  @media (max-width: 960px) {
+    .device-toolbar {
+      flex-wrap: wrap;
+    }
+
+    .task-name {
+      max-width: 80px;
+    }
+
+    .command-cell {
+      max-width: 300px;
+    }
+
+  }
+
+  .runtime-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-sizing: border-box;
+    height: 32px;
+    padding: 8px 15px;
+    border: 1px solid #dcdfe6;
+    border-radius: 4px;
+    background: #fff;
+    color: #606266;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .runtime-button:hover:not(:disabled) { color: #409eff; background: #ecf5ff; border-color: #c6e2ff; }
+  .runtime-button:disabled { opacity: .65; cursor: not-allowed; }
+  .runtime-button.runtime-small { height: 24px; padding: 3px 11px; font-size: 12px; }
+  .runtime-button.runtime-link { padding: 0; height: auto; border: 0; background: none; }
+  .runtime-button.runtime-link:hover { background: none; }
+  .runtime-button.runtime-primary { color: #fff; border-color: #409eff; background: #409eff; }
+  .runtime-button.runtime-primary:hover:not(:disabled) { color: #fff; border-color: #79bbff; background: #79bbff; }
+  .runtime-button.runtime-danger { color: #fff; border-color: #f56c6c; background: #f56c6c; }
+  .runtime-button.runtime-link.runtime-danger-text { color: #f56c6c; }
+  .runtime-button.runtime-link.runtime-accent { color: #409eff; }
+  .runtime-button.runtime-link.muted { color: #909399; font-size: 16px; }
+  .runtime-button.runtime-round { width: 32px; height: 32px; border-radius: 50%; padding: 0; }
+  .runtime-button.runtime-stretch { width: 100%; }
+  .runtime-button.add-device { min-height: 22px; margin-bottom: 7px; font-size: 16px; }
+  .runtime-trash { position: relative; width: 9px; height: 10px; border: 1px solid currentColor; border-radius: 0 0 2px 2px; margin-inline: 3px; }
+  .runtime-trash::before { content: ''; position: absolute; top: -3px; left: -3px; right: -3px; border-top: 1px solid currentColor; }
+  .runtime-button.runtime-new { width: 24px; height: 24px; color: #909399; font-size: 18px; }
+  .device-toolbar { min-height: 24px; }
+  .device-toolbar .runtime-link + .runtime-button { margin-left: 12px; }
+
+  .runtime-table { position: relative; overflow-x: auto; }
+  .runtime-table table, .runtime-device-list table { border-collapse: collapse; table-layout: fixed; }
+  .runtime-table th, .runtime-table td {
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border-bottom: 1px solid #ebeef5;
+    color: #606266;
+    text-align: left;
+    line-height: 23px;
+  }
+  .runtime-table th { color: #909399; font-size: 14px; font-weight: 600; }
+  .runtime-table :is(th,td):is(:first-child,:nth-child(4)) { text-align: center; }
+  .runtime-table :is(th,td):last-child { text-align: right; }
+  .runtime-table tbody tr:hover { background: #f5f7fa; }
+  .runtime-order-badge { border: 0; box-sizing: border-box; }
+  .runtime-order-badge.sortable-order-handle { cursor: grab; }
+  .runtime-order-badge.sortable-order-handle:active { cursor: grabbing; }
+
+  .runtime-empty { margin: 0; min-height: 60px; display: grid; place-items: center; color: #909399; font-size: 14px; }
+  .runtime-state-icon { width: 12px; height: 12px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; position: relative; }
+  .runtime-state-icon.pause::after { content: ''; position: absolute; inset: 2px 3px; border-inline: 1px solid currentColor; }
+  .runtime-state-icon.play::after { content: ''; position: absolute; top: 2px; left: 3px; border: 3px solid transparent; border-left: 5px solid currentColor; }
+  .runtime-state-icon.loading { border-right-color: transparent; animation: runtime-operations-spin .7s linear infinite; }
+  .status-action .runtime-state-success { color: #fff; background: #67c23a; border-color: #67c23a; }
+  .status-action .runtime-state-info { color: #fff; background: #909399; border-color: #909399; }
+  .status-action .runtime-state-warning { color: #fff; background: #e6a23c; border-color: #e6a23c; }
+  .status-action .runtime-button:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+  .runtime-loading-mask { position: absolute; inset: 0; display: grid; place-items: center; background: #fff9; }
+  .runtime-loading-mask::after { content: ''; width: 22px; height: 22px; border: 2px solid #dbeafd; border-top-color: #409eff; border-radius: 50%; animation: runtime-operations-spin .7s linear infinite; }
+  .runtime-context-menu .context-menu-item { white-space: nowrap; }
+
+  .device-edit-panel { display: flex; align-items: flex-end; gap: 10px 16px; flex-wrap: wrap; }
+  .device-edit-panel label { display: flex; align-items: center; gap: 8px; color: #606266; font-size: 12px; }
+  .device-edit-panel .runtime-input { height: 24px; font-size: 12px; }
+  .device-token-row { max-width: 100%; }
+  .device-token-row label { flex: 1; min-width: 0; }
+  .device-token-row .runtime-button { width: 24px; height: 24px; }
+
+  .runtime-dialog {
+    position: fixed;
+    inset: 0 0 auto;
+    max-width: calc(100% - 32px);
+    max-height: calc(85vh - 12px);
+    margin: 15vh auto 12px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: 0 12px 24px #0002;
+    background: white;
+    color: #303133;
+  }
+  .runtime-dialog::backdrop { background: #0008; }
+  .runtime-dialog-panel { padding: 16px; }
+  .runtime-dialog-header, .runtime-dialog-footer { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .runtime-dialog-header { margin-bottom: 16px; }
+  .runtime-dialog-header h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 400; }
+  .runtime-dialog-header .runtime-button { color: #909399; font-size: 18px; height: 16px; }
+  .runtime-dialog-footer { margin-top: 16px; justify-content: flex-end; }
+  .runtime-field { display: grid; grid-template-columns: 80px minmax(0,1fr); align-items: start; margin-bottom: 18px; }
+  .runtime-field-label { padding-right: 12px; line-height: 32px; text-align: right; font-size: 14px; color: #606266; }
+  .runtime-field-label > span { color: #f56c6c; padding-right: 4px; }
+  .runtime-input {
+    width: 100%;
+    height: 32px;
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid #dcdfe6;
+    border-radius: 4px;
+    background: #fff;
+    color: #606266;
+    font: inherit;
+    font-size: 14px;
+  }
+  .runtime-input:disabled { background: #f5f7fa; color: #a8abb2; border-color: #e4e7ed; }
+  .runtime-input::placeholder { color: #a8abb2; }
+  .runtime-input:focus { border-color: #409eff; outline: 0; }
+  textarea.runtime-input { height: auto; min-height: 52px; resize: vertical; padding: 5px 10px; line-height: 1.5; display: block; }
+  .runtime-input.schedule-mode-select, .runtime-input.schedule-unit-select { width: 92px; }
+  .runtime-input.schedule-number { width: 82px; }
+  .runtime-input.schedule-once { width: 220px; }
+  .runtime-input.schedule-time { width: 116px; }
+  .runtime-input.schedule-cron { width: 220px; }
+  .runtime-input.schedule-action-select { width: 140px; }
+  .runtime-checkbox { display: inline-flex; gap: 6px; align-items: center; color: #606266; font-size: 14px; }
+  .runtime-checkbox input { accent-color: #409eff; }
+  .runtime-weekdays { position: relative; }
+  .runtime-weekdays summary { display: list-item; width: 170px; line-height: 30px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .runtime-weekday-options {
+    position: absolute; z-index: 2; width: max-content; min-width: 90px;
+    display: grid; gap: 6px; padding: 8px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff;
+  }
+  .runtime-weekday-options label { display: flex; align-items: center; gap: 6px; }
+  .runtime-nlp { border-block: 1px solid #ebeef5; font-size: 13px; }
+  .runtime-nlp summary { min-height: 48px; line-height: 48px; cursor: pointer; list-style: none; }
+  .runtime-nlp summary::after { content: '›'; float: right; padding-inline: 10px; color: #606266; }
+  .runtime-nlp[open] summary::after { transform: rotate(90deg); }
+  .runtime-nlp > div { display: flex; gap: 8px; padding-bottom: 10px; }
+  .runtime-device-list { overflow-x: auto; margin-bottom: 20px; }
+  .runtime-device-list table { width: 100%; font-size: 13px; }
+  .runtime-device-list :is(th,td) { padding: 8px; border: 1px solid #ebeef5; text-align: start; overflow-wrap: anywhere; }
+  .runtime-device-list td:last-child { min-width: 88px; }
+  .runtime-device-list td .runtime-button + .runtime-button { margin-left: 7px; }
+  .runtime-divider { margin: 18px 0; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .runtime-divider::before, .runtime-divider::after { content: ''; height: 1px; background: #ebeef5; flex: 1; }
+  .runtime-mode { display: flex; }
+  .runtime-mode .runtime-button { border-radius: 0; }
+  .runtime-mode .runtime-button:first-child { border-radius: 4px 0 0 4px; }
+  .runtime-mode .runtime-button:last-child { border-radius: 0 4px 4px 0; }
+  .runtime-mode .runtime-button[aria-pressed='true'] { color: white; background: #409eff; border-color: #409eff; }
+  .runtime-confirmation, .runtime-token-warning { margin: 0 0 12px; color: #606266; font-size: 14px; }
+  .runtime-token-warning { color: #e6a23c; font-size: 13px; }
+  .runtime-toast {
+    position: fixed; z-index: 3200; inset: 16px auto auto 50%; transform: translateX(-50%);
+    max-width: calc(100% - 24px); padding: 10px 14px; border: 1px solid #d1edc4; border-radius: 4px;
+    background: #f0f9eb; color: #67c23a; font-size: 14px; overflow-wrap: anywhere;
+  }
+  .runtime-toast.warning { border-color: #faecd8; background: #fdf6ec; color: #e6a23c; }
+  .runtime-toast.error { border-color: #fde2e2; background: #fef0f0; color: #f56c6c; }
+}
+@keyframes runtime-operations-spin { to { transform: rotate(1turn); } }
+
+

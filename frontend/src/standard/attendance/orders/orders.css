@@ -30,6 +30,7 @@
 }
 
 .attendance-orders .order-views { display: grid; gap: 20px; min-width: 0; }
+.attendance-orders .order-execution-host { min-width: 0; }
 .attendance-orders [hidden] { display: none; }
 .attendance-orders .order-panel {
   min-width: 0;

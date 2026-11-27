@@ -17,13 +17,14 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:800px"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Details from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';
-    const selected=ref('a'), cold=ref(false);
+    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
+    const selected=ref('a'), cold=ref(false), tool=ref();
     const nodes=Object.fromEntries(['a','b'].map(id=>[id,{id,title:id,value:[{type:'p',children:[{text:id}]}]}]));
     window.changes=[]; window.loads=[];
     window.select=id=>selected.value=id; window.cold=v=>cold.value=v;
+    window.enter=()=>tool.value.toggleMode();
     window.addEventListener('message',e=>{if(e.data.type==='change')window.lastEdit=e.data});
-    createApp({setup:()=>()=>h(Details,{key:cold.value?selected.value:'warm',node:nodes[selected.value]??null,
+    createApp({setup:()=>()=>h(Details,{ref:tool,key:cold.value?selected.value:'warm',node:nodes[selected.value]??null,
       onChange:(id,value)=>{window.changes.push({id,value});nodes[id].value=value;}})}).mount('#app');
     </script>'''.replace('VUE_URL', vue)
     async with async_playwright() as p:
@@ -35,7 +36,7 @@ async def main():
             await page.route('**/__plate-selection-test', lambda r: r.fulfill(content_type='text/html', body=html))
             await page.goto('http://localhost:5173/__plate-selection-test')
             frame = page.frame_locator('iframe')
-            body = frame.locator('[role=textbox]')
+            body = frame.locator('[data-slate-editor]')
             await body.wait_for(timeout=60000)
             for cold in (True, False):
                 await page.evaluate('(v)=>window.cold(v)', cold)
@@ -49,6 +50,8 @@ async def main():
                     times.append((asyncio.get_running_loop().time() - start) * 1000)
                 print(('remount' if cold else 'reuse'), f'{statistics.mean(times):.1f} ± {statistics.stdev(times):.1f} ms (n=10)')
             src = await page.locator('iframe').get_attribute('src')
+            await page.evaluate('window.enter()')
+            await frame.locator('[data-slate-editor][contenteditable=true]').wait_for()
             await body.click()
             await body.press('ControlOrMeta+a')
             await body.press_sequentially('edited A')
@@ -62,6 +65,8 @@ async def main():
             await page.wait_for_function('window.changes.length>=2')
             assert await page.evaluate('window.changes.at(-1).id') == 'a'
             assert await body.inner_text() == 'b'
+            await page.evaluate('window.enter()')
+            await frame.locator('[data-slate-editor][contenteditable=true]').wait_for()
             await body.click()
             await body.press('ControlOrMeta+a')
             await body.press_sequentially('edited B')

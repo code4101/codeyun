@@ -1,10 +1,10 @@
 import { createPinia, disposePinia } from 'pinia'
-import { createApp, h } from 'vue'
-import { createMemoryHistory, createRouter, type RouteLocationRaw } from 'vue-router'
+import { createApp, h, shallowRef } from 'vue'
 import { ElLoading } from 'element-plus'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import { accountSessionKey } from '@/store/userStore'
 import type { ReactRouteServices } from '@/router/reactRoute'
+import { compatibilityHref, type BrowserQuery } from '@/router/resolveCompatibility'
 import type { WikiCatalogActions, WikiCatalogSnapshot } from './wikiCatalogContract'
 import WikiCatalog from './page.vue'
 import '@/directives/contextMenu.css'
@@ -12,40 +12,33 @@ import 'element-plus/es/components/loading/style/css'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 
-export async function mountWikiCatalog(
+export function mountWikiCatalog(
   host: HTMLElement,
   account: ReactRouteServices['account'],
   navigation: ReactRouteServices['navigation'],
-  initialPath: string,
+  initialRoute: ReactRouteServices['route'],
   signal: AbortSignal,
   publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void,
 ) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: '/:pathMatch(.*)*', component: { render: () => null } },
-  ] })
-  const replace = router.replace.bind(router)
-  await replace(initialPath)
   signal.throwIfAborted()
-
-  function forward(method: 'push' | 'replace', target: RouteLocationRaw) {
-    const preserveHash = typeof target === 'object' && !('hash' in target)
-    const destination = preserveHash ? { ...target, hash: router.currentRoute.value.hash } : target
-    if (!signal.aborted) navigation[method](router.resolve(destination as RouteLocationRaw).fullPath)
-    return Promise.resolve(undefined)
+  const route = shallowRef(initialRoute)
+  function replaceQuery(query: BrowserQuery) {
+    if (signal.aborted) return
+    const { fullPath, path, hash } = route.value
+    navigation.replaceCurrent?.(fullPath, compatibilityHref({ path, hash, query }))
   }
-  router.push = target => forward('push', target)
-  router.replace = target => forward('replace', target)
 
   const pinia = createPinia()
-  const app = createApp({ render: () => h(WikiCatalog, { signal, publish }) })
+  const app = createApp({ render: () => h(WikiCatalog, {
+    signal, publish, route: route.value, replaceQuery, resolveHref: navigation.resolve,
+  }) })
   app.use(pinia)
-  app.use(router)
   app.provide(accountSessionKey, account)
   app.directive('context-menu', contextMenuDirective)
   app.directive('loading', ElLoading.directive)
   app.mount(host)
   return {
-    setLocation: (path: string) => { if (!signal.aborted) void replace(path) },
+    setLocation: (location: ReactRouteServices['route']) => { if (!signal.aborted) route.value = location },
     unmount: () => { app.unmount(); disposePinia(pinia) },
   }
 }

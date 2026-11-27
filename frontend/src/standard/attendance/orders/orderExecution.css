@@ -38,7 +38,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   box-sizing: border-box;
   height: 32px;
   padding: 8px 15px;
@@ -112,6 +112,16 @@
 .attendance-orders .order-execute-dialog[data-safety="true"] { border: 1px solid rgb(133 100 59 / 16%); border-radius: 18px; }
 .attendance-orders .order-execute-dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .attendance-orders .order-execute-dialog h2 { margin: 0 0 12px; color: #322719; font-size: 18px; font-weight: 400; }
+.attendance-orders .order-execute-dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border: 0;
+  color: #909399;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
 .attendance-orders .order-execute-dialog-message { display: flex; align-items: start; gap: 12px; }
 .attendance-orders .order-execute-dialog-message svg { flex: none; color: #e6a23c; }
 .attendance-orders .order-execute-dialog-message p { margin: 0; color: #5f4a30; font-size: 14px; line-height: 1.7; }

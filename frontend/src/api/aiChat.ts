@@ -313,13 +313,13 @@ export async function fetchAiChatSavedConfigs(signal?: AbortSignal) {
   return response.data
 }
 
-export async function fetchAiChatAppConfigs() {
-  const response = await api.get<AiChatAppConfigsResponse>('/ai-chat/app-configs')
+export async function fetchAiChatAppConfigs(signal?: AbortSignal) {
+  const response = await api.get<AiChatAppConfigsResponse>('/ai-chat/app-configs', { signal })
   return response.data
 }
 
-export async function saveAiChatAppConfig(appId: string, payload: AiChatSaveAppConfigRequest) {
-  const response = await api.put<AiChatAppConfig>(`/ai-chat/app-configs/${appId}`, payload)
+export async function saveAiChatAppConfig(appId: string, payload: AiChatSaveAppConfigRequest, signal?: AbortSignal) {
+  const response = await api.put<AiChatAppConfig>(`/ai-chat/app-configs/${appId}`, payload, { signal })
   return response.data
 }
 

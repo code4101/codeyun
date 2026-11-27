@@ -107,9 +107,9 @@ function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteSer
   publish: (snapshot: WikiCatalogSnapshot, actions: WikiCatalogActions) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const mounted = useRef<Awaited<ReturnType<typeof mountWikiCatalog>> | null>(null)
-  const path = useRef(route.fullPath)
-  path.current = route.fullPath
+  const mounted = useRef<ReturnType<typeof mountWikiCatalog> | null>(null)
+  const location = useRef(route)
+  location.current = route
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -121,20 +121,18 @@ function CatalogHost({ account, navigation, route, publish }: Pick<ReactRouteSer
     const stop = account.subscribe(() => { if (generation !== account.getGeneration()) controller.abort() })
     setError('')
     setReady(false)
-    void import('./mountWikiCatalog').then(async module => {
+    void import('./mountWikiCatalog').then(module => {
       if (controller.signal.aborted) return
-      const initial = path.current
-      const instance = await module.mountWikiCatalog(target, account, navigation, initial, controller.signal, (view, commands) => {
+      const instance = module.mountWikiCatalog(target, account, navigation, location.current, controller.signal, (view, commands) => {
         if (!controller.signal.aborted) publish(view, commands)
       })
       if (controller.signal.aborted) { instance.unmount(); return }
       mounted.current = instance
-      if (initial !== path.current) instance.setLocation(path.current)
       setReady(true)
     }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
     return () => { stop(); controller.abort(); mounted.current?.unmount(); mounted.current = null }
   }, [account, navigation, attempt])
-  useLayoutEffect(() => mounted.current?.setLocation(route.fullPath), [route.fullPath])
+  useLayoutEffect(() => mounted.current?.setLocation(route), [route])
   return <>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试</button></p>
       : !ready && <p role="status">正在加载图鉴…</p>}

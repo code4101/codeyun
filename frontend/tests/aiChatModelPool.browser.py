@@ -1,4 +1,4 @@
-"""Verify React chat and its transport bridge using only intercepted providers."""
+"""Exercise the React chat workspace with intercepted providers and session storage."""
 
 import asyncio
 from contextlib import suppress
@@ -14,6 +14,7 @@ from playwright.async_api import Error, async_playwright, expect
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PAGE = '/tools/ai-chat'
 API = re.compile(r'^https?://[^/]+/api(?:/|$)')
+VUE_RUNTIME = re.compile(r'/(?:mountChatWorkspace|startMainApp|app-shared|vue(?:-router)?|pinia|element-plus)(?:[-./_])')
 PROVIDERS = [
     dict(id=id_, label=label, kind='openai_compatible', is_custom=False, sharing_mode='builtin',
          can_manage=False, configured=True, requires_api_key=False, base_url='http://example.invalid',
@@ -22,7 +23,7 @@ PROVIDERS = [
 ]
 
 
-async def attach(page, context, providers=PROVIDERS, *, allowed=True, chat=None):
+async def attach(page, context, providers=PROVIDERS, *, allowed=True, chat=None, sessions=None):
     flat = dict(context['flat_items'])
     for key in ('ai-tools', 'tools.ai-chat', 'tools.ai-config'):
         flat[key] = {**flat[key], 'effective_value': True, 'visible': True}
@@ -53,7 +54,9 @@ async def attach(page, context, providers=PROVIDERS, *, allowed=True, chat=None)
         if path == '/api/ai-chat/saved-configs' and signed_in:
             return await route.fulfill(json={'items': []})
         if path == '/api/ai-chat/sessions' and signed_in:
-            snapshot = request.post_data_json if request.method == 'PUT' else {'active_session_id': None, 'items': []}
+            snapshot = sessions if sessions is not None else {'active_session_id': None, 'items': []}
+            if request.method == 'PUT':
+                snapshot.update(request.post_data_json)
             return await route.fulfill(json={'signed_in': True, **snapshot})
         if path in ('/api/ai-chat/chat', '/api/ai-chat/chat-stream') and chat:
             return await chat(route, signed_in)
@@ -127,6 +130,9 @@ async def verify_composer(browser, context):
 
     page = await browser.new_page()
     unexpected = await attach(page, context, chat=chat)
+    legacy = []
+    page.on('request', lambda request: legacy.append(request.url)
+            if VUE_RUNTIME.search(request.url) and not urlsplit(request.url).path.endswith('.css') else None)
     await page.goto(BASE + PAGE, wait_until='domcontentloaded')
     pool = page.locator('.control-panel')
     await pool.get_by_role('button', name='添加', exact=True).click()
@@ -137,7 +143,14 @@ async def verify_composer(browser, context):
     await expect(prompt).to_have_value('模拟提问\n')
     await prompt.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True})
     assert not calls, calls
-    await page.locator('.composer-panel input[type=file]').set_input_files({
+    picker = page.locator('.composer-panel input[type=file]')
+    await picker.set_input_files([
+        {'name': name, 'mimeType': 'text/plain', 'buffer': b'fixture-not-an-image'}
+        for name in ('说明甲.txt', '说明乙.txt')
+    ])
+    await expect(page.get_by_text('说明甲.txt 不是图片，已跳过')).to_be_visible()
+    await expect(page.get_by_text('说明乙.txt 不是图片，已跳过')).to_be_visible()
+    await picker.set_input_files({
         'name': '模拟附件.png', 'mimeType': 'image/png', 'buffer': b'fixture-image',
     })
     await expect(page.get_by_role('button', name='移除图片 模拟附件.png')).to_be_visible()
@@ -163,7 +176,64 @@ async def verify_composer(browser, context):
     await expect(page.locator('.battle-grid').get_by_text('模拟整段回复', exact=True)).to_be_visible()
     assert [payload['model'] for payload in calls] == ['alpha', 'beta']
     assert not unexpected, unexpected
+    assert not legacy, legacy
     await page.close()
+
+
+async def verify_sessions(browser, context):
+    stored = {'active_session_id': None, 'items': []}
+
+    async def chat(route, signed_in):
+        assert signed_in
+        return await route.fulfill(content_type='application/x-ndjson',
+                                   body='{"type":"done","content":"历史回复","model":"alpha"}')
+
+    page = await browser.new_page()
+    try:
+        await page.add_init_script("localStorage.setItem('token', 'chat-fixture-token')")
+        unexpected = await attach(page, context, chat=chat, sessions=stored)
+        await page.goto(BASE + PAGE, wait_until='domcontentloaded')
+        add = page.locator('.control-panel').get_by_role('button', name='添加', exact=True)
+        await add.click()
+        await add.click()
+        prompt = page.get_by_role('textbox', name='输入问题')
+        await prompt.fill('历史提问')
+        await page.get_by_role('button', name='发送', exact=True).click()
+        await expect(page.locator('.response-detail-panel')).to_contain_text('历史回复')
+        await page.get_by_role('button', name='对战', exact=True).click()
+        await page.get_by_role('button', name='投给它').click()
+        await expect(page.get_by_text('已投票 1 轮')).to_be_visible()
+        history = page.locator('.history-panel-card')
+        entry = history.locator('.chat-history-card').filter(has_text='历史提问')
+        await history.get_by_role('button', name='新建', exact=True).click()
+        await expect(page.get_by_text('还没有会话内容。', exact=False)).to_be_visible()
+
+        def draft_saved(response):
+            request = response.request
+            return (request.method == 'PUT' and urlsplit(response.url).path == '/api/ai-chat/sessions'
+                    and any(item.get('draft') == '待恢复草稿' for item in request.post_data_json['items']))
+
+        async with page.expect_response(draft_saved):
+            await prompt.fill('待恢复草稿')
+        await page.reload(wait_until='domcontentloaded')
+        await expect(prompt).to_have_value('待恢复草稿')
+        await entry.get_by_role('button', name=re.compile('历史提问')).click()
+        await expect(page.locator('.battle-grid')).to_contain_text('历史回复')
+        await expect(page.get_by_text('已投票 1 轮')).to_be_visible()
+        await entry.get_by_role('button', name='删除').click()
+        dialog = page.get_by_role('dialog', name='删除历史会话')
+        await dialog.get_by_role('button', name='取消').click()
+        await expect(entry).to_be_visible()
+        await entry.get_by_role('button', name='删除').click()
+        async with page.expect_response(lambda response: urlsplit(response.url).path == '/api/ai-chat/sessions'
+                                        and response.request.method == 'PUT'
+                                        and all(item['title'] != '历史提问' for item in response.request.post_data_json['items'])):
+            await dialog.get_by_role('button', name='删除').click()
+        await expect(entry).to_have_count(0)
+        await expect(prompt).to_have_value('待恢复草稿')
+        assert not unexpected, unexpected
+    finally:
+        await page.close()
 
 
 async def verify_access_and_logout(browser, context):
@@ -223,6 +293,7 @@ async def main():
             await setup.close()
             await verify_pool(browser, context)
             await verify_composer(browser, context)
+            await verify_sessions(browser, context)
             await verify_access_and_logout(browser, context)
             empty = await browser.new_page()
             await attach(empty, context, [])
@@ -232,7 +303,7 @@ async def main():
             await expect(empty).to_have_url(BASE + '/tools/ai-config')
         finally:
             await browser.close()
-    print('React AI chat: model pool, composer, attachments, both mocked transports, sanitization, permission denial and logout passed')
+    print('React AI chat: model pool, composer, replies, history, draft recovery, voting, sanitizer, permission denial and logout passed')
 
 
 if __name__ == '__main__':

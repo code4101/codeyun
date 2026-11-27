@@ -1,35 +1,49 @@
 """Exercise the production React route with isolated graph documents."""
 import asyncio
 import base64
+import io
+import json
 import re
 import sys
+import zipfile
 from urllib.parse import urlsplit
 
+import msgpack
 from playwright.async_api import async_playwright, expect
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/')
 PATH = '/notes/project-graph'
 KEY = 'plugins.project-graph'
 API = re.compile(r'^https?://[^/]+/api(?:/|$)')
-BRIDGE = re.compile(r'/mountGraphWorkspace(?:-[^.]+)?\.(?:ts|js)(?:\?|$)')
+WORKSPACE_CHUNK = re.compile(r'/GraphWorkspace(?:-[^.]+)?\.(?:tsx|js)(?:\?|$)')
+VUE_RUNTIME = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia|element-plus)(?:[-./_])')
 TOKEN = 'test.' + base64.urlsafe_b64encode(b'{"sub":"918","scope":"user-session"}').decode().rstrip('=') + '.test'
+
+
+def blank_prg():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr('stage.msgpack', msgpack.packb([]))
+        archive.writestr('metadata.msgpack', msgpack.packb({'version': '2.7.0'}))
+    return base64.b64encode(buffer.getvalue()).decode()
 
 
 async def attach(page, *, allowed=True, ready=None, sharing=False):
     reads = []
     chunks = []
-    rows = [dict(id=id, kind='document', title=title, role='viewer', revision=1, content='',
+    content = blank_prg()
+    rows = [dict(id=id, kind='document', title=title, role='viewer', revision=1, content=content,
                  updatedAt=1, parentId=0) for id, title in [(1, '图甲'), (2, '图乙')]]
     if sharing:
         rows[0]['role'] = 'manager'
     grants = []
     await page.add_init_script(f"localStorage.setItem('token', '{TOKEN}')")
-    page.on('request', lambda request: chunks.append(request.url) if BRIDGE.search(request.url) else None)
+    page.on('request', lambda request: chunks.append(request.url) if WORKSPACE_CHUNK.search(request.url) else None)
     if ready:
         async def hold(route):
             await ready.wait()
             await route.continue_()
-        await page.route(BRIDGE, hold)
+        await page.route(WORKSPACE_CHUNK, hold)
 
     async def api(route):
         path = urlsplit(route.request.url).path
@@ -69,6 +83,8 @@ async def attach(page, *, allowed=True, ready=None, sharing=False):
             if not suffix:
                 return await route.fulfill(json={'entries': rows, 'legacyBrowserImport': False})
             if suffix in {'/1', '/2'}:
+                return await route.fulfill(json=rows[int(suffix[1]) - 1])
+            if suffix in {'/1/head', '/2/head'}:
                 return await route.fulfill(json=rows[int(suffix[1]) - 1])
         return await route.fulfill(status=404, json={})
 
@@ -113,11 +129,82 @@ async def verify_sharing(browser):
         await page.close()
 
 
+async def verify_dock(browser):
+    page = await browser.new_page(viewport={'width': 1280, 'height': 860})
+    try:
+        await attach(page)
+        key = 'codeyun.project-graph.dock:918'
+        saved = {'version': 1, 'groups': {'left-top': {'tools': ['files'], 'active': 'files'}},
+                 'regions': {'left': {'size': 310}}}
+        await page.add_init_script(f"""
+            if (!sessionStorage.getItem('dock-fixture-layout')) {{
+                localStorage.setItem({json.dumps(key)}, {json.dumps(json.dumps(saved))});
+                sessionStorage.setItem('dock-fixture-layout', '1');
+            }}
+        """)
+        await page.goto(BASE + PATH + '?doc=1&ui=1', wait_until='domcontentloaded')
+        dock = page.locator('[data-react-workbench-dock]')
+        files = dock.locator('[data-dock-tool="files"]')
+        row = files.get_by_role('treeitem', name='图乙.prg')
+        await expect(row).to_be_visible(timeout=35000)
+        assert await dock.evaluate("el => el.getBoundingClientRect().height > innerHeight * 0.7")
+        original_row = await row.element_handle()
+        resize = dock.get_by_role('separator', name='调整左侧区域大小')
+        await expect(resize).to_have_attribute('aria-valuenow', '310')
+        await resize.press('ArrowRight')
+        await expect(resize).to_have_attribute('aria-valuenow', '330')
+        bounds = await resize.bounding_box()
+        assert bounds is not None
+        x, y = bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 24, y, steps=4)
+        await page.mouse.up()
+        await expect(resize).to_have_attribute('aria-valuenow', '354')
+        state = await page.evaluate('(key) => JSON.parse(localStorage.getItem(key))', key)
+        assert state['version'] == 2 and state['regions']['left']['size'] == 354
+
+        right = dock.locator('[data-side="right"]')
+        left_rail = dock.locator('[data-side="left"] [data-dock-rail]')
+        await right.get_by_role('button', name='待办', exact=True).drag_to(left_rail)
+        await expect(left_rail.get_by_role('button', name='待办', exact=True)).to_be_visible()
+        await expect(dock.locator('[data-dock-tool="todos"] .todo-panel')).to_be_visible()
+
+        await dock.get_by_role('button', name='资源管理器', exact=True).click(button='right')
+        menu = page.get_by_role('menu', name='资源管理器工具菜单')
+        await menu.get_by_role('menuitem', name='移动', exact=False).press('ArrowRight')
+        await menu.get_by_role('menuitem', name='右侧', exact=True).click()
+        await expect(dock.locator('[data-side="right"] [data-dock-tool="files"]')).to_be_visible()
+        assert await original_row.evaluate('(el) => el.isConnected && el.closest(\'[data-side="right"]\') !== null')
+
+        await page.set_viewport_size({'width': 390, 'height': 790})
+        tabs = dock.get_by_role('navigation', name='工作台工具')
+        await tabs.get_by_role('button', name='资源管理器', exact=True).click()
+        await expect(row).to_be_visible()
+        assert await dock.evaluate("el => el.getBoundingClientRect().height > innerHeight * 0.7")
+        assert await original_row.evaluate('(el) => el.isConnected && el.closest(".mobile-tool-panel") !== null')
+        await dock.get_by_role('button', name='关闭工具').click()
+        await expect(row).to_be_hidden()
+        await expect(tabs.get_by_role('button', name='资源管理器', exact=True)).to_be_focused()
+
+        await page.set_viewport_size({'width': 1280, 'height': 860})
+        await page.reload(wait_until='domcontentloaded')
+        await expect(dock.locator('[data-side="right"] [data-dock-tool="files"]')).to_be_visible(timeout=35000)
+        await expect(row).to_be_visible()
+    finally:
+        await page.close()
+
+
 async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
             page = await browser.new_page(viewport={'width': 1280, 'height': 860})
+            legacy_requests = []
+            page_errors = []
+            page.on('request', lambda request: legacy_requests.append(request.url)
+                    if VUE_RUNTIME.search(request.url) and not urlsplit(request.url).path.endswith('.css') else None)
+            page.on('pageerror', lambda error: page_errors.append(str(error)))
             ready = asyncio.Event()
             reads, chunks = await attach(page, ready=ready)
             await page.goto(BASE + PATH + '?doc=1&ui=1&keep=1#canvas', wait_until='domcontentloaded')
@@ -140,6 +227,13 @@ async def main():
             await page.get_by_role('treeitem', name='图乙.prg', exact=False).click()
             await expect(page).to_have_url(re.compile(r'doc=2.*ui=1.*keep=1.*#canvas$'))
             await expect(page.get_by_role('tab', name='图乙.prg', exact=True)).to_have_attribute('aria-selected', 'true')
+            tools = page.locator('[data-side="right"] [data-dock-rail]')
+            await tools.get_by_role('button', name='图库', exact=True).click()
+            gallery = page.locator('[data-dock-tool="gallery"]')
+            await expect(gallery.get_by_text('只读', exact=True)).to_be_visible()
+            await expect(gallery.get_by_role('button', name='添加分组')).to_be_disabled()
+            await tools.get_by_role('button', name='正文', exact=True).click()
+            await expect(page.locator('[data-dock-tool="details"] .node-details')).to_be_visible()
             await menu.get_by_role('menuitem', name='AI', exact=True).click()
             await menu.get_by_role('menuitem', name='AI 任务队列', exact=True).click()
             queue = page.locator('.agent-queue')
@@ -147,14 +241,18 @@ async def main():
             async with page.expect_response(lambda response: urlsplit(response.url).path.rstrip('/') == '/api/agent-tasks'):
                 await page.get_by_role('button', name='刷新任务队列').click()
             assert all(method == 'GET' for _, method in reads), reads
+            assert not legacy_requests, legacy_requests
+            assert not page_errors, page_errors
             await page.close()
             await verify_sharing(browser)
+            await verify_dock(browser)
 
             bare = await browser.new_page()
             await attach(bare)
             await bare.goto(BASE + PATH + '?doc=1&ui=0', wait_until='domcontentloaded')
             await bare.locator('iframe.project-graph-frame:not(.pending)').wait_for(timeout=60000)
             await expect(bare.get_by_role('menubar', name='工作区菜单')).to_have_count(0)
+            await expect(bare.locator('[data-react-workbench-dock] [data-side="left"]')).to_be_hidden()
             await bare.close()
 
             denied = await browser.new_page()
@@ -164,7 +262,7 @@ async def main():
             assert not reads and not chunks
         finally:
             await browser.close()
-    print('React graph route, deep links, content-only mode, sharing roles and permission denial passed')
+    print('React graph route, dock persistence and mobile layout, deep links, sharing roles and permission denial passed')
 
 
 if __name__ == '__main__':

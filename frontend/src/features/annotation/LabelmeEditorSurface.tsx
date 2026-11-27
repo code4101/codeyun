@@ -50,6 +50,6 @@ export function LabelmeEditorSurface({ account, binding, mounted }: {
   return <>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>重试编辑器</button></p>
       : !ready && <p role="status">正在加载标注编辑器…</p>}
-    <div ref={host} />
+    <div ref={host} className="labelme-editor" />
   </>
 }

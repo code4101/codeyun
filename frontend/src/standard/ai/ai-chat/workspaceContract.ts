@@ -1,5 +1,3 @@
-import type { ChatModelOption } from './ModelPool'
-
 export type AiChatViewMode = 'chat' | 'battle'
 
 export function formatChatFileSize(bytes: number) {
@@ -17,16 +15,6 @@ export interface ChatComposerState {
   sending: boolean
   note: string
   capability: string
-}
-
-export interface ChatWorkspaceSnapshot {
-  mode: AiChatViewMode
-  error: string
-  configured: boolean
-  selected: readonly ChatModelOption[]
-  available: readonly ChatModelOption[]
-  composer: ChatComposerState
-  composerHost: HTMLElement | null
 }
 
 export interface ChatWorkspaceActions {

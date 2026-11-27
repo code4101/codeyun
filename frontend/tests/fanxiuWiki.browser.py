@@ -103,6 +103,11 @@ async def main():
             await page.get_by_role('button', name='搜索', exact=True).focus()
             await search.focus()
             await expect(page.get_by_role('region', name='最近搜索')).to_be_visible()
+            await page.get_by_role('link', name='攻略视频', exact=True).click()
+            await expect(page).to_have_url(re.compile(r'tab=guide_video&keep=1#panel$'))
+            await page.get_by_role('link', name='道具', exact=True).click()
+            await expect(page).to_have_url(re.compile(r'tab=item&keep=1#panel$'))
+            assert len(bridges) == 1, bridges
             await page.close()
 
             guest = await browser.new_page()

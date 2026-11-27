@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from backend.core.access.auth import get_current_active_user
 from backend.core.settings import get_settings
@@ -19,6 +20,8 @@ router = APIRouter()
 
 _LOGO_MAX_BYTES = 512 * 1024
 _LOGO_REQUEST_TIMEOUT_SECONDS = 12
+_LOGO_CACHE_CONTROL = "private, max-age=31536000, immutable"
+LOGO_CACHE_MEDIA_TYPE = "application/vnd.codeyun.site-logo-cache+json"
 
 
 def _normalize_site_origin(site_url: str) -> str:
@@ -38,9 +41,13 @@ def _normalize_site_origin(site_url: str) -> str:
     return f"{parsed.scheme}://{authority}"
 
 
+def logo_cache_directory() -> Path:
+    return get_settings().data_dir / "common-sites" / "logo-cache"
+
+
 def _logo_cache_paths(site_origin: str) -> tuple[Path, Path]:
     digest = hashlib.sha256(site_origin.encode("utf-8")).hexdigest()
-    cache_dir = get_settings().data_dir / "common-sites" / "logo-cache"
+    cache_dir = logo_cache_directory()
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir / f"{digest}.bin", cache_dir / f"{digest}.json"
 
@@ -117,7 +124,46 @@ def _logo_response(site_url: str, *, refresh: bool) -> FileResponse:
     return FileResponse(
         image_path,
         media_type=media_type,
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        headers={"Cache-Control": _LOGO_CACHE_CONTROL},
+    )
+
+
+def _require_local_cache_reader(request: Request) -> None:
+    if (request.headers.get("accept") != LOGO_CACHE_MEDIA_TYPE
+        or request.client is None or request.client.host != "127.0.0.1"
+        or request.url.hostname != "127.0.0.1"
+        or any(name in request.headers for name in ("x-forwarded-for", "x-forwarded-proto"))):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@router.get("/_logo-cache", include_in_schema=False, dependencies=[Depends(_require_local_cache_reader)])
+def read_logo_cache_metadata(
+    site_url: str = Query(..., min_length=1, max_length=2048),
+    _current_user: User = Depends(get_current_active_user),
+) -> Response:
+    """Authorize the cached read and describe its bytes for the loopback Node gateway."""
+    headers = {"Cache-Control": "private, no-store"}
+    site_origin = _normalize_site_origin(site_url)
+    cached = _read_cached_logo(site_origin)
+    if cached is None:
+        return Response(status_code=204, headers=headers)
+    path, media_type = cached
+    try:
+        resolved = path.resolve(strict=True)
+        if resolved.parent != logo_cache_directory().resolve() or resolved.name != path.name:
+            return Response(status_code=204, headers=headers)
+        snapshot = resolved.stat()
+    except (OSError, RuntimeError):
+        return Response(status_code=204, headers=headers)
+    if not stat.S_ISREG(snapshot.st_mode):
+        return Response(status_code=204, headers=headers)
+    file = FileResponse(path, media_type=media_type, stat_result=snapshot)
+    return JSONResponse(
+        {"name": path.name, "size": snapshot.st_size, "mtime_ns": str(snapshot.st_mtime_ns),
+         "content_type": file.headers["content-type"], "modified": file.headers["last-modified"],
+         "etag": file.headers["etag"], "cache_control": _LOGO_CACHE_CONTROL},
+        media_type=LOGO_CACHE_MEDIA_TYPE,
+        headers=headers,
     )
 
 

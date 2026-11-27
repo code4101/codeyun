@@ -13,13 +13,13 @@ async def main():
     html = f"""<style>html,body,#app{{height:100%;margin:0}}.host{{height:100%;display:flex;flex-direction:column;--reader-content:#1c2127;--reader-text:#e4e7ed;--reader-panel:#252a32;--reader-border:#414751;background:var(--reader-content)}}</style>
     <div id="app"></div><script type="module">
     import {{createApp,ref,h}} from '{vue}';
-    import Tool from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';
+    import Tool from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
     window.changes=[];window.badPaints=[];window.visibleFrames=0;
-    createApp({{setup(){{const id=ref('A');return()=>h('div',{{class:'host is-reader-theme-dark'}},[
+    createApp({{setup(){{const id=ref('A'),tool=ref();window.enter=()=>tool.value.toggleMode();return()=>h('div',{{class:'host is-reader-theme-dark'}},[
       h('button',{{onClick:()=>id.value=id.value==='A'?'B':id.value==='B'?'C':'A'}},'switch'),
-      h(Tool,{{key:id.value,node:{{id:id.value,title:id.value,value:id.value==='C'?[]:[{{type:'p',children:[{{text:'Body '+id.value}}]}}]}},onChange:(id,value)=>window.changes.push({{id,value}})}})
+      h(Tool,{{key:id.value,ref:tool,node:{{id:id.value,title:id.value,value:id.value==='C'?[]:[{{type:'p',children:[{{text:'Body '+id.value}}]}}]}},onChange:(id,value)=>window.changes.push({{id,value}})}})
     ])}}}}).mount('#app');
-    function inspect(){{const frame=document.querySelector('iframe');if(frame&&getComputedStyle(frame).visibility==='visible'){{
+    function inspect(){{const frame=document.querySelector('iframe');if(frame&&frame.getClientRects().length&&getComputedStyle(frame).visibility==='visible'){{
       window.visibleFrames++;
       const root=frame.contentDocument?.documentElement;
       if(!root||getComputedStyle(root).getPropertyValue('--background').trim()!=='#1c2127'||!frame.contentDocument.querySelector('[contenteditable]'))window.badPaints.push('unthemed or uncommitted frame');
@@ -38,15 +38,16 @@ async def main():
             await page.route('**/plate.html?*', delayed)
             await page.goto('http://localhost:5173/__plate-theme-test')
             for node in ['A', 'B', 'C', 'A']:
-                await page.locator('iframe:not(.blocked)').wait_for(timeout=60000)
-                editor = page.frame_locator('iframe').locator('[contenteditable=true]')
+                frame = page.frame_locator('iframe')
                 if node == 'C':
-                    assert not any(text.strip() for text in await editor.locator('[data-slate-string]').all_text_contents())
+                    await frame.locator('[data-slate-editor]').wait_for(state='attached', timeout=60000)
+                    assert await page.locator('iframe').is_hidden()
                 else:
-                    await editor.filter(has_text='Body '+node).wait_for()
-                await editor.fill('Edited '+node)
-                await page.wait_for_function('id => window.changes.at(-1)?.id === id', arg=node)
-                assert await page.evaluate('window.changes.at(-1).id') == node
+                    await frame.get_by_text('Body '+node, exact=True).wait_for(timeout=60000)
+                    await page.evaluate('window.enter()')
+                    editor = frame.locator('[data-slate-editor][contenteditable=true]')
+                    await editor.fill('Edited '+node)
+                    await page.wait_for_function('id => window.changes.at(-1)?.id === id', arg=node)
                 assert await page.evaluate('window.badPaints') == []
                 await page.get_by_role('button', name='switch', exact=True).click()
                 await page.locator('iframe.blocked').wait_for(state='attached')

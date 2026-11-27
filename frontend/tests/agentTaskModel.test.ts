@@ -73,7 +73,7 @@ test('the editor never starts work from mentions or scanning', async () => {
   const kit = await readFile(new URL('../../integrations/project-graph/overlay/plateConversationKit.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(kit, /mention\.test\(/)
   assert.doesNotMatch(kit, /照常添加 @/)
-  const workspace = await readFile(new URL('../src/plugins/modules/project-graph/GraphWorkspace.vue', import.meta.url), 'utf8')
+  const workspace = await readFile(new URL('../src/plugins/modules/project-graph/GraphWorkspace.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(workspace, /GraphAgentTool|scan\(\)|立即检测/)
 })
 

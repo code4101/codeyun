@@ -1360,7 +1360,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect, type ComponentPublicInstance } from 'vue';
-import { useRoute } from 'vue-router';
+import type { BrowserQuery } from '@/router/resolveCompatibility';
 import { ElMessage, ElMessageBox as SharedMessageBox } from 'element-plus';
 import { MarkerType, type Edge, type Node } from '@vue-flow/core';
 import {
@@ -1721,11 +1721,11 @@ type GameMacroShapeAnnotation = {
   usedAi?: boolean;
 };
 
-const route = useRoute();
 const props = defineProps<{
   entryId: string;
   devices: Device[];
   mode: AnnotationMode;
+  query: BrowserQuery;
   signal: AbortSignal;
   report: (state: AnnotationControls) => void;
 }>();
@@ -3881,7 +3881,7 @@ const getHttpStatus = (error: unknown) => {
 };
 
 const getQueryStringValue = (key: string) => {
-  const raw = route.query[key];
+  const raw = props.query[key];
   return String(Array.isArray(raw) ? raw[0] || '' : raw || '').trim();
 };
 

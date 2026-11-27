@@ -23,6 +23,7 @@ from backend.api.routes.admin import admin_downloads as downloads_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
 from backend.api.routes.personal_data import author_resume as resume_api
+from backend.api.routes.reference_data import common_sites as sites_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
@@ -40,6 +41,7 @@ from scripts.deploy.node_web_release import (
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
     AUTHOR_RESUME_HEADER, AUTHOR_RESUME_URL, author_resume_baselines,
+    COMMON_SITE_LOGO_PROBE,
     release_content,
 )
 
@@ -72,6 +74,104 @@ def http(port, method, path, **kwargs):
         return response.status, response.headers, response.read()
     finally:
         conn.close()
+
+
+def test_common_site_logo_cache_streams_from_node_after_python_account_validation(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(sites_api, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    origins = []
+
+    def download(origin):
+        origins.append(origin)
+        return (b'fixture-logo' if len(origins) == 1 else b'updated-fixture'), 'image/png'
+
+    monkeypatch.setattr(sites_api, '_download_logo', download)
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        member = User(username='logo-fixture', hashed_password='unused', is_active=True)
+        session.add(member)
+        session.commit()
+        member_id = member.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(member)}'}
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(sites_api.router, prefix='/api/common-sites')
+    app.dependency_overrides[auth.get_session] = sessions
+    legacy = False
+
+    @app.middleware('http')
+    async def simulate_old_worker(request, call_next):
+        if legacy and request.url.path == '/api/common-sites/_logo-cache':
+            return Response(status_code=404)
+        return await call_next(request)
+
+    raw_query = '?site_url=HTTPS%3A%2F%2FExample.com%3A443%2Fsome%2Fpage'
+    public = '/api/common-sites/logo' + raw_query
+    refresh = '/api/common-sites/logo/refresh' + raw_query
+    metadata = '/api/common-sites/_logo-cache' + raw_query
+    native = 'X-CodeYun-Common-Site-Logo'
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        common_site_logo_cache=str(sites_api.logo_cache_directory()))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            for path in (public, COMMON_SITE_LOGO_PROBE):
+                original = http(upstream, 'GET', path)
+                proxied = http(port, 'GET', path)
+                assert proxied[0] == original[0] == 401
+                assert proxied[2] == original[2]
+                assert proxied[1]['WWW-Authenticate'] == original[1]['WWW-Authenticate']
+                assert native not in proxied[1]
+            assert not origins
+
+            first = http(port, 'GET', public, headers=credentials)
+            assert first[0] == 200 and first[2] == b'fixture-logo' and native not in first[1]
+            assert origins == ['https://example.com']
+            for headers in (credentials, {**credentials, 'Range': 'bytes=0-2'}):
+                original = http(upstream, 'GET', public, headers=headers)
+                proxied = http(port, 'GET', public, headers=headers)
+                assert proxied[0] == original[0] and proxied[2] == original[2]
+                for key in ('Content-Type', 'Content-Length', 'Cache-Control', 'Last-Modified', 'ETag', 'Content-Range'):
+                    assert proxied[1].get(key) == original[1].get(key)
+                assert proxied[1][native] == 'typescript'
+            assert http(port, 'GET', public, headers={**credentials, 'Range': 'bytes=-3'})[1].get(native) is None
+
+            private_headers = {**credentials, 'Accept': sites_api.LOGO_CACHE_MEDIA_TYPE}
+            assert http(port, 'GET', metadata, headers=private_headers)[0] == 404
+            assert http(upstream, 'GET', metadata, headers={**private_headers, 'Host': 'example.test'})[0] == 404
+            assert http(port, 'GET', '/api/common-sites/logo?site_url=invalid', headers=credentials)[0] == 422
+
+            legacy = True
+            previous = http(port, 'GET', public, headers=credentials)
+            assert previous[2] == b'fixture-logo' and native not in previous[1] and len(origins) == 1
+            legacy = False
+            refilled = http(port, 'POST', refresh, headers=credentials)
+            assert refilled[0] == 200 and refilled[2] == b'updated-fixture' and native not in refilled[1]
+            current = http(port, 'GET', public, headers=credentials)
+            assert current[2] == b'updated-fixture' and current[1][native] == 'typescript'
+            assert current[1]['etag'] != first[1]['etag'] and len(origins) == 2
+
+            with Session(engine) as session:
+                member = session.get(User, member_id)
+                member.is_active = False
+                session.add(member)
+                session.commit()
+            denied = http(port, 'GET', public, headers=credentials)
+            original = http(upstream, 'GET', public, headers=credentials)
+            assert denied[0] == original[0] == 400
+            assert denied[2] == original[2] and native not in denied[1]
+        finally:
+            candidate.stop_worker(worker)
 
 
 def test_admin_download_catalog_is_native_but_checks_current_python_permissions(monkeypatch, tmp_path):

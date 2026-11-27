@@ -1,0 +1,6 @@
+.node-details { display: flex; flex: 1; flex-direction: column; min-height: 0; font-size: 12px; }
+.node-details :is(.linked-slot, .inline-slot) { display: contents; }
+.node-details :is(.plate-body-editor, iframe) { min-height: 0; }
+.node-details .linked-document { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.node-details .document-start { padding: 8px 10px; color: var(--reader-muted); }
+.node-details .document-start p { margin: 0 0 6px; }

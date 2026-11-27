@@ -28,7 +28,7 @@ def media(path):
     } for i in range(1, 16)]
 
 
-async def attach(page, allowed=True):
+async def attach(page, allowed=True, annotation=ANNOTATION):
     calls = []
     await page.add_init_script("localStorage.setItem('token', 'labelme-fixture')")
 
@@ -77,12 +77,96 @@ async def attach(page, allowed=True):
             if url.path.endswith("/files/content"):
                 return await route.fulfill(body=IMAGE, content_type="image/svg+xml")
             if url.path.endswith("/files/text"):
-                return await route.fulfill(json={"ok": True, "text": ANNOTATION})
+                return await route.fulfill(json={"ok": True, "text": annotation})
+            if url.path.endswith("/files/ocr"):
+                return await route.fulfill(json={"ok": True, "absolute_path": path, "document": {
+                    "imageWidth": 120, "imageHeight": 90, "shapes": [
+                        {"label": "OCR 样例", "shape_type": "polygon", "points": [[20, 15], [40, 15], [35, 45]]},
+                    ],
+                }})
+            if url.path.endswith("/files/labelme/rename"):
+                if not payload["overwrite"]:
+                    return await route.fulfill(status=409, json={"detail": {"target_relative_path": payload["target_relative_path"]}})
+                return await route.fulfill(json={"ok": True, "overwritten": True,
+                                                "target_image_absolute_path": OTHER + r"\图像-02.jpg"})
         return await route.fulfill(status=404, json={})
 
     await page.route(API, handle)
     await page.route_web_socket(API, lambda _: None)
     return calls
+
+
+async def check_editor(browser):
+    page = await browser.new_page(viewport={"width": 1440, "height": 900})
+    source = json.loads(ANNOTATION)
+    unsupported = {"label": "原样保留", "shape_type": "point", "points": [[15, 15]], "group_id": 12}
+    source["shapes"].append(unsupported)
+    calls = await attach(page, annotation=json.dumps(source))
+    legacy = []
+    page.on("request", lambda request: legacy.append(request.url)
+            if urlsplit(request.url).path.endswith((".js", ".mjs"))
+            and re.search(r"/(?:vue(?:-runtime|-router)?|pinia|element-plus)(?:[./_-])", request.url) else None)
+    await page.goto(BASE + "/cluster/labelme?" + urlencode({"entry_id": "other-entry", "path": OTHER}))
+    label = page.get_by_placeholder("输入标签")
+    await expect(label).to_have_value("测试标注", timeout=25000)
+    zoom = page.get_by_role("slider", name="缩放比例")
+    await expect(zoom).to_have_value("400")
+    await zoom.press("ArrowLeft")
+    await expect(zoom).to_have_value("390")
+    await page.get_by_role("button", name="适应", exact=True).click()
+    await expect(zoom).to_have_value("400")
+    stage = page.locator(".annotation-stage")
+    await stage.click(position={"x": 340, "y": 180}, button="right")
+    await page.get_by_role("button", name="新建矩形", exact=True).click()
+    await expect(page.locator(".annotation-shape--rectangle")).to_have_count(2)
+    await page.get_by_role("button", name="删除选中", exact=True).click()
+    await expect(page.locator(".annotation-shape--rectangle")).to_have_count(1)
+    point_x = page.get_by_role("spinbutton", name="点 1 X")
+    await point_x.fill("18")
+    await point_x.press("Enter")
+    await expect(page.locator(".annotation-shape--rectangle")).to_have_attribute("x", "18")
+    await label.fill("写入 Labelme")
+    await page.get_by_role("button", name="添加自定义属性").click()
+    await page.get_by_placeholder("属性名").fill("category")
+    await page.get_by_placeholder("属性值").fill("fixture")
+    async with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/files/text")) as request:
+        await label.press("Control+s")
+    data = (await request.value).post_data_json
+    assert data["absolute_path"] == OTHER + r"\图像-01.json"
+    saved = json.loads(data["text"])
+    assert saved["shapes"][0]["points"][0] == [18, 10]
+    assert json.loads(saved["shapes"][0]["label"]) == {"text": "写入 Labelme", "category": "fixture"}
+    assert saved["shapes"][1] == unsupported
+    await expect(page.get_by_text("已同步", exact=True)).to_be_visible()
+    await page.get_by_role("button", name="OCR", exact=True).click()
+    await expect(label).to_have_value("OCR 样例")
+    await label.fill("OCR 临时标注")
+    await expect(page.get_by_role("button", name="保存", exact=True)).to_have_count(0)
+    await label.press("Control+s")
+    await page.get_by_role("button", name="真实标注", exact=True).click()
+    await expect(label).to_have_value("写入 Labelme")
+    assert sum("text" in payload for path, payload in calls if path.endswith("/files/text")) == 1
+
+    await page.get_by_role("button", name="重命名", exact=True).click()
+    rename = page.get_by_role("dialog", name="重命名图片与标注")
+    await rename.get_by_role("textbox", name="目标路径").fill("图像-02.jpg")
+    await rename.get_by_role("button", name="重命名").click()
+    overwrite = page.get_by_role("dialog", name="确认覆盖")
+    await overwrite.get_by_role("button", name="取消").click()
+    await expect(overwrite).to_have_count(0)
+    assert [payload["overwrite"] for path, payload in calls if path.endswith("/files/labelme/rename")] == [False]
+    await expect(page.locator(".stage-image")).to_have_attribute("alt", "图像-01.jpg")
+
+    await page.get_by_role("button", name="重命名", exact=True).click()
+    await rename.get_by_role("textbox", name="目标路径").fill("图像-02.jpg")
+    await rename.get_by_role("button", name="重命名").click()
+    await overwrite.get_by_role("button", name="覆盖", exact=True).click()
+    await expect(page.locator(".stage-image")).to_have_attribute("alt", "图像-02.jpg")
+    attempts = [payload for path, payload in calls if path.endswith("/files/labelme/rename")]
+    assert [item["overwrite"] for item in attempts] == [False, False, True]
+    assert all(item["base_absolute_path"] == OTHER and item["target_relative_path"] == "图像-02.jpg" for item in attempts)
+    assert not legacy, legacy
+    await page.close()
 
 
 async def main():
@@ -171,7 +255,7 @@ async def main():
                 await release_editor.wait()
                 await route.continue_()
 
-            await lazy.route(re.compile(r"/mountLabelmeEditor(?:-[^./]+)?\.(?:ts|js)(?:\?|$)"), block_editor)
+            await lazy.route(re.compile(r"/mountLabelmeEditor(?:-[^./]+)?\.(?:tsx|js)(?:\?|$)"), block_editor)
             await lazy.goto(f"{BASE}/tools/labelme-lite?device=other&path=__device_root__&extra=history#anchor")
             directory = lazy.get_by_role("region", name="设备目录")
             await expect(directory.get_by_role("button", name="远程目录")).to_be_visible()
@@ -222,6 +306,8 @@ async def main():
                 await expect(denied.locator("[data-page-access=denied]")).to_be_visible()
             assert not calls, calls
             print("Legacy URL, lazy editor, logout cancellation and permission denial passed")
+            await check_editor(browser)
+            print("Coordinate and metadata edits, save payload, OCR isolation and rename confirmation passed")
         finally:
             await browser.close()
 

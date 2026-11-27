@@ -4,7 +4,6 @@ import SessionPicker from '@lingnet/SessionPicker.vue'
 import type { MessageAction, MessageActionRequest } from '@lingnet/chat/messageActions'
 import { createPinia, disposePinia } from 'pinia'
 import { createApp, h, provide, shallowRef, type CSSProperties } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
 import { http, readStoredToken } from '@/api/httpErrors'
 import { contextMenuDirective } from '@/directives/contextMenu'
 import type { ReactRouteServices } from '@/router/reactRoute'
@@ -30,24 +29,15 @@ interface ViewProps {
 const headerStyle: CSSProperties = { padding: '6px', borderBottom: '1px solid #f3f4f6' }
 
 /** Adapts only Lingnet's shared conversation renderer and selector to the React paper panel. */
-export async function mountPaperReading(
+export function mountPaperReading(
   host: HTMLElement,
-  { account, route, navigation }: ReactRouteServices,
+  account: ReactRouteServices['account'],
   api: ReturnType<typeof createPaperChatApi>,
   session: PaperChatSession,
   initial: ViewProps,
   signal: AbortSignal,
 ) {
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
-  })
-  await router.replace(route.fullPath)
   signal.throwIfAborted()
-  router.beforeEach(to => {
-    navigation.push(to.fullPath)
-    return false
-  })
 
   const props = shallowRef(initial)
   const chat = shallowRef<ConversationView | null>(null)
@@ -76,7 +66,6 @@ export async function mountPaperReading(
   app.provide(accountSessionKey, account)
   app.directive('context-menu', contextMenuDirective)
   app.use(pinia)
-  app.use(router)
   app.mount(host)
   return {
     update(next: ViewProps) { props.value = next },

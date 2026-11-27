@@ -1,3 +1,5 @@
+import type { BrowserQuery } from '@/router/resolveCompatibility'
+
 export type AnnotationMode = 'off' | 'live' | 'control'
 export type AnnotationRotation = '0' | '90' | '180' | '270'
 
@@ -25,6 +27,6 @@ export interface AnnotationControls {
 
 export interface AnnotationWorkspaceHandle {
   flush: () => Promise<boolean>
-  setLocation: (path: string) => void
+  setQuery: (query: BrowserQuery) => void
   unmount: () => void
 }

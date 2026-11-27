@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import React, { useEffect, useRef, useState, type MouseEvent } from 'react'
 
 const STATUS_LABELS = { todo: '待办', doing: '进行中', shelved: '搁置', merged: '并入', dropped: '不做', done: '完成' } as const
 const CLOSED = new Set(['merged', 'dropped', 'done'])

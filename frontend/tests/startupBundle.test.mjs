@@ -40,7 +40,7 @@ function staticFiles(entries, { includeDynamic = false } = {}) {
   return files
 }
 
-const graphWorkspace = 'src/plugins/modules/project-graph/mountGraphWorkspace.ts'
+const graphWorkspace = 'src/plugins/modules/project-graph/GraphWorkspace.tsx'
 const projectGraph = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(graphWorkspace)) ?? 'src/plugins/modules/project-graph/route.tsx'
 const lingnetPanels = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].name === 'mountLingnetPanels')
@@ -99,7 +99,7 @@ const diary = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(diaryCalendarView)) ?? 'src/standard/notes/center/route.tsx'
 const codexWorkbench = 'src/standard/cluster/codex/workbenchRoute.tsx'
 const windowProjection = 'src/features/devices/window-projection/WindowProjectionWorkspace.tsx'
-const runtimeOperations = 'src/standard/cluster/tasks/mountRuntimeOperations.ts'
+const runtimeOperations = 'src/standard/cluster/tasks/mountRuntimeOperations.tsx'
 const clusterRuntime = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(runtimeOperations)) ?? 'src/standard/cluster/tasks/route.tsx'
 const hardwareTemperatures = 'src/standard/cluster/tasks/HardwareTemperatures.tsx'
@@ -110,7 +110,7 @@ const dataAnnotation = Object.keys(manifest).find(key => manifest[key].isDynamic
 const wikiCatalog = 'src/standard/fanxiu/wiki/mountWikiCatalog.ts'
 const fanxiuWiki = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(wikiCatalog)) ?? 'src/standard/fanxiu/wiki/route.tsx'
-const labelmeEditor = 'src/features/annotation/mountLabelmeEditor.ts'
+const labelmeEditor = 'src/features/annotation/mountLabelmeEditor.tsx'
 // Rollup can merge the shared Labelme view into the cluster route's facade.
 const clusterLabelme = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(labelmeEditor)) ?? 'src/standard/cluster/labelme/route.tsx'
@@ -130,10 +130,11 @@ const gallerySortEditor = 'src/features/media/components/GallerySortProgramBar.t
 const fileBrowser = 'src/standard/cluster/files/route.tsx'
 const deviceFileViewer = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].name === 'GenericFileViewer')
-const chatWorkspace = 'src/standard/ai/ai-chat/mountChatWorkspace.ts'
+const chatWorkspace = 'src/standard/ai/ai-chat/ChatWorkspaceView.tsx'
 const aiChat = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(chatWorkspace)) ?? 'src/standard/ai/ai-chat/route.tsx'
 const configSettings = 'src/standard/ai/ai-config/mountConfigSettings.ts'
+const aiAppSettings = 'src/standard/ai/ai-config/AiAppSettings.tsx'
 const aiConfig = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(configSettings)) ?? 'src/standard/ai/ai-config/route.tsx'
 const workbookManager = 'src/standard/notes/sheets-manager/route.tsx'
@@ -503,14 +504,47 @@ test('schedule ranking pages load legacy activity details only on demand', () =>
   assert.ok(!staticFiles([schedule]).has(manifest[rankingActivityHost].file))
 })
 
+test('AI business bindings load separately without the legacy runtime', () => {
+  assert.ok(manifest[aiAppSettings]?.isDynamicEntry)
+  assert.ok(manifest[aiConfig]?.dynamicImports?.includes(aiAppSettings))
+  assert.ok(!staticFiles([aiConfig]).has(manifest[aiAppSettings].file))
+  for (const file of staticFiles([aiAppSettings])) {
+    assert.doesNotMatch(file, /mountConfigSettings|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus/i)
+  }
+})
+
+test('both Labelme entries lazily load the React annotation editor without Vue', () => {
+  const editor = manifest[labelmeEditor]
+  assert.ok(editor?.isDynamicEntry)
+  for (const entry of [clusterLabelme, fanxiuLabelme]) {
+    const files = staticFiles([entry])
+    assert.ok(!files.has(editor.file), entry)
+    assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file) && chunk.dynamicImports?.includes(labelmeEditor)), entry)
+    for (const file of files) assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus/i, entry)
+  }
+  for (const file of staticFiles([labelmeEditor])) {
+    assert.doesNotMatch(file, /app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('runtime management loads its React operation controls without Vue', () => {
+  const editor = manifest[runtimeOperations]
+  const routeFiles = staticFiles([clusterRuntime])
+  assert.ok(editor?.isDynamicEntry)
+  assert.ok(!routeFiles.has(editor.file))
+  assert.ok(Object.values(manifest).some(chunk => routeFiles.has(chunk.file) && chunk.dynamicImports?.includes(runtimeOperations)))
+  for (const file of staticFiles([clusterRuntime], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /app-shared|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
     [paperReadingWorkspace, paperReading],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
-    [aiChat, chatWorkspace], [aiConfig, configSettings],
-    [clusterRuntime, runtimeOperations], [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
-    [clusterLabelme, labelmeEditor], [fanxiuLabelme, labelmeEditor],
-    [projectGraph, graphWorkspace], [lingnet, lingnetPanels],
+    [aiConfig, configSettings],
+    [dataAnnotation, annotationWorkspace], [fanxiuWiki, wikiCatalog],
+    [lingnet, lingnetPanels],
     [workbookManager, sheetGrid], [sheetEditor, sheetGrid], [sheetResource, sheetGrid], [workbookResource, sheetGrid],
   ]) {
     assert.ok(manifest[widget]?.isDynamicEntry, widget)
@@ -518,6 +552,24 @@ test('React routes with legacy tools load their Vue components separately', () =
     assert.ok(!files.has(manifest[widget].file), page)
     assert.ok(Object.values(manifest).some(chunk => files.has(chunk.file)
       && chunk.dynamicImports?.includes(widget)), page)
+  }
+})
+
+test('AI chat loads its React conversation workspace without Vue or Element Plus', () => {
+  assert.ok(manifest[chatWorkspace]?.isDynamicEntry)
+  assert.ok(manifest[aiChat]?.dynamicImports?.includes(chatWorkspace))
+  assert.ok(!staticFiles([aiChat]).has(manifest[chatWorkspace].file))
+  for (const file of staticFiles([aiChat], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountChatWorkspace|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
+  }
+})
+
+test('project graph lazy workspace has no Vue runtime, including its on-demand tools', () => {
+  assert.ok(manifest[graphWorkspace]?.isDynamicEntry)
+  assert.ok(!staticFiles([projectGraph]).has(manifest[graphWorkspace].file))
+  assert.ok(manifest[projectGraph].dynamicImports.includes(graphWorkspace))
+  for (const file of staticFiles([projectGraph], { includeDynamic: true })) {
+    assert.doesNotMatch(file, /mountGraphWorkspace|app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
 })
 
@@ -735,7 +787,9 @@ test('Lingnet native tabs and help do not need Vue or the legacy panel adapter',
 
 test('production has one application router', () => {
   assert.ok(!Object.keys(manifest).some(key => /startMainApp|mountLegacyApp|LegacyRouteOutlet|src\/router\/index\.ts/.test(key)))
-  assert.ok(!Object.keys(manifest).some(key => /^_?vue-route-registry[-.]/.test(key)))
+  const routerChunks = Object.values(manifest).filter(chunk =>
+    /(?:^|\/)vue-(?:router|route-registry)[-.]/.test(chunk.file))
+  assert.deepEqual(routerChunks, [])
 })
 
 test('Lingnet device messages load on demand without Vue dependencies', () => {

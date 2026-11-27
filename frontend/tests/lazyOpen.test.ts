@@ -34,7 +34,7 @@ test('lazy open is on by default with a localStorage escape hatch; the fallback 
   const storage = await readFile(new URL('../src/plugins/modules/project-graph/storage.ts', import.meta.url), 'utf8')
   assert.match(storage, /getItem\('codeyun\.project-graph\.lazyObjectOpen'\) !== '0'/)
   assert.match(storage, /lazyObjectOpen\(\) && !options\?\.content \? '\?content=false' : ''/)
-  const editor = await readFile(new URL('../src/plugins/modules/project-graph/ProjectGraphEditor.vue', import.meta.url), 'utf8')
+  const editor = await readFile(new URL('../src/plugins/modules/project-graph/graphCanvasController.ts', import.meta.url), 'utf8')
   assert.match(editor, /const lazy = !!collaboration && !!document\?\.collaborative && !document\.bytes\.length/, 'ordinary PRG graphs (with bytes) are never lazy')
   assert.match(editor, /message\.type === 'full-content'[\s\S]*?storage\.read\(props\.documentId, \{ content: true \}\)/)
   const entry = await readFile(new URL('../../integrations/project-graph/overlay/entry.tsx', import.meta.url), 'utf8')
@@ -60,11 +60,11 @@ test('entering edit mode (or the hand-over to a new document) focuses the body t
   assert.match(host, /function focus\(\) \{\s*if \(ready && !options\.readOnly\) post\('focus'\)\s*else focusPending = true/, 'not yet editable: the next editable load carries it')
   assert.match(host, /const focus = focusPending && !options\.readOnly/)
   assert.doesNotMatch(host, /old\[2\] === true/, 'a read-only flip alone never steals focus')
-  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/nodeDetailsController.ts', import.meta.url), 'utf8')
   // Entry/handoff focus is exercised by projectGraphNodeDetailsTool.test.mjs;
   // a double-click may instead place the caret at the user's selected point.
   assert.match(tool, /watch\(handoff, [\s\S]*?focusBody\(\)/)
-  for (const file of ['../src/plugins/modules/project-graph/LinkedDocumentPanel.vue', '../src/features/notes/components/NoteDocumentEditor.tsx', '../src/features/notes/components/SharedNoteEditor.tsx'])
+  for (const file of ['../src/features/notes/components/NoteDocumentEditor.tsx', '../src/features/notes/components/SharedNoteEditor.tsx'])
     assert.match(await readFile(new URL(file, import.meta.url), 'utf8'), /focus/)
   const frame = await readFile(new URL('../../integrations/project-graph/overlay/plateEntry.tsx', import.meta.url), 'utf8')
   assert.match(frame, /message\.type === 'focus'\) \{ focusStart\(generation\)/)
@@ -72,12 +72,13 @@ test('entering edit mode (or the hand-over to a new document) focuses the body t
 })
 
 test('body editing is the intersection of graph and document permissions, with a stated reason', async () => {
-  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/nodeDetailsController.ts', import.meta.url), 'utf8')
   assert.match(tool, /const graphWritable = computed\(\(\) => !!props\.node && !props\.readOnly && !props\.node\.graphReadOnly\)/)
-  assert.match(tool, /if \(body\.value\.kind === 'linked'\) return graphWritable\.value && !!linked\.value\?\.canEdit/)
+  assert.match(tool, /if \(body\.value\.kind === 'linked'\) return graphWritable\.value && Boolean\(currentLinked\.value\?\.editable\)/)
   assert.match(tool, /'导图只读，正文不可编辑'/)
   assert.match(tool, /'正文未授权编辑'/)
-  assert.match(tool, /v-if="readOnlyReason"/)
+  const panel = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsPanel.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /view\.readOnlyReason && <p .*role="status"/)
   const collaboration = await readFile(new URL('../../integrations/project-graph/overlay/collaboration.ts', import.meta.url), 'utf8')
   assert.match(collaboration, /graphReadOnly: this\.readOnly/, 'the role, not a node lease, decides graph writability for the body')
 })
@@ -116,9 +117,10 @@ test('a ?node= focus stays centred through the opening resets of a multi-node gr
 })
 
 test('the shared note editor chunk loads when a linked body is first shown, not with the canvas', async () => {
-  const tool = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsTool.vue', import.meta.url), 'utf8')
-  assert.match(tool, /<LinkedDocumentPanel v-if="linkedNeeded"/)
+  const panel = await readFile(new URL('../src/plugins/modules/project-graph/NodeDetailsPanel.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /view\.linkedNeeded && [\s\S]*?<LinkedEditor ref=/)
+  const tool = await readFile(new URL('../src/plugins/modules/project-graph/nodeDetailsController.ts', import.meta.url), 'utf8')
   assert.match(tool, /watch\(\(\) => documentId\.value, id => \{ if \(id\) linkedNeeded\.value = true \}, \{ immediate: true \}\)/)
-  const workspace = await readFile(new URL('../src/plugins/modules/project-graph/GraphWorkspace.vue', import.meta.url), 'utf8')
+  const workspace = await readFile(new URL('../src/plugins/modules/project-graph/graphWorkspaceController.ts', import.meta.url), 'utf8')
   assert.match(workspace, /requestIdleCallback\(warm/, 'still prefetched when idle')
 })

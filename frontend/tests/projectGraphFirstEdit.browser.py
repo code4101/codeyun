@@ -4,7 +4,7 @@ async def main():
  source=urllib.request.urlopen('http://localhost:5173/src/components/VuePlateEditorHost.ts').read().decode()
  vue=re.search(r'"([^" ]*/deps/vue.js[^" ]*)"',source).group(1)
  html='''<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column}</style><div id="app"></div><script type="module">
- import {createApp,h,ref} from 'VUE';import Tool from '/src/plugins/modules/project-graph/NodeDetailsTool.vue';
+ import {createApp,h,ref} from 'VUE';import Tool from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
  window.created=0;window.saved=[];window.release=null;
  createApp({setup(){const node=ref({id:'n0',title:'New',value:[]}),tool=ref();
  window.select=i=>node.value={id:'n'+i,title:'New',value:[]};window.enter=()=>tool.value.toggleMode();

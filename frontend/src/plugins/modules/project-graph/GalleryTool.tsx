@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import React, { useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { foldNewGroups, renameCommand, type GalleryCanvasDrag, type GalleryCommand, type GalleryGroup, type GalleryPreview, type GallerySnapshot } from './gallery'
 
 type ItemDrag = { documentId: string; itemId: string } | null

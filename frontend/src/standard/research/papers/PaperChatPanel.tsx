@@ -10,7 +10,7 @@ import type { PaperChatControls, PaperChatEvents } from './paperReadingTools'
 import styles from './papers.module.css'
 
 type Bridge = typeof import('./mountPaperReading')
-type Mounted = Awaited<ReturnType<Bridge['mountPaperReading']>>
+type Mounted = ReturnType<Bridge['mountPaperReading']>
 interface Loaded {
   bridge: Bridge
   api: ReturnType<Bridge['createPaperChatApi']>
@@ -96,20 +96,19 @@ function Conversation({ loaded, target, source, services, events, controls, canA
       else if (request.action === 'paper-attach') events.onAttachment({ draft: messageDraft(request), dragging: true })
     },
   }
-  const latest = useRef({ services, viewProps })
-  latest.current = { services, viewProps }
+  const latest = useRef(viewProps)
+  latest.current = viewProps
 
   useEffect(() => {
     const element = host.current
     if (!available || !element) return
-    const request = new AbortController()
-    const life = AbortSignal.any([request.signal, signal])
-    void bridge.mountPaperReading(element, latest.current.services, api, session, latest.current.viewProps, life).then(view => {
-      if (life.aborted) view.unmount()
-      else { mounted.current = view; view.update(latest.current.viewProps) }
-    }).catch(reason => { if (!life.aborted) setError(errorMessage(reason)) })
-    return () => { request.abort(); mounted.current?.unmount(); mounted.current = undefined }
-  }, [available, target, api, session, bridge, signal, attempt])
+    try {
+      mounted.current = bridge.mountPaperReading(element, services.account, api, session, latest.current, signal)
+    } catch (reason) {
+      if (!signal.aborted) setError(errorMessage(reason))
+    }
+    return () => { mounted.current?.unmount(); mounted.current = undefined }
+  }, [available, target, api, session, bridge, signal, services.account, attempt])
   useLayoutEffect(() => { if (!signal.aborted) mounted.current?.update(viewProps) })
   useEffect(() => { events.onState({ available, threads: state.threads }) }, [events, available, state.threads])
   useEffect(() => () => events.onState({ available: false, threads: [] }), [events])

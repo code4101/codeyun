@@ -16,7 +16,7 @@ from scripts.deploy.node_web_release import (
     FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
     MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
     ROUTES, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
-    HttpProbe, admin_download_baselines, author_resume_baselines, default_api_baselines, expected_responses,
+    HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines, expected_responses,
     local_http_baseline, release_content,
 )
 
@@ -317,6 +317,7 @@ def deploy(client, password: str, command: str) -> dict:
         probes.update(default_api_baselines())
         probes.update(admin_download_baselines())
         probes.update(author_resume_baselines())
+        probes.update(common_site_logo_baselines())
         demo_rules = f'{FREEBILL_RULES_URL}?dataset=demo'
         probes[demo_rules] = local_http_baseline(demo_rules, {401, 403})
     default_runtime = 'nodejs' if default_api else 'python'

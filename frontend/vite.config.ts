@@ -67,7 +67,6 @@ const devOptimizedDeps = [
   'turndown',
   'vue',
   'vue-element-plus-x',
-  'vue-router',
   'x-markdown-vue',
 ]
 

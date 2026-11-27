@@ -71,7 +71,7 @@ function AnnotationView({ account, route, navigation }: ReactRouteServices) {
   const toolbar = { devices: devices ?? [], entryId: allowed ? selected : '', choose, openScheduler }
   return <section className="annotation-route">
     {allowed && devices ? <Workspace key={selected} account={account} navigation={navigation} entryId={selected}
-      path={route.fullPath} devices={devices} lastMode={lastMode} toolbar={toolbar} /> : <>
+      query={route.query} devices={devices} lastMode={lastMode} toolbar={toolbar} /> : <>
       <AnnotationToolbar {...toolbar} controls={null} />
       {error ? <p role="alert">{error} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
         : !devices ? <p role="status">正在读取设备…</p>
@@ -81,15 +81,15 @@ function AnnotationView({ account, route, navigation }: ReactRouteServices) {
   </section>
 }
 
-function Workspace({ account, navigation, entryId, devices, path, lastMode, toolbar }: {
-  account: AccountSession; navigation: RouteNavigation; entryId: string; devices: Device[]; path: string
+function Workspace({ account, navigation, entryId, devices, query, lastMode, toolbar }: {
+  account: AccountSession; navigation: RouteNavigation; entryId: string; devices: Device[]; query: ReactRouteServices['route']['query']
   lastMode: React.MutableRefObject<AnnotationMode>
   toolbar: Omit<React.ComponentProps<typeof AnnotationToolbar>, 'controls'>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<AnnotationWorkspaceHandle | null>(null)
-  const latestPath = useRef(path)
-  latestPath.current = path
+  const latestQuery = useRef(query)
+  latestQuery.current = query
   const [controls, setControls] = useState<AnnotationControls | null>(null)
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
@@ -103,22 +103,21 @@ function Workspace({ account, navigation, entryId, devices, path, lastMode, tool
     const stop = account.subscribe(() => { if (generation !== account.getGeneration()) dispose() })
     setControls(null)
     setError('')
-    void import('./mountAnnotationWorkspace').then(async ({ mountAnnotationWorkspace }) => {
+    void import('./mountAnnotationWorkspace').then(({ mountAnnotationWorkspace }) => {
       lifetime.signal.throwIfAborted()
-      const workspace = await mountAnnotationWorkspace(target, account, entryId, devices, lastMode.current,
-        latestPath.current, lifetime.signal, snapshot => {
+      const workspace = mountAnnotationWorkspace(target, account, entryId, devices, lastMode.current,
+        latestQuery.current, lifetime.signal, snapshot => {
           if (lifetime.signal.aborted) return
           lastMode.current = snapshot.mode
           setControls(snapshot)
         })
       if (lifetime.signal.aborted) { workspace.unmount(); return }
       mounted.current = workspace
-      workspace.setLocation(latestPath.current)
     }).catch(reason => { if (!lifetime.signal.aborted) setError(errorMessage(reason)) })
     return () => { stop(); dispose() }
   }, [account, entryId, devices, lastMode, attempt])
 
-  useLayoutEffect(() => { mounted.current?.setLocation(path) }, [path])
+  useLayoutEffect(() => { mounted.current?.setQuery(query) }, [query])
   useLayoutEffect(() => navigation.beforeLeave?.(async () => await mounted.current?.flush() ?? true), [navigation])
   return <>
     <AnnotationToolbar {...toolbar} controls={controls} />

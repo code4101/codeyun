@@ -35,12 +35,13 @@ from backend.core.temp_paths import codeyun_temp_root  # noqa: E402
 from scripts.deploy.node_web_release import (  # noqa: E402
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL,
     GUIDE_FILE, PYTHON_PORT, RELEASE_FILES, SERVER_FILE,
-    HttpProbe, admin_download_baselines, author_resume_baselines, default_api_baselines, expected_responses, release_content,
+    HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines,
+    expected_responses, release_content,
 )
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 12  # Includes music job media roots.
+RUNNER_PROTOCOL = 13  # Includes the common site logo cache root.
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class SlotRelease:
     admin_download_root: str | None = None
     author_resume: dict[str, str] | None = None
     music_media: dict[str, str] | None = None
+    common_site_logo_cache: str | None = None
 
     @property
     def identity(self) -> str:
@@ -206,6 +208,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT': release.admin_download_root or '',
            'CODEYUN_WEB_AUTHOR_RESUME': json.dumps(release.author_resume) if release.author_resume else '',
            'CODEYUN_WEB_MUSIC_MEDIA': json.dumps(release.music_media) if release.music_media else '',
+           'CODEYUN_WEB_COMMON_SITE_LOGO_CACHE': release.common_site_logo_cache or '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -229,6 +232,8 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
                 probes.update(admin_download_baselines(release.python_port))
             if preflight and release.author_resume and release.python_port:
                 probes.update(author_resume_baselines(release.python_port))
+            if preflight and release.common_site_logo_cache and release.python_port:
+                probes.update(common_site_logo_baselines(release.python_port))
             verify_http(actual_port, release.revision, probes)
             if preflight and release.python_port:
                 verify_python_gateway(actual_port, release.python_port, release.revision)
@@ -384,7 +389,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           python_port: int | None = None, default_api: bool | None = None,
           zaohua_furnaces: dict[str, Any] | None = None, open_score_cache: dict[str, Any] | None = None,
           admin_download_root: str | None = None, author_resume: dict[str, str] | None = None,
-          music_media: dict[str, str] | None = None) -> dict:
+          music_media: dict[str, str] | None = None, common_site_logo_cache: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -394,7 +399,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               mystia=mystia, theater=theater, audio=audio, exchange=exchange,
                               music_instruments=music_instruments, python_port=python_port, default_api=default_api,
                               zaohua_furnaces=zaohua_furnaces, open_score_cache=open_score_cache,
-                              admin_download_root=admin_download_root, author_resume=author_resume, music_media=music_media)
+                              admin_download_root=admin_download_root, author_resume=author_resume, music_media=music_media,
+                              common_site_logo_cache=common_site_logo_cache)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -487,6 +493,7 @@ def main() -> int:
             from backend.api.routes.personal_data.author_resume import (
                 RESUME_SEED_DIR, latex_archive_root, resume_document_path, resume_images_root,
             )
+            from backend.api.routes.reference_data.common_sites import logo_cache_directory
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
@@ -514,6 +521,7 @@ def main() -> int:
                            author_resume=author_resume,
                            music_media={'audio': str((music_storage_path() / 'jobs').resolve()),
                                         'score': str(TRANSCRIPTION_ROOT.resolve())} if args.default_api else None,
+                           common_site_logo_cache=str(logo_cache_directory().resolve()) if args.default_api else None,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

@@ -4,47 +4,58 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'http://localhost/' })
 for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node']) globalThis[key] = dom.window[key]
-const { createApp, h, ref, nextTick } = await import('vue')
+const { createApp, h, ref, nextTick: vueTick } = await import('vue')
+const { act } = await import('react')
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+const nextTick = () => act(async () => { await vueTick() })
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // The linked panel mock reports capabilities asynchronously, like a real document load.
 const mocks = {
-  plate: `export const typed={focuses:0}; export default {props:['contentKey'],emits:['scopedChange'],setup(p,{expose,emit}){
-    const type=s=>emit('scopedChange',p.contentKey,JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text:s}]}]}))
-    typed.type=type;expose({flush:async()=>{},focus:()=>{typed.focuses++},type});return()=>null}}`,
-  linked: `import {ref,watch} from 'vue'; export const control={role:'editor',focuses:0}; export default {props:['documentId','reading'],emits:['loaded'],setup(p,{expose,emit}){
-    const canEdit=ref(false), note=ref(null)
-    watch(()=>p.documentId,id=>{canEdit.value=false;note.value=null;if(!id)return;setTimeout(()=>{note.value={id,created_at:1,updated_at:2};canEdit.value=control.role==='editor';emit('loaded',note.value)},20)},{immediate:true})
-    expose({flush:async()=>true,focus:()=>{control.focuses++;return true},canEdit,note});return()=>null}}`,
+  plate: `import {forwardRef,useImperativeHandle,useRef} from 'react'; export const typed={focuses:0};
+    export const PlateEditor=forwardRef((p,ref)=>{
+      const current=useRef(p); current.current=p;
+      useImperativeHandle(ref,()=>{typed.type=s=>current.current.onScopedChange(current.current.contentKey,
+        JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text:s}]}]}));
+        return {flush:async()=>{}, focus:()=>{typed.focuses++}}},[]);
+      return null;
+    });`,
+  linked: `import {forwardRef,useImperativeHandle,useEffect} from 'react'; export const control={role:'editor',focuses:0};
+    export const NoteDocumentEditor=forwardRef((p,ref)=>{
+      useImperativeHandle(ref,()=>({flush:async()=>true,focus:()=>{control.focuses++;return true},dispose:()=>{}}),[]);
+      useEffect(()=>{p.onState(null,false); if(!p.documentRef)return;const id=p.documentRef;
+        const timer=setTimeout(()=>{const note={id,created_at:1,updated_at:2};
+          p.onState(note,control.role==='editor'); p.onLoaded(note,id);
+        },20);return()=>clearTimeout(timer);
+      },[p.documentRef]);return null;
+    });`,
 }
 const compiled = await build({
-  stdin: { contents: `export {default as Tool} from './src/plugins/modules/project-graph/NodeDetailsTool.vue'; export {control} from 'linked-mock'; export {typed} from 'plate-mock';`, resolveDir: frontend },
-  bundle: true, write: false, format: 'esm', platform: 'node',
+  stdin: { contents: `export {default as Tool} from './tests/fixtures/VueGraphNodeDetailsHarness.ts'; export {control} from 'linked-mock'; export {typed} from 'plate-mock';`, resolveDir: frontend },
+  bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.css': 'empty' },
   plugins: [{ name: 'details-test', setup(builder) {
     builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onResolve({ filter: /(VuePlateEditorHost|^plate-mock)$/ }, () => ({ namespace: 'mock', path: 'plate' }))
-    builder.onResolve({ filter: /(LinkedDocumentPanel\.vue|^linked-mock)$/ }, () => ({ namespace: 'mock', path: 'linked' }))
+    builder.onResolve({ filter: /^(react|react-dom\/client)$/ }, args => ({
+      path: pathToFileURL(path.join(frontend, 'node_modules', args.path === 'react' ? 'react/index.js' : 'react-dom/client.js')).href, external: true,
+    }))
+    builder.onResolve({ filter: /(?:\/PlateEditor|^plate-mock)$/ }, () => ({ namespace: 'mock', path: 'plate' }))
+    builder.onResolve({ filter: /(?:\/NoteDocumentEditor|^linked-mock)$/ }, () => ({ namespace: 'mock', path: 'linked' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
-    builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
-      const { descriptor } = parse(await readFile(filename, 'utf8'), { filename })
-      return { contents: compileScript(descriptor, { id: filename, inlineTemplate: true }).content, loader: 'ts' }
-    })
   } }],
 })
 const { Tool, control, typed } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const wait = ms => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
 const reference = id => [{ type: 'codeyun-document-ref', resource: 'note', id, children: [{ text: '' }] }]
 
 function mountTool() {
-  const node = ref({ id: 'n1', title: 'N', value: [] }), tool = ref(), requests = []
-  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, onDocument: (...args) => requests.push(args) }) })
-  app.mount('#app')
-  return { app, node, tool, requests }
+  const node = ref({ id: 'n1', title: 'N', value: [] }), tool = ref(), requests = [], readOnly = ref(false)
+  const app = createApp({ setup: () => () => h(Tool, { ref: tool, node: node.value, readOnly: readOnly.value, onDocument: (...args) => requests.push(args) }) })
+  act(() => app.mount('#app'))
+  return { app, node, tool, requests, readOnly }
 }
 
 for (const [role, expected] of [['editor', true], ['viewer', false]]) {
@@ -153,9 +164,9 @@ test('a legacy inline body still offers promotion to an independent document', a
 })
 
 test('the shared note editor is a lazy chunk, so the graph request never waits for it', async () => {
-  const source = await readFile(path.join(frontend, 'src/plugins/modules/project-graph/NodeDetailsTool.vue'), 'utf8')
-  assert.doesNotMatch(source, /^import LinkedDocumentPanel /m, 'no static import of the ~1MB editor chain')
-  assert.match(source, /defineAsyncComponent\(\(\) => import\('\.\/LinkedDocumentPanel\.vue'\)/)
+  const source = await readFile(path.join(frontend, 'src/plugins/modules/project-graph/NodeDetailsPanel.tsx'), 'utf8')
+  assert.doesNotMatch(source, /^import .*NoteDocumentEditor/m, 'no static import of the editor chain')
+  assert.match(source, /lazy\(\(\) => import\('@\/features\/notes\/components\/NoteDocumentEditor'\)/)
 })
 
 test('with a pending host the first edit is immediate and only a failure shows text', async () => {
@@ -191,6 +202,7 @@ test('the optimistic body stays in edit mode before and after its document id ar
   await tool.value.toggleMode()
   assert.equal(tool.value.editing, true, 'editable while the id is being allocated')
   assert.equal(tool.value.documentId, null)
+  await nextTick()
   typed.type('a'); await nextTick()
   release(); await wait(5); await nextTick()
   assert.equal(tool.value.editing, true, 'still editing right after the id arrives')
@@ -199,6 +211,29 @@ test('the optimistic body stays in edit mode before and after its document id ar
   assert.equal(tool.value.editing, true, 'still editing once the linked editor has loaded')
   assert.doesNotMatch(pane().textContent, /未保存/)
   app.unmount(); localStorage.clear()
+})
+
+test('linked permissions are scoped to the loaded document and the current graph role', async () => {
+  control.role = 'editor'
+  const { app, node, tool, readOnly } = mountTool()
+  try {
+    node.value = { id: 'n1', value: reference('42') }; await nextTick()
+    await wait(40)
+    assert.equal(tool.value.canEdit, true)
+    await tool.value.toggleMode()
+    readOnly.value = true; await nextTick()
+    assert.equal(tool.value.canEdit, false)
+    assert.equal(tool.value.editing, false)
+    assert.match(pane().textContent, /导图只读，正文不可编辑/)
+    control.role = 'viewer'
+    readOnly.value = false
+    node.value = { id: 'n2', value: reference('99') }; await nextTick()
+    assert.equal(tool.value.canEdit, false, 'the previous document cannot authorize a new selection')
+    await wait(40)
+    assert.match(pane().textContent, /正文未授权编辑/)
+  } finally {
+    await act(async () => { app.unmount() })
+  }
 })
 
 test('double-clicking a readable body enters edit mode; a viewer stays in reading mode', async () => {

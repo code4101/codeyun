@@ -44,7 +44,7 @@ async def main():
     vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
     import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/src/plugins/modules/project-graph/ProjectGraphEditor.vue';
+    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
     window.errors=[];window.writes=[];window.gallery=null;window.docs={source:{id:'source',bytes:Uint8Array.from(atob('SOURCE'),c=>c.charCodeAt(0)),revision:0,role:'manager'}};
     const storage={clipboardScope:'pg-clipboard-test',read:async id=>window.docs[id]??(id==='readonly'?{id,bytes:new Uint8Array(),revision:0,role:'viewer'}:undefined),write:async(id,title,bytes,revision)=>{
       window.writes.push(id);
