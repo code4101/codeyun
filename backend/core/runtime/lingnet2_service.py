@@ -1,9 +1,11 @@
 """CodeYun's production mount for the independent LingNet2 process."""
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI, HTTPException, Request, Response
 
-from backend.core.runtime.lingnet_cutover import hold_marker, read_takeover_selection
+from backend.core.runtime.lingnet_cutover import hold_marker, live_node_transport_open, read_takeover_selection
 from backend.core.runtime.lingnet_service import forward_lingnet_request
 from backend.core.settings import get_settings
 
@@ -12,6 +14,16 @@ ORIGIN = 'http://127.0.0.1:8793'
 CANDIDATE_ORIGIN = 'http://127.0.0.1:8795'
 TAKEOVER_PROTOCOL_HEADER = 'X-LingNet-Takeover'
 TAKEOVER_PROTOCOL = '1'
+PEER_PREFIXES = ('/api/lingnet', '/api/device-agent')
+_PEER_ID = r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}'
+_TRANSFER_ID = r'[A-Za-z0-9]{8,64}'
+_PEER_SHARE_READ = ('files/stat', 'files/list', 'files/read')
+_PEER_INGRESS = {
+    'GET': re.compile(rf'(?:manifest|config|speedtest|sessions(?:/{_PEER_ID})?|turns/{_PEER_ID}|files/(?:stat|list|read))'),
+    'POST': re.compile(rf'(?:messages|speedtest|transfers(?:/{_TRANSFER_ID}/complete)?|files/pack)'),
+    'PUT': re.compile(rf'transfers/{_TRANSFER_ID}/chunks/[0-9]+'),
+    'DELETE': re.compile(rf'transfers/{_TRANSFER_ID}'),
+}
 PRODUCTION_BINDING = {
     'issuer': 'codeyun',
     'verifier': 'http://127.0.0.1:8000/api/lingnet-host/production-identity',
@@ -28,6 +40,24 @@ def release_mode() -> str:
     except (OSError, UnicodeError):
         return 'off'
     return value if value in ('staging', 'enabled', 'primary') else 'off'
+
+
+def native_peer_origin(method: str, path: str) -> str | None:
+    """Send admitted v1 node operations to their native owner. No retry against the old store."""
+    pattern = _PEER_INGRESS.get(method)
+    if not pattern or not any(path.startswith(prefix + '/') and pattern.fullmatch(path[len(prefix) + 1:])
+                              for prefix in PEER_PREFIXES):
+        return None
+    try:
+        if release_mode() == 'primary' and live_node_transport_open(get_settings().data_dir):
+            return CANDIDATE_ORIGIN
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, '灵网节点入口暂不可核验') from exc
+    return None
+
+
+def transition_share_read(method: str, path: str) -> bool:
+    return method == 'GET' and any(path == f'{prefix}/{action}' for prefix in PEER_PREFIXES for action in _PEER_SHARE_READ)
 
 
 def require_identity() -> None:
@@ -53,11 +83,20 @@ def status(response: Response) -> dict[str, str | bool]:
         if selection and selection['state'] != 'standby':
             result['revision'] = selection['preparedSha256'][:16]
             result['acceptingHandoff'] = selection['state'] == 'live' and not hold_marker('candidate').exists()
+            if mode == 'primary':
+                try:
+                    if live_node_transport_open(get_settings().data_dir):
+                        result['nativeNodeTransport'] = True
+                except (OSError, ValueError):
+                    # A node transport problem must not hide the web conversations.
+                    pass
     return result
 
 
 async def proxy(request: Request):
     require_release()
+    if request.url.path == MOUNT + '/api/runtime/service/reload-launcher':
+        raise HTTPException(404, '接口不存在')
     try:
         origin = serving_origin()
     except (OSError, ValueError) as exc:

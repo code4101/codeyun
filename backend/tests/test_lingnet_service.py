@@ -57,6 +57,80 @@ def test_foreign_or_unidentified_port_never_spawns_a_competing_daemon(tmp_path, 
         runtime.ensure_runtime()
 
 
+def test_old_protocol_routes_switch_only_admitted_operations_and_never_replay(monkeypatch):
+    from fastapi.responses import JSONResponse
+    from backend.core.runtime import lingnet2_service as second
+
+    calls = []
+    opened = False
+    monkeypatch.setattr(second, 'release_mode', lambda: 'primary')
+    monkeypatch.setattr(second, 'live_node_transport_open', lambda data: opened)
+    monkeypatch.setattr(runtime, 'ensure_runtime', lambda: None)
+
+    async def forward(request, base, *, mount='', without_body=False):
+        calls.append((request.method, base, mount + request.url.path, request.url.query, await request.body()))
+        return JSONResponse({'base': base}, status_code=503 if mount else 200)
+
+    monkeypatch.setattr(runtime, 'forward_lingnet_request', forward)
+    app = FastAPI()
+    runtime.register_runtime_proxy(app)
+    with TestClient(app) as client:
+        assert client.post('/api/lingnet/messages', content=b'old').json() == {'base': runtime.BASE}
+        opened = True
+        for prefix in second.PEER_PREFIXES:
+            requests = [('GET', 'manifest'), ('POST', 'messages'), ('POST', 'transfers'),
+                        ('PUT', 'transfers/book0001/chunks/960'), ('POST', 'transfers/book0001/complete'),
+                        ('DELETE', 'transfers/book0001'), ('GET', 'turns/old-task')]
+            for method, suffix in requests:
+                path = f'{prefix}/{suffix}'
+                response = client.request(method, path + '?cursor=keep%2Fvalue', content=b'fixture')
+                assert response.status_code == 503
+                assert calls[-1] == (method, second.CANDIDATE_ORIGIN, second.MOUNT + path, 'cursor=keep%2Fvalue', b'fixture')
+            for method, suffix in [('POST', 'exec'), ('POST', 'sessions'), ('POST', 'transfers/short/complete'),
+                                   ('GET', 'admin/chat/codex/sessions')]:
+                assert client.request(method, f'{prefix}/{suffix}').json() == {'base': runtime.BASE}
+    assert len(calls) == 23
+
+
+def test_file_reads_delegate_to_legacy_only_when_native_explicitly_chooses_it(monkeypatch):
+    from fastapi.responses import JSONResponse
+    from starlette.background import BackgroundTask
+    from backend.core.runtime import lingnet2_service as second
+
+    calls = []
+    status = 409
+    owner = 'legacy'
+    monkeypatch.setattr(second, 'release_mode', lambda: 'primary')
+    monkeypatch.setattr(second, 'live_node_transport_open', lambda data: True)
+    monkeypatch.setattr(runtime, 'ensure_runtime', lambda: None)
+
+    async def forward(request, base, *, mount='', without_body=False):
+        calls.append((request.method, base, request.url.query, without_body))
+        if not mount:
+            return JSONResponse({'legacy': True})
+        return JSONResponse({'native': True}, status_code=status,
+                            headers={'X-LingNet-File-Share-Owner': owner},
+                            background=BackgroundTask(lambda: calls.append('closed')))
+
+    monkeypatch.setattr(runtime, 'forward_lingnet_request', forward)
+    app = FastAPI()
+    runtime.register_runtime_proxy(app)
+    with TestClient(app) as client:
+        path = '/api/device-agent/files/read?path=x%2By'
+        assert client.get(path).json() == {'legacy': True}
+        assert calls == [('GET', second.CANDIDATE_ORIGIN, 'path=x%2By', True), 'closed',
+                         ('GET', runtime.BASE, 'path=x%2By', False)]
+        calls.clear()
+        assert client.post('/api/lingnet/files/pack').json() == {'native': True}
+        assert calls == [('POST', second.CANDIDATE_ORIGIN, '', False), 'closed']
+        status = 403
+        assert client.get(path).status_code == 403
+        assert calls[-2:] == [('GET', second.CANDIDATE_ORIGIN, 'path=x%2By', True), 'closed']
+        status, owner = 409, 'native'
+        assert client.get(path).status_code == 409
+        assert calls[-2:] == [('GET', second.CANDIDATE_ORIGIN, 'path=x%2By', True), 'closed']
+
+
 def test_two_host_instances_reconnect_same_core_without_replay(monkeypatch):
     calls = []
     terminal_fence = 'a' * 64

@@ -164,3 +164,46 @@ def test_claude_mcp_reuses_the_original_node_with_a_fresh_trace(tmp_path, monkey
         second = client.get(url).raise_for_status().json()['lingnet']
         assert first['args'] == ['-m', 'lingnet.mcp', '--data-dir', str(data)]
         assert first['env']['LINGNET_TRACE'] != second['env']['LINGNET_TRACE']
+
+
+def test_original_native_execution_rechecks_owner_role_before_dispatch(tmp_path, monkeypatch):
+    from lingnet import ServiceHost
+    from backend.plugins.modules import lingnet as codeyun_lingnet
+
+    host = ServiceHost(tmp_path / 'legacy')
+    users = [{'id': '7', 'superuser': True}, {'id': '9', 'superuser': True}]
+    monkeypatch.setattr(host, 'list_users', lambda: users)
+    monkeypatch.setattr(codeyun_lingnet, 'CodeYunHost', lambda: host)
+    settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path), 'LINGNET2_LEGACY_WEB_OWNER': '7'}
+    with shared_legacy_suppliers(settings) as feed, httpx.Client(trust_env=False) as client:
+        url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/native-owner')
+        assert client.get(url).status_code == 403
+        client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
+        assert client.get(url).raise_for_status().json() == {'id': '7'}
+        users[0]['superuser'] = False
+        assert client.get(url).status_code == 403
+
+
+def test_message_price_feed_uses_the_original_turn_pricing(tmp_path, monkeypatch):
+    from lingnet.chat import pricing_catalog
+    from lingnet.chat.pricing import estimate_token_cost
+
+    def catalog_lookup(_model, *, request=False):
+        assert not request
+        return None
+
+    monkeypatch.setattr(pricing_catalog, 'model_price', catalog_lookup)
+    settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path)}
+    tokens = {'input': 280, 'output': 30, 'cached_input': 0,
+              'cache_write_input': 50, 'cache_write_long_input': 20, 'scope': 'main-loop'}
+    models = ['claude-sonnet-5-5', 'gpt-6.2-sol', 'fixture-unpriced']
+    rows = [{'model': model, 'tokens': tokens} for model in models]
+    with shared_legacy_suppliers(settings) as feed, httpx.Client(trust_env=False) as client:
+        url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/message-prices')
+        assert client.post(url, json=rows).status_code == 403
+        client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
+        prices = client.post(url, json=rows).raise_for_status().json()
+        assert prices == [estimate_token_cost(model, tokens, research=False) for model in models]
+        assert prices[2] is None
+        rows[0]['tokens'] = {**tokens, 'input': -1}
+        assert client.post(url, json=rows).status_code == 400

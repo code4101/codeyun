@@ -194,11 +194,13 @@ def verify_published_entry(references: list[str]) -> dict:
     if standby.get('state') != 'open' or standby.get('workspace') != selection['workspace']:
         raise RuntimeError('本机候选与生产选择不一致')
     revision = selection['preparedSha256'][:16]
-    directory = Path(selection['prepared'])
-    web = cutover._web_bundle_hashes(directory / 'web') if (directory / 'web').is_dir() else None
+    prepared_directory = Path(selection['prepared'])
+    web_directory = cutover.candidate_web_directory(prepared_directory, selection)
+    web = cutover._web_bundle_hashes(web_directory) if web_directory is not None else None
     _public_status(revision, standby, 'open', web)
     checked = _verify_public_session_history(references, {'Authorization': f'Bearer {token}'})
-    if cutover.read_takeover_selection(data) != selection:
+    if (cutover.read_takeover_selection(data) != selection or
+            cutover.candidate_web_directory(prepared_directory, selection) != web_directory):
         raise RuntimeError('验证期间生产选择发生变化')
     return {'verified': True, 'revision': revision, 'sessions': checked}
 

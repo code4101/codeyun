@@ -5,6 +5,7 @@ import json
 from hashlib import sha256
 import os
 import re
+from secrets import token_hex
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -17,7 +18,7 @@ from filelock import FileLock
 
 from backend.core.runtime.lingnet2_supplier_profiles import FILENAME as SUPPLIER_PROFILES, MAX_BYTES as SUPPLIER_LIMIT
 from backend.core.runtime.lingnet2_supplier_profiles import supplier_profile_settings, supplier_profiles
-from backend.core.runtime.lingnet_cutover_node import node_launch_settings, stage_node_handoff, stage_node_task_archive
+from backend.core.runtime.lingnet_cutover_node import PEER_DIRECTORY_FILE, node_launch_settings, stage_node_handoff, stage_node_task_archive
 from backend.core.settings import get_settings
 
 
@@ -68,6 +69,11 @@ def _digest(value, length: int) -> bool:
 
 LEGACY_DISPATCH_RESOURCE = 'lingnet:cutover:legacy-dispatch'
 FOLDER_DEFAULTS_REPAIR = 'folder-defaults-repair.json'
+LIVE_WEB_SEAL = 'live-web.json'
+LIVE_WEB_DIR = 'live-web'
+NODE_TRANSPORT_DIR = 'live-node-transport'
+NODE_TRANSPORT_SEAL = 'transport.json'
+NODE_TRANSPORT_ENTRY = 'entry.json'
 
 
 def hold_marker(target: str, data: Path | None = None) -> Path:
@@ -292,8 +298,9 @@ def _selected_candidate(selection: dict) -> tuple[Path, dict, bytes | None]:
     return directory / 'workspace', prepared, profiles
 
 
-def _registered_candidate(data: Path) -> tuple[Path, dict, bytes | None]:
-    selection = read_takeover_selection(data)
+def _registered_candidate(data: Path, *, selection: dict | None = None) -> tuple[Path, dict, bytes | None]:
+    if selection is None:
+        selection = read_takeover_selection(data)
     if not selection:
         raise RuntimeError('尚未登记灵网接管候选')
     marker = hold_marker('candidate', data)
@@ -343,7 +350,8 @@ def audit_candidate_folder_defaults(destination: Path | None = None, *, stage: b
 
 def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Path, dict]:
     """Use the candidate's sealed frontend, supplier and node settings."""
-    workspace, prepared, profiles = _registered_candidate(data)
+    selection = read_takeover_selection(data)
+    workspace, prepared, profiles = _registered_candidate(data, selection=selection)
     additions = {}
     if profiles is not None:
         additions, _ = supplier_profile_settings(json.loads(profiles), settings, workspace.parent)
@@ -352,8 +360,9 @@ def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Pat
             additions['LINGNET2_MANAGED_SUPPLIER_HOME'] = str(workspace.parent / 'supplier-home')
     if 'combinationSha256' in prepared:
         additions['LINGNET2_COMBINATION_FILE'] = str(workspace.parent / 'combinations.json')
-    if 'webSha256' in prepared:
-        additions['LINGNET2_WEB_DIST'] = str(workspace.parent / 'web')
+    web = candidate_web_directory(workspace.parent, selection)
+    if web is not None:
+        additions['LINGNET2_WEB_DIST'] = str(web)
     folder_repair = workspace.parent / FOLDER_DEFAULTS_REPAIR
     if folder_repair.exists():
         if not folder_repair.is_file() or folder_repair.is_symlink():
@@ -361,6 +370,249 @@ def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Pat
         additions['LINGNET2_LEGACY_FOLDER_DEFAULTS'] = str(folder_repair)
     additions.update(node_launch_settings(workspace.parent, prepared, verify_roster=False))
     return workspace, additions
+
+
+def candidate_web_directory(directory: Path, selection: dict | None) -> Path | None:
+    """Resolve a web-only release bound to the registered candidate, or its original bundle."""
+    seal = directory / LIVE_WEB_SEAL
+    if selection and selection['state'] == 'live' and os.path.lexists(seal):
+        if not seal.is_file() or seal.resolve(strict=True) != seal:
+            raise ValueError('在线前端发布凭据不是普通文件')
+        evidence = _read_object(seal, 2048)
+        digest = evidence.get('webSha256')
+        if (evidence != {'preparedSha256': selection['preparedSha256'], 'webSha256': digest} or not _digest(digest, 64)):
+            raise ValueError('在线前端发布凭据与当前工作区不符')
+        bundle = directory / LIVE_WEB_DIR / digest
+        if _web_bundle_digest(bundle) != digest:
+            raise ValueError('在线前端与发布凭据摘要不符')
+        return bundle
+    return (directory / 'web') if (directory / 'web').is_dir() else None
+
+
+def stage_live_web() -> dict:
+    """Make the verified build available to the next launcher without changing the takeover seal."""
+    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT
+    from backend.core.settings import ROOT_DIR
+
+    data = get_settings().data_dir
+    build = Path(ROOT_DIR).parent / 'lingnet2' / 'dist'
+    digest = _web_bundle_digest(build)
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        if not selection or selection['state'] != 'live':
+            raise RuntimeError('在线前端发布要求已启用的接管工作区')
+        workspace, _, _ = _selected_candidate(selection)
+        directory = workspace.parent
+        current = candidate_web_directory(directory, selection)
+        if current is not None and _web_bundle_digest(current) == digest:
+            return {'staged': False, 'webSha256': digest}
+        if current is not None:
+            # Leave the serving bundle in place until its replacement has loaded.
+            with httpx.Client(base_url=CANDIDATE_ORIGIN + MOUNT, trust_env=False, timeout=8) as client:
+                for name, endpoint in (('index.html', './'), ('host-preview.js', 'host-preview.js')):
+                    result = client.get(endpoint).raise_for_status()
+                    if result.content != _read_bounded(current / name, 16 * 1024**2):
+                        raise RuntimeError('候选启动器尚未加载上次发布的前端')
+        releases = directory / LIVE_WEB_DIR
+        releases.mkdir(mode=0o700, exist_ok=True)
+        if releases.resolve(strict=True) != releases:
+            raise ValueError('在线前端发布目录不能使用链接')
+        target = releases / digest
+        if not os.path.lexists(target):
+            with TemporaryDirectory(prefix='stage-', dir=releases) as scratch:
+                bundle = Path(scratch) / 'bundle'
+                (bundle / 'assets').mkdir(parents=True)
+                for name in _web_bundle_hashes(build):
+                    (bundle / name).write_bytes(_read_bounded(build / name, 16 * 1024**2))
+                if _web_bundle_digest(bundle) != digest:
+                    raise ValueError('前端构建在发布期间发生变化')
+                bundle.rename(target)
+        if _web_bundle_digest(target) != digest:
+            raise ValueError('已保存的前端与构建摘要不符')
+        # Only retain the staged and serving releases. The original sealed bundle lives outside this directory.
+        for path in releases.iterdir():
+            if path in (current, target) or not _digest(path.name, 64) or not path.is_dir() or path.resolve(strict=True) != path:
+                continue
+            if _web_bundle_digest(path) != path.name:
+                continue
+            for name in _web_bundle_hashes(path):
+                (path / name).unlink()
+            (path / 'assets').rmdir()
+            path.rmdir()
+        evidence = {'preparedSha256': selection['preparedSha256'], 'webSha256': digest}
+        _publish(directory / LIVE_WEB_SEAL, json.dumps(evidence).encode('ascii'))
+        return {'staged': True, 'webSha256': digest}
+
+
+def _verify_node_transport(directory: Path, selection: dict, prepared: dict) -> tuple[dict, dict[str, str]]:
+    if directory.resolve(strict=True) != directory:
+        raise ValueError('在线节点交接目录不能使用链接')
+    seal = directory / NODE_TRANSPORT_SEAL
+    if seal.is_symlink() or not seal.is_file():
+        raise ValueError('在线节点交接凭据不是普通文件')
+    proof = _read_object(seal, 8192)
+    source_node = prepared['verification']['sourceNode']
+    binding = {'format': 'codeyun-lingnet-live-node-transport-v1', 'sourceNode': source_node,
+               'workspace': selection['workspace'], 'preparedSha256': selection['preparedSha256']}
+    if (set(proof) != {*binding, 'nodeHandoff', 'nodeTaskArchive'} or
+            any(proof[key] != value for key, value in binding.items()) or
+            not isinstance(proof['nodeHandoff'], dict) or not isinstance(proof['nodeTaskArchive'], dict)):
+        raise ValueError('在线节点交接凭据与当前工作区不符')
+    settings = node_launch_settings(directory, {**proof, 'verification': {'sourceNode': source_node}}, verify_roster=True)
+    return proof, settings
+
+
+def live_node_transport_settings(data: Path) -> dict[str, str]:
+    """Load only acknowledged staged data from the same live workspace."""
+    selection = read_takeover_selection(data)
+    if not selection or selection['state'] != 'live':
+        return {}
+    directory = Path(selection['prepared']).resolve(strict=True) / NODE_TRANSPORT_DIR
+    if not os.path.lexists(directory):
+        return {}
+    _workspace, prepared, _profiles = _selected_candidate(selection)
+    _proof, settings = _verify_node_transport(directory, selection, prepared)
+    return {**settings, 'LINGNET2_PEER_ROSTER_SEED': str(directory / 'workspace' / PEER_DIRECTORY_FILE),
+            'LINGNET2_PEER_INBOX': '1', 'LINGNET2_PEER_FILES': '1', 'LINGNET2_PEER_SPLIT_TRANSPORT': '1'}
+
+
+def stage_live_node_transport() -> dict:
+    """Seal a stopped node's credentials and read-only tasks for the already selected web workspace."""
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet_service import BASE
+
+    data = get_settings().data_dir
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        if not selection or selection['state'] != 'live':
+            raise RuntimeError('在线节点交接要求已启用的工作区')
+        workspace, prepared, _profiles = _selected_candidate(selection)
+        runtime = _runtime_settings()
+        source_node = prepared['verification'].get('sourceNode')
+        if (not source_node or 'nodeHandoff' in prepared or
+                any(runtime.get(key) for key in ('LINGNET2_NODE_ID', 'LINGNET2_NODE_TOKEN'))):
+            raise RuntimeError('现有节点身份或通讯录须先核对')
+        directory = workspace.parent / NODE_TRANSPORT_DIR
+        if not os.path.lexists(directory):
+            if os.path.lexists(workspace / PEER_DIRECTORY_FILE):
+                raise RuntimeError('现有节点身份或通讯录须先核对')
+            token = create_local_owner_session(username='code4101', expires_minutes=10)['access_token']
+            env = {**os.environ, 'LINGNET2_LEGACY_URL': BASE, 'LINGNET2_LEGACY_TOKEN': token}
+
+            def check_source():
+                require_same_drained_runtime('legacy', prepared['holds']['legacy'], prepared['instances']['legacy'], token)
+
+            def recovery(*args):
+                result = _recovery(*args, env=env, timeout=180)
+                check_source()
+                return result
+
+            with TemporaryDirectory(dir=workspace.parent, prefix='live-node-proof-') as temporary:
+                stage = Path(temporary) / NODE_TRANSPORT_DIR
+                (stage / 'workspace').mkdir(parents=True, mode=0o700)
+                check_source()
+                handoff = stage_node_handoff(stage, BASE, token, source_node, recovery=recovery, check_holds=check_source)
+                archive = stage_node_task_archive(stage, source_node, recovery=recovery)
+                proof = {'format': 'codeyun-lingnet-live-node-transport-v1', 'sourceNode': source_node,
+                         'workspace': selection['workspace'], 'preparedSha256': selection['preparedSha256'],
+                         'nodeHandoff': handoff, 'nodeTaskArchive': archive}
+                _publish(stage / NODE_TRANSPORT_SEAL, json.dumps(proof).encode('utf-8'))
+                _verify_node_transport(stage, selection, prepared)
+                check_source()
+                stage.rename(directory)
+        proof, _settings = _verify_node_transport(directory, selection, prepared)
+        return {'staged': True, 'revision': selection['preparedSha256'][:16],
+                'peerCount': proof['nodeHandoff']['peers'], 'identifiedPeerCount': proof['nodeHandoff']['withIdentity'],
+                'taskSessions': proof['nodeTaskArchive']['sessions'], 'taskTurns': proof['nodeTaskArchive']['turns']}
+
+
+def _node_transport_entry(selection: dict) -> dict[str, str]:
+    return {'workspace': selection['workspace'], 'preparedSha256': selection['preparedSha256']}
+
+
+def live_node_transport_open(data: Path) -> bool:
+    """Read the short ingress admission marker on each matched old-protocol request."""
+    selection = read_takeover_selection(data)
+    if not selection or selection['state'] != 'live':
+        return False
+    directory = Path(selection['prepared']) / NODE_TRANSPORT_DIR
+    entry = directory / NODE_TRANSPORT_ENTRY
+    try:
+        if entry.is_symlink() or directory.is_symlink():
+            raise ValueError('在线节点入口凭据不能使用链接')
+        binding = _read_object(entry, 4096)
+    except FileNotFoundError:
+        return False
+    if binding != _node_transport_entry(selection):
+        raise ValueError('在线节点入口已离开原工作区')
+    return True
+
+
+def open_live_node_transport() -> dict:
+    """Admit only the staged, started receiver, while the old sender and receiver stay stopped."""
+    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, release_mode
+
+    data = get_settings().data_dir
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        if release_mode() != 'primary' or not selection or selection['state'] != 'live' or hold_marker('candidate', data).exists():
+            raise RuntimeError('在线节点入口要求已放行的主工作区')
+        workspace, prepared, _profiles = _selected_candidate(selection)
+        directory = workspace.parent / NODE_TRANSPORT_DIR
+        proof, settings = _verify_node_transport(directory, selection, prepared)
+
+        def check_source():
+            require_same_drained_runtime('legacy', prepared['holds']['legacy'], prepared['instances']['legacy'])
+
+        check_source()
+        with httpx.Client(base_url=CANDIDATE_ORIGIN + MOUNT, trust_env=False, timeout=8,
+                          headers={'Authorization': 'Bearer ' + settings['LINGNET2_NODE_TOKEN']}) as client:
+            for prefix in ('api/lingnet', 'api/device-agent'):
+                response = client.get(prefix + '/manifest')
+                response.raise_for_status()
+                manifest = response.json()
+                if (manifest.get('device_id') != proof['sourceNode'] or
+                        (manifest.get('agent') or {}).get('implementation') != 'lingnet2' or
+                        not {'messages', 'files', 'turn_history', 'speedtest'}.issubset(manifest.get('capabilities') or [])):
+                    raise RuntimeError('候选节点身份或原协议收件能力未就绪')
+        check_source()
+        _publish(directory / NODE_TRANSPORT_ENTRY, json.dumps(_node_transport_entry(selection)).encode('utf-8'))
+        return {'open': True, 'revision': selection['preparedSha256'][:16]}
+
+
+def request_live_node_launcher_reload() -> dict:
+    """Ask the selected child to drain and release its launcher after a node settings change."""
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT
+
+    data = get_settings().data_dir
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        if not selection or selection['state'] != 'live' or hold_marker('candidate', data).exists():
+            raise RuntimeError('在线启动器重载要求已放行的工作区')
+        workspace, prepared, _profiles = _selected_candidate(selection)
+        _verify_node_transport(workspace.parent / NODE_TRANSPORT_DIR, selection, prepared)
+        token = create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
+        path = workspace / '.launcher-reload-token'
+        capability = token_hex(32)
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='ascii') as file:
+            file.write(capability)
+        try:
+            with httpx.Client(base_url=CANDIDATE_ORIGIN + MOUNT, trust_env=False, timeout=8,
+                              headers={'Authorization': 'Bearer ' + token}) as client:
+                status = client.get('api/runtime/service')
+                status.raise_for_status()
+                current = status.json()
+                if current.get('restartRequestedAt') is not None:
+                    raise RuntimeError('已有灵网进程重启，请等待后重试')
+                requested = client.post('api/runtime/service/reload-launcher', json={'expectedPid': current['pid']},
+                                        headers={'X-LingNet-Launcher-Control': capability})
+                requested.raise_for_status()
+                if requested.status_code != 202:
+                    raise RuntimeError('灵网进程已变更，请重新核对')
+                return requested.json()
+        finally:
+            path.unlink(missing_ok=True)
 
 
 @contextmanager

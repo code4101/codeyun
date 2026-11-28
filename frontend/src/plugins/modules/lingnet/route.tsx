@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { errorMessage } from '@/api/httpErrors'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
@@ -18,7 +19,7 @@ const DeviceSettings = lazy(() => import('./LingnetDeviceSettings'))
 const Combos = lazy(() => import('./LingnetCombos'))
 const HelpContent = lazy(() => import('./LingnetHelpContent'))
 type Runtime = { api: ReturnType<typeof createLingnetHostApi>; signal: AbortSignal }
-type WorkspaceServices = ReactRouteServices & { sessionReturnHash?: string }
+type WorkspaceServices = ReactRouteServices & { sessionReturnHash?: string; hostedPanel?: { visible: boolean; actions: HTMLElement | null } }
 
 export default function LingnetRoute(services: WorkspaceServices) {
   const { account } = services
@@ -26,7 +27,7 @@ export default function LingnetRoute(services: WorkspaceServices) {
   return <LingnetWorkspace key={generation} {...services} />
 }
 
-function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: WorkspaceServices) {
+function LingnetWorkspace({ account, route, navigation, sessionReturnHash, hostedPanel }: WorkspaceServices) {
   const [preferred, setPreferred] = useState(savedLingnetTab)
   const active = lingnetTabFromHash(route.hash) ?? preferred
   const [visited, visit] = useState<LingnetTab[]>([active])
@@ -42,6 +43,7 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState('')
   const [attempt, retry] = useState(0)
+  const visible = hostedPanel?.visible ?? true
 
   useLayoutEffect(() => {
     if (lingnetTabFromHash(route.hash) === active) locations.current.set(active, route.hash)
@@ -63,23 +65,23 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
   }
 
   useEffect(() => {
-    if (!helpOpen || !docs) return
+    if (!visible || !helpOpen || !docs) return
     let live = true
     setHelp(null)
     void docs().then(text => { if (live) setHelp({ tab: active, text }) })
       .catch(error => { if (live) setHelp({ tab: active, error: errorMessage(error) }) })
     return () => { live = false }
-  }, [active, docs, helpOpen])
+  }, [active, docs, helpOpen, visible])
 
   useLayoutEffect(() => {
     const view = dialog.current
     if (!view) return
-    if (helpOpen && !view.open) view.showModal()
-    else if (!helpOpen && view.open) view.close()
-  }, [helpOpen])
+    if (visible && helpOpen && !view.open) view.showModal()
+    else if ((!visible || !helpOpen) && view.open) view.close()
+  }, [helpOpen, visible])
 
-  const legacyActive = active === 'sessions'
-  const legacyRequested = activated.includes('sessions')
+  const legacyActive = !hostedPanel && active === 'sessions'
+  const legacyRequested = !hostedPanel && activated.includes('sessions')
   const current: LingnetPanelsState = {
     active: legacyActive,
     hash: active === 'sessions' ? route.hash : locations.current.get('sessions') ?? '',
@@ -121,8 +123,13 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
 
   useLayoutEffect(() => { mounted.current?.update(current) })
 
+  const actions = <>
+    {runtime && <LingnetCodeSync {...runtime} />}
+    {docs && <button className="lingnet-route-help-button" type="button" onClick={() => setHelpOpen(true)}
+      aria-label="这一页的说明" title="这一页的说明">?</button>}
+  </>
   return <section className="lingnet lingnet-route" data-lingnet-ui-version={uiVersion}>
-    <header className="lingnet-route-header">
+    {hostedPanel ? visible && hostedPanel.actions && createPortal(actions, hostedPanel.actions) : <header className="lingnet-route-header">
       <nav aria-label="灵网主导航">
         {lingnetGroups.map((group, index) => <React.Fragment key={group[0].key}>
           {index > 0 && <span className="lingnet-route-separator" aria-hidden="true" />}
@@ -130,10 +137,8 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
             aria-current={tab.key === active ? 'page' : undefined} onClick={event => select(event, tab.key)}>{tab.label}</a>)}
         </React.Fragment>)}
       </nav>
-      {runtime && <LingnetCodeSync {...runtime} />}
-      {docs && <button className="lingnet-route-help-button" type="button" onClick={() => setHelpOpen(true)}
-        aria-label="这一页的说明" title="这一页的说明">?</button>}
-    </header>
+      {actions}
+    </header>}
     {legacyActive && (failure ? <p role="alert">{failure} <button type="button" onClick={() => retry(value => value + 1)}>重试</button></p>
       : !ready && <p role="status">正在加载灵网工作区…</p>)}
     {runtime && activated.includes('collection') && <section className="lingnet-panel" hidden={active !== 'collection'}>
@@ -153,15 +158,15 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
     </section>}
     {runtime && activated.includes('node') && <section className="lingnet-panel" hidden={active !== 'node'}>
       <Suspense fallback={<p role="status">正在加载设备设置…</p>}>
-        <DeviceSettings {...runtime} active={active === 'node'} />
+        <DeviceSettings {...runtime} active={visible && active === 'node'} />
       </Suspense>
     </section>}
     {runtime && activated.includes('combos') && <section className="lingnet-panel" hidden={active !== 'combos'}>
       <Suspense fallback={<p role="status">正在加载 AI 搭配…</p>}>
-        <Combos {...runtime} active={active === 'combos'} />
+        <Combos {...runtime} active={visible && active === 'combos'} />
       </Suspense>
     </section>}
-    <div className="lingnet-panels" ref={panels} hidden={!legacyActive} />
+    {!hostedPanel && <div className="lingnet-panels" ref={panels} hidden={!legacyActive} />}
     <dialog className="lingnet-route-help" ref={dialog} aria-label="这一页的说明"
       onClose={() => setHelpOpen(false)} onCancel={event => { event.preventDefault(); setHelpOpen(false) }}
       onClick={event => { if (event.target === event.currentTarget) setHelpOpen(false) }}>

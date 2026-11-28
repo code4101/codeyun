@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from scripts.deploy.lingnet2_ingress import MOUNT, route_config
+from scripts.deploy import lingnet2_web
 from scripts.deploy.lingnet2_web import route_config as web_routes
 from scripts.deploy.node_web_ingress import route_config as node_web_config
 
@@ -51,6 +52,23 @@ def test_lingnet2_web_publish_changes_only_static_routes_and_can_be_reversed():
     assert '"/api/lingnet2/api/' not in second
     assert 'try_files $uri @codeyun_lingnet2_sealed_asset;' in second
     assert first.count('location /api {') == 1
+
+
+def test_web_public_verification_retries_connection_failures_but_not_auth_denials(monkeypatch):
+    outcomes = iter([httpx.ReadTimeout('temporary'), httpx.Response(503), httpx.Response(200), httpx.Response(401)])
+    delays = []
+
+    def respond(_):
+        result = next(outcomes)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(lingnet2_web, 'sleep', delays.append)
+    with httpx.Client(base_url='https://fixture.test', transport=httpx.MockTransport(respond)) as client:
+        assert lingnet2_web.read_public(client, '/page').status_code == 200
+        assert lingnet2_web.read_public(client, '/overview').status_code == 401
+    assert delays == [1, 2]
 
 
 def _process_env(root):

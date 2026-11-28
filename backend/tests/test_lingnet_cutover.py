@@ -41,6 +41,66 @@ def _web_fixture(directory):
     return cutover._web_bundle_digest(directory)
 
 
+def test_web_release_keeps_the_takeover_seal_and_waits_for_the_running_bundle(tmp_path, monkeypatch):
+    from backend.core import settings
+
+    (tmp_path / 'lingnet2').mkdir()
+    build = tmp_path / 'lingnet2' / 'dist'
+    directory = tmp_path / 'prepared'
+    original = directory / 'web'
+    original_digest = _web_fixture(original)
+    _web_fixture(build)
+    draft = build / 'index.html'
+    source = draft.read_text(encoding='utf-8')
+    selection = {'state': 'live', 'preparedSha256': 'a' * 64}
+    seal = directory / 'prepared.json'
+    seal.write_bytes(b'original takeover')
+    monkeypatch.setattr(cutover, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(settings, 'ROOT_DIR', tmp_path / 'codeyun')
+    monkeypatch.setattr(cutover, 'read_takeover_selection', lambda _: selection)
+    monkeypatch.setattr(cutover, '_selected_candidate', lambda _: (directory / 'workspace', {}, None))
+
+    running = original
+
+    def serve(request):
+        prefix = '/api/lingnet2/'
+        assert request.url.path.startswith(prefix)
+        name = request.url.path.removeprefix(prefix) or 'index.html'
+        assert name in ('index.html', 'host-preview.js')
+        return httpx.Response(200, content=(running / name).read_bytes())
+
+    client = httpx.Client
+    monkeypatch.setattr(cutover.httpx, 'Client', lambda **kwargs: client(transport=httpx.MockTransport(serve), **kwargs))
+    draft.write_text(source + '<!-- first -->', encoding='utf-8')
+    assert cutover.stage_live_web()['staged']
+    first = cutover.candidate_web_directory(directory, selection)
+    assert first is not None and first != original
+    assert not cutover.stage_live_web()['staged']
+    assert cutover.candidate_web_directory(directory, {**selection, 'state': 'serving'}) == original
+    with pytest.raises(ValueError, match='与当前工作区不符'):
+        cutover.candidate_web_directory(directory, {**selection, 'preparedSha256': 'b' * 64})
+
+    draft.write_text(source + '<!-- second -->', encoding='utf-8')
+    with pytest.raises(RuntimeError, match='尚未加载上次发布的前端'):
+        cutover.stage_live_web()
+    assert cutover.candidate_web_directory(directory, selection) == first
+    running = first
+    assert cutover.stage_live_web()['staged']
+    second = cutover.candidate_web_directory(directory, selection)
+    assert second is not None and second not in (first, original)
+    assert first.is_dir()
+    running = second
+    draft.write_text(source + '<!-- third -->', encoding='utf-8')
+    assert cutover.stage_live_web()['staged']
+    third = cutover.candidate_web_directory(directory, selection)
+    assert third is not None and not first.exists() and second.exists()
+    assert seal.read_bytes() == b'original takeover'
+    assert cutover._web_bundle_digest(original) == original_digest
+    (third / 'index.html').write_text(source, encoding='utf-8')
+    with pytest.raises(ValueError, match='摘要不符'):
+        cutover.candidate_web_directory(directory, selection)
+
+
 def test_legacy_health_timeout_is_retryable_but_foreign_identity_is_not(monkeypatch):
     from backend.core.runtime import lingnet_service
 
@@ -435,12 +495,13 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
 
     from backend.core.access import auth
     from backend.core.runtime import lingnet2_service as gateway
+    from backend.plugins.modules.lingnet import CodeYunHost
     from scripts.runtime import run_lingnet2 as launcher
 
     settings = SimpleNamespace(data_dir=tmp_path)
     for module in (cutover, gateway, launcher):
         monkeypatch.setattr(module, 'get_settings', lambda: settings)
-    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'fixture'})
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'fixture', 'user_id': 17})
     production = tmp_path / 'lingnet2'
     (production / 'work').mkdir(parents=True)
     claude_home = tmp_path / 'old-claude'
@@ -481,8 +542,12 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         cutover.hold_marker(side).write_text(hold_id, encoding='ascii')
     legacy_home = tmp_path / 'legacy'
     legacy_home.mkdir()
+    legacy_project = tmp_path / 'legacy-project'
+    legacy_project.mkdir()
+    monkeypatch.setattr(CodeYunHost, 'lingnet_dir', lambda _: legacy_home)
     legacy = Service(legacy_home, detached_chats=False, migration_hold=cutover.hold_marker('legacy'),
                      allow_held_write=cutover.allow_shared_lingnet_write)
+    ConfigStore(legacy_home).save_node({'cwd': str(legacy_project)})
     agent_home = tmp_path / 'agent-home'
     skill_file = agent_home / '.codex' / 'skills' / 'fixture-skill' / 'SKILL.md'
     skill_file.parent.mkdir(parents=True)
@@ -607,7 +672,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         candidate = launched.pop()
         assert candidate['LINGNET2_DATA_DIR'] == str(workspace)
         assert candidate['LINGNET2_PORT'] == '8795'
-        assert candidate['LINGNET2_WORKDIR'] == str(launcher.ROOT_DIR)
+        assert candidate['LINGNET2_WORKDIR'] == str(legacy_project)
+        assert candidate['LINGNET2_LEGACY_WEB_OWNER'] == '17'
         assert json.loads(candidate['LINGNET2_WORKDIRS']) == [str(production / 'work')]
         assert candidate['LINGNET2_MIGRATION_HOLD_FILE'] == str(marker)
         assert candidate['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '1'

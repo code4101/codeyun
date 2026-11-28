@@ -21,7 +21,8 @@ from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observatio
 from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, PRODUCTION_BINDING
 from backend.core.runtime.lingnet_cutover import (
-    candidate_launch_settings, candidate_service_lock, candidate_workspace, hold_marker, read_takeover_selection,
+    candidate_launch_settings, candidate_service_lock, candidate_workspace, hold_marker, live_node_transport_settings,
+    read_takeover_selection,
 )
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
@@ -61,6 +62,8 @@ def main() -> None:
     settings.pop('LINGNET2_HOST_PEER_VERIFY_TOKEN', None)
     settings.pop('LINGNET2_DESKTOP_REVEAL_COMMAND', None)
     settings.pop('LINGNET2_PEER_NOTIFY_COMMAND', None)
+    settings.pop('LINGNET2_PEER_ROSTER_SEED', None)
+    settings.pop('LINGNET2_PEER_SPLIT_TRANSPORT', None)
     settings.update(
         LINGNET2_NATIVE="1",
         LINGNET2_MANAGED_RESTART="1",
@@ -109,9 +112,21 @@ def main() -> None:
             settings.update(additions)
             if settings.get('LINGNET2_HOST_TOOL_APPROVALS') == '1':
                 settings.setdefault('LINGNET2_CLAUDE_APPROVALS', '1')
-            # The captured node directory is also the old web chat default.
-            default_workdir = additions.get('LINGNET2_PEER_WORKDIR') or ROOT_DIR
-            if additions.get('LINGNET2_NODE_ID'):
+            settings.update(live_node_transport_settings(root))
+            if not settings.get('LINGNET2_WORKDIR'):
+                from lingnet.config import ConfigStore
+
+                default_workdir = Path(ConfigStore(host.lingnet_dir()).node()['cwd']).expanduser()
+            if 'LINGNET2_LEGACY_WEB_OWNER' not in settings:
+                from backend.core.access.auth import create_local_owner_session
+
+                try:
+                    owner = create_local_owner_session(username='code4101', expires_minutes=1)
+                except ValueError:
+                    pass  # Hosts without the original CodeYun owner retain their configured runtime policy.
+                else:
+                    settings['LINGNET2_LEGACY_WEB_OWNER'] = str(owner['user_id'])
+            if settings.get('LINGNET2_NODE_ID'):
                 verify_peer = host.verify_peer_token
                 settings['LINGNET2_DESKTOP_REVEAL_COMMAND'] = json.dumps(
                     [sys.executable, str(_REPOSITORY / 'scripts' / 'runtime' / 'lingnet2_reveal.py')])

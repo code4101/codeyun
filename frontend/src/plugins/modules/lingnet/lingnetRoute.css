@@ -1,14 +1,20 @@
 .lingnet-route { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #f5f7fa; font-size: 16px; line-height: 1.5; }
-.lingnet-route-header { display: flex; align-items: center; gap: 4px; min-height: 40px; flex: none; padding: 0 12px; background: #fff; border-bottom: 1px solid #e4e7ed; }
+.lingnet-route-surface { display: flex; flex-direction: column; flex: 1; height: 100%; min-width: 0; min-height: 0; }
+.lingnet-route-content { position: relative; }
+.lingnet-route-slot { position: absolute; inset: 0; height: auto; }
+.lingnet-route-slot[inert] { visibility: hidden; pointer-events: none; }
+.lingnet-route-actions:empty { display: none; }
+.lingnet-route-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.lingnet-route-header { position: relative; display: flex; align-items: center; gap: 4px; min-height: 40px; flex: none; padding: 0 12px; background: #fff; border-bottom: 1px solid #e4e7ed; }
 .lingnet-route-header nav { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 4px; }
 .lingnet-route-header a { flex: none; white-space: nowrap; padding: 5px 12px; border-radius: 6px; font-size: 13px; color: #606266; text-decoration: none; }
 .lingnet-route-header a:hover { background: #f0f2f5; color: #303133; }
 .lingnet-route-header a[aria-current="page"] { background: #ecf5ff; color: #246dc5; font-weight: 600; }
-.lingnet-handoff { position: relative; flex: none; color: #8b611d; font-size: 12px; }
+.lingnet-handoff { flex: none; color: #8b611d; font-size: 12px; }
 .lingnet-handoff > summary { cursor: pointer; white-space: nowrap; padding: 4px 6px; border-radius: 4px; }
 .lingnet-handoff > summary:hover, .lingnet-handoff[open] > summary { background: #fdf6ec; }
-.lingnet-handoff-details { position: absolute; z-index: 10; inset: calc(100% + 4px) 0 auto auto;
-  width: max-content; max-width: min(325px, 65vw); max-height: min(420px, 65dvh); overflow: auto;
+.lingnet-handoff-details { position: absolute; z-index: 10; inset: calc(100% + 4px) 12px auto auto; box-sizing: border-box;
+  width: max-content; max-width: min(325px, calc(100% - 24px)); max-height: min(420px, 65dvh); overflow: auto;
   padding: 6px 8px; border: 1px solid #e4e7ed;
   border-radius: 6px; background: #fff; color: #303133; box-shadow: 0 4px 16px #0f172a1a; }
 .lingnet-handoff-details p { margin: 2px 0; }

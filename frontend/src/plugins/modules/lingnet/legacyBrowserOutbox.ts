@@ -20,7 +20,8 @@ type ReviewReason = 'delivery' | 'permission' | 'access' | 'attachment' | 'targe
 export interface BrowserHandoffChoice {
   id: string
   snapshot: string
-  permission: ContinuationPermission
+  review?: 'retry' | 'delivered'
+  permission?: ContinuationPermission
 }
 
 export interface BrowserHandoffReview {
@@ -41,6 +42,18 @@ function identity(item: LocalItem) {
     item.steer, item.options, item.request_id, item.run_id, item.thread_id, item.draft_id, item.draft_folder, item.child])
 }
 
+function reviewedState(item: LocalItem) {
+  return JSON.stringify([identity(item), item.uncertain, item.error, item.retryable])
+}
+
+function inheritDraftTurnStyle(owner: string, ai: string, draft: string, session: string) {
+  try {
+    const key = `lingnet2:turn-style:native/${encodeURIComponent(owner)}/${ai}/${session}`
+    const saved = localStorage.getItem(`lingnet:turn-style:/api:${ai}:draft/${draft}`)
+    if (saved && localStorage.getItem(key) === null) localStorage.setItem(key, saved)
+  } catch { /* A saved preference is optional for completing the message handoff. */ }
+}
+
 const draftAddressKey = (owner: string) => `lingnet:handoff-drafts:${owner}`
 
 export function transferredDraft(owner: string, ai: string, draftId: string): string | undefined {
@@ -50,10 +63,11 @@ export function transferredDraft(owner: string, ai: string, draftId: string): st
   } catch { /* The original draft remains visible if storage is inaccessible. */ }
 }
 
-function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: string) {
+function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: string, reviewed?: BrowserHandoffChoice) {
   signal.throwIfAborted()
   const current = readLocalOutbox().find(row => row.id === item.id)
-  if (!current || identity(current) !== identity(item)) return
+  if (!current) return
+  if (identity(current) !== identity(item) || (reviewed && reviewed.snapshot !== reviewedState(current))) throw 425
   if (draftSession) {
     if (item.draft_id && item.owner) {
       const key = draftAddressKey(item.owner)
@@ -61,13 +75,14 @@ function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: str
         .filter(([draft]) => draft !== `${item.ai}/${item.draft_id}`).slice(-255)
       saved.push([`${item.ai}/${item.draft_id}`, draftSession])
       localStorage.setItem(key, JSON.stringify(Object.fromEntries(saved)))
+      inheritDraftTurnStyle(item.owner, item.ai, item.draft_id, draftSession)
     }
     acceptBrowserDraft(item, draftSession)
   } else drop(item.id)
   if (item.cached_attachments?.length) void clearLocalAttachments(item.id).catch(() => {})
 }
 
-/** The legacy browser remains the durable owner until a receipt is observed. */
+/** Retain the browser record until the service acknowledges it or its owner confirms delivery. */
 export async function handoffLegacyBrowserOutbox(owner: string, token: string, signal: AbortSignal,
   choice?: BrowserHandoffChoice): Promise<BrowserHandoffState> {
   function request(path: string, options: RequestInit = {}) {
@@ -104,12 +119,13 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
     return files
   }
 
-  async function submit(item: LocalItem, id: string, target: object, expected: string, options: object = {}) {
+  async function submit(item: LocalItem, id: string, target: object, expected: string, options: object = {},
+    retry?: BrowserHandoffChoice) {
     const body = new FormData()
     body.set('payload', JSON.stringify({ id, owner, target, text: item.text, ...options }))
     for (const file of await filesFor(item)) body.append('files', file, file.name)
     const current = readLocalOutbox().find(row => row.id === item.id)
-    if (!current || identity(current) !== identity(item) || !canReplay(current)) throw 425
+    if (!current || identity(current) !== identity(item) || !(retry ? allowsReviewedRetry(current, retry) : canReplay(current))) throw 425
     const response = await request(api + '/submissions', { method: 'POST', body })
     if (response.status === 422) {
       const result = await response.json().catch(() => null)
@@ -122,6 +138,14 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
 
   function canReplay(item: LocalItem) {
     return !item.run_id && !item.uncertain && (!item.error || item.retryable === true || stoppedAtMigrationHold(item))
+  }
+
+  function allowsReviewedRetry(item: LocalItem, approved?: BrowserHandoffChoice) {
+    return approved?.review === 'retry' && approved.snapshot === reviewedState(item) && canReviewDelivery(item)
+  }
+
+  function canReviewDelivery(item: LocalItem) {
+    return !!item.uncertain && !!item.session_id && !item.run_id && !item.steer && item.channel !== 'terminal'
   }
 
   async function permissionFor(session: string) {
@@ -184,7 +208,8 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
       if (prior) { state[prior]++; continue }
       const session = harnesses.has(item.ai) && item.session_id && identifier.test(item.session_id)
         ? `${item.ai}/${item.session_id}` : undefined
-      const selected = choice?.id === item.id && choice.snapshot === identity(item) ? choice.permission : undefined
+      const approved = choice?.id === item.id && choice.snapshot === reviewedState(item) ? choice : undefined
+      let deliveryNeedsReview = false
       try {
         if (!harnesses.has(item.ai) || (item.session_id && !session) || !identifier.test(item.id)) throw new ReviewRequired('target')
         if (item.channel === 'terminal') {
@@ -201,11 +226,23 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         const status = await receipt.json()
         if (typeof status?.accepted !== 'boolean' || typeof status?.archived !== 'boolean') throw 422
         if (!status.accepted) {
-          if (!canReplay(item)) throw new ReviewRequired('delivery')
-          if (selected && (item.steer || !session || await permissionFor(session) !== selected)) throw new ReviewRequired('permission')
+          if (approved?.review === 'delivered' && canReviewDelivery(item)) {
+            forgetAccepted(item, signal, undefined, approved)
+            continue
+          }
+          const retry = allowsReviewedRetry(item, approved) ? approved : undefined
+          if (!canReplay(item) && !retry) {
+            deliveryNeedsReview = canReviewDelivery(item)
+            throw new ReviewRequired('delivery')
+          }
+          const permission = approved?.permission
+          if ((retry || permission) && (!session || item.steer || await permissionFor(session) !== permission)) {
+            deliveryNeedsReview = canReviewDelivery(item)
+            throw new ReviewRequired(deliveryNeedsReview ? 'delivery' : 'permission')
+          }
           await submit(item, item.id, { session: { ai: item.ai, id: item.session_id } }, item.session_id,
             { ...(status.archived ? { reopenArchived: true } : {}), ...(item.steer ? { legacyBrowserGuide: true } : {}),
-              ...(selected ? { continuationPermission: selected } : {}) })
+              ...(permission ? { continuationPermission: permission } : {}) }, retry)
         }
         forgetAccepted(item, signal)
       } catch (error) {
@@ -218,9 +255,14 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         if (!reason) { state.waiting++; continue }
         const row: BrowserHandoffReview = { id: item.id, text: item.text, reason, session,
           files: [...(item.attachments ?? []), ...(item.cached_attachments ?? [])].map(file => file.name) }
-        if (reason === 'permission' && session && item.channel !== 'terminal' && !item.steer && canReplay(item)) {
+        if (deliveryNeedsReview && session) {
+          try {
+            const permission = await permissionFor(session)
+            row.choice = { id: item.id, snapshot: reviewedState(item), review: 'retry', permission }
+          } catch { /* Recheck the permission when the conversation is reachable. */ }
+        } else if (reason === 'permission' && session && item.channel !== 'terminal' && !item.steer && canReplay(item)) {
           const permission = await permissionFor(session).catch(() => undefined)
-          if (permission) row.choice = { id: item.id, snapshot: identity(item), permission }
+          if (permission) row.choice = { id: item.id, snapshot: reviewedState(item), permission }
         }
         state.review.push(row)
       }

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import type { ResourceSession } from './LingnetHostedResources'
 
@@ -9,17 +9,29 @@ type PreviewModule = {
   createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
 }
 
-export default function LingnetPreview({ account, route, production = false, connectionRevision = '', collectionReturnHash, onSessionRoute }:
-  ReactRouteServices & { production?: boolean; connectionRevision?: string; collectionReturnHash?: string; onSessionRoute?(hash: string): void }) {
+export default function LingnetPreview({ account, route, production = false, active = true, connectionRevision = '', collectionReturnHash, onSessionRoute }:
+  ReactRouteServices & { production?: boolean; active?: boolean; connectionRevision?: string; collectionReturnHash?: string; onSessionRoute?(hash: string): void }) {
   const refreshConnection = useRef<() => void>(undefined)
   const iframe = useRef<HTMLIFrameElement>(null)
-  const [frame, setFrame] = useState({ src: '', message: '' })
+  const [frame, setFrame] = useState({ src: '', hash: '', message: '' })
   const [resources, setResources] = useState<ResourceSession>()
   const title = production ? '灵网二代' : '灵网二代隔离预演'
   const collection = route.hash === '#collection' || route.hash === '#feedback'
   const returnSession = collectionReturnHash?.startsWith('#sessions/') ? collectionReturnHash.slice('#sessions'.length) : ''
   const sessionHash = collection ? '#collection' + returnSession : route.hash === '#node' ? '#node' + returnSession
-    : route.hash.startsWith('#sessions/') ? route.hash : ''
+    : route.hash.startsWith('#sessions/') ? route.hash : production ? '#sessions' : ''
+  const frameRoute = useRef(sessionHash)
+  frameRoute.current = sessionHash
+  function followParentRoute() {
+    if (!active || !production || !frame.src) return
+    const location = iframe.current?.contentWindow?.location
+    const destination = new URL(frame.src + sessionHash, window.location.origin)
+    try {
+      if (location && location.origin === destination.origin && location.pathname === destination.pathname &&
+          location.search === destination.search && location.hash !== destination.hash) location.replace(destination.href)
+    } catch { /* Wait for the same-origin frame document to finish loading. */ }
+  }
+  useLayoutEffect(followParentRoute, [active, frame.src, production, sessionHash])
   const routeListener = useRef(onSessionRoute)
   useEffect(() => { routeListener.current = onSessionRoute }, [onSessionRoute])
   useEffect(() => {
@@ -31,7 +43,7 @@ export default function LingnetPreview({ account, route, production = false, con
       void bridge?.update(token).then(() => {
         if (!stopped && reconnect) iframe.current?.contentWindow?.postMessage({ type: 'lingnet2:reconnect' }, window.location.origin)
       }).catch(() => {
-        if (!stopped) setFrame({ src: '', message: `${title}服务不可用` })
+        if (!stopped) setFrame({ src: '', hash: '', message: `${title}服务不可用` })
       })
     }
     refreshConnection.current = () => update(true)
@@ -40,15 +52,18 @@ export default function LingnetPreview({ account, route, production = false, con
       if (next === token) return
       token = next
       if (generation !== account.getGeneration()) setResources(undefined)
-      setFrame({ src: '', message: '' })
+      setFrame({ src: '', hash: '', message: '' })
       update()
     })
     const moduleUrl = production ? '/api/lingnet2/host-preview.js' : '/cluster/lingnet-preview/host-preview.js'
     void import(/* @vite-ignore */ moduleUrl).then((module: PreviewModule) => {
       if (stopped) return
-      bridge = module.createHostPreview((src, message) => { if (!stopped) setFrame({ src, message }) }, '')
+      bridge = module.createHostPreview((src, message) => {
+        if (!stopped) setFrame(previous => previous.src === src && previous.message === message ? previous :
+          { src, hash: frameRoute.current, message })
+      }, '')
       update()
-    }).catch(() => { if (!stopped) setFrame({ src: '', message: `${title}服务不可用` }) })
+    }).catch(() => { if (!stopped) setFrame({ src: '', hash: '', message: `${title}服务不可用` }) })
     return () => { stopped = true; refreshConnection.current = undefined; unsubscribe(); void bridge?.dispose().catch(() => {}) }
   }, [account, production, title])
   useEffect(() => { refreshConnection.current?.() }, [connectionRevision])
@@ -63,6 +78,7 @@ export default function LingnetPreview({ account, route, production = false, con
         return
       }
       if (event.data?.type === 'lingnet2:session-resources') {
+        if (!active) return
         const { ai, id } = event.data
         if (!account.getSnapshot().user?.is_superuser || (ai !== 'codex' && ai !== 'claude-code') ||
             typeof id !== 'string' || !/^[\w.-]{1,200}$/.test(id) || id === '.' || id === '..') return
@@ -73,19 +89,17 @@ export default function LingnetPreview({ account, route, production = false, con
       const hash = event.data.hash
       if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/[\w.-]+|\/device\/[a-zA-Z0-9][\w.-]{0,99})?$/.test(hash)) return
       routeListener.current?.(hash)
-      if (window.location.hash !== hash) {
-        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hash)
-      }
     }
     window.addEventListener('message', followFrame)
     return () => window.removeEventListener('message', followFrame)
-  }, [account, production])
+  }, [account, active, production])
 
   return <div style={{ display: 'flex', flex: 1, height: '100%', minHeight: 0 }}>
-    {frame.src ? <iframe ref={iframe} src={frame.src + sessionHash} title={title} style={{ flex: 1, width: '100%', border: 0 }} />
+    {frame.src ? <iframe ref={iframe} src={frame.src + (production ? frame.hash : sessionHash)} title={title}
+      onLoad={followParentRoute} style={{ flex: 1, width: '100%', border: 0 }} />
       : frame.message ? <p role="alert">{frame.message}</p>
         : <p role="status">正在连接{title}</p>}
-    {resources && <Suspense fallback={<p role="status">正在打开工程资源…</p>}>
+    {active && resources && <Suspense fallback={<p role="status">正在打开工程资源…</p>}>
       <HostedResources session={resources} account={account} close={() => setResources(undefined)} />
     </Suspense>}
   </div>

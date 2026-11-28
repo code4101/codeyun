@@ -54,6 +54,10 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
                 'code-sync': {'available': False},
                 'sessions': {'web': [], 'terminal': [], 'auto': [], 'folders': [], 'terminal_label': '终端'},
                 'sessions/history': {'items': [], 'has_more': False},
+                'combos': {'apps': [], 'editable': False, 'source': '模拟宿主', 'cli': 'lingnet', 'errors': [],
+                           'harnesses': [], 'resources': [], 'models': [], 'families': [], 'shown_families': [],
+                           'all_families': [], 'family_models': {}, 'served': {}, 'harness_families': {},
+                           'defaults': {}, 'tries': {}, 'layout': {}, 'routes': {}, 'options': {}},
                 'collection/counts': {'favorite': 1, 'comment': 0, 'tags': []},
                 'collection': {'total': 1, 'items': [{'kind': 'favorite', 'id': 'evidence', 'ai': 'codex',
                     'session_id': 'linked-fixture', 'message_id': 'item', 'role': 'assistant', 'updated_at': 1,
@@ -67,12 +71,21 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
     return calls, chunks
 
 
+async def expect_frame_hash(page, hash, timeout=10_000):
+    await page.wait_for_function("""hash => {
+      const frame = document.querySelector('iframe[title="灵网二代"]');
+      return frame?.contentDocument?.readyState === 'complete' && frame.contentWindow.location.hash === hash;
+    }""", arg=hash, timeout=timeout)
+
+
 async def check_primary_handoff(browser, width=1280):
     page = await browser.new_page(viewport={'width': width, 'height': 900})
     entered, finish = asyncio.Event(), asyncio.Event()
     next_entered, next_ready = asyncio.Event(), asyncio.Event()
+    return_entered, return_ready = asyncio.Event(), asyncio.Event()
     checked = []
     runtime = []
+    frame_loads = []
     release = {'mode': 'primary'}
     release_down = False
     retry_probes = 0
@@ -91,12 +104,15 @@ async def check_primary_handoff(browser, width=1280):
               dispose: async () => {},
             })
             """))
-        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(content_type='text/html', body="""
+        async def load_frame(route):
+            frame_loads.append(route.request.url)
+            await route.fulfill(content_type='text/html', body="""
           <input aria-label="待发草稿"><output></output>
           <script>window.addEventListener('message', event => {
             if (event.data?.type === 'lingnet2:reconnect') document.querySelector('output').textContent = '已重连'
           })</script>
-        """))
+        """)
+        await page.route('**/__lingnet2_fixture_frame', load_frame)
 
         async def session(route):
             nonlocal retry_probes
@@ -114,6 +130,9 @@ async def check_primary_handoff(browser, width=1280):
                 await next_ready.wait()
                 if method == 'HEAD':
                     return await route.fulfill(status=404)
+            if path.endswith('/next-conversation'):
+                return_entered.set()
+                await return_ready.wait()
             if path.endswith('/retry') and method == 'HEAD':
                 retry_probes += 1
                 if retry_probes == 1:
@@ -154,29 +173,90 @@ async def check_primary_handoff(browser, width=1280):
         nav = page.get_by_role('navigation', name='灵网主导航')
         for tab in ('会话', '评论收藏', '技能', '记忆', 'AI 搭配', '设备设置'):
             await expect(nav.get_by_role('link', name=tab, exact=True)).to_be_visible()
+        draft = frame.content_frame.get_by_role('textbox', name='待发草稿')
+        await draft.fill('保留二代上下文')
+        viewport = await frame.content_frame.locator('body').evaluate('() => [innerWidth, innerHeight]')
+        standalone_loads = len(frame_loads)
+        legacy_mounts = len(legacy)
         await nav.get_by_role('link', name='评论收藏', exact=True).click()
         await expect(nav.get_by_role('link', name='评论收藏', exact=True)).to_have_attribute('aria-current', 'page')
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#collection/codex/next')
-        await frame.content_frame.locator('body').evaluate("() => parent.postMessage({ type: 'lingnet2:route', hash: '#sessions/codex/next' }, location.origin)")
+        await expect_frame_hash(page, '#collection/codex/next')
+        await frame.content_frame.locator('body').evaluate("""() => {
+          history.replaceState(null, '', '#sessions/codex/selected-from-collection');
+          parent.postMessage({ type: 'lingnet2:route', hash: location.hash }, location.origin);
+        }""")
         await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('aria-current', 'page')
-        await expect(page).to_have_url(BASE + PATH + '#sessions/codex/next')
+        await expect(page).to_have_url(BASE + PATH + '#sessions/codex/selected-from-collection')
         await nav.get_by_role('link', name='技能').click()
+        await expect(frame).to_have_count(1)
+        await expect(frame).to_be_hidden()
+        assert await frame.content_frame.locator('body').evaluate('() => [innerWidth, innerHeight]') == viewport
+        await page.go_back()
+        await expect(page).to_have_url(BASE + PATH + '#sessions/codex/selected-from-collection')
+        await expect(frame).to_be_visible()
+        await page.go_forward()
+        await expect(page).to_have_url(BASE + PATH + '#skills')
         if width < 600:
             await page.get_by_role('button', name='选择技能', exact=True).click()
-        await expect(page.get_by_placeholder('搜索名字、说明', exact=True)).to_be_visible()
-        await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next')
+        search = page.get_by_placeholder('搜索名字、说明', exact=True)
+        await search.fill('保留技能检索')
+        await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/selected-from-collection')
+        await nav.get_by_role('link', name='记忆', exact=True).click()
+        await expect(nav.get_by_role('link', name='记忆', exact=True)).to_have_attribute('aria-current', 'page')
+        await nav.get_by_role('link', name='AI 搭配', exact=True).click()
+        await expect(nav.get_by_role('link', name='AI 搭配', exact=True)).to_have_attribute('aria-current', 'page')
+        await page.get_by_role('button', name='这一页的说明', exact=True).click()
+        help_dialog = page.get_by_role('dialog', name='这一页的说明', exact=True)
+        await expect(help_dialog).to_be_visible()
+        await page.keyboard.press('Escape')
+        await expect(help_dialog).to_be_hidden()
+        await nav.get_by_role('link', name='技能', exact=True).click()
+        await expect(search).to_have_value('保留技能检索')
+        await frame.content_frame.locator('body').evaluate("""() => {
+          history.replaceState(null, '', '#sessions/codex/next-conversation');
+          parent.postMessage({ type: 'lingnet2:route', hash: location.hash }, location.origin);
+        }""")
+        await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next-conversation')
+        await expect(page).to_have_url(BASE + PATH + '#skills')
         await nav.get_by_role('link', name='会话', exact=True).click()
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
-        await page.route('**/legacy-browser-submission/pending-original',
-                         lambda route: route.fulfill(json={'accepted': False, 'archived': False}))
+        await asyncio.wait_for(return_entered.wait(), timeout=10)
+        await expect(frame).to_have_count(1)
+        await expect(frame).to_be_hidden()
+        return_ready.set()
+        await expect_frame_hash(page, '#sessions/codex/next-conversation')
+        await expect(frame).to_be_visible()
+        await expect(draft).to_have_value('保留二代上下文')
+        assert ('next-conversation', 'HEAD') in checked
+        await page.go_back()
+        await expect(page).to_have_url(BASE + PATH + '#skills')
+        await expect(search).to_have_value('保留技能检索')
+        await expect(frame).to_be_hidden()
+        await page.go_forward()
+        await expect(page).to_have_url(BASE + PATH + '#sessions/codex/next-conversation')
+        await expect(frame).to_be_visible()
+        await expect(draft).to_have_value('保留二代上下文')
+        assert len(frame_loads) == standalone_loads
+        assert len(legacy) == legacy_mounts
         sent, attempts = set(), []
-        await page.route('**/legacy-browser-submission/pending-permission', lambda route: route.fulfill(
-            json={'accepted': 'pending-permission' in sent, 'archived': False}))
+
+        async def receipt(route):
+            request_id = urlsplit(route.request.url).path.rsplit('/', 1)[-1]
+            await route.fulfill(json={'accepted': request_id in sent, 'archived': False})
+
+        await page.route('**/legacy-browser-submission/pending-*', receipt)
         await page.route('**/api/lingnet2/api/sessions/codex/permission-session', lambda route: route.fulfill(
             json={'continuationPermission': 'read-only'}))
 
         async def submit(route):
             request = route.request.post_data
+            if 'pending-original' in request or 'pending-behind' in request:
+                item = 'pending-original' if 'pending-original' in request else 'pending-behind'
+                assert item not in sent
+                if item == 'pending-behind':
+                    assert 'pending-original' in sent
+                sent.add(item)
+                await route.abort()  # Read the same stable receipt after both lost responses.
+                return
             assert 'pending-permission' in request and '原权限受限的旧消息' in request
             chosen = '"continuationPermission":"read-only"' in request
             attempts.append(chosen)
@@ -188,10 +268,13 @@ async def check_primary_handoff(browser, width=1280):
 
         await page.route('**/api/lingnet2/api/submissions', submit)
         await page.evaluate("""() => localStorage.setItem('lingnet:local-outbox', JSON.stringify([{
-          id: 'pending-original', owner: '71', ai: 'codex', session_id: 'next', text: '旧版待发样本',
+          id: 'pending-original', owner: '71', ai: 'codex', session_id: 'review-session', text: '旧版待发样本',
           attachments: [], steer: false, options: {}, uncertain: true, created_at: 1,
         }, {
-          id: 'pending-behind', owner: '71', ai: 'codex', session_id: 'next', text: '排在待确认消息之后',
+          id: 'pending-delivered', owner: '71', ai: 'codex', session_id: 'review-session', text: '已在会话中找到的消息',
+          attachments: [], steer: false, options: {}, uncertain: true, created_at: 1,
+        }, {
+          id: 'pending-behind', owner: '71', ai: 'codex', session_id: 'review-session', text: '排在待确认消息之后',
           attachments: [], steer: false, options: {}, created_at: 1,
         }, {
           id: 'pending-permission', owner: '71', ai: 'codex', session_id: 'permission-session', text: '原权限受限的旧消息',
@@ -206,21 +289,45 @@ async def check_primary_handoff(browser, width=1280):
         release['acceptingHandoff'] = True
         await expect(page.get_by_text('3 条待核对', exact=True)).to_be_visible(timeout=12_000)
         await page.get_by_text('3 条待核对', exact=True).click()
+        popup = await page.locator('.lingnet-handoff-details').bounding_box()
+        toolbar = await nav.locator('..').bounding_box()
+        assert toolbar['x'] <= popup['x'] and popup['x'] + popup['width'] <= toolbar['x'] + toolbar['width']
+        assert popup['x'] + popup['width'] <= width
         uncertain = page.locator('.lingnet-handoff-message').filter(has_text='旧版待发样本')
         await expect(uncertain.get_by_text('原投递结果待确认')).to_be_visible()
-        await expect(uncertain.get_by_role('button')).to_have_count(0)
-        await expect(page.get_by_text('1 条消息等待同一会话的前一条处理。')).to_be_visible()
-        await expect(uncertain.get_by_role('link', name='查看旧版会话', exact=True)).to_have_attribute(
-                     'href', PATH + '?lingnet=legacy#sessions/codex/next')
+        await expect(page.get_by_text('2 条消息等待同一会话的前一条处理。')).to_be_visible()
+        original = uncertain.get_by_role('link', name='打开原会话', exact=True)
+        await expect(original).to_have_attribute('href', PATH + '#sessions/codex/review-session')
         await expect(page.get_by_text('其他账号的待发原文')).to_have_count(0)
         await expect(page.get_by_text('未绑定账号的原文')).to_have_count(0)
         assert not any(attempts) and attempts
+        await original.click()
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/review-session')
+        await page.get_by_text('3 条待核对', exact=True).click()
+        await uncertain.get_by_role('button', name='核对投递结果').click()
+        dialog = page.get_by_role('dialog', name='核对旧消息投递结果')
+        await expect(dialog).to_be_visible()
+        await dialog.get_by_role('button', name='取消', exact=True).click()
+        await expect(dialog).to_have_count(0)
+        assert not sent
         await page.get_by_role('button', name='使用只读权限接续').click()
         await expect(page.get_by_text('2 条待核对', exact=True)).to_be_visible(timeout=12_000)
         await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-permission')")
         assert attempts.count(True) == 1
         remaining = await page.evaluate("JSON.parse(localStorage.getItem('lingnet:local-outbox')).map(record => record.id)")
-        assert remaining == ['pending-original', 'pending-behind', 'pending-other-owner', 'pending-unowned']
+        assert remaining == ['pending-original', 'pending-delivered', 'pending-behind', 'pending-other-owner', 'pending-unowned']
+        await uncertain.get_by_role('button', name='核对投递结果').click()
+        await dialog.get_by_role('button', name='确认未发出，重试').click()
+        await expect(uncertain).to_have_count(0)
+        delivered = page.locator('.lingnet-handoff-message').filter(has_text='已在会话中找到的消息')
+        await delivered.get_by_role('button', name='核对投递结果').click(timeout=20_000)
+        assert sent == {'pending-original', 'pending-permission'}
+        await dialog.get_by_role('button', name='确认已发出，移除记录').click()
+        await expect(page.get_by_text('1 条待核对', exact=True)).to_be_visible(timeout=20_000)
+        await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-behind')", timeout=20_000)
+        assert sent == {'pending-original', 'pending-behind', 'pending-permission'}
+        remaining = await page.evaluate("JSON.parse(localStorage.getItem('lingnet:local-outbox')).map(record => record.id)")
+        assert remaining == ['pending-other-owner', 'pending-unowned']
         await page.evaluate("location.hash = '#sessions/codex/retry'")
         await expect(page.get_by_text('灵网暂时无法连接，正在重试', exact=True)).to_be_visible()
         await expect(page.locator('.lingnet-panels')).to_have_count(0)
@@ -234,6 +341,23 @@ async def check_primary_handoff(browser, width=1280):
         release_down = False
         await page.evaluate("window.dispatchEvent(new Event('online'))")
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/retry')
+
+        await page.route('**/legacy-browser-drafts/codex/legacy-draft-style-submission/style-submission',
+                         lambda route: route.fulfill(json={'session': {'ai': 'codex', 'id': 'adopted-style'}}))
+        await page.evaluate("""() => {
+          const items = JSON.parse(localStorage.getItem('lingnet:local-outbox'));
+          items.push({ id: 'style-submission', owner: '71', ai: 'codex', session_id: null,
+            thread_id: 'style-submission', draft_id: 'old-style', text: '原草稿', error: '等待回执',
+            attachments: [], steer: false, options: {}, uncertain: true, created_at: 5 });
+          localStorage.setItem('lingnet:local-outbox', JSON.stringify(items));
+          localStorage.setItem('lingnet:turn-style:/api:codex:draft/old-style', JSON.stringify({ action: .25, planning: 1 }));
+          location.hash = '#sessions/codex/new/old-style';
+        }""")
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/adopted-style', timeout=15_000)
+        assert await page.evaluate("JSON.parse(localStorage.getItem('lingnet2:turn-style:native/71/codex/adopted-style'))") == {
+            'action': .25, 'planning': 1,
+        }
+        assert await page.evaluate("localStorage.getItem('lingnet2:turn-style:native/72/codex/adopted-style')") is None
 
         peer_probes = []
 
@@ -251,22 +375,25 @@ async def check_primary_handoff(browser, width=1280):
         await frame.content_frame.locator('body').evaluate(
             "() => parent.postMessage({ type: 'lingnet2:route', hash: '#sessions/device/legacy-node' }, location.origin)")
         await expect(page).to_have_url(BASE + PATH + '#sessions/device/legacy-node')
-        await page.reload(wait_until='commit')
         await expect(frame).to_have_count(0)
         await page.wait_for_function("() => Boolean(document.querySelector('.lingnet-panels')?.firstElementChild)")
         assert peer_probes == [('migrated-node', 'HEAD'), ('legacy-node', 'HEAD')]
     finally:
         finish.set()
         next_ready.set()
+        return_ready.set()
         await page.close()
 
 
-async def check_secondary_device_settings(browser, width):
+async def check_native_device_settings(browser, width, *, secondary):
     page = await browser.new_page(viewport={'width': width, 'height': 900})
-    secondary = PATH + '2'
+    path = PATH + '2' if secondary else PATH
     try:
-        await attach(page, superuser=True)
-        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        calls, _chunks = await attach(page, superuser=True)
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(
+            json={'mode': 'primary', 'nativeNodeTransport': not secondary}))
+        await page.route('**/api/lingnet2/api/sessions/codex/device-return', lambda route: route.fulfill(
+            status=200, headers={'X-LingNet-Session-Probe': '1'}))
         await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = publish => ({
@@ -275,17 +402,29 @@ async def check_secondary_device_settings(browser, width):
             """))
         await page.route('**/__lingnet2_device_frame', lambda route: route.fulfill(
             content_type='text/html', body='<title>Node settings fixture</title>'))
-        await page.goto(BASE + secondary + '#sessions/codex/device-return', wait_until='commit')
+        await page.goto(BASE + path + '#sessions/codex/device-return', wait_until='commit')
         nav = page.get_by_role('navigation', name='灵网主导航')
         frame = page.get_by_title('灵网二代', exact=True)
         device = nav.get_by_role('link', name='设备设置', exact=True)
-        await expect(device).to_have_attribute('href', secondary + '#node')
+        await expect_frame_hash(page, '#sessions/codex/device-return')
+        body = frame.content_frame.locator('body')
+        await body.evaluate('() => { window.originalDeviceFrame = true }')
+        await expect(device).to_have_attribute('href', path + '#node')
         await device.click()
-        await expect(page).to_have_url(BASE + secondary + '#node')
+        await expect(page).to_have_url(BASE + path + '#node')
         await expect(device).to_have_attribute('aria-current', 'page')
-        await expect(frame).to_have_attribute('src', '/__lingnet2_device_frame#node/codex/device-return')
+        await expect_frame_hash(page, '#node/codex/device-return')
         await nav.get_by_role('link', name='会话', exact=True).click()
-        await expect(frame).to_have_attribute('src', '/__lingnet2_device_frame#sessions/codex/device-return')
+        await expect_frame_hash(page, '#sessions/codex/device-return')
+        assert await body.evaluate('() => window.originalDeviceFrame') is True
+        if secondary:
+            await nav.get_by_role('link', name='技能', exact=True).click()
+            await expect(page).to_have_url(BASE + path + '#skills')
+            await expect(frame).to_be_hidden()
+            await nav.get_by_role('link', name='会话', exact=True).click()
+            await expect_frame_hash(page, '#sessions/codex/device-return')
+            assert await body.evaluate('() => window.originalDeviceFrame') is True
+        assert not any(path in ('node', 'peers') for path, _method in calls)
     finally:
         await page.close()
 
@@ -3923,7 +4062,8 @@ async def main():
             for width in (1280, 390):
                 await check_primary_handoff(browser, width)
             for width in (1440, 390):
-                await check_secondary_device_settings(browser, width)
+                for secondary in (True, False):
+                    await check_native_device_settings(browser, width, secondary=secondary)
             for width in (1280, 390):
                 await check_hosted_session_resources(browser, width)
             await check_navigation(browser)

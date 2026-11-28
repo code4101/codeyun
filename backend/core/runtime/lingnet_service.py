@@ -93,6 +93,21 @@ def ensure_runtime() -> dict:
 
 async def proxy_request(request: Request, path: str = ''):
     """断开 SSE 只关闭观察者，不取消运行，也不重放 POST。事件游标沿用原 API。"""
+    from backend.core.runtime.lingnet2_service import MOUNT, native_peer_origin, transition_share_read
+
+    # Match the effective path httpx will send, including its dot-segment normalization.
+    effective_path = httpx.URL(BASE + request.url.path).path
+    native = await asyncio.to_thread(native_peer_origin, request.method, effective_path)
+    share_read = native and transition_share_read(request.method, effective_path)
+    if native:
+        if not share_read:
+            return await forward_lingnet_request(request, native, mount=MOUNT)
+        response = await forward_lingnet_request(request, native, mount=MOUNT, without_body=True)
+        # Only the authenticated native owner can delegate the exact legacy reads, until an administrator chooses roots.
+        if response.status_code != 409 or response.headers.get('X-LingNet-File-Share-Owner') != 'legacy':
+            return response
+        if response.background:
+            await response.background()
     try:
         await asyncio.to_thread(ensure_runtime)
     except (RuntimeError, OSError) as exc:
@@ -100,14 +115,14 @@ async def proxy_request(request: Request, path: str = ''):
     return await forward_lingnet_request(request, BASE)
 
 
-async def forward_lingnet_request(request: Request, base: str):
+async def forward_lingnet_request(request: Request, base: str, *, mount: str = '', without_body: bool = False):
     """Forward the original method, mount path and stream to a fixed local runtime."""
     client = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=5))
-    url = base + request.url.path + ('?' + request.url.query if request.url.query else '')
+    url = base + mount + request.url.path + ('?' + request.url.query if request.url.query else '')
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     try:
         upstream = await client.send(client.build_request(request.method, url, headers=headers,
-                                    content=request.stream()), stream=True)
+                                    content=None if without_body else request.stream()), stream=True)
     except ClientDisconnect:
         await client.aclose()
         return Response(status_code=499)
@@ -130,12 +145,14 @@ async def forward_lingnet_request(request: Request, base: str):
 
 def register_runtime_proxy(app: FastAPI) -> None:
     """宿主不创建 Node，也不 reconcile/stop 运行核心；迁移只在旧宿主退出后进行。"""
+    from backend.core.runtime.lingnet2_service import PEER_PREFIXES
+
     async def start_runtime():
         try:
             await asyncio.to_thread(ensure_runtime)
         except (RuntimeError, OSError):
             logging.getLogger(__name__).exception('灵网运行核心启动失败；请求到达时重新检查')
     app.add_event_handler('startup', start_runtime)
-    for prefix in ('/api/lingnet', '/api/device-agent'):
+    for prefix in PEER_PREFIXES:
         app.add_api_route(prefix + '/{path:path}', proxy_request,
             methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'], include_in_schema=False)

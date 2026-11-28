@@ -1,7 +1,10 @@
 """Hold LingNet runtimes and prepare a verified CodeYun cutover candidate."""
 import argparse
+from hashlib import sha256
 import json
+import os
 from pathlib import Path
+from secrets import token_hex
 import sys
 
 repository = Path(__file__).resolve().parents[2]
@@ -10,10 +13,57 @@ for source in (repository, repository.parent / 'xlproject' / 'src'):
 import xlproject.loadenv  # noqa: F401
 
 from backend.core.runtime.lingnet_cutover import (
-    arm_takeover, audit_candidate_folder_defaults, capture_cutover, change_takeover, estimate_cutover, hold_status, prepare_cutover, prepare_cutover_accounts,
-    release_hold, request_hold, require_cutover_gateway, serve_cutover_mirror, verify_cutover_suppliers,
+    arm_takeover, audit_candidate_folder_defaults, candidate_workspace, capture_cutover, change_takeover, estimate_cutover, hold_status, open_live_node_transport, prepare_cutover, prepare_cutover_accounts,
+    read_takeover_selection,
+    release_hold, request_hold, request_live_node_launcher_reload, require_cutover_gateway, serve_cutover_mirror,
+    stage_live_node_transport, stage_live_web, verify_cutover_suppliers,
 )
 from backend.core.runtime.lingnet_cutover_job import run_cutover_job, start_cutover_job, verify_published_entry
+
+
+def bind_node_threads(*, apply: bool) -> dict:
+    """Check the sealed original's Claude profile against the selected production receiver."""
+    import httpx
+    from lingnet.migration_copy import read_migration_copy
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT
+    from backend.core.settings import get_settings
+
+    data = get_settings().data_dir
+    selection = read_takeover_selection(data)
+    if not selection or selection['state'] != 'live':
+        raise RuntimeError('节点线程绑定要求已启用的接管工作区')
+    workspace = candidate_workspace(data)
+    seal = (workspace.parent / 'prepared.json').read_bytes()
+    if sha256(seal).hexdigest() != selection['preparedSha256']:
+        raise RuntimeError('工作区验封已变更')
+    prepared = json.loads(seal)
+    source = workspace.parents[1] / 'capture' / 'legacy'
+    captured = read_migration_copy(source)
+    before = hold_status('legacy')
+    if (captured.get('mode') != 'stopped-copy' or captured.get('copy_id') != prepared['legacyCopyId'] or
+            captured.get('sourceRuntimeInstance') != prepared['instances']['legacy'] or before['state'] != 'held' or
+            before.get('instance') != prepared['instances']['legacy'] or before.get('holdId') != prepared['holds']['legacy']):
+        raise RuntimeError('旧节点停写副本和原工作区不符')
+    profile = source / 'runner-home' / '.claude'
+    if profile.resolve(strict=True) != profile or not profile.is_dir():
+        raise RuntimeError('原 Claude Code 配置目录无效')
+    capability = token_hex(32)
+    control = workspace / '.peer-thread-binding-token'
+    bearer = create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
+    with os.fdopen(os.open(control, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='ascii') as file:
+        file.write(capability)
+    try:
+        with httpx.Client(base_url=CANDIDATE_ORIGIN + MOUNT, trust_env=False, timeout=100,
+                          headers={'Authorization': 'Bearer ' + bearer, 'X-LingNet-Launcher-Control': capability}) as client:
+            response = client.post('api/runtime/legacy-peer-task-threads', json={'source': str(profile), 'apply': apply})
+            response.raise_for_status()
+        after = hold_status('legacy')
+        if read_takeover_selection(data) != selection or any(after.get(key) != before.get(key) for key in ('state', 'instance', 'holdId')):
+            raise RuntimeError('节点线程核对期间接管入口或停写状态变更')
+        return response.json()
+    finally:
+        control.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -38,6 +88,12 @@ def main() -> None:
     folder_output = folders.add_mutually_exclusive_group()
     folder_output.add_argument('--proof', type=Path)
     folder_output.add_argument('--stage', action='store_true', help='stage verified defaults for the next candidate start')
+    commands.add_parser('stage-node-transport', help='seal original node credentials and task history for the selected workspace')
+    commands.add_parser('stage-web', help='stage the built LingNet2 frontend for the current production workspace')
+    commands.add_parser('open-node-transport', help='admit verified native node receivers on the original protocol URLs')
+    commands.add_parser('reload-node-launcher', help='drain the selected node and release its host launcher')
+    bind_threads = commands.add_parser('bind-node-threads', help='verify native thread ownership for migrated node tasks')
+    bind_threads.add_argument('--apply', action='store_true', help='record verified bindings in the existing workspace')
     commands.add_parser('verify-gateway', help='verify the running CodeYun host can route to a takeover candidate')
     verify = commands.add_parser('verify-entry', help='verify the released candidate and original session links on the public entry')
     verify.add_argument('sessions', metavar='harness/session', nargs='+')
@@ -92,6 +148,16 @@ def main() -> None:
         print(json.dumps(verify_cutover_suppliers()))
     elif options.action == 'audit-folder-defaults':
         print(json.dumps(audit_candidate_folder_defaults(options.proof, stage=options.stage)))
+    elif options.action == 'stage-node-transport':
+        print(json.dumps(stage_live_node_transport()))
+    elif options.action == 'stage-web':
+        print(json.dumps(stage_live_web()))
+    elif options.action == 'open-node-transport':
+        print(json.dumps(open_live_node_transport()))
+    elif options.action == 'reload-node-launcher':
+        print(json.dumps(request_live_node_launcher_reload()))
+    elif options.action == 'bind-node-threads':
+        print(json.dumps(bind_node_threads(apply=options.apply)))
     elif options.action == 'verify-gateway':
         print(json.dumps({'verified': require_cutover_gateway()}))
     elif options.action == 'verify-entry':

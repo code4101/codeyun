@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from time import sleep
 from uuid import uuid4
 
 import httpx
@@ -109,6 +110,20 @@ def request_path(name: str) -> str:
     return MOUNT + ('' if name == 'index.html' else name)
 
 
+def read_public(client: httpx.Client, path: str) -> httpx.Response:
+    """Retry read-only verification when the public connection briefly stalls."""
+    for delay in (1, 2):
+        try:
+            response = client.get(path)
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
+            pass
+        else:
+            if response.status_code not in (502, 503, 504):
+                return response
+        sleep(delay)
+    return client.get(path)
+
+
 def publish(client, password: str, directory: Path | None, expected: str | None = None,
             *, use_public_proxy: bool = False) -> dict:
     original = read_site(client)
@@ -120,10 +135,10 @@ def publish(client, password: str, directory: Path | None, expected: str | None 
                       headers={'Connection': 'close'}) as public:
         paths = {MOUNT: (200,), MOUNT + 'host-preview.js': (200,), MOUNT + 'api/overview': (401,)}
         state_path = '/api/lingnet-host/release'
-        state = public.get(state_path).raise_for_status().json()
+        state = read_public(public, state_path).raise_for_status().json()
         if state.get('mode') != 'primary' or not state.get('acceptingHandoff'):
             raise RuntimeError('LingNet2 production workspace is not accepting requests')
-        bridge = public.get(MOUNT + 'host-preview.js').raise_for_status().content
+        bridge = read_public(public, MOUNT + 'host-preview.js').raise_for_status().content
         if release:
             stage_bundle(client, password, release, files)
         targets = paths | {request_path(name): (200,) for name in files}
@@ -132,15 +147,15 @@ def publish(client, password: str, directory: Path | None, expected: str | None 
                         backup_group='lingnet2-web', verify_runtime=False)
         try:
             for name, expected in files.items():
-                received = public.get(request_path(name)).raise_for_status()
+                received = read_public(public, request_path(name)).raise_for_status()
                 content_type = received.headers.get('content-type', '').split(';', 1)[0]
                 media = ('text/html',) if name == 'index.html' else (
                     ('application/javascript', 'text/javascript') if name.endswith('.js') else ('text/css',))
                 if received.content != expected or content_type not in media:
                     raise RuntimeError(f'Public bytes differ for {name}')
-            if (public.get(state_path).raise_for_status().json() != state or
-                    public.get(MOUNT + 'host-preview.js').raise_for_status().content != bridge or
-                    public.get(MOUNT + 'api/overview').status_code != 401):
+            if (read_public(public, state_path).raise_for_status().json() != state or
+                    read_public(public, MOUNT + 'host-preview.js').raise_for_status().content != bridge or
+                    read_public(public, MOUNT + 'api/overview').status_code != 401):
                 raise RuntimeError('LingNet2 workspace or host identity contract changed')
         except Exception:
             if updated != original:

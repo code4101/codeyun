@@ -10,6 +10,72 @@ import pytest
 from backend.core.runtime import lingnet_cutover_node as node
 
 
+def test_live_node_seal_requires_the_same_held_source_and_is_bound_to_the_workspace(tmp_path, monkeypatch):
+    from backend.core.access import auth
+    from backend.core.runtime import lingnet_cutover as cutover
+
+    workspace = tmp_path / 'candidate' / 'workspace'
+    selection = {'state': 'live', 'workspace': 'a' * 64, 'preparedSha256': 'b' * 64}
+    prepared = {'verification': {'sourceNode': 'original-node'}, 'holds': {'legacy': 'original-hold'},
+                'instances': {'legacy': 'original-instance'}}
+    workspace.mkdir(parents=True)
+    monkeypatch.setattr(cutover, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(cutover, 'read_takeover_selection', lambda data: selection)
+    monkeypatch.setattr(cutover, '_selected_candidate', lambda selected: (workspace, prepared, None))
+    monkeypatch.setattr(cutover, '_runtime_settings', dict)
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **options: {'access_token': 'owner-fixture'})
+    checks = []
+    interrupted = True
+
+    def check(target, hold, instance, token):
+        assert (target, hold, instance, token) == ('legacy', 'original-hold', 'original-instance', 'owner-fixture')
+        checks.append(hold)
+        if interrupted and len(checks) == 2:
+            raise RuntimeError('source changed')
+
+    def roster(directory, origin, token, source_node, *, recovery, check_holds):
+        assert source_node == 'original-node'
+        (directory / node.NODE_HANDOFF_FILE).write_text('private-fixture')
+        check_holds()
+        return {'peers': 2, 'withIdentity': 1}
+
+    def verify(directory, proof, *, verify_roster):
+        assert verify_roster and proof['verification'] == {'sourceNode': 'original-node'}
+        assert (directory / node.NODE_HANDOFF_FILE).read_text() == 'private-fixture'
+        return {'LINGNET2_NODE_ID': 'original-node'}
+
+    monkeypatch.setattr(cutover, 'require_same_drained_runtime', check)
+    monkeypatch.setattr(cutover, 'stage_node_handoff', roster)
+    monkeypatch.setattr(cutover, 'stage_node_task_archive', lambda *args, **kwargs: {'sessions': 3, 'turns': 7})
+    monkeypatch.setattr(cutover, 'node_launch_settings', verify)
+    directory = workspace.parent / cutover.NODE_TRANSPORT_DIR
+    with pytest.raises(RuntimeError, match='source changed'):
+        cutover.stage_live_node_transport()
+    assert not directory.exists()
+    assert not list(workspace.parent.glob('live-node-proof-*'))
+    interrupted = False
+    result = cutover.stage_live_node_transport()
+    assert result == {'staged': True, 'revision': 'b' * 16, 'peerCount': 2, 'identifiedPeerCount': 1,
+                      'taskSessions': 3, 'taskTurns': 7}
+    assert not (workspace / node.PEER_DIRECTORY_FILE).exists()
+    checked = len(checks)
+    assert cutover.stage_live_node_transport() == result
+    assert len(checks) == checked
+    selection['prepared'] = str(workspace.parent)
+    assert cutover.live_node_transport_settings(tmp_path) == {
+        'LINGNET2_NODE_ID': 'original-node', 'LINGNET2_PEER_SPLIT_TRANSPORT': '1', 'LINGNET2_PEER_INBOX': '1',
+        'LINGNET2_PEER_FILES': '1', 'LINGNET2_PEER_ROSTER_SEED': str(directory / 'workspace' / node.PEER_DIRECTORY_FILE),
+    }
+    assert cutover.live_node_transport_open(tmp_path) is False
+    (directory / cutover.NODE_TRANSPORT_ENTRY).write_text(json.dumps(cutover._node_transport_entry(selection)))
+    assert cutover.live_node_transport_open(tmp_path) is True
+    selection['workspace'] = 'c' * 64
+    with pytest.raises(ValueError, match='与当前工作区不符'):
+        cutover.stage_live_node_transport()
+    with pytest.raises(ValueError, match='离开原工作区'):
+        cutover.live_node_transport_open(tmp_path)
+
+
 def test_lingnet2_notification_delivery_reuses_the_original_platform_adapter(monkeypatch):
     from scripts.runtime import lingnet2_notify
 
