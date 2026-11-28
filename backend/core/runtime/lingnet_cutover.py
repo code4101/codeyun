@@ -65,6 +65,9 @@ def _digest(value, length: int) -> bool:
     return isinstance(value, str) and re.fullmatch(rf'[a-f0-9]{{{length}}}', value) is not None
 
 
+LEGACY_DISPATCH_RESOURCE = 'lingnet:cutover:legacy-dispatch'
+
+
 def hold_marker(target: str, data: Path | None = None) -> Path:
     if target not in ('legacy', 'native', 'candidate'):
         raise ValueError('未知灵网工作区')
@@ -168,6 +171,50 @@ def _verified_terminal_outbox(report: dict, copy_id: str) -> dict:
     return census
 
 
+_WEB_ASSET = re.compile(r'assets/[A-Za-z0-9_-]+\.(?:js|css)')
+
+
+def _web_bundle_hashes(directory: Path) -> dict[str, str]:
+    """Verify the CodeYun host bridge and the relative assets served at the original mount."""
+    assets = directory / 'assets'
+    if directory.resolve(strict=True) != directory or assets.resolve(strict=True) != assets:
+        raise ValueError('交接前端目录不能使用链接')
+    files = {p.relative_to(directory).as_posix(): p for p in assets.iterdir()}
+    if not files or any(not _WEB_ASSET.fullmatch(name) for name in files):
+        raise ValueError('交接前端资源路径无效')
+    files.update({name: directory / name for name in ('index.html', 'host-preview.js')})
+    manifest = {}
+    for name, file in sorted(files.items()):
+        if not file.is_file() or file.resolve(strict=True) != file:
+            raise ValueError('交接前端缺少普通资源文件')
+        body = _read_bounded(file, 16 * 1024**2)
+        if not body:
+            raise ValueError('交接前端资源为空')
+        if name == 'index.html':
+            references = re.findall(r'''(?:src|href)=["']\./(assets/[^"']+)["']''', body.decode('utf-8'))
+            if not any(name.endswith('.js') for name in references) or any(name not in files for name in references):
+                raise ValueError('交接前端入口缺少构建资源')
+        manifest[name] = sha256(body).hexdigest()
+    return manifest
+
+
+def _web_bundle_digest(directory: Path) -> str:
+    return sha256(json.dumps(_web_bundle_hashes(directory), separators=(',', ':')).encode('ascii')).hexdigest()
+
+
+def _stage_web_bundle(directory: Path) -> str:
+    from backend.core.services.launcher import node_script_command, run_quiet_tree_safe
+    from backend.core.settings import ROOT_DIR
+
+    repository = Path(ROOT_DIR).parent / 'lingnet2'
+    vite = repository / 'node_modules' / 'vite' / 'bin' / 'vite.js'
+    if os.path.lexists(directory):
+        raise FileExistsError('交接前端须写入新的候选目录')
+    run_quiet_tree_safe([*node_script_command(vite), 'build', '--outDir', str(directory)], cwd=repository,
+                        timeout=120, check=True, capture_output=True)
+    return _web_bundle_digest(directory)
+
+
 def _prepared_candidate(directory: Path) -> tuple[dict, bytes, bytes | None]:
     seal = _read_bounded(directory / 'prepared.json', 64 * 1024)
     prepared = json.loads(seal)
@@ -186,6 +233,11 @@ def _prepared_candidate(directory: Path) -> tuple[dict, bytes, bytes | None]:
     manifest = _read_bounded(directory / 'workspace' / 'legacy-hosted-takeover.json', 64 * 1024)
     if sha256(manifest).hexdigest() != prepared.get('candidateManifestSha256'):
         raise ValueError('交接候选清单与验封摘要不符')
+    web = directory / 'web'
+    web_digest = prepared.get('webSha256')
+    if web_digest is not None or os.path.lexists(web):
+        if not _digest(web_digest, 64) or _web_bundle_digest(web) != web_digest:
+            raise ValueError('交接前端与验封摘要不符')
     combination = directory / 'combinations.json'
     digest = prepared.get('combinationSha256')
     if digest is not None or os.path.lexists(combination):
@@ -227,7 +279,7 @@ def candidate_workspace(data: Path) -> Path:
 
 
 def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Path, dict]:
-    """Apply exactly the sealed supplier profiles used to prove the candidate's native threads."""
+    """Use the candidate's sealed frontend and supplier settings."""
     workspace, prepared, profiles = _registered_candidate(data)
     additions = {}
     if profiles is not None:
@@ -237,6 +289,8 @@ def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Pat
             additions['LINGNET2_MANAGED_SUPPLIER_HOME'] = str(workspace.parent / 'supplier-home')
     if 'combinationSha256' in prepared:
         additions['LINGNET2_COMBINATION_FILE'] = str(workspace.parent / 'combinations.json')
+    if 'webSha256' in prepared:
+        additions['LINGNET2_WEB_DIST'] = str(workspace.parent / 'web')
     return workspace, additions
 
 
@@ -515,10 +569,12 @@ def _estimate_capture(legacy: Path, native: Path, destination: Path, paths: dict
 
     estimate = stage_migration_copy(legacy, destination, mode='stopped-copy', dry_run=True, reuse_from=reuse_from, **paths)
     native_bytes = sum(path.stat().st_size for path in native.glob('native.sqlite*') if path.is_file())
-    total = estimate['estimated_payload_bytes'] + native_bytes
+    copy_bytes = estimate['estimated_copy_bytes']
     free = estimate['destination_free_bytes']
-    return {'legacyBytes': estimate['estimated_payload_bytes'], 'nativeBytes': native_bytes, 'freeBytes': free,
-            'fits': total <= free, 'precopyVerified': reuse_from is not None}
+    return {'legacyBytes': estimate['estimated_payload_bytes'], 'legacyCopyBytes': copy_bytes,
+            'legacyReusedBytes': estimate['estimated_reused_bytes'], 'legacyReusedFiles': estimate['estimated_reused_files'],
+            'nativeBytes': native_bytes, 'freeBytes': free, 'fits': copy_bytes + native_bytes <= free,
+            'precopyVerified': reuse_from is not None}
 
 
 def estimate_cutover(destination: Path, reuse_from: Path | None = None) -> dict:
@@ -549,10 +605,10 @@ def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_fro
                 require_same_drained_runtime(scope, hold_id, instances[scope], token)
 
         check_holds()
+        if not _estimate_capture(legacy, native, target, runner_paths, reuse_from)['fits']:
+            raise RuntimeError('迁移快照预计占用超过可用空间')
         target.mkdir(mode=0o700)
         original = target / 'legacy'
-        if not _estimate_capture(legacy, native, original, runner_paths, None)['fits']:
-            raise RuntimeError('迁移快照预计占用超过可用空间')
         copied = stage_migration_copy(legacy, original, mode='stopped-copy', reuse_from=reuse_from,
                                       source_hold=(PORT, legacy_id), **runner_paths)
         if copied.get('sourceRuntimeInstance') != instances['legacy']:
@@ -713,6 +769,8 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
                 saved.get('sourceRuntimeInstance') != instances['native']):
             raise RuntimeError('二代备份与捕获清单不匹配')
         target.mkdir(mode=0o700)
+        web_digest = _stage_web_bundle(target / 'web')
+        check_holds()
         batch, acl, native = target / 'batch', target / 'acl', target / 'workspace'
         staged_combinations = target / 'combinations.json'
         mapped_suppliers = target / 'supplier-mapping.json'
@@ -771,7 +829,10 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
                 raise RuntimeError('原生接管清单在验封期间变化')
         result = {'format': 'codeyun-lingnet-cutover-prepared-v1', 'holds': holds, 'instances': instances,
                   'legacyCopyId': expected['legacyCopyId'], 'nativeBackupSha256': expected['nativeBackupSha256'],
-                  'candidateManifestSha256': sha256(candidate_manifest).hexdigest(), 'verification': verified}
+                  'candidateManifestSha256': sha256(candidate_manifest).hexdigest(), 'verification': verified,
+                  'webSha256': web_digest}
+        if _web_bundle_digest(target / 'web') != web_digest:
+            raise RuntimeError('交接前端资源在数据验封期间变化')
         if combination_bytes is not None:
             result['combinationSha256'] = sha256(combination_bytes).hexdigest()
         if profile_bytes is not None:

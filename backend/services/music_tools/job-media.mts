@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path'
 import { createPythonFileReader } from '../web/python-file-reader.mts'
 
 export type MusicMediaRoots = { audio: string; score: string }
-const mediaRoute = /^\/api\/music-tools\/jobs\/[^/]+\/(audio\/[^/]+|score\/file\/[^/]+)$/
+const mediaRoute = /^\/api\/music-tools\/jobs\/[^/]+\/(audio\/[^/]+|score\/file\/[^/]+|log)$/
 export const musicJobMediaType = 'application/vnd.codeyun.music-file+json'
 
 export function isMusicJobMediaRead(path: string, method?: string): boolean {

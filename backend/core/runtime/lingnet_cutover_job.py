@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from math import isfinite
 import os
 import socket
@@ -15,6 +16,7 @@ from filelock import FileLock, Timeout
 
 from backend.core.runtime import lingnet_cutover as cutover
 from backend.core.runtime.lingnet2_service import MOUNT, PRODUCTION_BINDING, release_mode
+from backend.core.runtime.resource_leases import LEASE_SECONDS, LeaseError, ResourceLease, ResourceLeaseStore
 from backend.core.services.launcher import popen_service, run_quiet_tree_safe
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -30,16 +32,18 @@ def _job_status(directory: Path, phase: str, **result) -> dict:
 
 
 def start_cutover_job(directory: Path, *, publish: bool, reuse_from: Path | None,
-                      drain_timeout: float, work_timeout: float, mirror_port: int) -> dict:
+                      drain_timeout: float, work_timeout: float, mirror_port: int, idle_timeout: float = 3600) -> dict:
     directory = directory.parent.resolve(strict=True) / directory.name
-    if not (all(isfinite(value) and value > 0 for value in (drain_timeout, work_timeout)) and 1 <= mirror_port <= 65535):
+    if not (all(isfinite(value) and value > 0 for value in (idle_timeout, drain_timeout, work_timeout))
+            and 1 <= mirror_port <= 65535):
         raise ValueError('交接等待时限或镜像端口无效')
     if reuse_from is not None:
         reuse_from = reuse_from.resolve(strict=True)
     cutover._capture_sources(directory)
     directory.mkdir(mode=0o700)
     _job_status(directory, 'starting')
-    args = ['run-job', directory, '--drain-timeout', drain_timeout, '--work-timeout', work_timeout, '--mirror-port', mirror_port]
+    args = ['run-job', directory, '--idle-timeout', idle_timeout, '--drain-timeout', drain_timeout,
+            '--work-timeout', work_timeout, '--mirror-port', mirror_port]
     if publish:
         args.append('--publish')
     if reuse_from is not None:
@@ -84,7 +88,7 @@ def _owner_token() -> str:
     return create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
 
 
-def _public_status(revision: str, expected: dict, state: str) -> None:
+def _public_status(revision: str, expected: dict, state: str, web: dict[str, str] | None = None) -> None:
     with httpx.Client(base_url=PRODUCTION_BINDING['origin'], timeout=15, trust_env=False) as client:
         release = client.get('/api/lingnet-host/release').raise_for_status().json()
         endpoint = MOUNT + '/api/runtime/migration-hold'
@@ -102,10 +106,23 @@ def _public_status(revision: str, expected: dict, state: str) -> None:
         if (view.get('mode') != 'native' or view.get('legacyHostedTakeover') is not True or
                 not isinstance(view.get('sessions'), list) or not isinstance(archive.get('sessions'), list)):
             raise RuntimeError('公网目录或归档未返回候选工作区数据')
+        for name, expected_hash in (web or {}).items():
+            path = MOUNT + '/' + ('' if name == 'index.html' else name)
+            actual_hash = sha256()
+            size = 0
+            with client.stream('GET', path) as response:
+                response.raise_for_status()
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > 16 * 1024**2:
+                        raise RuntimeError(f'公网候选前端资源超出容量：{name}')
+                    actual_hash.update(chunk)
+            if actual_hash.hexdigest() != expected_hash:
+                raise RuntimeError(f'公网前端资源与验封候选不一致：{name}')
 
 
 def run_cutover_job(directory: Path, *, publish: bool, reuse_from: Path | None,
-                    drain_timeout: float, work_timeout: float, mirror_port: int) -> dict:
+                    drain_timeout: float, work_timeout: float, mirror_port: int, idle_timeout: float = 3600) -> dict:
     """Own both holds until a supported cutover or a return to the original writers."""
     data = get_settings().data_dir
     with FileLock(str(directory / 'worker.lock'), timeout=0):
@@ -114,7 +131,7 @@ def run_cutover_job(directory: Path, *, publish: bool, reuse_from: Path | None,
         guard = FileLock(str(data / 'lingnet-cutover-job.lock'), timeout=0)
         try:
             with guard.acquire():
-                return _run_job(directory, publish, reuse_from, drain_timeout, work_timeout, mirror_port)
+                return _run_job(directory, publish, reuse_from, idle_timeout, drain_timeout, work_timeout, mirror_port)
         except Timeout as exc:
             if exc.lock_file != guard.lock_file:
                 raise
@@ -122,7 +139,7 @@ def run_cutover_job(directory: Path, *, publish: bool, reuse_from: Path | None,
             raise RuntimeError('已有其他交接进程运行') from exc
 
 
-def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_timeout: float,
+def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeout: float, drain_timeout: float,
              work_timeout: float, mirror_port: int) -> dict:
     data = get_settings().data_dir
     phase = 'preflight'
@@ -133,14 +150,47 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_time
     error = None
     outcome = 'failed'
     prepared = directory / 'prepared'
+    observed_work = {}
+    dispatch_lease = None
+    dispatch_generation = None
+    legacy_queue_drain = False
+    poll_token = None
+    poll_token_until = 0.0
+
+    def source_status(name):
+        nonlocal poll_token, poll_token_until
+        if name == 'native' and monotonic() >= poll_token_until:
+            poll_token = _owner_token()
+            poll_token_until = monotonic() + 240
+        return cutover.hold_status(name, poll_token if name == 'native' else None)
+
+    def observe(statuses):
+        nonlocal observed_work
+        current = {}
+        for name, status in statuses.items():
+            writes, work = status.get('writes'), status.get('work')
+            if (type(writes) is not int or writes < 0 or not isinstance(work, dict)
+                    or not all(isinstance(value, int) and value >= 0 for value in work.values())):
+                raise RuntimeError(f'{name} 交接工作计数无效')
+            current[name] = {'writes': writes, 'work': work}
+        if current != observed_work:
+            observed_work = current
+            _job_status(directory, phase, holds=owned, sourceWork=observed_work)
+        return all(row['writes'] == 0 and not any(row['work'].values()) for row in current.values())
+
     try:
         _job_status(directory, phase)
         if release_mode() != 'primary' or cutover.read_takeover_selection(data):
             raise RuntimeError('原入口须处于二代主入口模式且没有其他接管候选')
         for name in ('legacy', 'native'):
-            status = cutover.hold_status(name)
+            status = source_status(name)
             if status['state'] != 'open':
                 raise RuntimeError(f'{name} 已有交接停派')
+            if name == 'legacy' and 'dispatchPause' in status:
+                pause = status['dispatchPause']
+                if not isinstance(pause, dict) or type(pause.get('generation')) is not int or pause.get('active') is not False:
+                    raise RuntimeError('一代已有发件箱交接停派，或未能核对其状态')
+                legacy_queue_drain = True
             original[name] = status['instance']
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', mirror_port))
@@ -148,22 +198,63 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_time
         _job_status(directory, phase, estimate=estimate)
         if not estimate['fits']:
             raise RuntimeError('迁移快照预计占用超过可用空间')
+
+        idle_deadline = monotonic() + idle_timeout
+
+        def idle():
+            statuses = {name: source_status(name) for name in original}
+            if any(status['state'] != 'open' or status['instance'] != original[name]
+                   for name, status in statuses.items()):
+                raise RuntimeError('等待空闲期间原运行实例或停派状态已变化')
+            if dispatch_lease and statuses['legacy'].get('dispatchPause') != {'active': True, 'generation': dispatch_generation}:
+                try:
+                    dispatch_lease.check()
+                except LeaseError as exc:
+                    if str(exc) == 'lease_expired':
+                        raise TimeoutError('发件箱交接停派已到期') from exc
+                    raise
+                raise RuntimeError('一代发件箱未确认本次交接停派')
+            return observe(statuses)
+
+        if legacy_queue_drain:
+            store = ResourceLeaseStore(data / 'runtime' / 'resource-leases')
+            scope = cutover.LEGACY_DISPATCH_RESOURCE
+            grant = store.acquire(scope, f'lingnet-cutover:{directory.name}', ttl_seconds=min(LEASE_SECONDS, max(1, int(idle_timeout))))
+            dispatch_lease = ResourceLease(store, scope, grant['token'])
+            dispatch_generation = grant['generation']
+            phase = 'queue-drain'
+            _job_status(directory, phase)
+            try:
+                _wait_until('一代发件箱交接停派', min(idle_timeout, grant['remaining_seconds']), idle)
+            except TimeoutError:
+                # Once the short pause expires, normal dispatch recovers while the job waits for a natural gap.
+                store.release(scope, dispatch_lease.token)
+                dispatch_lease = None
+        if dispatch_lease is None:
+            phase = 'waiting-idle'
+            _job_status(directory, phase)
+            _wait_until('原运行实例空闲', max(0, idle_deadline - monotonic()), idle)
         cutover.prepare_cutover_accounts(directory / 'accounts')
 
         phase = 'draining'
+        if dispatch_lease:
+            dispatch_lease.check()
         for name in original:
             owned[name] = cutover.request_hold(name)
             _job_status(directory, phase, holds=owned)
+        if dispatch_lease:
+            dispatch_lease.store.release(dispatch_lease.resource, dispatch_lease.token)
+            dispatch_lease = None
 
         def drained():
-            settled = []
+            statuses = {name: source_status(name) for name in owned}
             for name, hold in owned.items():
-                actual = cutover.hold_status(name)
+                actual = statuses[name]
                 if (actual['instance'] != original[name] or actual.get('holdId') != hold or
                         actual['state'] not in ('draining', 'held')):
                     raise RuntimeError(f'{name} 停派编号或运行实例已变化')
-                settled.append(actual['state'] == 'held')
-            return all(settled)
+            quiet = observe(statuses)
+            return quiet and all(status['state'] == 'held' for status in statuses.values())
 
         _wait_until('原运行实例停派', drain_timeout, drained)
         phase = 'capturing'
@@ -215,17 +306,18 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_time
 
         standby = _wait_until('候选启动', 120, ready, child=candidate)
         if publish:
+            web = cutover._web_bundle_hashes(prepared / 'web') if (prepared / 'web').is_dir() else None
             phase = 'serving'
             cutover.change_takeover('promote', candidate_id)
             _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
             revision = selection['preparedSha256'][:16]
-            _public_status(revision, standby, 'held')
+            _public_status(revision, standby, 'held', web)
             phase = 'opening'
             _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
             cutover.change_takeover('open', candidate_id)
             phase = 'verifying'
             _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
-            _public_status(revision, standby, 'open')
+            _public_status(revision, standby, 'open', web)
             outcome = 'published'
         else:
             outcome = 'rehearsed'
@@ -233,6 +325,11 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_time
         error = exc
     finally:
         cleanup_errors = []
+        if dispatch_lease:
+            try:
+                dispatch_lease.store.release(dispatch_lease.resource, dispatch_lease.token)
+            except Exception as exc:
+                cleanup_errors.append(str(exc))
         # The durable selection is authoritative even if opening or the final probe throws.
         try:
             selection = cutover.read_takeover_selection(data) if candidate_id else None
@@ -259,6 +356,7 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, drain_time
         elif live and error:
             outcome = 'published-unverified'
         result = _job_status(directory, outcome, lastPhase=phase, holds=owned, candidateHoldId=candidate_id,
+                             sourceWork=observed_work,
                              error=str(error)[:2000] if error else None, cleanupErrors=cleanup_errors)
     if error:
         raise error

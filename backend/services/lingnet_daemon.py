@@ -10,13 +10,16 @@ import time
 
 def run_worker():
     import uvicorn
-    from backend.core.runtime.lingnet_cutover import allow_shared_lingnet_write, hold_marker
+    from backend.core.runtime.lingnet_cutover import LEGACY_DISPATCH_RESOURCE, allow_shared_lingnet_write, hold_marker
     from backend.core.runtime.lingnet_service import PORT, runtime_identity
+    from backend.core.runtime.resource_leases import ResourceLeaseStore
     from backend.plugins.modules.lingnet import CodeYunHost
     from lingnet.server import Service
     host = CodeYunHost()
+    leases = ResourceLeaseStore()
     service = Service(host.lingnet_dir(), host_adapter=host, migration_hold=hold_marker('legacy'),
-                      allow_held_write=allow_shared_lingnet_write)
+                      allow_held_write=allow_shared_lingnet_write,
+                      dispatch_lease_status=lambda: leases.status(LEGACY_DISPATCH_RESOURCE))
     service.lingnet.startup()
 
     @service.app.get('/_runtime/health')

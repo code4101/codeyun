@@ -35,13 +35,16 @@ from backend.core.temp_paths import codeyun_temp_root  # noqa: E402
 from scripts.deploy.node_web_release import (  # noqa: E402
     ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL,
     GUIDE_FILE, PYTHON_PORT, RELEASE_FILES, SERVER_FILE,
-    HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines,
+    HttpProbe, MUSIC_JOB_PROBE_URLS, VIDEO_FILE_PROBES, VIDEO_GROUP_PROBE_URL,
+    VIDEO_PERSONAL_SUBTITLE_PROBE_URL, VIDEO_VTT_PROBE_URL,
+    admin_download_baselines, author_resume_baselines, common_site_logo_baselines,
+    default_api_baselines,
     expected_responses, local_http_baseline, release_content,
 )
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 18  # Includes the ebook resource root.
+RUNNER_PROTOCOL = 19  # Includes the video study root.
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ class SlotRelease:
     hosted_pdf_root: str | None = None
     tcg_image_root: str | None = None
     ebook_resource_root: str | None = None
+    video_study_root: str | None = None
 
     @property
     def identity(self) -> str:
@@ -145,6 +149,8 @@ def verify_http(port: int, revision: str, probes: dict[str, HttpProbe]) -> None:
         try:
             connection.request('GET', path)
             response = connection.getresponse()
+            if not expected.matches_authenticate(response.getheader('WWW-Authenticate', '')):
+                raise RuntimeError(f'Node Web authentication challenge differs from Python for {path} on port {port}')
             if (
                 response.status != expected.status
                 or response.getheader('X-CodeYun-Web-Runtime') != 'nodejs'
@@ -219,6 +225,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_HOSTED_PDF_ROOT': release.hosted_pdf_root or '',
            'CODEYUN_WEB_TCG_IMAGE_ROOT': release.tcg_image_root or '',
            'CODEYUN_WEB_EBOOK_RESOURCE_ROOT': release.ebook_resource_root or '',
+           'CODEYUN_WEB_VIDEO_STUDY_ROOT': release.video_study_root or '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -247,6 +254,14 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
             if preflight and release.hosted_pdf_root and release.python_port:
                 path = '/api/pdf-documents/1/content?token=invalid'
                 probes[path] = local_http_baseline(path, {401}, port=release.python_port)
+            if preflight and release.video_study_root and release.python_port:
+                probes.update((path, local_http_baseline(path, {status}, port=release.python_port))
+                              for path, status in VIDEO_FILE_PROBES.items())
+                probes.update((path, local_http_baseline(path, {401}, port=release.python_port))
+                              for path in (VIDEO_VTT_PROBE_URL, VIDEO_GROUP_PROBE_URL, VIDEO_PERSONAL_SUBTITLE_PROBE_URL))
+            if preflight and release.music_media and release.python_port:
+                probes.update((path, local_http_baseline(path, {404}, port=release.python_port))
+                              for path in MUSIC_JOB_PROBE_URLS)
             verify_http(actual_port, release.revision, probes)
             if preflight and release.python_port:
                 verify_python_gateway(actual_port, release.python_port, release.revision)
@@ -405,7 +420,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           music_media: dict[str, str] | None = None, common_site_logo_cache: str | None = None,
           codex_weekly_quota_history: str | None = None, paper_discovery_root: str | None = None,
           hosted_pdf_root: str | None = None, tcg_image_root: str | None = None,
-          ebook_resource_root: str | None = None) -> dict:
+          ebook_resource_root: str | None = None, video_study_root: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -419,7 +434,7 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               common_site_logo_cache=common_site_logo_cache,
                               codex_weekly_quota_history=codex_weekly_quota_history, paper_discovery_root=paper_discovery_root,
                               hosted_pdf_root=hosted_pdf_root, tcg_image_root=tcg_image_root,
-                              ebook_resource_root=ebook_resource_root)
+                              ebook_resource_root=ebook_resource_root, video_study_root=video_study_root)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -474,16 +489,85 @@ def run_slot(root: Path, port: int) -> None:
             runtime.unlink(missing_ok=True)
 
 
+def preflight(**options: Any) -> dict:
+    """Verify an immutable worktree release in a temporary worker without modifying slot state."""
+    with tempfile.TemporaryDirectory(prefix='preflight-', dir=codeyun_temp_root('node-web')) as temporary:
+        revision, directory = install_release(Path(temporary), ROOT)
+        release = SlotRelease(revision, node_script_command(directory / SERVER_FILE)[0], **options)
+        stop_worker(start_worker(release, directory, 0, preflight=True))
+    return {'ok': True, 'revision': revision}
+
+
+def release_options(settings, *, python_gateway: bool, default_api: bool) -> dict[str, Any]:
+    from backend.core.codex.weekly_quota import get_codex_weekly_quota_history_path
+    from backend.core.music.service import INSTRUMENT_REGISTRY_PATH, TRANSCRIPTION_ROOT, music_storage_path
+    from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
+    from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
+    from backend.core.paper_research.settings import get_settings as get_paper_settings
+    from backend.core.library.storage import library_books_root
+    from backend.core.volcano_princess.catalog import (
+        get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
+    )
+    from backend.core.zaohua.catalog import get_zaohua_catalog_path
+    from backend.core.freebill.open_score_library import OPEN_SCORE_PARSER_VERSION, open_score_cache_directory
+    from backend.core.resources.admin_downloads import download_root
+    from backend.api.routes.personal_data.author_resume import (
+        RESUME_SEED_DIR, latex_archive_root, resume_document_path, resume_images_root,
+    )
+    from backend.api.routes.reference_data.common_sites import logo_cache_directory
+    from backend.api.routes.pokemon_tcg.pokemon_tcg import pokemon_tcg_image_root
+
+    cors = {'origins': list(settings.cors_origins),
+            'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
+    media_types = {extension: mimetypes.guess_type('asset' + extension)[0]
+                   for extension in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.wav', '.ogg', '.mp3')}
+    mystia = {'path': str(get_mystia_catalog_path().resolve()), 'version': CATALOG_VERSION,
+              'assets': {'root': str(DEFAULT_ANALYSIS_ROOT.resolve()), 'mediaTypes': media_types}}
+    theater = {'path': str(get_theater_catalog_path().resolve()), 'decisionPort': PYTHON_PORT,
+               'mediaRoot': str(get_volcano_princess_reverse_root().resolve())}
+    audio = {'path': str(get_audio_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
+    exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
+    music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
+    furnaces = {'path': str(get_zaohua_catalog_path().resolve())} if default_api else None
+    score_cache = {'path': str(open_score_cache_directory().resolve()),
+                   'parserVersion': OPEN_SCORE_PARSER_VERSION} if default_api else None
+    author_resume = {
+        'document': str(resume_document_path().resolve()),
+        'seed': str(RESUME_SEED_DIR.resolve()),
+        'latex': str(latex_archive_root().resolve()),
+        'images': str(resume_images_root().resolve()),
+    } if default_api else None
+    return dict(
+        cors=cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
+        music_instruments=music_instruments, zaohua_furnaces=furnaces, open_score_cache=score_cache,
+        admin_download_root=str(download_root().resolve()) if default_api else None,
+        author_resume=author_resume,
+        music_media={'audio': str((music_storage_path() / 'jobs').resolve()),
+                     'score': str(TRANSCRIPTION_ROOT.resolve())} if default_api else None,
+        common_site_logo_cache=str(logo_cache_directory().resolve()) if default_api else None,
+        codex_weekly_quota_history=str(get_codex_weekly_quota_history_path().resolve()) if default_api else None,
+        paper_discovery_root=str(get_paper_settings().data_dir.resolve()) if default_api else None,
+        hosted_pdf_root=str((settings.data_dir / 'pdf-documents').resolve()) if default_api else None,
+        tcg_image_root=str(pokemon_tcg_image_root().absolute()) if default_api else None,
+        ebook_resource_root=str(library_books_root().absolute()) if default_api else None,
+        video_study_root=str((settings.data_dir / 'video-study').absolute()) if default_api else None,
+        python_port=PYTHON_PORT if python_gateway or default_api else None,
+        default_api=True if default_api else None,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     staging = commands.add_parser('stage', help='Verify a release and stage it on the selected inactive slot')
-    staging.add_argument('--python-gateway', action='store_true', help='Enable and verify access-context forwarding')
-    staging.add_argument('--default-api', action='store_true', help='Enable the default API forwarder and verify it locally')
-    commands.add_parser('status', help='Check the task and HTTP revision for a slot')
+    checking = commands.add_parser('preflight', help='Verify the current release in a temporary loopback worker')
+    for command in (staging, checking):
+        command.add_argument('--python-gateway', action='store_true', help='Enable and verify access-context forwarding')
+        command.add_argument('--default-api', action='store_true', help='Enable the default API forwarder and verify it locally')
+    status = commands.add_parser('status', help='Check the task and HTTP revision for a slot')
     run = commands.add_parser('run-slot', help='Task Scheduler entry point')
     run.add_argument('--root', type=Path, required=True)
-    for command in commands.choices.values():
+    for command in (staging, status, run):
         command.add_argument('--port', type=int, required=True, choices=PORTS)
     args = parser.parse_args()
     try:
@@ -499,63 +583,15 @@ def main() -> int:
 
         settings = get_settings()
         root = settings.data_dir / 'deploy' / 'node-web'
-        if args.command == 'stage':
-            from backend.core.codex.weekly_quota import get_codex_weekly_quota_history_path
-            from backend.core.music.service import INSTRUMENT_REGISTRY_PATH, TRANSCRIPTION_ROOT, music_storage_path
-            from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
-            from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
-            from backend.core.paper_research.settings import get_settings as get_paper_settings
-            from backend.core.library.storage import library_books_root
-            from backend.core.volcano_princess.catalog import (
-                get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
-            )
-            from backend.core.zaohua.catalog import get_zaohua_catalog_path
-            from backend.core.freebill.open_score_library import OPEN_SCORE_PARSER_VERSION, open_score_cache_directory
-            from backend.core.resources.admin_downloads import download_root
-            from backend.api.routes.personal_data.author_resume import (
-                RESUME_SEED_DIR, latex_archive_root, resume_document_path, resume_images_root,
-            )
-            from backend.api.routes.reference_data.common_sites import logo_cache_directory
-            from backend.api.routes.pokemon_tcg.pokemon_tcg import pokemon_tcg_image_root
-
-            cors = {'origins': list(settings.cors_origins),
-                    'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
-            media_types = {extension: mimetypes.guess_type('asset' + extension)[0]
-                           for extension in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.wav', '.ogg', '.mp3')}
-            mystia = {'path': str(get_mystia_catalog_path().resolve()), 'version': CATALOG_VERSION,
-                      'assets': {'root': str(DEFAULT_ANALYSIS_ROOT.resolve()), 'mediaTypes': media_types}}
-            theater = {'path': str(get_theater_catalog_path().resolve()), 'decisionPort': PYTHON_PORT,
-                       'mediaRoot': str(get_volcano_princess_reverse_root().resolve())}
-            audio = {'path': str(get_audio_catalog_path().resolve()), 'decisionPort': PYTHON_PORT}
-            exchange = {'path': str(exchange_rate_store().path.resolve()), 'refreshSeconds': WEEK, 'retrySeconds': RETRY}
-            music_instruments = {'path': str(INSTRUMENT_REGISTRY_PATH.resolve())}
-            furnaces = {'path': str(get_zaohua_catalog_path().resolve())} if args.default_api else None
-            score_cache = {'path': str(open_score_cache_directory().resolve()),
-                           'parserVersion': OPEN_SCORE_PARSER_VERSION} if args.default_api else None
-            author_resume = {
-                'document': str(resume_document_path().resolve()),
-                'seed': str(RESUME_SEED_DIR.resolve()),
-                'latex': str(latex_archive_root().resolve()),
-                'images': str(resume_images_root().resolve()),
-            } if args.default_api else None
-            result = stage(root, args.port, cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
-                           music_instruments=music_instruments, zaohua_furnaces=furnaces, open_score_cache=score_cache,
-                           admin_download_root=str(download_root().resolve()) if args.default_api else None,
-                           author_resume=author_resume,
-                           music_media={'audio': str((music_storage_path() / 'jobs').resolve()),
-                                        'score': str(TRANSCRIPTION_ROOT.resolve())} if args.default_api else None,
-                           common_site_logo_cache=str(logo_cache_directory().resolve()) if args.default_api else None,
-                           codex_weekly_quota_history=str(get_codex_weekly_quota_history_path().resolve()) if args.default_api else None,
-                           paper_discovery_root=str(get_paper_settings().data_dir.resolve()) if args.default_api else None,
-                           hosted_pdf_root=str((settings.data_dir / 'pdf-documents').resolve()) if args.default_api else None,
-                           tcg_image_root=str(pokemon_tcg_image_root().absolute()) if args.default_api else None,
-                           ebook_resource_root=str(library_books_root().absolute()) if args.default_api else None,
-                           python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
-                           default_api=True if args.default_api else None)
+        if args.command in ('preflight', 'stage'):
+            options = release_options(settings, python_gateway=args.python_gateway, default_api=args.default_api)
+            result = preflight(**options) if args.command == 'preflight' else stage(root, args.port, **options)
         else:
             result = slot_status(root, args.port)
     except (OSError, ValueError, TypeError, RuntimeError, Timeout, subprocess.SubprocessError, ET.ParseError) as error:
-        result = {'ok': False, 'port': args.port, 'error': str(error)}
+        result = {'ok': False, 'error': str(error)}
+        if hasattr(args, 'port'):
+            result['port'] = args.port
     if sys.stdout is not None:
         print(json.dumps(result))
     return 0 if result['ok'] else 1

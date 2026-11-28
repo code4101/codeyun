@@ -1,7 +1,7 @@
 """Artifact and read-only HTTP contracts for both deployment slots."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
@@ -95,6 +95,13 @@ JOB_EXPORT_URL = '/api/job-intel/jobs/export.csv'
 PREPARATION_OVERVIEW_URL = '/api/notes-preparation'
 PREPARATION_EVIDENCE_PROBE_URL = f'{PREPARATION_OVERVIEW_URL}/snapshots/{"0" * 64}?evidence_ids=probe'
 PDF_SEARCH_PROBE_URL = '/api/pdf-documents/0/search'
+MUSIC_JOB_PROBE_URLS = tuple(f'/api/music-tools/jobs/__codeyun_gateway_probe__/{suffix}'
+                             for suffix in ('score', 'scores', 'log'))
+VIDEO_VTT_PROBE_URL = '/api/video-study/BV0000000000/subtitles.vtt'
+VIDEO_PERSONAL_SUBTITLE_PROBE_URL = '/api/video-study/BV0000000000/my-subtitles'
+VIDEO_GROUP_PROBE_URL = '/api/video-study/groups/bilibili'
+VIDEO_FILE_PROBES = {'/api/video-study/BV0000000000/media?ticket=invalid': 401,
+                     f'/api/video-study/BV0000000000/keyframes/{"0" * 32}/image?ticket=invalid': 403}
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -114,6 +121,11 @@ class HttpProbe:
     status: int = 200
     media_type: str | None = None
     native_header: str | None = None
+    # None is an unobserved challenge. An empty string records its absence.
+    www_authenticate: str | None = None
+
+    def matches_authenticate(self, value: str) -> bool:
+        return self.www_authenticate is None or self.www_authenticate == value
 
     def matches_body(self, body: bytes, media_type: str | None) -> bool:
         if isinstance(self.body, bytes):
@@ -160,12 +172,13 @@ def protected_baselines(access: str, samples: dict[str, set[int]], *, media_type
             expected = success_statuses if decision.status == 204 else {403}
             if original.status not in expected:
                 raise RuntimeError(f'API authorization baseline unavailable for {path} ({decision.status}, {original.status})')
+            challenge = original.getheader('WWW-Authenticate', '')
             if media_type and original.status == 200:
                 if original.getheader('Content-Type') != media_type:
                     raise RuntimeError(f'Unexpected media type for {path}')
-                responses[path] = HttpProbe(body, original.status, media_type)
+                responses[path] = HttpProbe(body, original.status, media_type, www_authenticate=challenge)
             else:
-                responses[path] = HttpProbe(json.loads(body), original.status)
+                responses[path] = HttpProbe(json.loads(body), original.status, www_authenticate=challenge)
         return responses
     finally:
         connection.close()
@@ -204,9 +217,10 @@ def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str
         if response.status not in expected:
             raise RuntimeError(f'Unexpected Python baseline for {path} ({response.status})')
         media_type = response.getheader('Content-Type')
+        challenge = response.getheader('WWW-Authenticate', '')
         if media_type and media_type.split(';', 1)[0] == 'application/json':
-            return HttpProbe(json.loads(body), response.status)
-        return HttpProbe(body, response.status, media_type)
+            return HttpProbe(json.loads(body), response.status, www_authenticate=challenge)
+        return HttpProbe(body, response.status, media_type, www_authenticate=challenge)
     finally:
         connection.close()
 
@@ -232,7 +246,7 @@ def tcg_image_baselines(cards: object, port: int = PYTHON_PORT) -> dict[str, Htt
         url = TCG_IMAGE_PREFIX + quote(relative, safe='/')
         probe = local_http_baseline(url, {200, 404}, port=port)
         if probe.status == 200:
-            probes[url] = HttpProbe(probe.body, probe.status, probe.media_type, TCG_IMAGE_HEADER)
+            probes[url] = replace(probe, native_header=TCG_IMAGE_HEADER)
             break
     return probes
 
@@ -246,7 +260,7 @@ def author_resume_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     for suffix in ('', '/latex', '/latex/2015/pages/1', '/latex/2015/source', f'/images/{"0" * 64}.png'):
         path = f'{AUTHOR_RESUME_URL}{suffix}'
         sample = local_http_baseline(path, {401}, port=port)
-        results[path] = HttpProbe(sample.body, sample.status, native_header=AUTHOR_RESUME_HEADER)
+        results[path] = replace(sample, native_header=AUTHOR_RESUME_HEADER)
     return results
 
 
@@ -254,7 +268,7 @@ def admin_download_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     results = {}
     for path in (ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_METADATA_URL):
         sample = local_http_baseline(path, {401}, port=port)
-        results[path] = HttpProbe(sample.body, sample.status, native_header=ADMIN_DOWNLOAD_HEADER)
+        results[path] = replace(sample, native_header=ADMIN_DOWNLOAD_HEADER)
     return results
 
 
@@ -318,7 +332,7 @@ def zaohua_furnace_baselines() -> dict[str, HttpProbe]:
         raise RuntimeError('Original furnace catalog is empty or has no valid furnace identifier')
     detail = f"{path}/{listing['items'][0]['item_id']}"
     baseline[detail] = local_http_baseline(detail, {200})
-    return {url: HttpProbe(probe.body, probe.status, native_header=ZAOHUA_FURNACES_HEADER)
+    return {url: replace(probe, native_header=ZAOHUA_FURNACES_HEADER)
             for url, probe in baseline.items()}
 
 
@@ -333,7 +347,7 @@ def open_score_detail_baselines() -> dict[str, HttpProbe]:
             samples[f"{OPEN_SCORES_URL}/{quote(work['id'], safe='')}"] = 200
             break
     probes = {path: local_http_baseline(path, {status}) for path, status in samples.items()}
-    return {path: HttpProbe(probe.body, probe.status, native_header=OPEN_SCORE_HEADER) for path, probe in probes.items()}
+    return {path: replace(probe, native_header=OPEN_SCORE_HEADER) for path, probe in probes.items()}
 
 
 def expected_responses(guide: object, *, mystia: bool, theater: bool = False, theater_images: bool = False,

@@ -92,6 +92,16 @@ def _write_subtitle_state(path: Path, revision: int, document: dict) -> None:
     tmp.replace(path)
 
 
+def read_personal_subtitle_document(video_id: str, owner_id: int) -> tuple[int, dict]:
+    """Read a single owner revision and rebind its document to the current source facts."""
+    directory = study_directory(video_id)
+    source = load_study(video_id)['segments']
+    path = directory / f'my-subtitles-{int(owner_id)}.json'
+    with FileLock(str(path) + '.lock', timeout=10):
+        _, revision, document = _subtitle_state(directory, owner_id, source)
+    return revision, document
+
+
 def personal_subtitles(video_id: str, owner_id: int, *, texts: list[str] | None = None, revision: int = 0) -> dict:
     """Compatibility API plus the structured document used by the visual editor.
 
@@ -99,13 +109,14 @@ def personal_subtitles(video_id: str, owner_id: int, *, texts: list[str] | None 
     :func:`edit_personal_subtitles`, whose finite commands preserve stable cue IDs.
     """
     from backend.core.video.subtitle_document import apply_texts, public_payload
+    if texts is None:
+        current_revision, document = read_personal_subtitle_document(video_id, owner_id)
+        return public_payload(document, current_revision)
     directory = study_directory(video_id)
     source = load_study(video_id)['segments']
     path = directory / f'my-subtitles-{int(owner_id)}.json'
     with FileLock(str(path) + '.lock', timeout=10):
         path, current_revision, document = _subtitle_state(directory, owner_id, source)
-        if texts is None:
-            return public_payload(document, current_revision)
         if revision != current_revision:
             raise ValueError('字幕已在另一个窗口更新，请刷新后重新编辑')
         document = apply_texts(document, texts)

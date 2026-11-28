@@ -594,18 +594,25 @@ def _get_score_manifest(job_id: str, kind: str | None = None) -> tuple[Path, dic
     return candidates[0] if candidates else None
 
 
-def _score_file_payload(job_id: str, key: str, filename: str, path: Path) -> dict[str, Any]:
+def _score_file_metadata(key: str, filename: str, path: Path) -> dict[str, Any]:
     stat = path.stat()
     return {
         "key": key,
         "filename": filename,
-        "url": f"/api/music-tools/jobs/{job_id}/score/file/{quote(filename)}",
         "size": stat.st_size,
         "modified_at": stat.st_mtime,
     }
 
 
-def _score_files(job_id: str, directory: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+def _render_score_file(job_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
+    return {**metadata, "url": f"/api/music-tools/jobs/{job_id}/score/file/{quote(metadata['filename'])}"}
+
+
+def _score_file_payload(job_id: str, key: str, filename: str, path: Path) -> dict[str, Any]:
+    return _render_score_file(job_id, _score_file_metadata(key, filename, path))
+
+
+def _score_file_inputs(directory: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     files = manifest.get("files")
     if not isinstance(files, dict):
         return []
@@ -616,26 +623,39 @@ def _score_files(job_id: str, directory: Path, manifest: dict[str, Any]) -> list
             continue
         path = directory / filename
         if path.is_file():
-            result.append(_score_file_payload(job_id, str(key), filename, path))
+            result.append(_score_file_metadata(str(key), filename, path))
     return result
 
 
-def _score_info(job_id: str, directory: Path, manifest: dict[str, Any]) -> MusicScoreInfo | None:
-    files = _score_files(job_id, directory, manifest)
+def _score_files(job_id: str, directory: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    return [_render_score_file(job_id, file) for file in _score_file_inputs(directory, manifest)]
+
+
+def _score_inputs(directory: Path, manifest: dict[str, Any]) -> dict[str, Any] | None:
+    files = _score_file_inputs(directory, manifest)
     if not files:
         return None
     source_stem = manifest.get("source_stem")
-    return MusicScoreInfo(
-        id=_score_manifest_id(directory, manifest),
-        title=str(manifest.get("title") or "钢琴独奏谱"),
-        version=str(manifest.get("version") or ""),
-        kind=str(manifest.get("kind") or "piano_solo_score"),
-        source_stem=str(source_stem) if source_stem else None,
-        tempo_bpm=manifest.get("tempo_bpm") if isinstance(manifest.get("tempo_bpm"), (int, float)) else None,
-        beats_per_bar=manifest.get("beats_per_bar") if isinstance(manifest.get("beats_per_bar"), int) else None,
-        measures=manifest.get("measures") if isinstance(manifest.get("measures"), int) else None,
-        files=files,
-    )
+    return {
+        "id": _score_manifest_id(directory, manifest),
+        "title": str(manifest.get("title") or "钢琴独奏谱"),
+        "version": str(manifest.get("version") or ""),
+        "kind": str(manifest.get("kind") or "piano_solo_score"),
+        "source_stem": str(source_stem) if source_stem else None,
+        "tempo_bpm": manifest.get("tempo_bpm") if isinstance(manifest.get("tempo_bpm"), (int, float)) else None,
+        "beats_per_bar": manifest.get("beats_per_bar") if isinstance(manifest.get("beats_per_bar"), int) else None,
+        "measures": manifest.get("measures") if isinstance(manifest.get("measures"), int) else None,
+        "files": files,
+    }
+
+
+def render_music_job_score(job_id: str, inputs: dict[str, Any]) -> MusicScoreInfo:
+    return MusicScoreInfo(**{**inputs, "files": [_render_score_file(job_id, file) for file in inputs["files"]]})
+
+
+def _score_info(job_id: str, directory: Path, manifest: dict[str, Any]) -> MusicScoreInfo | None:
+    inputs = _score_inputs(directory, manifest)
+    return render_music_job_score(job_id, inputs) if inputs is not None else None
 
 
 def _score_file(job_id: str, filename: str) -> Path:
@@ -2276,28 +2296,36 @@ def update_music_job(job_id: str, payload: MusicJobUpdate):
     return updated
 
 
-def list_music_job_scores(job_id: str):
+def list_music_job_score_inputs(job_id: str) -> list[dict[str, Any] | None]:
+    """Resolve the indexed job and read only file metadata from its current manifests."""
     if _get_indexed_job(job_id) is None:
         raise HTTPException(status_code=404, detail="Music job not found")
-    scores: list[MusicScoreInfo] = []
-    for directory, manifest in _score_manifest_candidates(job_id):
-        info = _score_info(job_id, directory, manifest)
-        if info is not None:
-            scores.append(info)
-    return MusicScoreList(scores=scores)
+    return [_score_inputs(directory, manifest) for directory, manifest in _score_manifest_candidates(job_id)]
 
 
-def get_music_job_score(job_id: str, kind: str | None = None):
+def get_music_job_score_inputs(job_id: str, *, kind: str | None = None) -> dict[str, Any]:
     if _get_indexed_job(job_id) is None:
         raise HTTPException(status_code=404, detail="Music job not found")
     score = _get_score_manifest(job_id, kind)
     if score is None:
         raise HTTPException(status_code=404, detail="Score not found")
     directory, manifest = score
-    info = _score_info(job_id, directory, manifest)
-    if info is None:
+    inputs = _score_inputs(directory, manifest)
+    if inputs is None:
         raise HTTPException(status_code=404, detail="Score files not found")
-    return info
+    return inputs
+
+
+def list_music_job_scores(job_id: str) -> MusicScoreList:
+    return render_music_job_score_list(job_id, list_music_job_score_inputs(job_id))
+
+
+def render_music_job_score_list(job_id: str, inputs: list[dict[str, Any] | None]) -> MusicScoreList:
+    return MusicScoreList(scores=[render_music_job_score(job_id, score) for score in inputs if score is not None])
+
+
+def get_music_job_score(job_id: str, kind: str | None = None) -> MusicScoreInfo:
+    return render_music_job_score(job_id, get_music_job_score_inputs(job_id, kind=kind))
 
 
 def get_music_job_creative_brief(job_id: str):

@@ -15,6 +15,36 @@ from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import GUIDE_URL, release_content
 
 
+def test_preflight_copies_release_and_cleans_up_without_slot_changes(tmp_path, monkeypatch):
+    scratch = tmp_path / 'candidate-scratch'
+    scratch.mkdir()
+    monkeypatch.setattr(candidate, 'codeyun_temp_root', lambda _: scratch)
+    monkeypatch.setattr(candidate, 'node_script_command', lambda _: ['node'])
+    revision, _ = release_content(candidate.ROOT)
+    stopped = []
+
+    def start(release, directory, port, *, preflight):
+        assert preflight and port == 0
+        assert directory.is_relative_to(scratch)
+        assert release.revision == release_content(directory)[0] == revision
+        return 'worker'
+
+    monkeypatch.setattr(candidate, 'start_worker', start)
+    monkeypatch.setattr(candidate, 'stop_worker', stopped.append)
+    assert candidate.preflight(cors={}) == {'ok': True, 'revision': revision}
+    assert stopped == ['worker']
+    assert list(scratch.iterdir()) == []
+
+    def reject(*args, **kwargs):
+        raise RuntimeError('fixture rejected release')
+
+    monkeypatch.setattr(candidate, 'start_worker', reject)
+    with pytest.raises(RuntimeError, match='fixture rejected release'):
+        candidate.preflight(cors={})
+    assert list(scratch.iterdir()) == []
+    assert stopped == ['worker']
+
+
 def test_staging_can_replace_a_running_older_supervisor(tmp_path, monkeypatch):
     port = 18081
     lock = FileLock(str(tmp_path / f'runner-{port}.lock'))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -16,13 +17,14 @@ from scripts.deploy.node_web_release import (
     EBOOK_RESOURCE_PROBE_URL, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE,
     CALENDAR_MEMOS_URL, CALENDAR_SUMMARY_HEADER, CALENDAR_SUMMARY_PROBE, CALENDAR_SUMMARY_URL,
     CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_DASHBOARD_URL, FREEBILL_FILTERS_URL, FREEBILL_RECORDS_URL,
-    FREEBILL_RULES_URL, JOB_EXPORT_URL, MUSIC_INSTRUMENTS_URL,
+    FREEBILL_RULES_URL, JOB_EXPORT_URL, MUSIC_INSTRUMENTS_URL, MUSIC_JOB_PROBE_URLS,
     NOTE_CATEGORY_PALETTE_URLS,
     PAPER_AUTHOR_SEARCH_URL, PAPER_DISCOVERY_URL, PDF_SEARCH_PROBE_URL, PREPARATION_EVIDENCE_PROBE_URL,
     PREPARATION_OVERVIEW_URL,
     MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
     ROUTES, SKILL_BOOK_READING_URL, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
-    TCG_CARDS_URL, TCG_CATALOG_HEADER, TCG_META_URL,
+    TCG_CARDS_URL, TCG_CATALOG_HEADER, TCG_META_URL, VIDEO_FILE_PROBES, VIDEO_GROUP_PROBE_URL,
+    VIDEO_PERSONAL_SUBTITLE_PROBE_URL, VIDEO_VTT_PROBE_URL,
     HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines, expected_responses,
     local_http_baseline, release_content, tcg_image_baselines,
 )
@@ -175,8 +177,12 @@ def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe])
         except RuntimeError as error:
             raise RuntimeError(f'Node slot request failed for {path}: {error}') from error
         metadata, separator, body = wire.partition(b'\r\n\r\n')
-        headers = {key.strip().lower(): value.strip() for key, _, value in
-                   (line.partition(b':') for line in metadata.splitlines()[1:])}
+        header_items = [(key.strip().lower(), value.strip()) for key, _, value in
+                        (line.partition(b':') for line in metadata.split(b'\r\n')[1:])]
+        headers = dict(header_items)
+        challenge = b', '.join(value for key, value in header_items if key == b'www-authenticate').decode('latin-1')
+        if not probe.matches_authenticate(challenge):
+            raise RuntimeError(f'Node slot authentication challenge differs from Python for {path}')
         status = metadata.split(maxsplit=2)[1:2]
         if (not separator or status != [str(probe.status).encode('ascii')] or headers.get(b'x-codeyun-web-runtime') != b'nodejs'
                 or headers.get(b'x-codeyun-web-revision') != revision.encode('ascii')
@@ -340,7 +346,7 @@ def deploy(client, password: str, command: str) -> dict:
         probes[CALENDAR_WORKLOAD_URL] = local_http_baseline(CALENDAR_WORKLOAD_URL, {401})
         probes[CALENDAR_MEMOS_URL] = local_http_baseline(CALENDAR_MEMOS_URL, {200})
         calendar_summary = local_http_baseline(CALENDAR_SUMMARY_URL, {200}, json_body=CALENDAR_SUMMARY_PROBE)
-        probes[CALENDAR_SUMMARY_URL] = HttpProbe(calendar_summary.body, native_header=CALENDAR_SUMMARY_HEADER)
+        probes[CALENDAR_SUMMARY_URL] = replace(calendar_summary, native_header=CALENDAR_SUMMARY_HEADER)
         probes.update((path, local_http_baseline(path, {200})) for path in NOTE_CATEGORY_PALETTE_URLS)
         probes[CODEX_WEEKLY_QUOTA_URL] = local_http_baseline(CODEX_WEEKLY_QUOTA_URL, {401})
         probes[PAPER_DISCOVERY_URL] = local_http_baseline(PAPER_DISCOVERY_URL, {403})
@@ -348,12 +354,15 @@ def deploy(client, password: str, command: str) -> dict:
         probes[ACCOUNT_USAGE_URL] = local_http_baseline(ACCOUNT_USAGE_URL, {401})
         for path in (EBOOK_LIST_URL, EBOOK_DETAIL_PROBE_URL, EBOOK_RESOURCE_PROBE_URL, SKILL_BOOK_READING_URL, JOB_EXPORT_URL):
             probes[path] = local_http_baseline(path, {401})
-        for path in (PREPARATION_OVERVIEW_URL, PREPARATION_EVIDENCE_PROBE_URL):
+        for path in (PREPARATION_OVERVIEW_URL, PREPARATION_EVIDENCE_PROBE_URL, VIDEO_VTT_PROBE_URL,
+                     VIDEO_GROUP_PROBE_URL, VIDEO_PERSONAL_SUBTITLE_PROBE_URL):
             probes[path] = local_http_baseline(path, {401})
-        probes[PDF_SEARCH_PROBE_URL] = local_http_baseline(PDF_SEARCH_PROBE_URL, {404})
+        for path in (PDF_SEARCH_PROBE_URL, *MUSIC_JOB_PROBE_URLS):
+            probes[path] = local_http_baseline(path, {404})
+        probes.update((path, local_http_baseline(path, {status})) for path, status in VIDEO_FILE_PROBES.items())
         for path in (TCG_META_URL, f'{TCG_CARDS_URL}?page_size=1'):
             tcg_catalog = local_http_baseline(path, {200})
-            probes[path] = HttpProbe(tcg_catalog.body, native_header=TCG_CATALOG_HEADER)
+            probes[path] = replace(tcg_catalog, native_header=TCG_CATALOG_HEADER)
         probes.update(tcg_image_baselines(probes[f'{TCG_CARDS_URL}?page_size=1'].body))
         probes['/api/paper-research/papers'] = local_http_baseline('/api/paper-research/papers', {403})
         paper_detail = '/api/paper-research/papers/__codeyun_gateway_probe__'

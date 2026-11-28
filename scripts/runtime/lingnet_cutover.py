@@ -54,6 +54,8 @@ def main() -> None:
         job.add_argument('directory', type=Path)
         job.add_argument('--publish', action='store_true')
         job.add_argument('--reuse-from', type=Path)
+        job.add_argument('--idle-timeout', type=float, default=3600,
+                         help='seconds to wait for both runtimes to become idle with writes open')
         job.add_argument('--drain-timeout', type=float, default=900)
         job.add_argument('--work-timeout', type=float, default=1800)
         job.add_argument('--mirror-port', type=int, default=8796)
@@ -61,7 +63,7 @@ def main() -> None:
     if options.action in ('start-job', 'run-job'):
         run = start_cutover_job if options.action == 'start-job' else run_cutover_job
         print(json.dumps(run(options.directory, publish=options.publish, reuse_from=options.reuse_from,
-                             drain_timeout=options.drain_timeout, work_timeout=options.work_timeout,
+                             idle_timeout=options.idle_timeout, drain_timeout=options.drain_timeout, work_timeout=options.work_timeout,
                              mirror_port=options.mirror_port)))
     elif options.action == 'capture':
         print(json.dumps(capture_cutover(options.destination, options.legacy_hold_id, options.native_hold_id, options.reuse_from)))

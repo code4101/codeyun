@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from backend.core.access.auth import get_current_active_user
 from backend.core.music import service
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
 from backend.core.music.contracts import (
     MusicTaskContext,
     MusicToolInfo,
@@ -138,6 +139,17 @@ from backend.core.music.service import (
 router = APIRouter()
 SIGNED_IN = [Depends(get_current_active_user)]
 MUSIC_FILE_MEDIA_TYPE = "application/vnd.codeyun.music-file+json"
+MUSIC_SCORE_VIEW_MEDIA_TYPE = "application/vnd.codeyun.music-score-view+json"
+MUSIC_SCORE_VIEW_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _music_score_snapshot(job_id: str, value: object) -> JSONResponse | None:
+    snapshot = {"job_id": job_id, "value": value}
+    if uses_safe_json_numbers(snapshot):
+        response = JSONResponse(snapshot, media_type=MUSIC_SCORE_VIEW_MEDIA_TYPE)
+        if len(response.body) <= MUSIC_SCORE_VIEW_MAX_BYTES:
+            return response
+    return None
 
 
 @router.get("/info", response_model=MusicToolInfo)
@@ -191,13 +203,21 @@ def update_music_job(job_id: str, payload: MusicJobUpdate):
 
 
 @router.get("/jobs/{job_id}/scores", response_model=MusicScoreList)
-def list_music_job_scores(job_id: str):
-    return service.list_music_job_scores(job_id=job_id)
+def list_music_job_scores(job_id: str, request: Request = None):
+    reader = getattr(service, "list_music_job_score_inputs", None)
+    if reader is None or request is None or not accepts_local_gateway_snapshot(request, MUSIC_SCORE_VIEW_MEDIA_TYPE):
+        return service.list_music_job_scores(job_id=job_id)
+    scores = reader(job_id)
+    return _music_score_snapshot(job_id, scores) or service.render_music_job_score_list(job_id, scores)
 
 
 @router.get("/jobs/{job_id}/score", response_model=MusicScoreInfo)
-def get_music_job_score(job_id: str, kind: str | None = None):
-    return service.get_music_job_score(job_id=job_id, kind=kind)
+def get_music_job_score(job_id: str, kind: str | None = None, request: Request = None):
+    reader = getattr(service, "get_music_job_score_inputs", None)
+    if reader is None or request is None or not accepts_local_gateway_snapshot(request, MUSIC_SCORE_VIEW_MEDIA_TYPE):
+        return service.get_music_job_score(job_id=job_id, kind=kind)
+    score = reader(job_id, kind=kind)
+    return _music_score_snapshot(job_id, score) or service.render_music_job_score(job_id, score)
 
 
 @router.get("/jobs/{job_id}/creative-brief", response_model=MusicCreativeBrief)
@@ -244,16 +264,9 @@ def cancel_music_separation_task(task_id: str):
     return service.cancel_music_separation_task(task_id=task_id)
 
 
-def _music_file_response(request: Request, path: Path, root: Path):
-    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    if (
-        request.headers.get("accept") == MUSIC_FILE_MEDIA_TYPE
-        and request.client is not None
-        and request.client.host == "127.0.0.1"
-        and request.url.hostname == "127.0.0.1"
-        and request.headers.get("x-forwarded-for") is None
-        and request.headers.get("x-forwarded-proto") is None
-    ):
+def _music_file_response(request: Request | None, path: Path, root: Path, *, media_type: str | None = None):
+    media_type = media_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if request is not None and accepts_local_gateway_snapshot(request, MUSIC_FILE_MEDIA_TYPE):
         # The gateway receives only paths relative to the configured artifact root.
         try:
             resolved = path.resolve(strict=True)
@@ -287,6 +300,7 @@ def get_music_job_score_file(request: Request, job_id: str, filename: str):
 
 
 @router.get("/jobs/{job_id}/log")
-def get_music_job_log(job_id: str):
+def get_music_job_log(job_id: str, request: Request = None):
     path = service.get_music_job_log_path(job_id=job_id)
-    return FileResponse(path, media_type="text/plain; charset=utf-8", filename=path.name)
+    return _music_file_response(request, path, service.music_storage_path() / "jobs",
+                                media_type="text/plain; charset=utf-8")

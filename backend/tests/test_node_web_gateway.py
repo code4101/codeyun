@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from http.client import HTTPConnection
@@ -30,6 +31,7 @@ from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE,
 from backend.api.routes.library import pdf_documents as pdf_api
 from backend.api.routes.library import linux_do_books as ebooks_api
 from backend.api.routes.library import skill_books as skill_books_api
+from backend.api.routes.music import music_tools as music_api
 from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
 from backend.api.routes.notes import notes as notes_api
 from backend.api.routes.notes import notes_preparation as preparation_api
@@ -37,6 +39,7 @@ from backend.api.routes.personal_data import author_resume as resume_api
 from backend.api.routes.pokemon_tcg import pokemon_tcg as tcg_api
 from backend.api.routes.reference_data import common_sites as sites_api
 from backend.api.routes.resources import resources as account_usage_api
+from backend.api.routes.video import video_study as video_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
@@ -55,6 +58,8 @@ from backend.core.paper_research import paper_analysis as paper_analysis_api
 from backend.core.paper_research import paper_highlights as paper_highlights_api
 from backend.core.resources import admin_downloads as bundles
 from backend.core.resources import account_usage as account_usage_core
+from backend.core.video import library as video_library, local_series as video_local_series
+from backend.core.video import study as video_study
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
 from backend.models import (
     AppSetting, FeatureAccessPolicy, GraphResource, LibraryBookAsset, LibraryBookPlacement, LibraryReadingState,
@@ -76,7 +81,7 @@ from scripts.deploy.node_web_release import (
     JOB_EXPORT_URL, PAPER_AUTHOR_SEARCH_URL, PAPER_DISCOVERY_HEADER, PAPER_DISCOVERY_URL, PREPARATION_OVERVIEW_URL,
     SKILL_BOOK_READING_URL,
     TCG_CARDS_URL, TCG_CATALOG_HEADER, TCG_IMAGE_HEADER, TCG_IMAGE_PREFIX, TCG_META_URL,
-    release_content,
+    local_http_baseline, release_content,
 )
 
 
@@ -192,6 +197,11 @@ def test_calendar_workload_node_projection_matches_python_and_isolates_accounts(
             unauthorized = http(port, 'GET', path)
             assert unauthorized[0] == 401 and unauthorized[1]['WWW-Authenticate'] == 'Bearer'
             assert native not in unauthorized[1]
+            denied_probe = local_http_baseline(path, {401}, port=upstream)
+            assert denied_probe.www_authenticate == 'Bearer'
+            candidate.verify_http(port, revision, {path: denied_probe})
+            with pytest.raises(RuntimeError, match='authentication challenge differs'):
+                candidate.verify_http(port, revision, {path: replace(denied_probe, www_authenticate='')})
             with Session(engine) as session:
                 session.get(User, member_id).is_active = False
                 session.commit()
@@ -1978,6 +1988,19 @@ def test_music_job_media_preserves_fastapi_downloads_and_legacy_fallback(monkeyp
     job.mkdir(parents=True, exist_ok=True)
     original = job / 'original.mp3'
     original.write_bytes(b'0123456789')
+    demucs_log = job / 'demucs.log'
+    log_bytes = '分轨完成\n'.encode()
+    demucs_log.write_bytes(log_bytes)
+    log_jobs = (
+        ('fixture-separator', 'audio_separator_6s', 'audio-separator.log'),
+        ('fixture-humming', 'basic_pitch_humming', 'humming-transcription.log'),
+    )
+    for other_id, engine, filename in log_jobs:
+        music_service._upsert_job({'job_id': other_id, 'status': 'completed', 'engine': engine})
+        directory = jobs / other_id
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / filename).write_bytes(log_bytes)
+    music_service._upsert_job({'job_id': 'fixture-no-log', 'status': 'completed', 'engine': 'demucs'})
     score = scores / 'take'
     score.mkdir(parents=True)
     (score / '乐谱.mid').write_bytes(b'MThd0123456789')
@@ -1988,6 +2011,7 @@ def test_music_job_media_preserves_fastapi_downloads_and_legacy_fallback(monkeyp
     prefix = f'/api/music-tools/jobs/{job_id}'
     audio_url = f'{prefix}/audio/original'
     score_url = f'{prefix}/score/file/%E4%B9%90%E8%B0%B1.mid'
+    log_url = f'{prefix}/log'
     app = FastAPI()
     app.include_router(music_router, prefix='/api/music-tools')
     app_requests = []
@@ -2037,20 +2061,504 @@ def test_music_job_media_preserves_fastapi_downloads_and_legacy_fallback(monkeyp
             compare(f'{prefix}/score/file/private.mid', 404)
             compare(f'{prefix}/audio/vocals', 404)
             compare('/api/music-tools/jobs/missing/audio/original', 404)
+            log_headers = compare(log_url, 200, native=True)
+            assert log_headers['Content-Type'] == 'text/plain; charset=utf-8'
+            assert log_headers['Content-Disposition'] == 'attachment; filename="demucs.log"'
+            compare(log_url, 206, native=True, headers={'Range': 'bytes=0-2', 'If-Range': log_headers['ETag']})
+            compare(log_url, 206, headers={'Range': 'bytes=-3'})
+            compare(log_url, 405, method='HEAD')
+            compare('/api/music-tools/jobs/missing/log', 404)
+            compare('/api/music-tools/jobs/fixture-no-log/log', 404)
+            for other_id, _, filename in log_jobs:
+                headers = compare(f'/api/music-tools/jobs/{other_id}/log', 200, native=True)
+                assert headers['Content-Disposition'] == f'attachment; filename="{filename}"'
 
             # An external request for the internal representation still gets the ordinary file.
             external = {'Accept': MUSIC_FILE_MEDIA_TYPE, 'Host': 'codeyun.test'}
             compare(audio_url, 200, native=True, headers=external)
             proxy_headers = {'Accept': MUSIC_FILE_MEDIA_TYPE, 'X-Forwarded-For': '203.0.113.11'}
             assert http(upstream, 'GET', audio_url, headers=proxy_headers)[2] == b'0123456789'
+            assert http(upstream, 'GET', log_url, headers=proxy_headers)[2] == log_bytes
             assert http(port, 'GET', audio_url, headers={'Accept': MUSIC_FILE_MEDIA_TYPE, 'Range': 'bytes=-3'})[2] == b'789'
 
             original.write_bytes(b'updated')
             compare(audio_url, 200, native=True)
+            demucs_log.write_bytes(b'')
+            assert compare(log_url, 200, native=True)['Content-Length'] == '0'
+            assert compare(log_url, 200, native=True)['ETag'] != log_headers['ETag']
             legacy = True
             compare(audio_url, 200)
+            compare(log_url, 200)
         finally:
             candidate.stop_worker(worker)
+
+
+def test_music_score_views_match_python_manifest_order_and_file_urls(monkeypatch, tmp_path):
+    monkeypatch.setattr(music_service, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    root = tmp_path / 'transcriptions'
+    monkeypatch.setattr(music_service, 'TRANSCRIPTION_ROOT', root)
+    job_id = 'fixture-score-views'
+    music_service._upsert_job({'job_id': job_id, 'status': 'completed', 'engine': 'demucs'})
+    filename = "乐谱 (take!) %'.mid"
+    for directory, mtime, manifest in (
+        ('early', 1000, {'kind': 'piano', 'files': {'midi': filename}}),
+        ('later', 2000, {'id': ' second ', 'kind': 'ensemble', 'tempo_bpm': True, 'measures': 42,
+                         'beats_per_bar': False, 'files': {'missing': 'no.mid', 'midi': filename}}),
+        ('unavailable', 3000, {'kind': 'unavailable', 'files': {'midi': 'no.mid'}}),
+    ):
+        entry = root / directory
+        entry.mkdir(parents=True)
+        (entry / 'score-manifest.json').write_text(json.dumps({'job_id': job_id, **manifest}), encoding='utf-8')
+        if directory != 'unavailable':
+            (entry / filename).write_bytes(b'MThd')
+        os.utime(entry, (mtime, mtime))
+
+    app = FastAPI()
+    app.include_router(music_router, prefix='/api/music-tools')
+    version, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    prefix = f'/api/music-tools/jobs/{job_id}'
+    media_type = music_api.MUSIC_SCORE_VIEW_MEDIA_TYPE
+    native = 'X-CodeYun-Music-Score-View'
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(version, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, status=200, *, projected=True):
+                baseline = http(upstream, 'GET', path)
+                actual = http(port, 'GET', path)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get(native) == ('typescript' if projected else None)
+                assert actual[1].get('Cache-Control') == baseline[1].get('Cache-Control')
+                assert actual[1].get('Content-Type') == baseline[1].get('Content-Type')
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                return json.loads(actual[2])
+
+            scores = compare(f'{prefix}/scores')['scores']
+            assert [item['id'] for item in scores] == ['second', 'early']
+            assert scores[0]['files'][0]['url'] == f'{prefix}/score/file/{quote(filename)}'
+            assert type(scores[0]['tempo_bpm']) is int and scores[0]['tempo_bpm'] == 1
+            assert type(scores[0]['beats_per_bar']) is int and scores[0]['beats_per_bar'] == 0
+            assert http(port, 'GET', scores[0]['files'][0]['url'])[2] == b'MThd'
+            assert compare(f'{prefix}/score?kind=piano')['id'] == 'early'
+            assert compare(f'{prefix}/score', 404, projected=False)['detail'] == 'Score files not found'
+            assert compare(f'{prefix}/score?kind=unknown', 404, projected=False)['detail'] == 'Score not found'
+            assert compare('/api/music-tools/jobs/unknown/scores', 404, projected=False)['detail'] == 'Music job not found'
+            assert http(port, 'POST', f'{prefix}/scores')[0] == 405
+
+            snapshot = http(upstream, 'GET', f'{prefix}/scores', headers={'Accept': media_type})
+            assert snapshot[1]['Content-Type'] == media_type
+            inputs = json.loads(snapshot[2])['value']
+            assert inputs[0] is None and 'url' not in inputs[1]['files'][0]
+            external = {'Accept': media_type, 'Host': 'codeyun.test'}
+            assert json.loads(http(upstream, 'GET', f'{prefix}/scores', headers=external)[2]) == {'scores': scores}
+
+            (root / 'later' / filename).unlink()
+            assert [item['id'] for item in compare(f'{prefix}/scores')['scores']] == ['early']
+            with monkeypatch.context() as changes:
+                changes.setattr(music_api, 'MUSIC_SCORE_VIEW_MAX_BYTES', 1)
+                compare(f'{prefix}/scores', projected=False)
+            large_count = 2**53 + 1
+            (root / 'early' / 'score-manifest.json').write_text(json.dumps({
+                'job_id': job_id, 'kind': 'piano', 'measures': large_count, 'files': {'midi': filename},
+            }), encoding='utf-8')
+            detail = compare(f'{prefix}/score?kind=piano', projected=False)
+            assert detail['measures'] == large_count
+            (root / 'early' / 'score-manifest.json').write_text(json.dumps({
+                'job_id': job_id, 'kind': 'piano', 'files': {'midi': filename},
+            }), encoding='utf-8')
+            old_detail = music_service.get_music_job_score(job_id, kind='piano')
+            with monkeypatch.context() as changes:
+                changes.delattr(music_service, 'get_music_job_score_inputs')
+                changes.setattr(music_service, 'get_music_job_score', lambda job_id, kind: old_detail)
+                assert compare(f'{prefix}/score?kind=piano', projected=False)['id'] == 'early'
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_video_vtt_download_matches_python_bytes_and_current_permissions(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        reader = User(username='vtt-reader', hashed_password='unused', is_active=True)
+        session.add(reader)
+        session.flush()
+        user_id = reader.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(reader)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    video_id = 'BV17C4P6CE5f'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    (directory / 'media.json').write_text(json.dumps({'title': 'Fixture', 'duration': 3662}), encoding='utf-8')
+    segments = [
+        {'start': -0.0015, 'end': 0.0005, 'text': '中文 😀\n第二行'},
+        {'start': 0.0025, 'end': 59.9996, 'text': 'A'},
+        {'start': 3599.9998, 'end': 3661.001, 'text': 'B'},
+    ]
+    subtitle = directory / 'subtitles.json'
+    subtitle.write_text(json.dumps({'source': 'fixture', 'segments': segments}), encoding='utf-8')
+    app = FastAPI()
+    app.include_router(video_api.router, prefix='/api/video-study')
+    app.dependency_overrides[auth.get_session] = sessions
+    path = f'/api/video-study/{video_id}/subtitles.vtt'
+    media_type = video_api.VTT_SNAPSHOT_MEDIA_TYPE
+    native = 'X-CodeYun-Video-Vtt'
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(url=path, *, headers=credentials, status=200, projected=True):
+                baseline = http(upstream, 'GET', url, headers=headers)
+                actual = http(port, 'GET', url, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[2] == baseline[2]
+                assert actual[1].get(native) == ('typescript' if projected else None)
+                for name in ('Content-Type', 'Content-Length', 'Content-Disposition', 'WWW-Authenticate', 'Cache-Control'):
+                    assert actual[1].get(name) == baseline[1].get(name)
+                return actual[2]
+
+            assert compare().decode() == ('WEBVTT\n\n-1:59:59.998 --> 00:00:00.000\n中文 😀\n第二行\n\n'
+                                         '00:00:00.002 --> 00:01:00.000\nA\n\n'
+                                         '01:00:00.000 --> 01:01:01.001\nB\n')
+            compare(headers={}, status=401, projected=False)
+            compare('/api/video-study/BV0000000000/subtitles.vtt', status=404, projected=False)
+            forwarded = {**credentials, 'Accept': media_type, 'Host': 'codeyun.test'}
+            assert http(upstream, 'GET', path, headers=forwarded)[1]['Content-Type'] == 'text/vtt; charset=utf-8'
+            assert http(port, 'GET', path, headers=forwarded)[1][native] == 'typescript'
+
+            reviewed = directory / 'reviewed-subtitles.json'
+            reviewed_segments = [{**segments[0], 'text': '已复核'}]
+            reviewed.write_text(json.dumps({'base_sha256': sha256(subtitle.read_bytes()).hexdigest(),
+                                            'source': 'reviewed', 'segments': reviewed_segments}), encoding='utf-8')
+            assert '已复核' in compare().decode()
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'VTT_SNAPSHOT_MAX_BYTES', 1)
+                compare(projected=False)
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'VTT_SNAPSHOT_MEDIA_TYPE', 'application/x-legacy-fixture')
+                compare(projected=False)
+
+            subtitle.write_text(json.dumps({'source': 'fixture', 'segments': []}), encoding='utf-8')
+            assert compare() == b'WEBVTT\n\n'
+            subtitle.write_text(json.dumps({'source': 'legacy', 'segments': [
+                {'start': True, 'end': 2, 'text': '兼容旧数据'},
+            ]}), encoding='utf-8')
+            assert b'00:00:01.000' in compare(projected=False)
+            with Session(engine) as session:
+                session.delete(session.get(User, user_id))
+                session.commit()
+            compare(status=401, projected=False)
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_video_files_preserve_scoped_tickets_ranges_and_external_storage(monkeypatch, tmp_path):
+    secret = secrets.token_hex(32)
+    monkeypatch.setattr(auth, 'SECRET_KEY', secret)
+    monkeypatch.setattr(video_api, 'SECRET_KEY', secret)
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    video_id, external_id = 'BV17C4P6CE5f', 'BV1234567890'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    managed = directory / 'video.mp4'
+    managed.write_bytes(b'0123456789')
+    external = tmp_path / 'source.mp4'
+    external.write_bytes(b'external video')
+    (directory / 'media.json').write_text(json.dumps({'video_path': str(managed)}), encoding='utf-8')
+    outside = video_study.study_directory(external_id)
+    outside.mkdir()
+    (outside / 'media.json').write_text(json.dumps({'video_path': str(external), 'media_root': str(tmp_path)}),
+                                        encoding='utf-8')
+    frame_id = '1' * 32
+    for owner, color in [(1, 'red'), (2, 'green')]:
+        frames = directory / 'keyframes' / str(owner)
+        frames.mkdir(parents=True)
+        Image.new('RGB', (8, 8), color).save(frames / f'{frame_id}.jpg')
+
+    media_token = auth.create_access_token({'scope': 'video-study', 'video_id': video_id})
+    external_token = auth.create_access_token({'scope': 'video-study', 'video_id': external_id})
+    frame_tokens = [auth.create_access_token({'scope': 'video-keyframes', 'video_id': video_id, 'owner_id': owner})
+                    for owner in (1, 2)]
+    media_path = f'/api/video-study/{video_id}/media'
+    frame_path = f'/api/video-study/{video_id}/keyframes/{frame_id}/image'
+    play = f'{media_path}?ticket={media_token}'
+    frame = f'{frame_path}?ticket={frame_tokens[0]}'
+    app = FastAPI()
+    app.include_router(video_api.router, prefix='/api/video-study')
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    marker = 'X-CodeYun-Video-File'
+    media_type = video_api.VIDEO_FILE_MEDIA_TYPE
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        video_study_root=str(directory.parent))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, status=200, *, native=False, headers=None):
+                baseline = http(upstream, 'GET', path, headers=headers or {})
+                actual = http(port, 'GET', path, headers=headers or {})
+                assert actual[0] == baseline[0] == status
+                assert actual[2] == baseline[2]
+                assert actual[1].get(marker) == ('typescript' if native else None)
+                for name in ('Content-Type', 'Content-Length', 'Content-Disposition', 'Cache-Control',
+                             'Accept-Ranges', 'Content-Range', 'ETag', 'Last-Modified'):
+                    assert actual[1].get(name) == baseline[1].get(name)
+                return actual[1], actual[2]
+
+            playback_headers, playback_body = compare(play, native=True)
+            assert playback_body == b'0123456789'
+            assert playback_headers['Cache-Control'] == 'private, no-store'
+            assert compare(play, 206, native=True, headers={'Range': 'bytes=1-3'})[1] == b'123'
+            assert compare(play, 206, headers={'Range': 'bytes=-3'})[1] == b'789'
+            assert compare(play, 206, native=True, headers={'Range': 'bytes=2-', 'If-Range': playback_headers['ETag']})[1] == b'23456789'
+            image_headers, image = compare(frame, native=True)
+            assert image_headers['Cache-Control'] == 'private, max-age=1200'
+            assert image_headers['Content-Type'] == 'image/jpeg'
+            assert compare(f'{frame_path}?ticket={frame_tokens[1]}', native=True)[1] != image
+            compare(f'{media_path}?ticket={frame_tokens[0]}', 401)
+            compare(f'{frame_path}?ticket={media_token}', 403)
+            compare(frame.replace(video_id, external_id, 1), 403)
+            compare(frame.replace(frame_id, '0' * 32, 1), 404)
+            compare(media_path, 422)
+            external_play = f'/api/video-study/{external_id}/media?ticket={external_token}'
+            assert compare(external_play)[1] == b'external video'
+
+            forwarded = {'Accept': media_type, 'Host': 'codeyun.test'}
+            assert http(upstream, 'GET', frame, headers=forwarded)[1]['Content-Type'] == 'image/jpeg'
+            assert http(port, 'GET', frame, headers=forwarded)[1][marker] == 'typescript'
+            snapshot = http(upstream, 'GET', play, headers={'Accept': media_type})
+            assert snapshot[1]['Content-Type'] == media_type
+            assert json.loads(snapshot[2])['path'] == f'{video_id}/video.mp4'
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'VIDEO_FILE_MEDIA_TYPE', 'application/x-legacy-fixture')
+                compare(play, 206, headers={'Range': 'bytes=2-'})
+                compare(frame)
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_video_group_projections_match_python_catalog_and_observe_edits(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    settings = lambda: SimpleNamespace(data_dir=tmp_path)
+    monkeypatch.setattr(video_study, 'get_settings', settings)
+    monkeypatch.setattr(video_library, 'get_settings', settings)
+    bilibili = 'BV17C4P6CE5f'
+    chan = 'local-' + 'a' * 24
+    titan = 'titan-' + 'b' * 24
+    for video_id in (bilibili, chan):
+        directory = video_study.study_directory(video_id)
+        directory.mkdir(parents=True)
+        (directory / 'media.json').write_text(json.dumps({'title': video_id, 'duration': 90, 'published_at': 23}), encoding='utf-8')
+    monkeypatch.setattr(video_library, 'chan_resource_tree', lambda: {
+        'source': 'filesystem', 'root_path': 'fixture',
+        'folders': [{'id': 'fs-root', 'name': 'First', 'parent': None},
+                    {'id': 'fs-child', 'name': 'Second', 'parent': 'fs-root'}],
+        'items': [{'id': chan, 'parent': 'fs-root', 'title': 'Chan', 'timeline_at': 42}],
+    })
+    monkeypatch.setattr(video_local_series, 'titan_resource_tree', lambda: {
+        'source': 'filesystem', 'folders': [], 'items': [{'id': titan, 'title': 'Titan'}],
+    })
+    path = video_library.library_catalog_path()
+    initial = {
+        'bilibili': {'folders': {'folder-fixture': {'name': 'Saved', 'parent': 'folder-removed'}},
+                     'parents': {bilibili: 'folder-fixture'}, 'manual_series': {bilibili: '自定义'},
+                     'collections': {'20': {'name': 'First series', 'members': [bilibili]},
+                                     '3': {'name': 'Second series', 'members': ['removed', bilibili]}}},
+        'chan': {'folders': {'fs-root': None, 'fs-child': {'name': 'Renamed'},
+                             'fs-unknown': {'name': 'Stale', 'parent': None}}},
+        'titan': {'manual_series': {titan: 'Season one'}},
+    }
+    path.write_text(json.dumps(initial), encoding='utf-8')
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        user = User(username='video-library-fixture', hashed_password='unused', is_active=True)
+        session.add(user)
+        session.flush()
+        user_id = user.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(video_api.router, prefix='/api/video-study')
+    app.dependency_overrides[auth.get_session] = sessions
+    prefix = '/api/video-study/groups/'
+    media_type = video_api.VIDEO_GROUP_MEDIA_TYPE
+    marker = 'X-CodeYun-Video-Group'
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(group, status=200, *, native=True, headers=credentials):
+                baseline = http(upstream, 'GET', prefix + group, headers=headers)
+                actual = http(port, 'GET', prefix + group, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get(marker) == ('typescript' if native else None)
+                assert actual[1].get('WWW-Authenticate') == baseline[1].get('WWW-Authenticate')
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                return json.loads(actual[2])
+
+            catalog = compare('bilibili')
+            assert [entry['id'] for entry in catalog['items'][0]['series']] == ['bilibili:20', 'bilibili:3', 'manual:自定义']
+            assert catalog['folders'][0]['parent'] is None
+            assert catalog['items'][0]['timeline_at'] == 23
+            assert compare('chan')['items'][0] == {'id': chan, 'title': 'Chan', 'duration': 90, 'timeline_at': 42,
+                                                   'parent': None, 'series': [], 'manual_series': ''}
+            assert compare('chan')['folders'] == [{'id': 'fs-child', 'name': 'Renamed', 'parent': None}]
+            assert compare('titan')['items'][0]['manual_series'] == 'Season one'
+            compare('unknown', 422, native=False)
+            compare('bilibili', 401, native=False, headers={})
+            forwarded = {**credentials, 'Accept': media_type, 'Host': 'codeyun.test'}
+            assert json.loads(http(upstream, 'GET', prefix + 'bilibili', headers=forwarded)[2]) == catalog
+
+            command_headers = {**credentials, 'Content-Type': 'application/json'}
+            command = json.dumps({'action': 'move', 'item_id': bilibili, 'parent': None})
+            saved = http(port, 'POST', prefix + 'bilibili', headers=command_headers, body=command)
+            assert saved[0] == 200 and saved[1].get(marker) is None
+            assert compare('bilibili')['items'][0]['parent'] is None
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'VIDEO_GROUP_MAX_BYTES', 1)
+                compare('bilibili', native=False)
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'VIDEO_GROUP_MEDIA_TYPE', 'application/x-legacy-fixture')
+                compare('bilibili', native=False)
+            legacy_catalog = json.loads(path.read_text(encoding='utf-8'))
+            legacy_catalog['bilibili']['manual_series'][bilibili] = 2026
+            path.write_text(json.dumps(legacy_catalog), encoding='utf-8')
+            legacy_item = compare('bilibili', native=False)['items'][0]
+            assert legacy_item['manual_series'] == 2026 and legacy_item['series'][-1]['id'] == 'manual:2026'
+            with Session(engine) as session:
+                session.delete(session.get(User, user_id))
+                session.commit()
+            compare('bilibili', 401, native=False)
+        finally:
+            candidate.stop_worker(worker)
+
+
+def test_personal_subtitle_projection_preserves_owner_revisions_and_source_facts(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='subtitle-owner', hashed_password='unused', is_active=True)
+        other = User(username='subtitle-other', hashed_password='unused', is_active=True)
+        session.add_all([owner, other])
+        session.flush()
+        owner_id, other_id = owner.id, other.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        alternate = {'Authorization': f'Bearer {auth.create_user_access_token(other)}'}
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    video_id = 'BV17C4P6CE5f'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    (directory / 'media.json').write_text(json.dumps({'title': 'Fixture', 'duration': 20}), encoding='utf-8')
+    source = {'source': 'fixture', 'segments': [{'start': 1, 'end': 3, 'text': '原文', 'speaker': 'A',
+                                               'fragments': [{'from': 0, 'to': 1, 'start': 1, 'end': 2}]}]}
+    subtitle_path = directory / 'subtitles.json'
+    subtitle_path.write_text(json.dumps(source), encoding='utf-8')
+    (directory / f'my-subtitles-{other_id}.json').write_text(json.dumps({
+        'revision': 3, 'segments': [{'text': '另一账号的旧字幕'}],
+    }), encoding='utf-8')
+    app = FastAPI()
+    app.include_router(video_api.router, prefix='/api/video-study')
+    app.dependency_overrides[auth.get_session] = sessions
+    path = f'/api/video-study/{video_id}/my-subtitles'
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    marker = 'X-CodeYun-Personal-Subtitle'
+    media_type = video_api.PERSONAL_SUBTITLE_MEDIA_TYPE
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers=credentials, status=200, *, native=True):
+                baseline = http(upstream, 'GET', path, headers=headers)
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get(marker) == ('typescript' if native else None)
+                for name in ('WWW-Authenticate', 'Content-Type', 'Cache-Control'):
+                    assert actual[1].get(name) == baseline[1].get(name)
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                return json.loads(actual[2])
+
+            initial = compare()
+            assert initial['revision'] == 0 and initial['segments'] == source['segments']
+            other_revision = compare(alternate)
+            assert other_revision['revision'] == 3 and other_revision['segments'][0]['text'] == '另一账号的旧字幕'
+            assert 'fragments' not in other_revision['segments'][0]
+            compare({}, 401, native=False)
+            forwarded = {**credentials, 'Accept': media_type, 'Host': 'codeyun.test'}
+            assert json.loads(http(upstream, 'GET', path, headers=forwarded)[2]) == initial
+
+            command_headers = {**credentials, 'Content-Type': 'application/json'}
+            edit_body = json.dumps({'revision': 0, 'texts': ['我的修改']})
+            edited_status, edited_headers, edited_body = http(port, 'PUT', path, headers=command_headers, body=edit_body)
+            assert edited_status == 200 and marker not in edited_headers
+            updated = compare()
+            assert updated == json.loads(edited_body) and updated['revision'] == 1
+            assert 'fragments' not in updated['segments'][0]
+            assert http(port, 'PUT', path, headers=command_headers, body=edit_body)[0] == 409
+            assert compare(alternate) == other_revision
+            note = json.dumps({'revision': 1, 'command': {'action': 'insert_markdown', 'text': '## 阅读备忘'}})
+            saved_note = http(port, 'POST', path + '/commands', headers=command_headers, body=note)
+            assert saved_note[0] == 200 and marker not in saved_note[1]
+            assert compare() == json.loads(saved_note[2])
+
+            source['segments'][0].update(start=2, speaker='B')
+            subtitle_path.write_text(json.dumps(source), encoding='utf-8')
+            rebased = compare()
+            assert rebased['document']['sourceDigest'] != initial['document']['sourceDigest']
+            assert rebased['document']['blocks'][-1]['text'] == '## 阅读备忘'
+            assert rebased['segments'][0] == {'start': 2, 'end': 3, 'text': '我的修改', 'speaker': 'B'}
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'PERSONAL_SUBTITLE_MAX_BYTES', 1)
+                assert compare(native=False) == rebased
+            with monkeypatch.context() as changes:
+                changes.setattr(video_api, 'PERSONAL_SUBTITLE_MEDIA_TYPE', 'application/x-legacy-fixture')
+                assert compare(native=False) == rebased
+            with Session(engine) as session:
+                session.delete(session.get(User, owner_id))
+                session.commit()
+            compare(status=401, native=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
 
 
 def test_open_score_details_use_current_projection_and_relay_cache_misses(monkeypatch, tmp_path):

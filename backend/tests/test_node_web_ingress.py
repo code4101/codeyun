@@ -2,11 +2,12 @@ import re
 
 import pytest
 
+from scripts.deploy import node_web_ingress as ingress
 from scripts.deploy.node_web_ingress import active_default_api, active_port, active_routes, route_config
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_ROUTES, AUDIO_ENTRY_PATTERN, AUDIO_URL, EXCHANGE_URL, MUSIC_INSTRUMENTS_URL,
     MYSTIA_ASSET_PREFIX, MYSTIA_URL,
-    MULTITRACK_LIBRARY_URL, OPEN_SCORES_URL, ROUTES, THEATER_URL,
+    HttpProbe, MULTITRACK_LIBRARY_URL, OPEN_SCORES_URL, ROUTES, THEATER_URL,
 )
 
 
@@ -16,6 +17,26 @@ SITE = '''server {
     }
 }
 '''
+
+
+@pytest.mark.parametrize('challenge_headers, expected_match', [
+    (b'WWW-Authenticate: Bearer\r\nwww-authenticate: Basic realm="test"\r\n', True),
+    (b'www-authenticate: Bearer\r\n', False),
+    (b'', False),
+])
+def test_tunneled_probe_checks_authenticate_challenges(monkeypatch, challenge_headers, expected_match):
+    path = '/api/auth/me'
+    revision = '7' * 64
+    reply = (b'HTTP/1.1 401 Unauthorized\r\nX-CodeYun-Web-Runtime: nodejs\r\n'
+             b'Content-Type: application/json\r\nX-CodeYun-Web-Revision: ' + revision.encode() + b'\r\n' +
+             challenge_headers + b'\r\n{"detail":"Unauthorized"}')
+    monkeypatch.setattr(ingress, 'remote', lambda *_: reply)
+    probes = {path: HttpProbe({'detail': 'Unauthorized'}, 401, www_authenticate='Bearer, Basic realm="test"')}
+    if expected_match:
+        ingress.probe_slot(None, 18081, revision, probes)
+    else:
+        with pytest.raises(RuntimeError, match=f'authentication challenge differs from Python for {path}'):
+            ingress.probe_slot(None, 18081, revision, probes)
 
 
 def test_node_slot_is_exact_and_round_trips_to_the_original_site():

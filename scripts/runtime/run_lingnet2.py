@@ -36,6 +36,7 @@ def main() -> None:
         raise ValueError("灵网二代运行配置无效")
     settings = {key: value for key, value in os.environ.items() if not key.startswith("LINGNET2_")}
     settings.update(values)
+    settings.pop('LINGNET2_WEB_DIST', None)  # Only a verified candidate may override the built-in frontend.
     settings.update(
         LINGNET2_NATIVE="1",
         LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('candidate' if options.candidate else 'native', root)),

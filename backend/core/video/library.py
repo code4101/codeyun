@@ -91,11 +91,7 @@ def record_bilibili_collection(collection_id: str, name: str, members: set[str],
             save_library_catalog(path, catalog)
 
 
-def library_group(group: str, *, action: str = '', item_id: str = '', name: str = '', parent: str | None = None) -> dict:
-    """Read a group or create/rename/delete/move an item within that group.
-
-    Folder deletion requires an empty folder. This API never deletes video assets.
-    """
+def _group_sources(group: str) -> tuple[dict, dict]:
     if group not in GROUPS:
         raise ValueError('分组不存在')
     if group == 'titan':
@@ -103,8 +99,6 @@ def library_group(group: str, *, action: str = '', item_id: str = '', name: str 
         source = titan_resource_tree()
     else:
         source = chan_resource_tree() if group == 'chan' else {'folders': [], 'items': []}
-    source_folders = {folder['id']: {key: value for key, value in folder.items() if key != 'id'}
-                      for folder in source['folders']}
     if group == 'titan':
         videos = {item['id']: item for item in source['items']}
     elif group == 'chan':
@@ -114,22 +108,66 @@ def library_group(group: str, *, action: str = '', item_id: str = '', name: str 
     else:
         videos = {video['id']: dict(video, timeline_at=video.get('published_at'))
                   for video in list_studies() if study_group(video['id']) == group}
+    return source, videos
+
+
+def read_library_group_inputs(group: str) -> tuple[dict, dict, dict]:
+    """Read the existing sources and one committed catalog state in provider order."""
+    source, videos = _group_sources(group)
+    path = library_catalog_path()
+    with FileLock(str(path) + '.lock', timeout=10):
+        catalog = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        return source, videos, catalog.get(group, {})
+
+
+def _group_placement(source: dict, videos: dict, folder_overrides: dict, parent_overrides: dict) -> tuple[dict, dict, dict]:
+    source_folders = {folder['id']: {key: value for key, value in folder.items() if key != 'id'}
+                      for folder in source['folders']}
+    folders = dict(source_folders)
+    for folder_id, folder in folder_overrides.items():
+        if folder is None:
+            folders.pop(folder_id, None)
+        elif folder_id in source_folders or folder_id.startswith('folder-'):
+            folders[folder_id] = {**source_folders.get(folder_id, {}), **folder}
+    for folder_id, folder in folders.items():
+        if folder['parent'] is not None and folder['parent'] not in folders:
+            folders[folder_id] = dict(folder, parent=None)
+    parents = {video_id: parent if parent in folders else None for video_id, video in videos.items()
+               for parent in [parent_overrides.get(video_id, video.get('parent'))]}
+    return source_folders, folders, parents
+
+
+def _group_response(group: str, source: dict, videos: dict, state: dict, folders: dict, parents: dict) -> dict:
+    manual_series = state.get('manual_series', {})
+    series_by_video = {}
+    for collection_id, collection in state.get('collections', {}).items():
+        series = {'id': f'bilibili:{collection_id}', 'name': collection['name']}
+        for video_id in collection['members']:
+            if video_id in videos:
+                series_by_video.setdefault(video_id, []).append(series)
+    for video_id, name in manual_series.items():
+        series_by_video.setdefault(video_id, []).append({'id': f'manual:{name}', 'name': name})
+    return {**source, 'group': group, 'title': GROUPS[group], 'folders': [dict(id=fid, **f) for fid, f in folders.items()],
+            'items': [dict(video, parent=parents.get(video_id), series=series_by_video.get(video_id, []),
+                           manual_series=manual_series.get(video_id, '')) for video_id, video in videos.items()]}
+
+
+def render_library_group(group: str, source: dict, videos: dict, state: dict) -> dict:
+    _, folders, parents = _group_placement(source, videos, state.get('folders', {}), state.get('parents', {}))
+    return _group_response(group, source, videos, state, folders, parents)
+
+
+def library_group(group: str, *, action: str = '', item_id: str = '', name: str = '', parent: str | None = None) -> dict:
+    """Read a group or edit its placement and series metadata under the catalog lock."""
+    if not action and parent is None:
+        return render_library_group(group, *read_library_group_inputs(group))
+    source, videos = _group_sources(group)
     path = library_catalog_path()
     with FileLock(str(path) + '.lock', timeout=10):
         catalog = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         state = catalog.setdefault(group, {})
         folder_overrides, parent_overrides = state.setdefault('folders', {}), state.setdefault('parents', {})
-        folders = dict(source_folders)
-        for folder_id, folder in folder_overrides.items():
-            if folder is None:
-                folders.pop(folder_id, None)
-            elif folder_id in source_folders or folder_id.startswith('folder-'):
-                folders[folder_id] = {**source_folders.get(folder_id, {}), **folder}
-        for folder_id, folder in folders.items():
-            if folder['parent'] is not None and folder['parent'] not in folders:
-                folders[folder_id] = dict(folder, parent=None)
-        parents = {video_id: parent if parent in folders else None for video_id, video in videos.items()
-                   for parent in [parent_overrides.get(video_id, video.get('parent'))]}
+        source_folders, folders, parents = _group_placement(source, videos, folder_overrides, parent_overrides)
         manual_series = state.setdefault('manual_series', {})
         if parent is not None and parent not in folders:
             raise ValueError('目标目录不存在')
@@ -179,14 +217,4 @@ def library_group(group: str, *, action: str = '', item_id: str = '', name: str 
             else:
                 raise ValueError('资源不存在或操作不支持')
             save_library_catalog(path, catalog)
-        series_by_video = {}
-        for collection_id, collection in state.get('collections', {}).items():
-            series = {'id': f'bilibili:{collection_id}', 'name': collection['name']}
-            for video_id in collection['members']:
-                if video_id in videos:
-                    series_by_video.setdefault(video_id, []).append(series)
-        for video_id, name in manual_series.items():
-            series_by_video.setdefault(video_id, []).append({'id': f'manual:{name}', 'name': name})
-        return {**source, 'group': group, 'title': GROUPS[group], 'folders': [dict(id=fid, **f) for fid, f in folders.items()],
-                'items': [dict(video, parent=parents.get(video_id), series=series_by_video.get(video_id, []),
-                               manual_series=manual_series.get(video_id, '')) for video_id, video in videos.items()]}
+        return _group_response(group, source, videos, state, folders, parents)

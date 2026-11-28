@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 import socket
 from types import SimpleNamespace
 
@@ -14,6 +15,12 @@ from backend.core.runtime import lingnet_cutover_job as worker
         (False, None, 'rehearsed', ['abort'], False),
         (True, 'capacity', 'failed', [], False),
         (True, 'seed', 'failed', [], False),
+        (True, 'idle', 'failed', [], False),
+        (True, 'drain', 'failed', [], False),
+        (True, 'busy-before-idle', 'published', ['promote', 'open'], True),
+        (True, 'queue-drain', 'published', ['promote', 'open'], True),
+        (True, 'queue-expiry', 'published', ['promote', 'open'], True),
+        (True, 'queue-ack-lost', 'failed', [], False),
         (True, None, 'published', ['promote', 'open'], True),
         (True, 'held', 'failed', ['promote', 'abort'], False),
         (True, 'open', 'published-unverified', ['promote', 'open'], True),
@@ -33,9 +40,19 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
     candidate_id = 'c' * 32
     instance = 'a' * 32
     scope = 'b' * 64
+    clock = [100.0]
+    legacy_polls = []
+    queue_polls = []
+    queue_mode = failed_at in ('queue-drain', 'queue-expiry', 'queue-ack-lost')
+    lease_store = worker.ResourceLeaseStore(tmp_path / 'runtime' / 'resource-leases', clock=lambda: clock[0])
+    dispatch_resource = cutover.LEGACY_DISPATCH_RESOURCE
     monkeypatch.setattr(worker, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(worker, 'release_mode', lambda: 'primary')
     monkeypatch.setattr(worker, '_owner_token', lambda: 'fixture-owner')
+    monkeypatch.setattr(worker, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(worker, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(worker, 'ResourceLeaseStore', lambda _: lease_store)
+    monkeypatch.setattr(worker, 'LEASE_SECONDS', 2)
     monkeypatch.setattr(cutover, 'read_takeover_selection', lambda _: selection or None)
     monkeypatch.setattr(cutover, 'prepare_cutover_accounts', lambda _: events.append('accounts'))
 
@@ -46,14 +63,32 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
             raise ValueError('invalid precopy index')
         return {'fits': failed_at != 'capacity'}
 
-    def status(name):
+    def status(name, token=None):
         if name == 'candidate':
             return {'state': 'held', 'holdId': candidate_id, 'writes': 0, 'workspace': scope, 'instance': instance}
-        return {'state': 'held' if name in holds else 'open', 'holdId': holds.get(name),
+        assert token == ('fixture-owner' if name == 'native' else None)
+        busy = False
+        if name == 'legacy':
+            legacy_polls.append(bool(holds))
+            busy = (failed_at == 'idle' or (failed_at == 'drain' and name in holds)
+                    or (failed_at == 'busy-before-idle' and len(legacy_polls) <= 3))
+        pause = None
+        if name == 'legacy' and queue_mode:
+            lease = lease_store.status(dispatch_resource)
+            pause = {'active': lease['active'] and failed_at != 'queue-ack-lost', 'generation': lease['generation']}
+            queue_polls.append((bool(holds), pause['active']))
+            busy = lease['active'] and failed_at == 'queue-expiry'
+        state = ('draining' if busy else 'held') if name in holds else 'open'
+        return {'state': state, 'holdId': holds.get(name), 'writes': 0, 'work': {'chat': int(busy)},
+                **({'dispatchPause': pause} if pause is not None else {}),
                 'instance': 'f' * 32 if name in holds and failed_at == 'restart' else instance}
 
     def hold(name):
-        assert failed_at not in ('capacity', 'seed')
+        assert failed_at not in ('capacity', 'seed', 'idle')
+        if failed_at == 'busy-before-idle':
+            assert len(legacy_polls) >= 4 and not any(legacy_polls[:4])
+        if failed_at in ('queue-drain', 'queue-expiry'):
+            assert lease_store.status(dispatch_resource)['active'] is (failed_at == 'queue-drain')
         holds[name] = str(len(holds) + 1) * 32
         return holds[name]
 
@@ -79,6 +114,7 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
                 raise RuntimeError('cannot remove candidate marker after persisting the live selection')
 
     def command(argv, **kwargs):
+        assert lease_store.status(dispatch_resource)['active'] is False
         action = argv[4]
         events.append(action)
         if failed_at == action:
@@ -86,7 +122,7 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
         assert kwargs['timeout'] == 10
         return SimpleNamespace(stdout=json.dumps({'legacyCopyId': instance}))
 
-    def public(revision, observed, state):
+    def public(revision, observed, state, web):
         assert revision == scope[:16] and observed['workspace'] == scope
         assert selection['state'] == ('serving' if state == 'held' else 'live')
         if failed_at == state:
@@ -114,8 +150,8 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
-    options = dict(publish=publish, reuse_from=None, drain_timeout=5, work_timeout=10, mirror_port=port)
-    if failed_at:
+    options = dict(publish=publish, reuse_from=None, idle_timeout=5, drain_timeout=5, work_timeout=10, mirror_port=port)
+    if phase in ('failed', 'published-unverified'):
         with pytest.raises((TimeoutError, RuntimeError, ValueError)):
             worker.run_cutover_job(tmp_path, **options)
     else:
@@ -126,7 +162,15 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
     assert bool(holds) is kept
     assert bool(selection) is kept
     assert result['cleanupErrors'] == []
-    before_mirror = ('capacity', 'seed', 'capture', 'restart')
+    assert lease_store.status(dispatch_resource)['active'] is False
+    if queue_mode and failed_at != 'queue-ack-lost':
+        assert (False, True) in queue_polls
+    if failed_at == 'queue-ack-lost':
+        assert result['lastPhase'] == 'queue-drain'
+    if failed_at in ('idle', 'drain'):
+        assert result['lastPhase'] == ('waiting-idle' if failed_at == 'idle' else 'draining')
+        assert result['sourceWork']['legacy'] == {'writes': 0, 'work': {'chat': 1}}
+    before_mirror = ('capacity', 'seed', 'idle', 'drain', 'capture', 'restart', 'queue-ack-lost')
     expected_stopped = [] if failed_at in before_mirror else ['mirror']
     if not kept and failed_at not in (*before_mirror, 'mirror', 'arm'):
         expected_stopped.append('candidate')
@@ -136,12 +180,15 @@ def test_independent_job_owns_only_its_holds(tmp_path, monkeypatch, publish, fai
 def test_public_probe_validates_revision_identity_and_catalog(monkeypatch):
     expected = {'workspace': 'workspace', 'instance': 'instance'}
     requests = []
+    script = b'export {};'
 
     def response(request):
         requests.append(request)
         assert str(request.url).startswith('https://code4101.com/')
         if request.url.path == '/api/lingnet-host/release':
             return httpx.Response(200, json={'mode': 'primary', 'revision': 'approved'})
+        if request.url.path == '/api/lingnet2/assets/fixture.js':
+            return httpx.Response(200, content=script)
         if request.headers.get('authorization') != 'Bearer fixture-owner':
             return httpx.Response(401)
         if request.url.path.endswith('/migration-hold'):
@@ -153,5 +200,8 @@ def test_public_probe_validates_revision_identity_and_catalog(monkeypatch):
     monkeypatch.setattr(worker, '_owner_token', lambda: 'fixture-owner')
     worker._public_status('approved', expected, 'held')
     assert len(requests) == 6
+    worker._public_status('approved', expected, 'held', {'assets/fixture.js': sha256(script).hexdigest()})
+    with pytest.raises(RuntimeError, match='公网前端资源与验封候选不一致'):
+        worker._public_status('approved', expected, 'held', {'assets/fixture.js': sha256(b'older').hexdigest()})
     with pytest.raises(RuntimeError, match='未指向已验封'):
         worker._public_status('different', expected, 'held')

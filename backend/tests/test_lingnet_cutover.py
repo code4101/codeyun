@@ -10,6 +10,15 @@ import pytest
 from backend.core.runtime import lingnet_cutover as cutover
 
 
+def _web_fixture(directory):
+    assets = directory / 'assets'
+    assets.mkdir(parents=True)
+    (assets / 'index-fixture.js').write_text('export {}', encoding='utf-8')
+    (directory / 'host-preview.js').write_text('export {}', encoding='utf-8')
+    (directory / 'index.html').write_text('<script type="module" src="./assets/index-fixture.js"></script>', encoding='utf-8')
+    return cutover._web_bundle_digest(directory)
+
+
 def test_hold_requires_live_support_and_the_original_owner(tmp_path, monkeypatch):
     monkeypatch.setattr(cutover, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     marker = cutover.hold_marker('legacy')
@@ -107,7 +116,19 @@ def test_capture_verifies_both_real_snapshots_and_rejects_a_restarted_writer(tmp
     seed = tmp_path / 'seed'
     migration_copy.stage_migration_copy(legacy, seed, mode='online-preview', runner_home=home, prepare_payload=True)
     sealed = tmp_path / 'capture'
-    report = cutover.capture_cutover(sealed, legacy_id, native_id, seed)
+    full = cutover.estimate_cutover(sealed)
+    available = full['legacyBytes'] + full['nativeBytes'] - 1
+    with monkeypatch.context() as limited:
+        limited.setattr(migration_copy.shutil, 'disk_usage', lambda _: SimpleNamespace(free=available))
+        assert not cutover.estimate_cutover(sealed)['fits']
+        estimate = cutover.estimate_cutover(sealed, seed)
+        assert estimate['fits'] and estimate['precopyVerified']
+        assert estimate['legacyReusedFiles'] == 1 and estimate['legacyReusedBytes'] == len('fixture')
+        assert estimate['legacyCopyBytes'] == full['legacyBytes'] - len('fixture')
+        with pytest.raises(RuntimeError, match='迁移快照预计占用超过可用空间'):
+            cutover.capture_cutover(sealed, legacy_id, native_id)
+        assert not sealed.exists()
+        report = cutover.capture_cutover(sealed, legacy_id, native_id, seed)
     assert json.loads((sealed / 'capture.json').read_text()) == report
     assert report['reusedFiles'] == 1
     assert migration_copy.read_migration_copy(sealed / 'legacy')['copy_id'] == report['legacyCopyId']
@@ -175,6 +196,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     operations = []
     restart_on_verify = False
     change_manifest_on_verify = False
+    change_web_on_verify = False
     archive_audience = 'codeyun'
     fixture_manifest = b'{"mode":"native-takeover"}'
     route_bytes = b'{"fixture":"combinations"}\n'
@@ -195,6 +217,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
         return managed_env, {}
 
     monkeypatch.setattr(cutover, '_stage_supplier_profiles', stage_profiles)
+    monkeypatch.setattr(cutover, '_stage_web_bundle', _web_fixture)
 
     def recover(command, *args, env):
         assert env['LINGNET2_LEGACY_URL'] == (legacy_origin if command == 'stage-legacy-combinations' else 'http://127.0.0.1:19377')
@@ -226,6 +249,8 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
             assert args[-2:] == ('--private-mapping', args[0].parent / 'mapping.json')
             if change_manifest_on_verify:
                 (args[0] / 'legacy-hosted-takeover.json').write_bytes(b'{}')
+            if change_web_on_verify:
+                (args[0].parent / 'web' / 'host-preview.js').write_text('changed', encoding='utf-8')
             if restart_on_verify:
                 observed['native'] = '5' * 32
             return verified
@@ -243,6 +268,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     assert operations == []
     result = prepare('admitted')
     assert result['candidateManifestSha256'] == sha256(fixture_manifest).hexdigest()
+    assert result['webSha256'] == cutover._web_bundle_digest(tmp_path / 'admitted' / 'web')
     assert json.loads((tmp_path / 'admitted' / 'prepared.json').read_text(encoding='utf-8')) == result
     assert operations == ['verify', 'stage-legacy-directory', 'stage-legacy-acl',
                           'stage-legacy-hosted-takeover', 'verify-legacy-hosted-takeover']
@@ -279,6 +305,11 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
         prepare('changed-manifest')
     assert not (tmp_path / 'changed-manifest' / 'prepared.json').exists()
     change_manifest_on_verify = False
+    change_web_on_verify = True
+    with pytest.raises(RuntimeError, match='前端资源在数据验封期间变化'):
+        prepare('changed-web')
+    assert not (tmp_path / 'changed-web' / 'prepared.json').exists()
+    change_web_on_verify = False
     restart_on_verify = True
     with pytest.raises(RuntimeError, match='运行实例已变化'):
         prepare('restarted')
@@ -308,9 +339,10 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     production.mkdir()
     claude_home = tmp_path / 'old-claude'
     monkeypatch.setattr(terminals, 'CLAUDE_DIR', claude_home)
-    (production / 'runtime.json').write_text('{}', encoding='utf-8')
+    (production / 'runtime.json').write_text(json.dumps({'LINGNET2_WEB_DIST': 'unsealed'}), encoding='utf-8')
     (tmp_path / 'lingnet2-release').write_text('primary', encoding='ascii')
     directory = tmp_path / 'prepared'
+    web_digest = _web_fixture(directory / 'web')
     workspace = directory / 'workspace'
     workspace.mkdir(parents=True)
     manifest = workspace / 'legacy-hosted-takeover.json'
@@ -325,6 +357,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     prepared = {'format': 'codeyun-lingnet-cutover-prepared-v1', 'holds': holds, 'instances': instances,
                 'legacyCopyId': '4' * 32, 'nativeBackupSha256': backup,
                 'candidateManifestSha256': sha256(manifest.read_bytes()).hexdigest(),
+                'webSha256': web_digest,
                 'combinationSha256': sha256(combination.read_bytes()).hexdigest(),
                 'verification': {**report, 'sourceNode': 'fixture-node',
                                  **dict.fromkeys(('completeDirectory', 'stoppedDeliveryMatches', 'stoppedSourceMatches',
@@ -420,6 +453,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     assert base['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
     assert 'LINGNET2_TERMINAL_CLAUDE_HOME' not in base
     assert 'LINGNET2_COMBINATION_FILE' not in base
+    assert 'LINGNET2_WEB_DIST' not in base
 
     switch_on_stream = False
     first_owner = cutover.arm_takeover(directory)['candidateHoldId']
@@ -428,6 +462,12 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     with pytest.raises(ValueError, match='组合候选与已验封'):
         cutover.candidate_workspace(tmp_path)
     combination.write_bytes(confirmed)
+    bridge = directory / 'web' / 'host-preview.js'
+    bridge_bytes = bridge.read_bytes()
+    bridge.write_bytes(b'changed')
+    with pytest.raises(ValueError, match='交接前端与验封摘要不符'):
+        cutover.candidate_workspace(tmp_path)
+    bridge.write_bytes(bridge_bytes)
 
     async def proxy(request, origin):
         if request.url.path.endswith('/events'):
@@ -463,6 +503,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert candidate['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '1'
         assert candidate['LINGNET2_LEGACY_TERMINAL_HANDOFF'] == '1'
         assert candidate['LINGNET2_COMBINATION_FILE'] == str(combination)
+        assert candidate['LINGNET2_WEB_DIST'] == str(directory / 'web')
         assert candidate['LINGNET2_ACL_REHEARSAL_ISSUER'] == 'codeyun'
         assert candidate['LINGNET2_SHARED_AGENT_HOME'] == str(Path.home())
         assert candidate['LINGNET2_TERMINAL_CLAUDE_HOME'] == str(claude_home)

@@ -3,18 +3,30 @@ from datetime import timedelta
 from hashlib import sha256
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
 
 from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
 )
+from backend.core.services.gateway_files import gateway_file_response
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
+from backend.core.video import study as study_assets
 from backend.core.video.study import is_local_study, list_studies, load_study, study_media_path
 from backend.core.video.bilibili_catalog import BATCH_JOB, BilibiliImportScope
 
 router = APIRouter()
+VTT_SNAPSHOT_MEDIA_TYPE = "application/vnd.codeyun.video-vtt-snapshot+json"
+VTT_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024
+# Keep the multiplication and rounding within the exact millisecond integer range.
+VTT_SAFE_SECONDS = (2**53 - 1) // 1000
+VIDEO_FILE_MEDIA_TYPE = "application/vnd.codeyun.video-study-file+json"
+VIDEO_GROUP_MEDIA_TYPE = "application/vnd.codeyun.video-group-snapshot+json"
+VIDEO_GROUP_MAX_BYTES = 4 * 1024 * 1024
+PERSONAL_SUBTITLE_MEDIA_TYPE = "application/vnd.codeyun.personal-subtitle-snapshot+json"
+PERSONAL_SUBTITLE_MAX_BYTES = 8 * 1024 * 1024
 
 
 @router.get("")
@@ -118,7 +130,7 @@ def edit_keyframes(video_id: str, body: KeyframeEdit, user=Depends(get_current_u
 
 
 @router.get('/{video_id}/keyframes/{frame_id}/image')
-def keyframe_file(video_id: str, frame_id: str, ticket: str):
+def keyframe_file(video_id: str, frame_id: str, ticket: str, *, request: Request = None):
     from backend.core.video.keyframes import keyframe_image
     try:
         claims = jwt.decode(ticket, SECRET_KEY, algorithms=[ALGORITHM])
@@ -127,7 +139,8 @@ def keyframe_file(video_id: str, frame_id: str, ticket: str):
         path = keyframe_image(video_id, int(claims['owner_id']), frame_id)
         if not path.is_file():
             raise HTTPException(404, '关键画面不存在')
-        return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=1200'})
+        return gateway_file_response(request, path, study_assets.study_directory(video_id).parent,
+                                     VIDEO_FILE_MEDIA_TYPE, content_type='image/jpeg', cache_control='private, max-age=1200')
     except (JWTError, ValueError, KeyError):
         raise HTTPException(403, '画面凭证无效或已过期')
 
@@ -140,10 +153,30 @@ class LibraryEdit(BaseModel):
 
 
 @router.get('/groups/{group}')
-def group_resources(group: str, user=Depends(get_current_user_from_token)):
-    from backend.core.video.library import library_group
+def group_resources(group: str, user=Depends(get_current_user_from_token), *, request: Request = None):
+    from backend.core.video import library
     try:
-        return library_group(group)
+        reader = getattr(library, 'read_library_group_inputs', None)
+        if reader is None or request is None or not accepts_local_gateway_snapshot(request, VIDEO_GROUP_MEDIA_TYPE):
+            return library.library_group(group)
+        source, videos, state = reader(group)
+        series = state.get('manual_series', {})
+        if all(isinstance(name, str) for name in series.values()):
+            # Entry arrays preserve catalog insertion order even for numeric collection IDs.
+            payload = {
+                'group': group, 'title': library.GROUPS[group],
+                'source': {key: value for key, value in source.items() if key != 'items'},
+                'videos': list(videos.values()),
+                'folders': [[key, value] for key, value in state.get('folders', {}).items()],
+                'parents': [[key, value] for key, value in state.get('parents', {}).items()],
+                'collections': [[key, value] for key, value in state.get('collections', {}).items()],
+                'manual_series': [[key, value] for key, value in series.items()],
+            }
+            if uses_safe_json_numbers(payload):
+                snapshot = JSONResponse(payload, media_type=VIDEO_GROUP_MEDIA_TYPE)
+                if len(snapshot.body) <= VIDEO_GROUP_MAX_BYTES:
+                    return snapshot
+        return library.render_library_group(group, source, videos, state)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -293,10 +326,29 @@ def command_my_subtitles(video_id: str, body: SubtitleCommandEdit,
 
 
 @router.get('/{video_id}/my-subtitles')
-def my_subtitles(video_id: str, user=Depends(get_current_user_from_token)):
-    from backend.core.video.tools import personal_subtitles
+def my_subtitles(video_id: str, user=Depends(get_current_user_from_token), *, request: Request = None):
+    from backend.core.video import tools
+    from backend.core.video.subtitle_document import public_payload
     try:
-        return personal_subtitles(video_id, user.id)
+        reader = getattr(tools, 'read_personal_subtitle_document', None)
+        if reader is None or request is None or not accepts_local_gateway_snapshot(request, PERSONAL_SUBTITLE_MEDIA_TYPE):
+            return tools.personal_subtitles(video_id, user.id)
+        revision, document = reader(video_id, user.id)
+        cues = []
+        for cue in document['cues']:
+            facts, fragments, source_text = cue.get('facts') or {}, cue.get('fragments'), cue.get('sourceText')
+            if not (isinstance(facts, dict) and isinstance(fragments, list) and isinstance(source_text, str)):
+                break
+            cues.append({'id': cue['id'], 'start': cue['start'], 'end': cue['end'], 'text': cue['text'],
+                         'sourceText': source_text, 'fragments': fragments, 'facts': facts})
+        else:
+            snapshot = {'revision': revision, 'schema': document['schema'], 'sourceDigest': document['sourceDigest'],
+                        'cues': cues, 'blocks': document['blocks']}
+            if uses_safe_json_numbers(snapshot):
+                response = JSONResponse(snapshot, media_type=PERSONAL_SUBTITLE_MEDIA_TYPE)
+                if len(response.body) <= PERSONAL_SUBTITLE_MAX_BYTES:
+                    return response
+        return public_payload(document, revision)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, '字幕不存在')
 
@@ -368,7 +420,7 @@ def get_subtitle_stage(video_id: str, user=Depends(get_current_user_from_token))
 
 
 @router.get("/{video_id}/media")
-def media(video_id: str, ticket: str = Query(...)):
+def media(video_id: str, ticket: str = Query(...), *, request: Request = None):
     try:
         claims = jwt.decode(ticket, SECRET_KEY, algorithms=[ALGORITHM])
         if claims.get("scope") != "video-study" or claims.get("video_id") != video_id:
@@ -384,19 +436,33 @@ def media(video_id: str, ticket: str = Query(...)):
                 raise FileNotFoundError
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "视频不存在")
-    # Starlette FileResponse handles byte ranges, essential for seeking before full download.
-    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
+    return gateway_file_response(request, path, study_assets.study_directory(video_id).parent,
+                                 VIDEO_FILE_MEDIA_TYPE, content_type='video/mp4', cache_control='private, no-store')
 
 
 @router.get("/{video_id}/subtitles.vtt")
-def subtitles(video_id: str, user=Depends(get_current_user_from_token)):
+def subtitles(video_id: str, user=Depends(get_current_user_from_token), *, request: Request = None):
     try:
         study = load_study(video_id)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "字幕不存在")
+    headers = {"Content-Disposition": f'attachment; filename="{video_id}.vtt"'}
+    segments = study["segments"]
+    if request is not None and accepts_local_gateway_snapshot(request, VTT_SNAPSHOT_MEDIA_TYPE):
+        cues = []
+        for segment in segments:
+            start, end, label = segment["start"], segment["end"], segment["text"]
+            if not (type(start) in (int, float) and abs(start) <= VTT_SAFE_SECONDS
+                    and type(end) in (int, float) and abs(end) <= VTT_SAFE_SECONDS and isinstance(label, str)):
+                break
+            cues.append((start, end, label))
+        else:
+            snapshot = JSONResponse(cues, media_type=VTT_SNAPSHOT_MEDIA_TYPE, headers=headers)
+            if len(snapshot.body) <= VTT_SNAPSHOT_MAX_BYTES:
+                return snapshot
+
     def stamp(seconds):
         ms = round(seconds * 1000)
         return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02}.{ms % 1000:03}"
-    cues = [f"{stamp(s['start'])} --> {stamp(s['end'])}\n{s['text']}\n" for s in study["segments"]]
-    return Response("WEBVTT\n\n" + "\n".join(cues), media_type="text/vtt",
-                    headers={"Content-Disposition": f'attachment; filename="{video_id}.vtt"'})
+    cues = [f"{stamp(s['start'])} --> {stamp(s['end'])}\n{s['text']}\n" for s in segments]
+    return Response("WEBVTT\n\n" + "\n".join(cues), media_type="text/vtt", headers=headers)

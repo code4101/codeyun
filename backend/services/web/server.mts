@@ -39,10 +39,16 @@ import { createTcgImageReader, tcgImageMediaType, tcgImagePrefix } from '../poke
 import { createPaperReadingItemsReader, paperReadingItemsRoute } from '../paper_research/reading-items.mts'
 import { createHostedPdfReader, hostedPdfMediaType, isHostedPdfRead } from '../library/hosted-pdf.mts'
 import { pdfSearchPath, pdfSearchProjection } from '../library/pdf-search.mts'
+import { musicScoreDetailPath, musicScoreDetailProjection, musicScoreListPath,
+  musicScoreListProjection } from '../music_tools/job-scores.mts'
 import { createEbookResourceReader, ebookResourceMediaType, isEbookResourceRead } from '../library/ebook-resources.mts'
 import { ebookDetailPath, ebookDetailProjection, ebookListPath, ebookListProjection } from '../library/ebook-views.mts'
 import { skillBookReadingPath, skillBookReadingProjection } from '../library/skill-book-reading.mts'
 import { jobExportPath, jobExportProjection } from '../job_intel/export.mts'
+import { videoVttPath, videoVttProjection } from '../video_study/vtt.mts'
+import { createVideoFileReader, isVideoFileRead, videoFileMediaType } from '../video_study/media.mts'
+import { videoGroupPath, videoGroupProjection } from '../video_study/library-group.mts'
+import { personalSubtitlesPath, personalSubtitlesProjection } from '../video_study/personal-subtitles.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
@@ -125,6 +131,8 @@ const hostedPdfRoot = process.env.CODEYUN_WEB_HOSTED_PDF_ROOT
 const hostedPdf = defaultApi && hostedPdfRoot ? createHostedPdfReader(hostedPdfRoot, pythonPort, runtimeHeaders) : null
 const ebookResourceRoot = process.env.CODEYUN_WEB_EBOOK_RESOURCE_ROOT
 const ebookResources = defaultApi && ebookResourceRoot ? createEbookResourceReader(ebookResourceRoot, pythonPort, runtimeHeaders) : null
+const videoStudyRoot = process.env.CODEYUN_WEB_VIDEO_STUDY_ROOT
+const videoFiles = defaultApi && videoStudyRoot ? createVideoFileReader(videoStudyRoot, pythonPort, runtimeHeaders) : null
 const tcgImageRoot = process.env.CODEYUN_WEB_TCG_IMAGE_ROOT
 const tcgImages = defaultApi && tcgImageRoot ? createTcgImageReader(tcgImageRoot, pythonPort, runtimeHeaders) : null
 const accessContext = '/api/access/context'
@@ -252,12 +260,14 @@ const server = createServer((request, response) => {
   const musicRead = isMusicJobMediaRead(path, request.method)
   const pdfRead = isHostedPdfRead(path, request.method)
   const ebookResourceRead = isEbookResourceRead(path, request.method)
+  const videoFileRead = isVideoFileRead(path, request.method)
   const paperRead = isPaperFileRead(path, request.method)
   const tcgImageRead = request.method === 'GET' && path.startsWith(tcgImagePrefix)
   const paperItemsRead = paperReadingItemsRoute(path, request.method)
   if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
   if (pdfRead && request.headers.accept === hostedPdfMediaType) delete request.headers.accept
   if (ebookResourceRead && request.headers.accept === ebookResourceMediaType) delete request.headers.accept
+  if (videoFileRead && request.headers.accept === videoFileMediaType) delete request.headers.accept
   if (paperRead && request.headers.accept === paperFileMediaType) delete request.headers.accept
   if (tcgImageRead && request.headers.accept === tcgImageMediaType) delete request.headers.accept
   if (paperItemsRead && request.headers.accept === paperItemsRead.mediaType) delete request.headers.accept
@@ -330,7 +340,7 @@ const server = createServer((request, response) => {
     void paperFiles(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
-  const resourceReader = tcgImageRead ? tcgImages : ebookResourceRead ? ebookResources : null
+  const resourceReader = tcgImageRead ? tcgImages : ebookResourceRead ? ebookResources : videoFileRead ? videoFiles : null
   if (gateway && resourceReader) {
     applyCors(request, response)
     const fallback = () => {
@@ -358,6 +368,11 @@ const server = createServer((request, response) => {
       else if (ebookDetailPath.test(path)) projection = ebookDetailProjection
       else if (preparationEvidencePath.test(path)) projection = preparationEvidenceProjection
       else if (pdfSearchPath.test(path)) projection = pdfSearchProjection
+      else if (musicScoreListPath.test(path)) projection = musicScoreListProjection
+      else if (musicScoreDetailPath.test(path)) projection = musicScoreDetailProjection
+      else if (videoVttPath.test(path)) projection = videoVttProjection
+      else if (videoGroupPath.test(path)) projection = videoGroupProjection
+      else if (personalSubtitlesPath.test(path)) projection = personalSubtitlesProjection
       else projection = gatewayProjections.get(path)
     } else if (request.method === 'POST') projection = gatewayPostProjections.get(path)
     return gateway.relayHttp(request, response, true, projection)
