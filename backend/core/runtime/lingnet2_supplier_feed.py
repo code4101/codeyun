@@ -78,6 +78,9 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
     managed_quota = profile_home is not None and not settings.get('LINGNET2_QUOTA_URL')
     original_home = settings.get('LINGNET2_SHARED_AGENT_HOME')
     agent_home = Path(original_home) if original_home else None
+    claude_tools = (agent_home is not None and settings.get('LINGNET2_HOST_TOOL_APPROVALS') == '1'
+                    and settings.get('LINGNET2_CLAUDE_APPROVALS') == '1')
+    node = None
     if agent_home is not None and not agent_home.is_absolute():
         raise ValueError('原运行器共享目录无效')
     if not allowed and agent_home is None:
@@ -85,13 +88,14 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
         return
     if profile_home is not None and (not profile_home.is_absolute() or profile_home.resolve() != profile_home):
         raise ValueError('宿主供应目录无效')
-    if (allowed and resolve is None) or (managed and policies is None) or (managed_quota and quota is None):
+    if (allowed and resolve is None) or (managed and policies is None) or (managed_quota and quota is None) or claude_tools:
         from lingnet import Lingnet
         from backend.plugins.modules.lingnet import CodeYunHost
 
         host = CodeYunHost()
-        if (allowed and resolve is None) or (managed and policies is None):
-            combos = Lingnet(host).node.combos
+        if (allowed and resolve is None) or (managed and policies is None) or claude_tools:
+            node = Lingnet(host).node
+            combos = node.combos
             if resolve is None:
                 resolve = combos.runtime_channel
             if policies is None:
@@ -156,6 +160,12 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
                 return
             if agent_home is not None and url.path in ('/agent-settings/codex', '/agent-settings/claude') and not url.query:
                 self.read_agent_settings(url.path.rsplit('/', 1)[-1])
+                return
+            if claude_tools and node is not None and url.path == '/claude-mcp' and not url.query:
+                try:
+                    self.send_json(node.mcp_servers(node.new_trace()), 16 * 1024)
+                except Exception:
+                    self.send_error(503)
                 return
             if url.path != '/supplier':
                 self.send_error(404)

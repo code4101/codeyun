@@ -146,3 +146,21 @@ def test_agent_settings_feed_preserves_only_skill_and_memory_switches(tmp_path):
         assert client.get(url + 'claude', headers=headers).raise_for_status().json() == {
             'memory': {'autoMemoryEnabled': False}, 'skillOverrides': {'test': 'off'},
         }
+
+
+def test_claude_mcp_reuses_the_original_node_with_a_fresh_trace(tmp_path, monkeypatch):
+    from lingnet import ServiceHost
+    from backend.plugins.modules import lingnet as codeyun_lingnet
+
+    data = tmp_path / 'legacy'
+    monkeypatch.setattr(codeyun_lingnet, 'CodeYunHost', lambda: ServiceHost(data))
+    settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path), 'LINGNET2_HOST_TOOL_APPROVALS': '1',
+                'LINGNET2_CLAUDE_APPROVALS': '1'}
+    with shared_legacy_suppliers(settings) as feed, httpx.Client(trust_env=False) as client:
+        url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/claude-mcp')
+        assert client.get(url).status_code == 403
+        client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
+        first = client.get(url).raise_for_status().json()['lingnet']
+        second = client.get(url).raise_for_status().json()['lingnet']
+        assert first['args'] == ['-m', 'lingnet.mcp', '--data-dir', str(data)]
+        assert first['env']['LINGNET_TRACE'] != second['env']['LINGNET_TRACE']

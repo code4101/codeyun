@@ -71,7 +71,7 @@ export default function LingnetPreview({ account, route, production = false, con
       }
       if (event.data?.type !== 'lingnet2:route') return
       const hash = event.data.hash
-      if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/[\w.-]+)?$/.test(hash)) return
+      if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/[\w.-]+|\/device\/[a-zA-Z0-9][\w.-]{0,99})?$/.test(hash)) return
       routeListener.current?.(hash)
       if (window.location.hash !== hash) {
         window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hash)

@@ -74,10 +74,16 @@ async def check_primary_handoff(browser, width=1280):
     checked = []
     runtime = []
     release = {'mode': 'primary'}
+    release_down = False
+    retry_probes = 0
     try:
         _calls, legacy = await attach(page)
         page.on('request', lambda request: runtime.append(request.url) if VUE_RUNTIME.search(request.url) else None)
-        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json=release))
+        async def read_release(route):
+            if release_down:
+                return await route.fulfill(status=503)
+            return await route.fulfill(json=release)
+        await page.route('**/api/lingnet-host/release', read_release)
         await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = (publish, hash) => ({
@@ -93,16 +99,27 @@ async def check_primary_handoff(browser, width=1280):
         """))
 
         async def session(route):
+            nonlocal retry_probes
             path = urlsplit(route.request.url).path
+            method = route.request.method
             assert route.request.headers.get('authorization') == 'Bearer lingnet-navigation-fixture'
-            checked.append(path)
+            checked.append((path.rsplit('/', 1)[-1], method))
+            probe = {'X-LingNet-Session-Probe': '1'}
             if path.endswith('/retired'):
                 entered.set()
                 await finish.wait()
-                return await route.fulfill(status=404, json={'detail': '会话未迁移'})
+                return await route.fulfill(status=404, headers=probe)
             if path.endswith('/next'):
                 next_entered.set()
                 await next_ready.wait()
+                if method == 'HEAD':
+                    return await route.fulfill(status=404)
+            if path.endswith('/retry') and method == 'HEAD':
+                retry_probes += 1
+                if retry_probes == 1:
+                    return await route.fulfill(status=503, headers=probe)
+            if method == 'HEAD':
+                return await route.fulfill(status=204, headers=probe)
             return await route.fulfill(json={'session_id': path.rsplit('/', 1)[-1]})
 
         await page.route('**/api/lingnet2/api/sessions/codex/*', session)
@@ -132,7 +149,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect(page.get_by_role('navigation', name='灵网主导航')).to_have_count(0)
         next_ready.set()
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
-        assert [path.rsplit('/', 1)[-1] for path in checked] == ['current', 'current', 'retired', 'next']
+        assert checked == [('current', 'HEAD'), ('current', 'HEAD'), ('retired', 'HEAD'), ('next', 'HEAD'), ('next', 'GET')]
 
         nav = page.get_by_role('navigation', name='灵网主导航')
         for tab in ('会话', '评论收藏', '技能', '记忆', 'AI 搭配', '设备设置'):
@@ -152,15 +169,92 @@ async def check_primary_handoff(browser, width=1280):
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
         await page.route('**/legacy-browser-submission/pending-original',
                          lambda route: route.fulfill(json={'accepted': False, 'archived': False}))
+        sent, attempts = set(), []
+        await page.route('**/legacy-browser-submission/pending-permission', lambda route: route.fulfill(
+            json={'accepted': 'pending-permission' in sent, 'archived': False}))
+        await page.route('**/api/lingnet2/api/sessions/codex/permission-session', lambda route: route.fulfill(
+            json={'continuationPermission': 'read-only'}))
+
+        async def submit(route):
+            request = route.request.post_data
+            assert 'pending-permission' in request and '原权限受限的旧消息' in request
+            chosen = '"continuationPermission":"read-only"' in request
+            attempts.append(chosen)
+            if not chosen:
+                await route.fulfill(status=422, json={'detail': '旧版会话权限未开放，请选择本条运行权限'})
+                return
+            sent.add('pending-permission')
+            await route.abort()  # The next receipt check must retire this item without another submission.
+
+        await page.route('**/api/lingnet2/api/submissions', submit)
         await page.evaluate("""() => localStorage.setItem('lingnet:local-outbox', JSON.stringify([{
           id: 'pending-original', owner: '71', ai: 'codex', session_id: 'next', text: '旧版待发样本',
           attachments: [], steer: false, options: {}, uncertain: true, created_at: 1,
+        }, {
+          id: 'pending-behind', owner: '71', ai: 'codex', session_id: 'next', text: '排在待确认消息之后',
+          attachments: [], steer: false, options: {}, created_at: 1,
+        }, {
+          id: 'pending-permission', owner: '71', ai: 'codex', session_id: 'permission-session', text: '原权限受限的旧消息',
+          attachments: [], steer: false, options: {}, created_at: 2,
+        }, {
+          id: 'pending-other-owner', owner: '72', ai: 'codex', session_id: 'next', text: '其他账号的待发原文',
+          attachments: [], steer: false, options: {}, created_at: 3,
+        }, {
+          id: 'pending-unowned', ai: 'codex', session_id: 'next', text: '未绑定账号的原文',
+          attachments: [], steer: false, options: {}, created_at: 4,
         }]))""")
         release['acceptingHandoff'] = True
-        await expect(page.get_by_text('1 条待核对', exact=True)).to_be_visible(timeout=12_000)
-        await page.get_by_text('1 条待核对', exact=True).click()
-        await expect(page.get_by_role('link', name='查看旧版会话', exact=True)).to_have_attribute(
-            'href', PATH + '?lingnet=legacy#sessions/codex/next')
+        await expect(page.get_by_text('3 条待核对', exact=True)).to_be_visible(timeout=12_000)
+        await page.get_by_text('3 条待核对', exact=True).click()
+        uncertain = page.locator('.lingnet-handoff-message').filter(has_text='旧版待发样本')
+        await expect(uncertain.get_by_text('原投递结果待确认')).to_be_visible()
+        await expect(uncertain.get_by_role('button')).to_have_count(0)
+        await expect(page.get_by_text('1 条消息等待同一会话的前一条处理。')).to_be_visible()
+        await expect(uncertain.get_by_role('link', name='查看旧版会话', exact=True)).to_have_attribute(
+                     'href', PATH + '?lingnet=legacy#sessions/codex/next')
+        await expect(page.get_by_text('其他账号的待发原文')).to_have_count(0)
+        await expect(page.get_by_text('未绑定账号的原文')).to_have_count(0)
+        assert not any(attempts) and attempts
+        await page.get_by_role('button', name='使用只读权限接续').click()
+        await expect(page.get_by_text('2 条待核对', exact=True)).to_be_visible(timeout=12_000)
+        await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-permission')")
+        assert attempts.count(True) == 1
+        remaining = await page.evaluate("JSON.parse(localStorage.getItem('lingnet:local-outbox')).map(record => record.id)")
+        assert remaining == ['pending-original', 'pending-behind', 'pending-other-owner', 'pending-unowned']
+        await page.evaluate("location.hash = '#sessions/codex/retry'")
+        await expect(page.get_by_text('灵网暂时无法连接，正在重试', exact=True)).to_be_visible()
+        await expect(page.locator('.lingnet-panels')).to_have_count(0)
+        await page.evaluate("window.dispatchEvent(new Event('online'))")
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/retry')
+        assert [method for name, method in checked if name == 'retry'] == ['HEAD', 'HEAD']
+        release_down = True
+        await page.reload(wait_until='commit')
+        await expect(page.get_by_text('灵网暂时无法连接，正在重试', exact=True)).to_be_visible()
+        await expect(page.locator('.lingnet-panels')).to_have_count(0)
+        release_down = False
+        await page.evaluate("window.dispatchEvent(new Event('online'))")
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/retry')
+
+        peer_probes = []
+
+        async def peer_probe(route):
+            key = urlsplit(route.request.url).path.rsplit('/', 1)[-1]
+            peer_probes.append((key, route.request.method))
+            if key == 'migrated-node':
+                await route.fulfill(status=204, headers={'X-LingNet-Session-Probe': '1'})
+            else:
+                await route.fulfill(status=405)
+
+        await page.route('**/api/lingnet2/api/peer-messages/*', peer_probe)
+        await page.evaluate("location.hash = '#sessions/device/migrated-node'")
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/device/migrated-node')
+        await frame.content_frame.locator('body').evaluate(
+            "() => parent.postMessage({ type: 'lingnet2:route', hash: '#sessions/device/legacy-node' }, location.origin)")
+        await expect(page).to_have_url(BASE + PATH + '#sessions/device/legacy-node')
+        await page.reload(wait_until='commit')
+        await expect(frame).to_have_count(0)
+        await page.wait_for_function("() => Boolean(document.querySelector('.lingnet-panels')?.firstElementChild)")
+        assert peer_probes == [('migrated-node', 'HEAD'), ('legacy-node', 'HEAD')]
     finally:
         finish.set()
         next_ready.set()
@@ -3826,7 +3920,8 @@ async def main():
             if capture := os.environ.get('LINGNET_DOCK_CAPTURE'):
                 await check_session_docking(browser, capture)
                 return
-            await check_primary_handoff(browser)
+            for width in (1280, 390):
+                await check_primary_handoff(browser, width)
             for width in (1440, 390):
                 await check_secondary_device_settings(browser, width)
             for width in (1280, 390):

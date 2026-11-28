@@ -69,7 +69,6 @@ def main() -> None:
         LINGNET2_MOUNT_PATH=MOUNT,
         LINGNET2_HOST_ORIGIN=PRODUCTION_BINDING['origin'],
         LINGNET2_HOST_VERIFY_URL=PRODUCTION_BINDING['verifier'],
-        LINGNET2_WORKDIR=str(data / "work"),
     )
     for prefix, name in (("DSH", "DEEPSEEK_API_KEY"), ("DSH", "DEEPSEEK_BASE_URL")):
         if settings.get(name):
@@ -103,9 +102,15 @@ def main() -> None:
         host = CodeYunHost()
         verify_peer = None
         workspace = data / 'workspace'
+        previous_workdir = data / 'work'
+        default_workdir = previous_workdir
         if candidate:
             workspace, additions = candidate_launch_settings(root, settings)
             settings.update(additions)
+            if settings.get('LINGNET2_HOST_TOOL_APPROVALS') == '1':
+                settings.setdefault('LINGNET2_CLAUDE_APPROVALS', '1')
+            # The captured node directory is also the old web chat default.
+            default_workdir = additions.get('LINGNET2_PEER_WORKDIR') or ROOT_DIR
             if additions.get('LINGNET2_NODE_ID'):
                 verify_peer = host.verify_peer_token
                 settings['LINGNET2_DESKTOP_REVEAL_COMMAND'] = json.dumps(
@@ -114,6 +119,15 @@ def main() -> None:
                     settings['LINGNET2_PEER_NOTIFY_COMMAND'] = json.dumps(
                         [sys.executable, str(_REPOSITORY / 'scripts' / 'runtime' / 'lingnet2_notify.py')])
             settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
+        if not settings.get('LINGNET2_WORKDIR'):
+            settings['LINGNET2_WORKDIR'] = str(default_workdir)
+        # Sessions started with the earlier fallback still resolve their pinned directory.
+        if Path(settings['LINGNET2_WORKDIR']) != previous_workdir and previous_workdir.is_dir():
+            workdirs = json.loads(settings.get('LINGNET2_WORKDIRS', '[]'))
+            if not isinstance(workdirs, list):
+                raise ValueError('灵网二代可选工作目录配置无效')
+            if str(previous_workdir) not in workdirs:
+                settings['LINGNET2_WORKDIRS'] = json.dumps([*workdirs, str(previous_workdir)])
         terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
         # Original addresses and feature-level access apply only to the same directory as LingNet 1.
         settings['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] = (

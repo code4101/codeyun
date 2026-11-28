@@ -109,13 +109,15 @@ def request_path(name: str) -> str:
     return MOUNT + ('' if name == 'index.html' else name)
 
 
-def publish(client, password: str, directory: Path | None, expected: str | None = None) -> dict:
+def publish(client, password: str, directory: Path | None, expected: str | None = None,
+            *, use_public_proxy: bool = False) -> dict:
     original = read_site(client)
     release, files = read_bundle(directory) if directory else (None, {})
     if expected and release != expected:
         raise RuntimeError('The browser bundle changed after verification')
     updated = route_config(original.decode(), release).encode()
-    with httpx.Client(base_url=PUBLIC, timeout=15, trust_env=False, headers={'Connection': 'close'}) as public:
+    with httpx.Client(base_url=PUBLIC, timeout=15, trust_env=use_public_proxy,
+                      headers={'Connection': 'close'}) as public:
         paths = {MOUNT: (200,), MOUNT + 'host-preview.js': (200,), MOUNT + 'api/overview': (401,)}
         state_path = '/api/lingnet-host/release'
         state = public.get(state_path).raise_for_status().json()
@@ -150,6 +152,8 @@ def publish(client, password: str, directory: Path | None, expected: str | None 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--use-public-proxy', action='store_true',
+                        help='allow the configured HTTPS proxy for verification of the public URL')
     commands = parser.add_subparsers(dest='command', required=True)
     publish_command = commands.add_parser('publish')
     publish_command.add_argument('dist', type=Path)
@@ -173,7 +177,7 @@ def main() -> None:
         client.connect(link['ip'], port=XlHosts.find_locator(link, 'ssh'), username='chenkunze', password=password,
                        timeout=15, allow_agent=False, look_for_keys=False)
         print(json.dumps(publish(client, password, args.dist if args.command == 'publish' else None,
-                                 getattr(args, 'expected', None))))
+                                 getattr(args, 'expected', None), use_public_proxy=args.use_public_proxy)))
 
 
 if __name__ == '__main__':

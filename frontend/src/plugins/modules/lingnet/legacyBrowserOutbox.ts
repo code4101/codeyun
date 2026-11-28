@@ -8,8 +8,32 @@ const identifier = /^[\w-]{1,100}$/
 
 export interface BrowserHandoffState {
   waiting: number
-  review: number
-  reviewSessions?: readonly string[]
+  blocked: number
+  review: BrowserHandoffReview[]
+  unowned: number
+  storageUnavailable?: true
+}
+
+type ContinuationPermission = 'read-only' | 'runner-default'
+type ReviewReason = 'delivery' | 'permission' | 'access' | 'attachment' | 'target' | 'rejected'
+
+export interface BrowserHandoffChoice {
+  id: string
+  snapshot: string
+  permission: ContinuationPermission
+}
+
+export interface BrowserHandoffReview {
+  id: string
+  text: string
+  files: string[]
+  session?: string
+  reason: ReviewReason
+  choice?: BrowserHandoffChoice
+}
+
+class ReviewRequired extends Error {
+  constructor(readonly reason: ReviewReason) { super(reason) }
 }
 
 function identity(item: LocalItem) {
@@ -44,7 +68,8 @@ function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: str
 }
 
 /** The legacy browser remains the durable owner until a receipt is observed. */
-export async function handoffLegacyBrowserOutbox(owner: string, token: string, signal: AbortSignal): Promise<BrowserHandoffState> {
+export async function handoffLegacyBrowserOutbox(owner: string, token: string, signal: AbortSignal,
+  choice?: BrowserHandoffChoice): Promise<BrowserHandoffState> {
   function request(path: string, options: RequestInit = {}) {
     const headers = new Headers(options.headers)
     headers.set('Authorization', `Bearer ${token}`)
@@ -56,18 +81,23 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
     const files: File[] = []
     for (const file of item.attachments) {
       const response = await request('/api/lingnet/admin/chat/uploads/file?path=' + encodeURIComponent(file.path))
-      if (!response.ok) throw response.status
+      if (!response.ok) {
+        if (response.status === 404 || response.status === 410) throw new ReviewRequired('attachment')
+        throw response.status
+      }
       const bytes = await response.blob()
-      if (bytes.size !== file.size) throw 422
+      if (bytes.size !== file.size) throw new ReviewRequired('attachment')
       files.push(new File([bytes], file.name, { type: file.media_type || bytes.type }))
     }
     const expected = item.cached_attachments ?? []
     if (expected.length) {
       const cached = await loadLocalAttachments(item.id)
-      if (cached.length !== expected.length) throw 422
+      if (cached.length !== expected.length) throw new ReviewRequired('attachment')
       for (const descriptor of expected) {
         const file = cached.find(entry => entry.key === descriptor.key)
-        if (!file || file.name !== descriptor.name || file.media_type !== descriptor.media_type || file.kind !== descriptor.kind) throw 422
+        if (!file || file.name !== descriptor.name || file.media_type !== descriptor.media_type || file.kind !== descriptor.kind) {
+          throw new ReviewRequired('attachment')
+        }
         files.push(new File([file.file], file.name, { type: file.media_type }))
       }
     }
@@ -78,7 +108,13 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
     const body = new FormData()
     body.set('payload', JSON.stringify({ id, owner, target, text: item.text, ...options }))
     for (const file of await filesFor(item)) body.append('files', file, file.name)
+    const current = readLocalOutbox().find(row => row.id === item.id)
+    if (!current || identity(current) !== identity(item) || !canReplay(current)) throw 425
     const response = await request(api + '/submissions', { method: 'POST', body })
+    if (response.status === 422) {
+      const result = await response.json().catch(() => null)
+      if (result?.detail === '旧版会话权限未开放，请选择本条运行权限') throw new ReviewRequired('permission')
+    }
     if (!response.ok) throw response.status
     const result = await response.json()
     if (result?.queued !== true || result?.session?.id !== expected || result?.session?.ai !== item.ai) throw 422
@@ -86,6 +122,14 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
 
   function canReplay(item: LocalItem) {
     return !item.run_id && !item.uncertain && (!item.error || item.retryable === true || stoppedAtMigrationHold(item))
+  }
+
+  async function permissionFor(session: string) {
+    const response = await request(`${api}/sessions/${session}`)
+    if (!response.ok) throw response.status
+    const { continuationPermission }: { continuationPermission?: unknown } = await response.json()
+    return continuationPermission === 'read-only' || continuationPermission === 'runner-default'
+      ? continuationPermission : undefined
   }
 
   async function transferTerminal(item: LocalItem) {
@@ -127,23 +171,22 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
   }
 
   async function transfer() {
-    const state: BrowserHandoffState = { waiting: 0, review: 0 }
-    const blocked = new Set<string>()
-    const reviewSessions = new Set<string>()
+    const state: BrowserHandoffState = { waiting: 0, blocked: 0, review: [], unowned: 0 }
+    const blocked = new Map<string, 'waiting' | 'blocked'>()
     for (const original of readLocalOutbox()) {
       signal.throwIfAborted()
       const item = readLocalOutbox().find(row => row.id === original.id)
       if (!item) continue
-      if (!item.owner) { state.review++; continue }
+      if (!item.owner) { state.unowned++; continue }
       if (item.owner !== owner) continue
       const key = `${item.channel ?? 'chat'}/${item.ai}/${item.session_id ?? item.thread_id ?? item.id}`
-      if (blocked.has(key)) { state.waiting++; continue }
-      if (!harnesses.has(item.ai) || (item.session_id && !identifier.test(item.session_id)) || !identifier.test(item.id)) {
-        state.review++
-        blocked.add(key)
-        continue
-      }
+      const prior = blocked.get(key)
+      if (prior) { state[prior]++; continue }
+      const session = harnesses.has(item.ai) && item.session_id && identifier.test(item.session_id)
+        ? `${item.ai}/${item.session_id}` : undefined
+      const selected = choice?.id === item.id && choice.snapshot === identity(item) ? choice.permission : undefined
       try {
+        if (!harnesses.has(item.ai) || (item.session_id && !session) || !identifier.test(item.id)) throw new ReviewRequired('target')
         if (item.channel === 'terminal') {
           await transferTerminal(item)
           forgetAccepted(item, signal)
@@ -158,22 +201,31 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         const status = await receipt.json()
         if (typeof status?.accepted !== 'boolean' || typeof status?.archived !== 'boolean') throw 422
         if (!status.accepted) {
-          if (!canReplay(item)) throw 409
+          if (!canReplay(item)) throw new ReviewRequired('delivery')
+          if (selected && (item.steer || !session || await permissionFor(session) !== selected)) throw new ReviewRequired('permission')
           await submit(item, item.id, { session: { ai: item.ai, id: item.session_id } }, item.session_id,
-            { ...(status.archived ? { reopenArchived: true } : {}), ...(item.steer ? { legacyBrowserGuide: true } : {}) })
+            { ...(status.archived ? { reopenArchived: true } : {}), ...(item.steer ? { legacyBrowserGuide: true } : {}),
+              ...(selected ? { continuationPermission: selected } : {}) })
         }
         forgetAccepted(item, signal)
       } catch (error) {
         signal.throwIfAborted()
-        blocked.add(key)
-        if (typeof error !== 'number' || error === 401 || error === 429 || error >= 500) state.waiting++
-        else {
-          state.review++
-          if (item.session_id) reviewSessions.add(`${item.ai}/${item.session_id}`)
+        const retryable = error === 401 || error === 408 || error === 425 || error === 429
+        const reason = error instanceof ReviewRequired ? error.reason : error === 403 ? 'access' :
+          error === 404 ? 'target' : error === 409 ? 'delivery' :
+            typeof error === 'number' && error >= 400 && error < 500 && !retryable ? 'rejected' : undefined
+        blocked.set(key, reason ? 'blocked' : 'waiting')
+        if (!reason) { state.waiting++; continue }
+        const row: BrowserHandoffReview = { id: item.id, text: item.text, reason, session,
+          files: [...(item.attachments ?? []), ...(item.cached_attachments ?? [])].map(file => file.name) }
+        if (reason === 'permission' && session && item.channel !== 'terminal' && !item.steer && canReplay(item)) {
+          const permission = await permissionFor(session).catch(() => undefined)
+          if (permission) row.choice = { id: item.id, snapshot: identity(item), permission }
         }
+        state.review.push(row)
       }
     }
-    return reviewSessions.size ? { ...state, reviewSessions: [...reviewSessions] } : state
+    return state
   }
 
   // Multiple open tabs can see the same queue. The receipt also protects

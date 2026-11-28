@@ -442,7 +442,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         monkeypatch.setattr(module, 'get_settings', lambda: settings)
     monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'fixture'})
     production = tmp_path / 'lingnet2'
-    production.mkdir()
+    (production / 'work').mkdir(parents=True)
     claude_home = tmp_path / 'old-claude'
     monkeypatch.setattr(terminals, 'CLAUDE_DIR', claude_home)
     (production / 'runtime.json').write_text(json.dumps({'LINGNET2_WEB_DIST': 'unsealed'}), encoding='utf-8')
@@ -555,6 +555,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     base = launched.pop()
     assert base['LINGNET2_DATA_DIR'] == str(production / 'workspace')
     assert base['LINGNET2_PORT'] == '8793'
+    assert base['LINGNET2_WORKDIR'] == str(production / 'work')
     assert base['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '0'
     assert base['LINGNET2_MANAGED_RESTART'] == '1'
     assert base['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
@@ -606,6 +607,8 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         candidate = launched.pop()
         assert candidate['LINGNET2_DATA_DIR'] == str(workspace)
         assert candidate['LINGNET2_PORT'] == '8795'
+        assert candidate['LINGNET2_WORKDIR'] == str(launcher.ROOT_DIR)
+        assert json.loads(candidate['LINGNET2_WORKDIRS']) == [str(production / 'work')]
         assert candidate['LINGNET2_MIGRATION_HOLD_FILE'] == str(marker)
         assert candidate['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '1'
         assert candidate['LINGNET2_LEGACY_TERMINAL_HANDOFF'] == '1'
@@ -617,12 +620,23 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert candidate['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '1'
         other_home = tmp_path / 'other-claude'
         runtime = production / 'runtime.json'
-        runtime.write_text(json.dumps({'LINGNET2_TERMINAL_CLAUDE_HOME': str(other_home)}), encoding='utf-8')
+        runtime_settings = {'LINGNET2_TERMINAL_CLAUDE_HOME': str(other_home),
+                            'LINGNET2_WORKDIR': str(tmp_path),
+                            'LINGNET2_WORKDIRS': json.dumps([str(other_home)]),
+                            'LINGNET2_HOST_TOOL_APPROVALS': '1'}
+        runtime.write_text(json.dumps(runtime_settings), encoding='utf-8')
         with pytest.raises(SystemExit, match='0'):
             launcher.main()
         alternate = launched.pop()
         assert alternate['LINGNET2_TERMINAL_CLAUDE_HOME'] == str(other_home)
+        assert alternate['LINGNET2_WORKDIR'] == str(tmp_path)
+        assert json.loads(alternate['LINGNET2_WORKDIRS']) == [str(other_home), str(production / 'work')]
         assert alternate['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
+        assert alternate['LINGNET2_CLAUDE_APPROVALS'] == '1'
+        runtime.write_text(json.dumps({**runtime_settings, 'LINGNET2_CLAUDE_APPROVALS': '0'}), encoding='utf-8')
+        with pytest.raises(SystemExit, match='0'):
+            launcher.main()
+        assert launched.pop()['LINGNET2_CLAUDE_APPROVALS'] == '0'
         runtime.write_text('{}', encoding='utf-8')
 
         running = True
