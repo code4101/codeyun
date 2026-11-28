@@ -1,39 +1,74 @@
-"""Isolated graph + body bridge reproduction using a PRG copy and memory storage.
-uv run --with playwright python frontend/tests/projectGraphHover.browser.py file.prg
+"""Profile canvas selection and body editing with React and in-memory storage.
+uv run python frontend/tests/projectGraphHover.browser.py [fixture.prg]
 """
 import asyncio
 import base64
 from collections import Counter
 import json
+from io import BytesIO
 from pathlib import Path
-import re
 import statistics
 import sys
 import tempfile
-import urllib.request
+import uuid
+import zipfile
+
+import msgpack
 from playwright.async_api import async_playwright, expect
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from backend.core.project_graph.codec import export_prg
+
+
+def fixture():
+    image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
+    bodies = [
+        ('带图片的节点', -70, -23, [{'type': 'img', 'url': image, 'children': [{'text': ''}]} for _ in range(4)]),
+        ('空正文节点', -405, 70, []),
+    ]
+    objects = {}
+    for title, x, y, details in bodies:
+        identity = str(uuid.uuid4())
+        objects[identity] = {'_': 'TextNode', 'uuid': identity, 'text': title, 'details': details,
+                             'collisionBox': {'_': 'CollisionBox', 'shapes': [{'_': 'Rectangle',
+                                 'location': {'_': 'Vector', 'x': x, 'y': y},
+                                 'size': {'_': 'Vector', 'x': 140, 'y': 55}}]}}
+    objects['@order'] = {'value': list(objects)}
+    objects['@metadata'] = {'value': {'version': '2.7.0'}}
+    template = BytesIO()
+    with zipfile.ZipFile(template, 'w') as archive:
+        archive.writestr('stage.msgpack', msgpack.packb([]))
+        archive.writestr('metadata.msgpack', msgpack.packb({'version': '2.7.0'}))
+    return export_prg(template.getvalue(), objects)
 
 
 async def main():
-    data = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
-    html = '''<div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Graph from '/tests/fixtures/VueGraphCanvasHarness.ts';
-    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
-    localStorage.setItem('hover-fixture',JSON.stringify({x:-90,y:7260,scale:1}));
-    window.boot=(bytes)=>{
-      const graph=ref(),details=ref(null),storage={
+    custom = len(sys.argv) > 1
+    data = base64.b64encode(Path(sys.argv[1]).read_bytes() if custom else fixture()).decode()
+    html = '''<style>body{margin:0}#app{display:flex;height:900px}#canvas{width:900px;flex:none}
+    #details{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}</style>
+    <div id="app"><div id="canvas"></div><div id="details"></div></div><script type="module">
+    import { mountGraphCanvas } from '/tests/fixtures/mountGraphCanvas.ts';
+    import { mountNodeDetails } from '/tests/fixtures/mountNodeDetails.ts';
+    window.boot = (bytes, custom) => {
+      localStorage.setItem('hover-fixture', JSON.stringify({x: custom ? -90 : 0, y: custom ? 7260 : 0, scale: 1}));
+      const storage = {
         read:async()=>({id:'fixture',title:'fixture',bytes:Uint8Array.from(atob(bytes),c=>c.charCodeAt(0)),revision:1}),
         write:async(id,title,bytes,revision)=>({id,title,bytes,revision:revision+1})};
       window.events=[];
-      createApp({setup:()=>()=>h('div',{style:'display:flex;height:900px'},[
-        h('div',{style:'width:900px;flex-shrink:0'},[h(Graph,{ref:graph,documentId:'fixture',title:'fixture',storage,
-          detailsActive:true,viewStateKey:'hover-fixture',onStatus:s=>window.status=s,
-          onDetails:v=>{details.value=v;window.events.push({title:v?.title,time:performance.now()})},onError:e=>window.error=e})]),
-        h(Details,{node:details.value,onChange:(id,v)=>graph.value.updateDetails(id,v)})])}).mount('#app');
-    };</script>'''.replace('VUE_URL', vue)
+      const details = mountNodeDetails(document.getElementById('details'), {}, {
+        change: (id, value) => canvas.handle.updateDetails(id, value),
+      });
+      const canvas = mountGraphCanvas(document.getElementById('canvas'), {
+        documentId:'fixture', title:'fixture', storage, detailsActive:true, viewStateKey:'hover-fixture',
+      }, {
+        status: value => window.status = value,
+        details: node => {details.update({node}); window.events.push({title:node?.title, time:performance.now()})},
+        error: message => window.error = message,
+      });
+      window.enter = () => details.controller.toggleMode();
+    };
+    </script>'''
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:
@@ -41,8 +76,8 @@ async def main():
             page.on('pageerror', lambda e: print('ERROR', str(e), flush=True))
             await page.route('**/__graph-hover-test', lambda r: r.fulfill(content_type='text/html', body=html))
             await page.goto('http://localhost:5173/__graph-hover-test')
-            await page.evaluate('v=>window.boot(v)', data)
-            await page.wait_for_function('window.status==="saved"', timeout=60000)
+            await page.evaluate('([bytes, custom]) => window.boot(bytes, custom)', [data, custom])
+            await page.locator('iframe[title="ProjectGraph 编辑器"]:not(.pending)').wait_for(timeout=60000)
             canvas = page.frame_locator('iframe[title="ProjectGraph 编辑器"]').locator('canvas').first
             await canvas.wait_for()
             await page.wait_for_timeout(500)
@@ -76,6 +111,7 @@ async def main():
                 times.append((asyncio.get_running_loop().time()-start)*1000)
             print(f'click-to-body: {statistics.mean(times):.1f} ± {statistics.stdev(times):.1f} ms (n=10)', flush=True)
             await page.screenshot(path=str(folder/'graph-after-hover.png'))
+            await page.evaluate('window.enter()')
             await body.get_by_role('button', name='插入折叠块', exact=True).click()
             block = body.locator('.codeyun-collapse').last
             await expect(block).to_be_in_viewport()

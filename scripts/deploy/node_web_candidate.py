@@ -41,7 +41,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 16  # Includes the hosted PDF root.
+RUNNER_PROTOCOL = 18  # Includes the ebook resource root.
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,8 @@ class SlotRelease:
     codex_weekly_quota_history: str | None = None
     paper_discovery_root: str | None = None
     hosted_pdf_root: str | None = None
+    tcg_image_root: str | None = None
+    ebook_resource_root: str | None = None
 
     @property
     def identity(self) -> str:
@@ -215,6 +217,8 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_CODEX_WEEKLY_QUOTA_HISTORY': release.codex_weekly_quota_history or '',
            'CODEYUN_WEB_PAPER_DISCOVERY_ROOT': release.paper_discovery_root or '',
            'CODEYUN_WEB_HOSTED_PDF_ROOT': release.hosted_pdf_root or '',
+           'CODEYUN_WEB_TCG_IMAGE_ROOT': release.tcg_image_root or '',
+           'CODEYUN_WEB_EBOOK_RESOURCE_ROOT': release.ebook_resource_root or '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -400,7 +404,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           admin_download_root: str | None = None, author_resume: dict[str, str] | None = None,
           music_media: dict[str, str] | None = None, common_site_logo_cache: str | None = None,
           codex_weekly_quota_history: str | None = None, paper_discovery_root: str | None = None,
-          hosted_pdf_root: str | None = None) -> dict:
+          hosted_pdf_root: str | None = None, tcg_image_root: str | None = None,
+          ebook_resource_root: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -413,7 +418,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               admin_download_root=admin_download_root, author_resume=author_resume, music_media=music_media,
                               common_site_logo_cache=common_site_logo_cache,
                               codex_weekly_quota_history=codex_weekly_quota_history, paper_discovery_root=paper_discovery_root,
-                              hosted_pdf_root=hosted_pdf_root)
+                              hosted_pdf_root=hosted_pdf_root, tcg_image_root=tcg_image_root,
+                              ebook_resource_root=ebook_resource_root)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -499,6 +505,7 @@ def main() -> int:
             from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
             from backend.core.reference_data.exchange_rates import RETRY, WEEK, exchange_rate_store
             from backend.core.paper_research.settings import get_settings as get_paper_settings
+            from backend.core.library.storage import library_books_root
             from backend.core.volcano_princess.catalog import (
                 get_audio_catalog_path, get_theater_catalog_path, get_volcano_princess_reverse_root,
             )
@@ -509,6 +516,7 @@ def main() -> int:
                 RESUME_SEED_DIR, latex_archive_root, resume_document_path, resume_images_root,
             )
             from backend.api.routes.reference_data.common_sites import logo_cache_directory
+            from backend.api.routes.pokemon_tcg.pokemon_tcg import pokemon_tcg_image_root
 
             cors = {'origins': list(settings.cors_origins),
                     'originRegex': '.*' if settings.allow_all_cors else settings.cors_origin_regex}
@@ -540,6 +548,8 @@ def main() -> int:
                            codex_weekly_quota_history=str(get_codex_weekly_quota_history_path().resolve()) if args.default_api else None,
                            paper_discovery_root=str(get_paper_settings().data_dir.resolve()) if args.default_api else None,
                            hosted_pdf_root=str((settings.data_dir / 'pdf-documents').resolve()) if args.default_api else None,
+                           tcg_image_root=str(pokemon_tcg_image_root().absolute()) if args.default_api else None,
+                           ebook_resource_root=str(library_books_root().absolute()) if args.default_api else None,
                            python_port=PYTHON_PORT if args.python_gateway or args.default_api else None,
                            default_api=True if args.default_api else None)
         else:

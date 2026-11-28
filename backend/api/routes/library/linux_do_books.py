@@ -27,8 +27,8 @@ from typing import Any, Literal
 
 from bs4 import BeautifulSoup, Tag
 from filelock import FileLock
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlmodel import Session, select
@@ -51,6 +51,9 @@ from backend.core.library.ebook_import import EbookImportError, ImportedEbook, i
 from backend.core.temp_paths import codeyun_temp_root
 from backend.db import get_session
 from backend.core.library.identity import ensure_library_asset_identity
+from backend.core.library.storage import library_books_root
+from backend.core.services.gateway_files import gateway_file_response
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
 from backend.models import (
     LibraryBookAsset,
     LibraryAnnotation,
@@ -77,11 +80,18 @@ from backend.core.library.rich_text_reading import (
     _reading_state_payload,
     _storage_path,
     _summary,
+    book_summary_inputs,
     read_rich_text_book,
+    read_rich_text_book_inputs,
+    render_book_summary,
+    render_rich_text_book,
 )
 
 router = APIRouter()
 EBOOK_UPLOAD_MAX_BYTES = 1024 * 1024 * 1024
+EBOOK_LIST_MEDIA_TYPE = "application/vnd.codeyun.ebook-list-snapshot+json"
+EBOOK_DETAIL_MEDIA_TYPE = "application/vnd.codeyun.ebook-detail-snapshot+json"
+EBOOK_VIEW_MAX_BYTES = 8 * 1024 * 1024
 
 
 class LinuxDoBookImportRequest(BaseModel):
@@ -324,12 +334,17 @@ async def upload_ebook(
         temp_path.unlink(missing_ok=True)
 
 
+EBOOK_RESOURCE_MEDIA_TYPE = "application/vnd.codeyun.ebook-resource-file+json"
+
+
 @router.get("/{book_id}/resources/{resource_name}")
 def get_ebook_resource(
     book_id: str,
     resource_name: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
+    *,
+    request: Request = None,
 ):
     asset = _get_owned_asset(session, current_user, book_id)
     safe_name = Path(resource_name).name
@@ -338,7 +353,7 @@ def get_ebook_resource(
     resource_path = _asset_storage_dir(asset) / "resources" / safe_name
     if not resource_path.is_file():
         raise HTTPException(status_code=404, detail="电子书资源不存在")
-    return FileResponse(resource_path)
+    return gateway_file_response(request, resource_path, library_books_root(), EBOOK_RESOURCE_MEDIA_TYPE)
 
 
 
@@ -513,11 +528,23 @@ def import_book(
     return _summary(asset, placement, document)
 
 
+def _ebook_snapshot(inputs: dict[str, Any], media_type: str) -> JSONResponse | None:
+    if not uses_safe_json_numbers(inputs):
+        return None
+    try:
+        result = JSONResponse(inputs, media_type=media_type)
+    except (TypeError, ValueError):
+        return None
+    return result if len(result.body) <= EBOOK_VIEW_MAX_BYTES else None
+
+
 @router.get("", response_model=list[LinuxDoBookSummary])
 def list_books(
     bookshelf_id: str | None = Query(default=None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
+    *,
+    request: Request = None,
 ):
     statement = (
         select(LibraryBookAsset, LibraryBookPlacement)
@@ -543,8 +570,8 @@ def list_books(
             .where(LibraryReadingState.user_id == current_user.id)
         ).all()
     } if asset_ids else {}
-    return [
-        _summary(
+    inputs = [
+        book_summary_inputs(
             asset,
             placement,
             _read_summary_document(asset),
@@ -552,6 +579,11 @@ def list_books(
         )
         for asset, placement in rows
     ]
+    if request is not None and accepts_local_gateway_snapshot(request, EBOOK_LIST_MEDIA_TYPE):
+        snapshot = _ebook_snapshot({"books": inputs}, EBOOK_LIST_MEDIA_TYPE)
+        if snapshot is not None:
+            return snapshot
+    return [render_book_summary(book) for book in inputs]
 
 
 @router.get("/{book_id}", response_model=LinuxDoBookContent)
@@ -559,9 +591,15 @@ def get_book(
     book_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
+    *,
+    request: Request = None,
 ):
     """读取当前用户的富文本书籍；正文和书柜权限由共享读取接口核验。"""
-    return read_rich_text_book(book_id, session, current_user)
+    if request is None or not accepts_local_gateway_snapshot(request, EBOOK_DETAIL_MEDIA_TYPE):
+        return read_rich_text_book(book_id, session, current_user)
+    inputs = read_rich_text_book_inputs(book_id, session, current_user)
+    snapshot = _ebook_snapshot(inputs, EBOOK_DETAIL_MEDIA_TYPE)
+    return snapshot if snapshot is not None else render_rich_text_book(inputs)
 
 
 @router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)

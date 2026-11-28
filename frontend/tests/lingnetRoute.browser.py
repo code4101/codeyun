@@ -1778,6 +1778,7 @@ async def check_session_docking(browser, phase=None):
                 splitter = workspace.get_by_role('separator', name='调整会话上下文与备忘比例')
                 await expect(splitter).to_have_attribute('aria-valuenow', '50')
                 if phase:
+                    await expect(workspace.get_by_text('选择一个会话查看上下文。', exact=True)).to_be_visible()
                     await capture_conversation_control(workspace, phase, 'desktop-docked', directory='lingnet-docking')
                 await splitter.press('ArrowDown')
                 await expect(splitter).to_have_attribute('aria-valuenow', '55')
@@ -2271,6 +2272,75 @@ async def check_queued_rows(browser, capture=None, width=1440):
     assert not readonly_writes, readonly_writes
     assert not legacy, legacy
     await page.close()
+
+
+async def check_retained_web_panes(browser):
+    page = await browser.new_page(viewport={'width': 1440, 'height': 900})
+    sessions = [
+        {'id': f'pane-{index}', 'name': f'会话 {index}', 'ai': 'codex', 'group': 'web',
+         'folder': 'pane-fixture', 'cwd': 'C:/fixture', 'status': 'idle', 'updated_at': index}
+        for index in range(1, 8)
+    ]
+    old_hosts = []
+    page.on('request', lambda request: old_hosts.append(request.url)
+            if re.search(r'/(?:mountChatWorkspace|chatSessionVue)(?:[-.])', request.url) else None)
+
+    async def fixture(route):
+        path = urlsplit(route.request.url).path.removeprefix(ADMIN)
+        if path == 'sessions':
+            response = {'web': sessions, 'terminal': [], 'auto': [],
+                        'folders': [{'id': 'pane-fixture', 'name': '保活测试', 'permission': 'manage'}]}
+        elif path == 'chat':
+            response = [{'id': 'codex', 'label': 'Codex', 'available': True, 'cwd': '',
+                         'default_mode': 'read-only', 'permission_modes': {'read-only': '只读'}, 'models': []}]
+        elif match := re.fullmatch(r'chat/codex/sessions/(pane-\d+)/messages', path):
+            text = f'{match[1]} 的提问'
+            response = {'items': [{'kind': 'user', 'text': text, 'mid': text}], 'start': 0, 'total': 1}
+        elif path.endswith('/settings'):
+            response = {'settings': {}}
+        elif path.endswith('/goal'):
+            response = {'goal': None}
+        elif path.endswith('/channels'):
+            response = {'channels': [], 'auto': {}}
+        elif path.startswith('outbox/'):
+            response = {'items': [], 'paused': False}
+        else:
+            return False
+        await route.fulfill(json=response)
+        return True
+
+    field = page.locator('.lingnet-chat').get_by_role('textbox', name='消息', exact=True)
+
+    async def select(index):
+        await page.evaluate("(hash) => { location.hash = hash }", f'sessions/codex/pane-{index}')
+        await expect(page.locator('.lingnet-chat .messages').get_by_text(f'pane-{index} 的提问', exact=True)).to_be_visible()
+        await expect(page.locator('.lingnet-chat')).to_have_count(1)
+        await expect(field).to_be_enabled()
+
+    try:
+        await attach(page, collection=fixture)
+        await page.goto(BASE + PATH + '#sessions/codex/pane-1', wait_until='commit')
+        await select(1)
+        await field.fill('第一个会话的草稿')
+        await field.evaluate("(element) => { element.dataset.paneMarker = 'first' }")
+        await select(2)
+        await expect(field).to_have_value('')
+        await field.fill('第二个会话的草稿')
+        await field.evaluate("(element) => { element.dataset.paneMarker = 'second' }")
+        await select(1)
+        await expect(field).to_have_value('第一个会话的草稿')
+        await expect(field).to_have_attribute('data-pane-marker', 'first')
+        for index in range(3, 8):
+            await select(index)
+            await expect(field).to_have_value('')
+        await select(1)
+        await expect(field).to_have_attribute('data-pane-marker', 'first')
+        await select(2)
+        await expect(field).to_have_value('第二个会话的草稿')
+        await expect(field).not_to_have_attribute('data-pane-marker', 'second')
+        assert not old_hosts, old_hosts
+    finally:
+        await page.close()
 
 
 async def check_transcript_navigation(browser, capture=None):
@@ -3324,6 +3394,9 @@ async def check_message_menus(page, width, phase, image):
     message = page.locator('.msg.user-msg').filter(has_text='用量检查')
     text = message.locator('.user-bubble')
     picture = message.locator('.image-thumb img')
+    if width == 390 and phase != 'before':
+        # The touch target follows the thumbnail. Wait for its intrinsic size before sampling coordinates.
+        await picture.evaluate('image => image.decode()')
     if phase:
         folder = Path(os.environ['TEMP']) / 'codeyun' / 'message-menus'
         folder.mkdir(parents=True, exist_ok=True)
@@ -3632,6 +3705,7 @@ async def main():
             await check_session_file_browser(browser)
             await check_sidebar_settings(browser)
             await check_session_docking(browser)
+            await check_retained_web_panes(browser)
             await check_queued_rows(browser)
             await check_transcript_navigation(browser)
             await check_execution_steps(browser)

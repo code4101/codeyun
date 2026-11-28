@@ -518,7 +518,12 @@ def read_pdf_document(pdf_id: int, session: Session, current_user: User | None):
 
 
 def search_pdf_document(pdf_id: int, q: str, start: int, end: int | None, offset: int, session: Session, current_user: User | None):
-    from backend.core.library.pdf_search import search_pdf_ocr
+    from backend.core.library.pdf_search import render_pdf_search
+    return render_pdf_search(get_pdf_search_scope(pdf_id, q, start, end, offset, session, current_user))
+
+
+def get_pdf_search_scope(pdf_id: int, q: str, start: int, end: int | None, offset: int, session: Session, current_user: User | None):
+    from backend.core.library.pdf_search import read_pdf_search_scope
     from backend.core.library.pdf_ocr import pdf_visual_revision
     document, _ = _get_pdf_document_or_404(session, current_user, pdf_id)
     if document.source_entry_id != PDF_HOSTED_ENTRY_ID:
@@ -527,7 +532,7 @@ def search_pdf_document(pdf_id: int, q: str, start: int, end: int | None, offset
     finish = min(end or count, count)
     if start > finish:
         raise HTTPException(422, "搜索页码范围无效")
-    return search_pdf_ocr(_resolve_hosted_pdf_path(document), pdf_visual_revision(document), q, start, finish, offset)
+    return read_pdf_search_scope(_resolve_hosted_pdf_path(document), pdf_visual_revision(document), q, start, finish, offset)
 
 
 def get_pdf_outline(pdf_id: int, session: Session, current_user: User | None):

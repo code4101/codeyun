@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import type { Session } from '@lingnet/api'
+import type { Session } from '@lingnet/apiClient'
 import type { PaperChatSnapshot } from './paperChatSession'
 import LingnetNewSessionControl from '@/plugins/modules/lingnet/LingnetNewSessionControl'
 import { LingnetSessionState } from '@/plugins/modules/lingnet/LingnetSessionState'

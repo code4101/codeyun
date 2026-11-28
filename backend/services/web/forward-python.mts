@@ -42,16 +42,25 @@ export type JsonObjectProjection = {
   nativeHeader: string
 }
 
-export type JsonBodyProjection = {
+type BufferedProjection = {
   mediaType: string
   nativeHeader: string
   maxBytes: number
   loopbackOnly?: boolean
   preserveCacheControl?: boolean
+}
+
+export type JsonBodyProjection = BufferedProjection & {
+  outputMediaType?: never
   transform(body: unknown): unknown
 }
 
-export type JsonProjection = JsonObjectProjection | JsonBodyProjection
+export type BinaryBodyProjection = BufferedProjection & {
+  outputMediaType: string
+  transform(body: unknown): Buffer
+}
+
+export type JsonProjection = JsonObjectProjection | JsonBodyProjection | BinaryBodyProjection
 
 function publicProjectionHeaders(headers: OutgoingHttpHeaders, projection: JsonProjection): OutgoingHttpHeaders {
   // Node receives lower-case names. Drop replaced fields before writeHead so
@@ -61,12 +70,12 @@ function publicProjectionHeaders(headers: OutgoingHttpHeaders, projection: JsonP
   }
   if (!('transform' in projection && projection.preserveCacheControl)) headers['cache-control'] = 'private, no-store'
   return {
-    ...headers, 'Content-Type': 'application/json',
+    ...headers, 'Content-Type': 'transform' in projection ? (projection.outputMediaType ?? 'application/json') : 'application/json',
     [projection.nativeHeader]: 'typescript',
   }
 }
 
-async function projectJsonBody(reply: IncomingMessage, outgoing: ServerResponse, projection: JsonBodyProjection,
+async function projectJsonBody(reply: IncomingMessage, outgoing: ServerResponse, projection: JsonBodyProjection | BinaryBodyProjection,
   headers: OutgoingHttpHeaders, runtimeHeaders: OutgoingHttpHeaders) {
   try {
     let bytes = 0
@@ -77,8 +86,10 @@ async function projectJsonBody(reply: IncomingMessage, outgoing: ServerResponse,
       chunks.push(chunk)
     }
     if (outgoing.destroyed) return
-    const data = projection.transform(JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')))
-    const body = Buffer.from(JSON.stringify(data))
+    const input: unknown = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'))
+    const body = projection.outputMediaType !== undefined
+      ? projection.transform(input)
+      : Buffer.from(JSON.stringify(projection.transform(input)))
     outgoing.writeHead(200, { ...publicProjectionHeaders(headers, projection), 'Content-Length': body.length })
     outgoing.end(body)
   } catch {

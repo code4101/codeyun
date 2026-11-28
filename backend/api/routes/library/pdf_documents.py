@@ -44,12 +44,12 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Iterator, Literal
+from typing import TYPE_CHECKING, Any, Iterator, Literal
 
 import requests
 import pymupdf
 import pypdfium2 as pdfium
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from jose import JWTError, jwt
 from PIL import Image
@@ -69,6 +69,7 @@ from backend.core.access.auth import (
 from backend.core.ai.chat import chat_with_provider
 from backend.core.devices.files import ensure_device_file_resource_identity
 from backend.core.settings import get_settings
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
 from backend.core.temp_paths import codeyun_temp_root
 from backend.db import get_session
 from backend.models import (
@@ -90,6 +91,9 @@ from backend.models import (
 from backend.core.resources.identity import RESOURCE_TYPE_PDF, allocate_resource_id
 from backend.core.library.book_metadata import normalize_book_start_date
 from backend.core.library.pdf_outline import OutlineUpdate
+
+if TYPE_CHECKING:
+    from backend.core.library.pdf_search import PdfSearchScope
 
 
 router = APIRouter()
@@ -2597,12 +2601,55 @@ class PdfBookOcrControl(BaseModel):
     action: Literal["start", "pause", "resume", "cancel"] = "start"
 
 
+PDF_SEARCH_MEDIA_TYPE = "application/vnd.codeyun.pdf-search-snapshot+json"
+PDF_SEARCH_MAX_BYTES = 8 * 1024 * 1024
+
+
+def _pdf_search_snapshot(scope: PdfSearchScope) -> Response | None:
+    from backend.core.library.pdf_search import iter_pdf_search_blocks
+
+    payload = {"term": scope.term, "offset": scope.offset, "scope_pages": scope.scope_pages,
+               "cached_pages": len(scope.pages)}
+    if not uses_safe_json_numbers(payload) or not uses_safe_json_numbers(scope.offset + 50):
+        return None
+    prefix = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()[:-1] + b',"pages":['
+    suffix = b"]}"
+    if len(prefix) + len(suffix) > PDF_SEARCH_MAX_BYTES:
+        return None
+    body = bytearray(prefix)
+    if scope.term:
+        for page, blocks in iter_pdf_search_blocks(scope):
+            if not uses_safe_json_numbers(page) or not isinstance(blocks, list) or any(
+                not isinstance(text, str) for text in blocks
+            ):
+                return None
+            try:
+                encoded = json.dumps((page, blocks), ensure_ascii=False, separators=(",", ":")).encode()
+            except UnicodeEncodeError:
+                return None
+            separator = b"," if len(body) > len(prefix) else b""
+            if len(body) + len(separator) + len(encoded) + len(suffix) > PDF_SEARCH_MAX_BYTES:
+                return None
+            body.extend(separator)
+            body.extend(encoded)
+    body.extend(suffix)
+    return Response(bytes(body), media_type=PDF_SEARCH_MEDIA_TYPE)
+
+
 @router.get("/{pdf_id}/search")
 def search_pdf_document(pdf_id: int, q: str = Query(default="", max_length=120),
                         start: int = Query(default=1, ge=1), end: int | None = Query(default=None, ge=1),
                         offset: int = Query(default=0, ge=0), session: Session = Depends(get_session),
-                        current_user: User | None = Depends(get_optional_current_user_from_token)):
-    return pdf_reading.search_pdf_document(pdf_id, q, start, end, offset, session, current_user)
+                        current_user: User | None = Depends(get_optional_current_user_from_token), *,
+                        request: Request = None):
+    # A new HTTP generation can run against the previous shared PDF core.
+    read_scope = getattr(pdf_reading, "get_pdf_search_scope", None)
+    if read_scope is None or request is None or not accepts_local_gateway_snapshot(request, PDF_SEARCH_MEDIA_TYPE):
+        return pdf_reading.search_pdf_document(pdf_id, q, start, end, offset, session, current_user)
+    from backend.core.library.pdf_search import render_pdf_search
+
+    scope = read_scope(pdf_id, q, start, end, offset, session, current_user)
+    return _pdf_search_snapshot(scope) or render_pdf_search(scope)
 
 
 @router.get("/{pdf_id}/ocr-job")

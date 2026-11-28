@@ -1,32 +1,39 @@
 """uv run --with playwright python frontend/tests/plateSelection.browser.py
 
-Isolated public Vue/iframe harness. No user documents or server writes.
+Isolated React node details panel and iframe. No user documents or server writes.
 Compare repeated cold-runtime selection with the retained runtime, and verify
 late messages keep their source identity and stale loads cannot replace input.
 """
 import asyncio
 import json
-import re
 import statistics
-import urllib.request
 from playwright.async_api import async_playwright
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:800px"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
-    const selected=ref('a'), cold=ref(false), tool=ref();
+    import { mountNodeDetails } from '/tests/fixtures/mountNodeDetails.ts';
+    let selected = 'a', cold = false;
     const nodes=Object.fromEntries(['a','b'].map(id=>[id,{id,title:id,value:[{type:'p',children:[{text:id}]}]}]));
     window.changes=[]; window.loads=[];
-    window.select=id=>selected.value=id; window.cold=v=>cold.value=v;
-    window.enter=()=>tool.value.toggleMode();
+    const callbacks = {change: (id, value) => {window.changes.push({id, value}); nodes[id].value = value}};
+    const element = document.getElementById('app');
+    let details = mountNodeDetails(element, {node: nodes[selected]}, callbacks);
+    window.select = id => {
+      const node = nodes[id] ?? null;
+      if (id === selected) return;
+      selected = id;
+      if (cold) {
+        details.dispose();
+        details = mountNodeDetails(element, {node}, callbacks);
+      } else {
+        details.update({node});
+      }
+    };
+    window.cold = value => {cold = value};
+    window.enter = () => details.controller.toggleMode();
     window.addEventListener('message',e=>{if(e.data.type==='change')window.lastEdit=e.data});
-    createApp({setup:()=>()=>h(Details,{ref:tool,key:cold.value?selected.value:'warm',node:nodes[selected.value]??null,
-      onChange:(id,value)=>{window.changes.push({id,value});nodes[id].value=value;}})}).mount('#app');
-    </script>'''.replace('VUE_URL', vue)
+    </script>'''
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:

@@ -1,4 +1,4 @@
-import type { ChatInfo, ChatItem, Session, SessionsView } from '@lingnet/api'
+import type { ChatInfo, ChatItem, Session, SessionsView } from '@lingnet/apiClient'
 import { LINGNET_ADMIN, type LingnetHostBinding } from '@lingnet/workspaceApi'
 import { http } from '@/api/httpErrors'
 import { threadsOf, type QuoteThread } from '@/features/research/paper/paperThreads'

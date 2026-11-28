@@ -43,7 +43,10 @@ def test_registered_candidate_reloads_the_same_supplier_homes_and_model_catalog(
         'combinationSha256': sha256(b'{}').hexdigest(), 'supplierProfilesSha256': sha256(profile_bytes).hexdigest(),
         'verification': {'verified': True, 'issuer': 'codeyun', 'goals': {'count': 0},
                          'existingNativeBackupSha256': '6' * 64, 'completeDirectory': True,
-                         'stoppedDeliveryMatches': True, 'stoppedSourceMatches': True, 'stoppedPrivateScopeComplete': True},
+                         'stoppedDeliveryMatches': True, 'stoppedSourceMatches': True, 'stoppedPrivateScopeComplete': True,
+                         'sourceNode': 'supplier-test', 'stoppedTerminalOutboxMatches': True,
+                         'terminalOutbox': {'node': 'supplier-test', 'copyId': '5' * 32, 'sha256': 'a' * 64,
+                                            'items': 0, 'waitingReview': 0}},
     }
     seal_bytes = json.dumps(seal).encode()
     (directory / 'prepared.json').write_bytes(seal_bytes)

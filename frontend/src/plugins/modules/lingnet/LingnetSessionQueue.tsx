@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { LingnetApi, OutboxItem } from '@lingnet/api'
+import type { LingnetApi, OutboxItem } from '@lingnet/apiClient'
 import { keepsNativeQueueMenu } from '@lingnet/chat/queueContextMenu'
 import type { QueueMenuTarget, QueueRowCommand } from '@lingnet/chat/queuePlanOptions'
 import type { QueueControlRequest, SessionQueueProps } from '@lingnet/chat/sessionQueueProps'

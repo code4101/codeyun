@@ -558,14 +558,13 @@ def _get_reading_state(session: Session, user_id: int) -> LibraryReadingState | 
     ).first()
 
 
-def _serialize_reading_state(
+def render_skill_book_reading_state(
     state: LibraryReadingState | None,
-    lookup: dict[str, tuple[SkillBookChapter, Path]],
+    chapter: SkillBookChapter | None,
     *,
     page_format: str = DEFAULT_SKILL_BOOK_PAGE_FORMAT,
     page_capacity_units: int = SKILL_BOOK_PAGE_CAPACITY_UNITS,
 ) -> SkillBookReadingStatePayload:
-    chapter = lookup.get(state.chapter_id)[0] if state and state.chapter_id in lookup else None
     offset = min(chapter.character_count, max(0, state.character_offset)) if chapter and state else 0
     return SkillBookReadingStatePayload(
         chapter_id=chapter.id if chapter else "",
@@ -574,6 +573,19 @@ def _serialize_reading_state(
         current_page=_reading_page(chapter, offset, page_capacity_units),
         page_format=page_format,
         updated_at=state.updated_at if state and chapter else None,
+    )
+
+
+def _serialize_reading_state(
+    state: LibraryReadingState | None,
+    lookup: dict[str, tuple[SkillBookChapter, Path]],
+    *,
+    page_format: str = DEFAULT_SKILL_BOOK_PAGE_FORMAT,
+    page_capacity_units: int = SKILL_BOOK_PAGE_CAPACITY_UNITS,
+) -> SkillBookReadingStatePayload:
+    chapter = lookup[state.chapter_id][0] if state and state.chapter_id in lookup else None
+    return render_skill_book_reading_state(
+        state, chapter, page_format=page_format, page_capacity_units=page_capacity_units,
     )
 
 
@@ -798,6 +810,17 @@ def get_local_skill_book_reading_state(
     session: Session,
     current_user: User,
 ) -> SkillBookReadingStatePayload:
+    state, chapter, page_format, page_capacity_units = get_local_skill_book_reading_inputs(session, current_user)
+    return render_skill_book_reading_state(
+        state, chapter, page_format=page_format, page_capacity_units=page_capacity_units,
+    )
+
+
+def get_local_skill_book_reading_inputs(
+    session: Session,
+    current_user: User,
+) -> tuple[LibraryReadingState | None, SkillBookChapter | None, str, int]:
+    """Resolve the authorized reader's saved anchor against the current skill files."""
     asset, _placement, shelf, _owner, _role = _get_local_skill_book_context(
         session, current_user
     )
@@ -808,12 +831,8 @@ def get_local_skill_book_reading_state(
         page_format=page_format,
         page_capacity_units=page_capacity_units,
     )
-    return _serialize_reading_state(
-        state,
-        lookup,
-        page_format=page_format,
-        page_capacity_units=page_capacity_units,
-    )
+    chapter = lookup[state.chapter_id][0] if state and state.chapter_id in lookup else None
+    return state, chapter, page_format, page_capacity_units
 
 
 def update_local_skill_book_reading_state(

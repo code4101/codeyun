@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { errorMessage } from '@/api/httpErrors'
-import type { LingnetApi } from '@lingnet/api'
+import type { LingnetApi } from '@lingnet/apiClient'
 import { readQuota } from '@lingnet/quota/cache'
 import { quotaView } from '@lingnet/quota/view'
 import { quotaTitle } from '@lingnet/quota/summary'

@@ -3,27 +3,31 @@ Run: uv run --with playwright python frontend/tests/plateTheme.browser.py
 Uses an isolated in-memory host, never user documents.
 """
 import asyncio
-import re
-import urllib.request
 from playwright.async_api import async_playwright
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
-    html = f"""<style>html,body,#app{{height:100%;margin:0}}.host{{height:100%;display:flex;flex-direction:column;--reader-content:#1c2127;--reader-text:#e4e7ed;--reader-panel:#252a32;--reader-border:#414751;background:var(--reader-content)}}</style>
-    <div id="app"></div><script type="module">
-    import {{createApp,ref,h}} from '{vue}';
-    import Tool from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
+    html = """<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column;--reader-content:#1c2127;--reader-text:#e4e7ed;--reader-panel:#252a32;--reader-border:#414751;background:var(--reader-content)}</style>
+    <div class="host is-reader-theme-dark"><button id="switch-node" type="button">switch</button><div id="app"></div></div><script type="module">
+    import { mountNodeDetails } from '/tests/fixtures/mountNodeDetails.ts';
     window.changes=[];window.badPaints=[];window.visibleFrames=0;
-    createApp({{setup(){{const id=ref('A'),tool=ref();window.enter=()=>tool.value.toggleMode();return()=>h('div',{{class:'host is-reader-theme-dark'}},[
-      h('button',{{onClick:()=>id.value=id.value==='A'?'B':id.value==='B'?'C':'A'}},'switch'),
-      h(Tool,{{key:id.value,ref:tool,node:{{id:id.value,title:id.value,value:id.value==='C'?[]:[{{type:'p',children:[{{text:'Body '+id.value}}]}}]}},onChange:(id,value)=>window.changes.push({{id,value}})}})
-    ])}}}}).mount('#app');
-    function inspect(){{const frame=document.querySelector('iframe');if(frame&&frame.getClientRects().length&&getComputedStyle(frame).visibility==='visible'){{
+    let id = 'A', details;
+    function show() {
+      details?.dispose();
+      const value = id === 'C' ? [] : [{type: 'p', children: [{text: 'Body ' + id}]}];
+      details = mountNodeDetails(document.getElementById('app'), {node: {id, title: id, value}},
+        {change: (id, value) => window.changes.push({id, value})});
+    }
+    document.getElementById('switch-node').onclick = () => {
+      id = id === 'A' ? 'B' : id === 'B' ? 'C' : 'A';
+      show();
+    };
+    window.enter = () => details.controller.toggleMode();
+    show();
+    function inspect(){const frame=document.querySelector('iframe');if(frame&&frame.getClientRects().length&&getComputedStyle(frame).visibility==='visible'){
       window.visibleFrames++;
       const root=frame.contentDocument?.documentElement;
       if(!root||getComputedStyle(root).getPropertyValue('--background').trim()!=='#1c2127'||!frame.contentDocument.querySelector('[contenteditable]'))window.badPaints.push('unthemed or uncommitted frame');
-    }}requestAnimationFrame(inspect)}}requestAnimationFrame(inspect);
+    }requestAnimationFrame(inspect)}requestAnimationFrame(inspect);
     </script>"""
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)

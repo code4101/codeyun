@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useId, useState } from 'react'
-import type { PermissionAnswer, PermissionRequest } from '@lingnet/api'
+import type { PermissionAnswer, PermissionRequest } from '@lingnet/apiClient'
 import { toolDetail, toolVerb } from '@lingnet/chat/toolSummary'
 import './lingnetPermissionCard.css'
 

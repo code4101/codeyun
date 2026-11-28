@@ -6,7 +6,7 @@ editing, synchronization or worker lifecycle is executed here.
 from __future__ import annotations
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
@@ -43,7 +43,7 @@ class LinuxDoBookReadingState(BaseModel):
     updated_at: float | None = None
 
 
-class LinuxDoBookSummary(BaseModel):
+class LinuxDoBookMetadata(BaseModel):
     id: str
     topic_id: int
     title: str
@@ -62,15 +62,22 @@ class LinuxDoBookSummary(BaseModel):
     imported_at: float
     updated_at: float
     latest_issue: int | None = None
+
+
+class LinuxDoBookSummary(LinuxDoBookMetadata):
     capabilities: LinuxDoBookCapabilities = Field(default_factory=LinuxDoBookCapabilities)
     bookshelf_placement: LinuxDoBookPlacementPayload
     reading_state: LinuxDoBookReadingState | None = None
 
 
-class LinuxDoBookContent(LinuxDoBookSummary):
+class LinuxDoBookBody(BaseModel):
     content_html: str
     content_markdown: str
     toc: list[LinuxDoTocItem]
+
+
+class LinuxDoBookContent(LinuxDoBookSummary, LinuxDoBookBody):
+    pass
 
 
 def _storage_path(owner_user_id: int, topic_id: int) -> Path:
@@ -131,27 +138,22 @@ def _reading_state_payload(
     )
 
 
-def _summary(
+def book_summary_inputs(
     asset: LibraryBookAsset,
     placement: LibraryBookPlacement,
     document: LinuxDoBookDocument,
     reading_state: LibraryReadingState | None = None,
-) -> LinuxDoBookSummary:
+) -> dict[str, Any]:
     metadata = asset.metadata_json or {}
-    book_kind = str(metadata.get("book_kind") or "linux-do")
-    source_format = str(metadata.get("format") or "html")
-    can_edit_rich_text = book_kind in {"brainstorm", "article-collection"}
-    can_edit_source = book_kind == "ebook" and source_format in {"html", "markdown", "text"}
-    can_edit_content = can_edit_rich_text or can_edit_source
-    return LinuxDoBookSummary(
+    values = LinuxDoBookMetadata(
         id=asset.id,
         topic_id=document.topic_id,
         title=asset.title.strip() or document.title,
         author=asset.author.strip(),
         start_date=str(metadata.get("start_date") or ""),
         source_url=document.source_url,
-        book_kind=book_kind,
-        format=source_format,
+        book_kind=str(metadata.get("book_kind") or "linux-do"),
+        format=str(metadata.get("format") or "html"),
         original_filename=str(metadata.get("original_filename") or ""),
         cover_color=asset.cover_color,
         revision=document.revision,
@@ -166,22 +168,49 @@ def _summary(
             if metadata.get("latest_issue") is not None
             else None
         ),
-        capabilities=LinuxDoBookCapabilities(
-            can_annotate=True,
-            can_edit_content=can_edit_content,
-            edit_mode="html" if can_edit_rich_text else "source" if can_edit_source else None,
-            source_policy="owned" if can_edit_content else "derived",
-        ),
-        bookshelf_placement=LinuxDoBookPlacementPayload(
-            bookshelf_id=str(placement.bookshelf_id),
-            shelf_index=placement.shelf_index,
-            position_index=placement.position_index,
-            orientation=placement.orientation,
-            folder_id=placement.folder_id,
-            article_reading_mode=placement.article_reading_mode,
-        ),
-        reading_state=_reading_state_payload(asset.id, reading_state),
     )
+    placement_values = LinuxDoBookPlacementPayload(
+        bookshelf_id=str(placement.bookshelf_id),
+        shelf_index=placement.shelf_index,
+        position_index=placement.position_index,
+        orientation=placement.orientation,
+        folder_id=placement.folder_id,
+        article_reading_mode=placement.article_reading_mode,
+    )
+    state = _reading_state_payload(asset.id, reading_state)
+    return {
+        **values.model_dump(), "bookshelf_placement": placement_values.model_dump(),
+        "reading_state": state.model_dump() if state is not None else None,
+    }
+
+
+def render_book_summary(inputs: dict[str, Any]) -> LinuxDoBookSummary:
+    edit_html = inputs["book_kind"] in {"brainstorm", "article-collection"}
+    edit_source = inputs["book_kind"] == "ebook" and inputs["format"] in {"html", "markdown", "text"}
+    can_edit = edit_html or edit_source
+    return LinuxDoBookSummary(
+        **inputs,
+        capabilities=LinuxDoBookCapabilities(
+            can_edit_content=can_edit,
+            edit_mode="html" if edit_html else "source" if edit_source else None,
+            source_policy="owned" if can_edit else "derived",
+        ),
+    )
+
+
+def _summary(asset: LibraryBookAsset, placement: LibraryBookPlacement, document: LinuxDoBookDocument,
+             reading_state: LibraryReadingState | None = None) -> LinuxDoBookSummary:
+    return render_book_summary(book_summary_inputs(asset, placement, document, reading_state))
+
+
+def _content_inputs(asset: LibraryBookAsset, placement: LibraryBookPlacement,
+                    document: LinuxDoBookDocument) -> dict[str, Any]:
+    body = LinuxDoBookBody(content_html=document.content_html, content_markdown=document.content_markdown, toc=document.toc)
+    return {"summary": book_summary_inputs(asset, placement, document), "body": body.model_dump()}
+
+
+def render_rich_text_book(inputs: dict[str, Any]) -> LinuxDoBookContent:
+    return LinuxDoBookContent(**render_book_summary(inputs["summary"]).model_dump(), **inputs["body"])
 
 
 def _content_payload(
@@ -189,17 +218,15 @@ def _content_payload(
     placement: LibraryBookPlacement,
     document: LinuxDoBookDocument,
 ) -> LinuxDoBookContent:
-    return LinuxDoBookContent(
-        **_summary(asset, placement, document).model_dump(),
-        content_html=document.content_html,
-        content_markdown=document.content_markdown,
-        toc=document.toc,
-    )
+    return render_rich_text_book(_content_inputs(asset, placement, document))
+
+
+def read_rich_text_book_inputs(book_id: str, session: Session, current_user: User) -> dict[str, Any]:
+    asset = _get_owned_asset(session, current_user, book_id)
+    placement = _placement_for(session, asset)
+    return _content_inputs(asset, placement, _read_document(asset))
 
 
 def read_rich_text_book(book_id: str, session: Session, current_user: User) -> LinuxDoBookContent:
     """Read the owned book using the same placement and storage rules as its HTTP API."""
-    asset = _get_owned_asset(session, current_user, book_id)
-    placement = _placement_for(session, asset)
-    document = _read_document(asset)
-    return _content_payload(asset, placement, document)
+    return render_rich_text_book(read_rich_text_book_inputs(book_id, session, current_user))

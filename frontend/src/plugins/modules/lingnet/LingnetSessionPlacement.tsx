@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { SessionPlacementOption } from '@lingnet/sessionDocumentPanels'
+import type { SessionPlacementOption } from '@lingnet/sessionPanelTypes'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
 import { useScrollTail } from '@/components/useScrollTail'
 import './lingnetFolderDialogs.css'

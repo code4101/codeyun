@@ -157,6 +157,17 @@ def read_takeover_selection(data: Path) -> dict | None:
     return value
 
 
+def _verified_terminal_outbox(report: dict, copy_id: str) -> dict:
+    census = report.get('terminalOutbox')
+    if (report.get('stoppedTerminalOutboxMatches') is not True or not isinstance(census, dict) or
+            census.get('copyId') != copy_id or census.get('node') != report.get('sourceNode') or
+            not isinstance(census.get('node'), str) or not _digest(census.get('sha256'), 64) or
+            type(census.get('items')) is not int or type(census.get('waitingReview')) is not int or
+            not 0 <= census['waitingReview'] <= census['items'] <= 10_000):
+        raise ValueError('交接候选缺少同一停写副本的终端队列核对')
+    return census
+
+
 def _prepared_candidate(directory: Path) -> tuple[dict, bytes, bytes | None]:
     seal = _read_bounded(directory / 'prepared.json', 64 * 1024)
     prepared = json.loads(seal)
@@ -279,6 +290,12 @@ def _require_original_holds(prepared: dict) -> None:
         require_same_drained_runtime(scope, prepared['holds'][scope], prepared['instances'][scope], token)
 
 
+def _require_terminal_dispatch_ready(prepared: dict) -> None:
+    terminal_items = _verified_terminal_outbox(prepared['verification'], prepared['legacyCopyId'])['items']
+    if terminal_items:
+        raise RuntimeError(f'一代停写副本的 {terminal_items} 条终端队列已保存，仍须核对接管后的终端派发')
+
+
 def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
     """Admit a verified candidate to the second launcher slot while both origins stay held."""
     from backend.core.runtime.lingnet2_service import PRODUCTION_BINDING
@@ -286,6 +303,7 @@ def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
     data = get_settings().data_dir
     directory = directory.resolve(strict=True)
     prepared, sealed, _ = _prepared_candidate(directory)
+    _require_terminal_dispatch_ready(prepared)
     workspace = directory / 'workspace'
     if workspace.resolve(strict=True) != workspace:
         raise ValueError('候选工作区路径已被重定向')
@@ -340,6 +358,8 @@ def change_takeover(action: str, hold_id: str) -> dict:
         if release_mode() != 'primary':
             raise RuntimeError('原会话入口尚未指向灵网二代')
         _, prepared, _ = _selected_candidate(selection)
+        if state != 'live':
+            _require_terminal_dispatch_ready(prepared)
         _require_original_holds(prepared)
         observed = hold_status('candidate')
         if observed.get('workspace') != selection['workspace']:
@@ -737,6 +757,7 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         if (not all(verified.get(key) is True for key in required) or verified.get('issuer') != 'codeyun' or
                 verified.get('existingNativeBackupSha256') != expected['nativeBackupSha256'] or not verified.get('goals')):
             raise RuntimeError('全量接管验封缺少一代、权限、目标或现有二代的核对证据')
+        _verified_terminal_outbox(verified, expected['legacyCopyId'])
         if suppliers:
             with TemporaryDirectory(dir=target, prefix='combination-check-') as temporary:
                 checked = Path(temporary) / 'combinations.json'

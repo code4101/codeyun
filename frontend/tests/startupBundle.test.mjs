@@ -54,6 +54,7 @@ const projectGraph = Object.keys(manifest).find(key => manifest[key].isDynamicEn
   && manifest[key].dynamicImports?.includes(graphWorkspace)) ?? 'src/plugins/modules/project-graph/route.tsx'
 const lingnetPanels = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].name === 'mountLingnetPanels')
   ?? 'src/plugins/modules/lingnet/mountLingnetPanels.ts'
+const lingnetSessions = 'src/plugins/modules/lingnet/mountSessionsWorkspace.tsx'
 const lingnet = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(lingnetPanels)) ?? 'src/plugins/modules/lingnet/route.tsx'
 const home = 'src/standard/home/route.ts'
@@ -776,16 +777,16 @@ test('React sheet mount entries do not load Element Plus messages or loading dir
   }
 })
 
-test('production entries and dependencies do not include Vue Router or Pinia', async () => {
+test('production entries and dependencies exclude Vue, Vue Router and Pinia', async () => {
   const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
-  assert.ok(!Object.keys(lock.packages).some(key => /(?:^|\/)node_modules\/(?:vue-router|pinia)$/.test(key)))
+  assert.ok(!Object.keys(lock.packages).some(key => /(?:^|\/)node_modules\/(?:vue|vue-router|pinia|@vue\/[^/]+)$/.test(key)))
   for (const [key, chunk] of Object.entries(manifest)) {
     assert.doesNotMatch(key, /vue-router|vue-route-registry|pinia|^src\/router\/index\.ts$/i)
     assert.doesNotMatch(chunk.file, /vue-router|vue-route-registry|pinia/i)
   }
 })
 
-test('the production route graph loads Vue only through the remaining lazy tools', () => {
+test('every production route and lazy tool loads without Vue', () => {
   const tools = new Set([lingnetPanels, paperReading])
   for (const [key, chunk] of Object.entries(manifest)) {
     assert.doesNotMatch(`${key} ${chunk.file}`, /VuePlateEditor(?:Host|Harness)/)
@@ -794,7 +795,6 @@ test('the production route graph loads Vue only through the remaining lazy tools
   function visit(key, dynamic, from) {
     if (tools.has(key)) {
       assert.ok(dynamic && manifest[key]?.isDynamicEntry, `${from} must load ${key} on demand`)
-      return
     }
     if (visited.has(key)) return
     visited.add(key)
@@ -925,7 +925,7 @@ test('production has one application router', () => {
 test('Lingnet device messages load on demand without Vue dependencies', () => {
   const messages = 'src/plugins/modules/lingnet/LingnetDeviceMessages.tsx'
   assert.ok(manifest[messages]?.isDynamicEntry)
-  assert.ok(manifest[lingnetPanels].dynamicImports?.includes(messages))
+  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(manifest[messages].file))
   for (const file of staticFiles([messages])) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
   }
@@ -974,6 +974,7 @@ test('CodeYun embeds React conversation feedback without shipping Element Plus',
   }
   const { runtime_dependencies } = JSON.parse(await readFile(new URL('lingnet-version.json', dist), 'utf8'))
   assert.ok(!Object.hasOwn(runtime_dependencies, 'element-plus'))
+  assert.ok(!Object.hasOwn(runtime_dependencies, 'vue'))
   for (const entry of [lingnetPanels, paperReading]) {
     const css = [...staticFiles([entry])].filter(file => file.endsWith('.css'))
     const styles = await Promise.all(css.map(file => readFile(new URL(file, dist), 'utf8')))
@@ -1077,13 +1078,15 @@ test('production has no Vue single-file component entries or standalone Lingnet 
   const archived = /\/(?:SessionTriggers|TurnStyleControl|PermissionCard|DirectoryPicker|ContextMeter|ModelConfiguration|ChannelPicker|SupplierQuota|ToolGroup|ToolCard|ThinkingBlock|ToolIcon|DraftImagePreview|PromptRail|StickyPrompt)(?:-[^/]+)?\.(?:vue|js)$/
   for (const [key, asset] of Object.entries(manifest)) {
     assert.doesNotMatch(key, /\.vue(?:\?|$)|\/standalone\//)
+    assert.doesNotMatch(key, /\/(?:mountChatWorkspace|chatSessionVue)[-.]/)
     assert.doesNotMatch(key, archived)
     assert.doesNotMatch(asset.file, archived)
   }
   for (const file of staticFiles([lingnetPanels, paperReading], { includeDynamic: true })) {
     assert.doesNotMatch(file, /\/el-(?:alert|loading)[-.]/)
   }
-  assert.ok([...staticFiles([lingnetPanels])].some(file => /\/reader-dock-[^/]+\.js$/.test(file)))
+  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(manifest[lingnetSessions]?.file))
+  assert.ok([...staticFiles([lingnetSessions])].some(file => /\/reader-dock-[^/]+\.js$/.test(file)))
 })
 
 test('web and paper conversations load the React workspace and message card styles', async () => {
@@ -1153,14 +1156,17 @@ test('Lingnet sidebar menus load on demand without the standalone Vue menus', ()
   assert.ok(!Object.keys(manifest).some(key => /\/(?:ContextSubmenu|SidebarMenu)\.vue$/.test(key)))
 })
 
-test('Lingnet and paper share a Vue-free new-session control', () => {
-  const control = 'src/plugins/modules/lingnet/LingnetNewSessionControl.tsx'
-  const entry = manifest[control]
-  assert.ok(entry)
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(entry.file))
-  assert.ok(staticFiles([paperSessionPicker]).has(entry.file))
-  assert.ok(!staticFiles([lingnet]).has(entry.file))
-  for (const file of staticFiles([control], { includeDynamic: true })) {
+test('Lingnet and paper share a Vue-free new-session control', async () => {
+  const pickerFiles = staticFiles([paperSessionPicker])
+  const workspaceFiles = staticFiles([lingnetSessions])
+  const sharedScripts = [...pickerFiles].filter(file => file.endsWith('.js') && workspaceFiles.has(file))
+  const controls = await Promise.all(sharedScripts.map(async file => ({
+    file, code: await readFile(new URL(file, dist), 'utf8'),
+  })))
+  const control = controls.find(({ code }) => code.includes('lingnet-new-session-popup'))
+  assert.ok(control, 'both entry points load the same new-session control')
+  assert.ok(!staticFiles([lingnet]).has(control.file))
+  for (const file of workspaceFiles) {
     assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
   }
   assert.ok(!Object.keys(manifest).some(key => /\/NewSessionButton\.vue$/.test(key)))
@@ -1216,7 +1222,7 @@ test('the shared conversation hosts omit the retired bubble and standalone Markd
   assert.ok(!Object.keys(manifest).some(key => /(?:StandaloneMarkdown|MermaidBlock)\.vue$/.test(key)))
 })
 
-test('the paper conversation picker loads separately from the shared Vue conversation', () => {
+test('the paper conversation picker loads separately from the shared React conversation', () => {
   assert.ok(manifest[paperSessionPicker]?.isDynamicEntry)
   assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperSessionPicker))
   assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[paperSessionPicker].file))

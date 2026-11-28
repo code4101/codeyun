@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Goal } from '@lingnet/api'
+import type { Goal } from '@lingnet/apiClient'
 import '@lingnet/chat/conversationStatus.css'
 import './lingnetConversationStatus.css'
 

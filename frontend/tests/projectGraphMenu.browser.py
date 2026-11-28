@@ -1,6 +1,6 @@
 """uv run --with playwright python frontend/tests/projectGraphMenu.browser.py [upstream-checkout]
 
-Public Vue menu/editor bridge with in-memory storage; no user documents are read
+React workspace menu and canvas with in-memory storage; no user documents are read
 or written. Optional checkout verifies the browser-appropriate upstream menu IDs.
 """
 import asyncio
@@ -8,32 +8,36 @@ import base64
 import json
 import os
 from pathlib import Path
-import re
 import sys
-import urllib.request
 from playwright.async_api import async_playwright, expect
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column;--reader-content:#fff;--reader-panel:#f4f4f4;--reader-text:#111;--reader-border:#ddd}</style>
-    <div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import {VueWorkspaceMenuHost as Menu} from '/src/components/editor-workspace/VueWorkspaceMenuHost.ts';
-    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
-    import '/node_modules/element-plus/dist/index.css';
+    <div id="app" class="host"><div id="menu"></div><div id="canvas" style="flex:1;min-height:0"></div></div><script type="module">
+    import { h, createRoot } from '/tests/fixtures/reactBrowser.ts';
+    import { WorkspaceMenuView } from '/src/components/editor-workspace/WorkspaceMenuView.tsx';
+    import { mountGraphCanvas } from '/tests/fixtures/mountGraphCanvas.ts';
     window.errors=[];window.commands=[];window.writes=0;window.doc=undefined;
     const storage={read:async()=>window.doc,write:async(id,title,bytes,revision)=>{
       window.writes++;return window.doc={id,title,bytes,revision:revision+1,updatedAt:Date.now()};}};
-    createApp({setup(){const editor=ref(),menu=ref([]),generation=ref(0);
-      window.run=id=>editor.value.executeMenu(id);window.flush=()=>editor.value.flush();
-      window.reload=()=>generation.value++;window.canvas=()=>editor.value.focusAuxiliary('');
-      return()=>h('div',{class:'host'},[
-        h(Menu,{items:menu.value,onSelect:window.run,onRefresh:()=>editor.value?.refreshMenu()}),
-        h('div',{style:'flex:1;min-height:0'},[h(Editor,{ref:editor,key:generation.value,documentId:'menu-test',title:'menu-test',storage,
-          onMenu:items=>{menu.value=items;window.menu=items},onCommand:id=>window.commands.push(id),onError:error=>window.errors.push(error)})])
-      ]);
-    }}).mount('#app');</script>'''.replace('VUE_URL', vue)
+    const menu = createRoot(document.getElementById('menu'));
+    let canvas;
+    window.run = id => canvas.handle.executeMenu(id);
+    window.flush = () => canvas.handle.flush();
+    window.canvas = () => canvas.handle.focusAuxiliary('');
+    window.reload = () => {
+      canvas?.dispose();
+      canvas = mountGraphCanvas(document.getElementById('canvas'), {documentId: 'menu-test', title: 'menu-test', storage}, {
+        menu(items) {
+          window.menu = items;
+          menu.render(h(WorkspaceMenuView, {items, onSelect: window.run, onRefresh: () => canvas.handle.refreshMenu()}));
+        },
+        command: id => window.commands.push(id),
+        error: message => window.errors.push(message),
+      });
+    };
+    window.reload();
+    </script>'''
     output = Path(os.environ['TEMP']) / 'codeyun' / 'pg-menu-parity'
     output.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as p:

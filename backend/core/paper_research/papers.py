@@ -22,6 +22,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 
 from backend.core.access.feature_access_guard import require_feature_access_dependency
+from backend.core.services.gateway_snapshots import (
+    accepts_local_gateway_snapshot as accepts_local_paper_snapshot,
+    uses_safe_json_numbers,
+)
 from .settings import get_settings
 from backend.models import User
 
@@ -40,17 +44,6 @@ PAPER_ARTICLE_MEDIA_TYPE = "application/vnd.codeyun.paper-article-snapshot+json"
 PAPER_ARTICLE_MAX_BYTES = 8 * 1024 * 1024
 PAPER_CATALOG_MEDIA_TYPE = "application/vnd.codeyun.paper-catalog-snapshot+json"
 PAPER_CATALOG_MAX_BYTES = 8 * 1024 * 1024
-
-
-def accepts_local_paper_snapshot(request: Request, media_type: str) -> bool:
-    return (
-        request.headers.get("accept") == media_type
-        and request.client is not None
-        and request.client.host == "127.0.0.1"
-        and request.url.hostname == "127.0.0.1"
-        and "x-forwarded-for" not in request.headers
-        and "x-forwarded-proto" not in request.headers
-    )
 
 
 def _paper_file_response(
@@ -134,7 +127,7 @@ def summary(key: str) -> dict[str, Any]:
 def _catalog_snapshot(request: Request | None, body: dict[str, Any]) -> JSONResponse | None:
     if request is None or not accepts_local_paper_snapshot(request, PAPER_CATALOG_MEDIA_TYPE):
         return None
-    if not _uses_safe_json_numbers(body):
+    if not uses_safe_json_numbers(body):
         return None
     response = JSONResponse(body, media_type=PAPER_CATALOG_MEDIA_TYPE)
     return response if len(response.body) <= PAPER_CATALOG_MAX_BYTES else None
@@ -224,7 +217,7 @@ def _article_snapshot(doc: dict, metadata: dict | None) -> JSONResponse | None:
         values = doc.get(field, [])
         if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
             return None
-    if not _uses_safe_json_numbers(doc):
+    if not uses_safe_json_numbers(doc):
         return None
     candidates = [*doc.get("affiliations", []), *metadata["affiliations"]] if metadata is not None else doc.get("affiliations", [])
     valid = [name for name in dict.fromkeys(candidates) if institution_name(name) is not None]
@@ -332,23 +325,13 @@ def get_refs(key: str, user: Optional[User] = None) -> dict[str, Any]:
     return _merge_references(key, *_reference_inputs(key))
 
 
-def _uses_safe_json_numbers(value: Any) -> bool:
-    if isinstance(value, int):
-        return abs(value) <= 2**53 - 1
-    if isinstance(value, dict):
-        return all(_uses_safe_json_numbers(item) for item in value.values())
-    if isinstance(value, list):
-        return all(_uses_safe_json_numbers(item) for item in value)
-    return True
-
-
 @router.get("/{key}/refs", response_model=dict[str, Any])
 def get_reference_metadata(key: str, request: Request, user: Optional[User] = guard) -> dict[str, Any] | JSONResponse:
     if not accepts_local_paper_snapshot(request, PAPER_REFERENCES_MEDIA_TYPE):
         return get_refs(key)
     refs, metrics, site, cached_pdfs = _reference_inputs(key)
     snapshot = {"key": key, "refs": refs, "metrics": metrics, "site": site, "cached_pdfs": cached_pdfs}
-    if (isinstance(metrics, dict) and _uses_safe_json_numbers(snapshot)
+    if (isinstance(metrics, dict) and uses_safe_json_numbers(snapshot)
             and all(r.get("arxiv") is None or isinstance(r["arxiv"], str) for r in refs.values())):
         response = JSONResponse(snapshot, media_type=PAPER_REFERENCES_MEDIA_TYPE)
         if len(response.body) <= PAPER_REFERENCES_MAX_BYTES:

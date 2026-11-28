@@ -1,7 +1,7 @@
 import type { LingnetApi } from '@lingnet/apiClient'
 import { createChatSession, type ChatSessionEnvironment, type ChatViewEmit, type ChatViewProps } from '@lingnet/chat/chatSessionController'
 import type { MessageExcerpts } from '@lingnet/chat/messageItemState'
-import type { LingnetUiFeedback } from '@lingnet/uiFeedback'
+import type { LingnetUiFeedback } from '@lingnet/uiFeedbackTypes'
 import { createWorkspaceState } from '@/utils/workspaceState'
 import { createChatWorkspace } from './LingnetChatWorkspace'
 import type { lingnetPortalBatch } from './lingnetPortalBatch'

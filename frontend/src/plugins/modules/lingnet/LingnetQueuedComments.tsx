@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { LingnetApi, OutboxItem, QueuedComment } from '@lingnet/api'
+import type { LingnetApi, OutboxItem, QueuedComment } from '@lingnet/apiClient'
 import { shortcutModifier } from '@lingnet/keyboardPlatform'
 import { conversationPopoverTarget, useConversationPopover } from './useConversationPopover'
 import { LingnetCommentTagInput } from './LingnetCommentTagInput'

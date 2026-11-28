@@ -15,8 +15,6 @@ served by an in-test fixture; no user documents, tokens or tabs are touched.
 import asyncio
 import sys
 import json
-import re
-import urllib.request
 from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
@@ -34,19 +32,14 @@ def plate(text):
         {'type': 'p', 'children': [{'text': text}]}]}, ensure_ascii=False)
 
 
-def dependency(path, name):
-    source = urllib.request.urlopen(f'{BASE}{path}').read().decode()
-    return re.search(r'"([^" ]*/deps/' + name + r'\.js[^" ]*)"', source).group(1)
-
-
 PAGE = '''<div id="app" style="height:900px;display:flex"></div><script type="module">
-import React from 'REACT_URL'; import ReactDOM from 'REACT_DOM_URL';
+import { h, createRoot } from '/tests/fixtures/reactBrowser.ts';
 import { NoteDocumentEditor as Panel } from '/src/features/notes/components/NoteDocumentEditor.tsx';
 const reading = new URLSearchParams(location.search).has('read');
 const graphReadonly = new URLSearchParams(location.search).has('graph-readonly');
 window.errors = [];
-ReactDOM.createRoot(document.getElementById('app'), {onUncaughtError: error => window.errors.push(String(error))})
-  .render(React.createElement(Panel, {documentRef: 'DOC', reading, readonly: graphReadonly, compact: true}));
+createRoot(document.getElementById('app'), {onUncaughtError: error => window.errors.push(String(error))})
+  .render(h(Panel, {documentRef: 'DOC', reading, readonly: graphReadonly, compact: true}));
 </script>'''
 
 # Page hide keepalive goes through fetch(); record it but never apply it, so a
@@ -61,9 +54,7 @@ INIT = '''(() => {
 
 
 async def main():
-    bridge = '/tests/fixtures/VueGraphNodeDetailsHarness.ts'
-    html = (PAGE.replace('REACT_URL', dependency(bridge, 'react'))
-            .replace('REACT_DOM_URL', dependency(bridge, 'react-dom_client')).replace('DOC', DOC))
+    html = PAGE.replace('DOC', DOC)
     now = 1_800_000_000
     doc = {'id': int(DOC), 'numeric_id': int(DOC), 'title': '草稿恢复验收', 'format_type': 'plate', 'content': plate('初始正文'),
            'version': 1, 'user_id': 1, 'weight': 0, 'private_level': 0, 'created_at': now, 'updated_at': now, 'start_at': now,

@@ -1,4 +1,4 @@
-"""Repeated PG-body loads through the public Vue bridge; optional JSON fixture.
+"""Repeated PG-body loads through the React node details panel; optional JSON fixture.
 
 uv run --with playwright python frontend/tests/plateLoad.browser.py [body.json]
 Never writes a server document. Reports elapsed mean/stddev and unsolicited edits.
@@ -6,10 +6,8 @@ Never writes a server document. Reports elapsed mean/stddev and unsolicited edit
 import asyncio
 import json
 from pathlib import Path
-import re
 import statistics
 import sys
-import urllib.request
 from playwright.async_api import async_playwright
 
 
@@ -17,16 +15,15 @@ async def main():
     value = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')) if len(sys.argv) > 1 else [
         {'type': 'p', 'children': [{'text': '正文 ' * 100}]} for _ in range(25)
     ]
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:900px"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Details from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
-    const selected=ref(null);window.loads=0;window.changes=0;
-    window.load=(value,id)=>selected.value={id,title:id,value};
+    import { mountNodeDetails } from '/tests/fixtures/mountNodeDetails.ts';
+    window.loads = 0;
+    window.changes = 0;
+    const details = mountNodeDetails(document.getElementById('app'), {warmEditor: true},
+      {change: () => window.changes++});
+    window.load = (value, id) => details.update({node: {id, title: id, value}});
     window.addEventListener('message',e=>{if(e.data.type==='presented')window.loads++});
-    createApp({setup:()=>()=>h(Details,{node:selected.value,warmEditor:true,onChange:()=>window.changes++})}).mount('#app');
-    </script>'''.replace('VUE_URL', vue)
+    </script>'''
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:

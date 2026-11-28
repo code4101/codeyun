@@ -8,11 +8,11 @@ type PreviewModule = {
 
 export default function LingnetPreview({ account, route, production = false, connectionRevision = '' }:
   ReactRouteServices & { production?: boolean; connectionRevision?: string }) {
-  const initialHash = useRef(route.hash)
   const refreshConnection = useRef<() => void>(undefined)
   const iframe = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState({ src: '', message: '' })
   const title = production ? '灵网二代' : '灵网二代隔离预演'
+  const sessionHash = route.hash.startsWith('#sessions/') ? route.hash : ''
   useEffect(() => {
     let stopped = false
     let bridge: PreviewBridge | undefined
@@ -35,7 +35,7 @@ export default function LingnetPreview({ account, route, production = false, con
     const moduleUrl = production ? '/api/lingnet2/host-preview.js' : '/cluster/lingnet-preview/host-preview.js'
     void import(/* @vite-ignore */ moduleUrl).then((module: PreviewModule) => {
       if (stopped) return
-      bridge = module.createHostPreview((src, message) => { if (!stopped) setFrame({ src, message }) }, initialHash.current)
+      bridge = module.createHostPreview((src, message) => { if (!stopped) setFrame({ src, message }) }, '')
       update()
     }).catch(() => { if (!stopped) setFrame({ src: '', message: `${title}服务不可用` }) })
     return () => { stopped = true; refreshConnection.current = undefined; unsubscribe(); void bridge?.dispose().catch(() => {}) }
@@ -58,7 +58,7 @@ export default function LingnetPreview({ account, route, production = false, con
   }, [production])
 
   return <div style={{ display: 'flex', flex: 1, height: '100%', minHeight: 0 }}>
-    {frame.src ? <iframe ref={iframe} src={frame.src} title={title} style={{ flex: 1, width: '100%', border: 0 }} />
+    {frame.src ? <iframe ref={iframe} src={frame.src + sessionHash} title={title} style={{ flex: 1, width: '100%', border: 0 }} />
       : frame.message ? <p role="alert">{frame.message}</p>
         : <p role="status">正在连接{title}</p>}
   </div>

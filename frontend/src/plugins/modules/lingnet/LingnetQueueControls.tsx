@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ChatModel, LingnetApi, OutboxItem, OutboxResult, SessionChannel } from '@lingnet/api'
+import type { ChatModel, LingnetApi, OutboxItem, OutboxResult, SessionChannel } from '@lingnet/apiClient'
 import { fitModelEffort, modelEfforts } from '@lingnet/chat/modelConfiguration'
 import { friendlyResourceLabel } from '@lingnet/chat/resourceLabel'
 import LingnetModelConfiguration, { type LingnetModelApi } from './LingnetModelConfiguration'

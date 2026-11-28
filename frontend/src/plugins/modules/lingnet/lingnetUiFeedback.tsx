@@ -2,7 +2,7 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
-import type { Confirmation, LingnetUiFeedback, NoticeTone } from '@lingnet/uiFeedback'
+import type { Confirmation, LingnetUiFeedback, NoticeTone } from '@lingnet/uiFeedbackTypes'
 import './lingnetUiFeedback.css'
 
 type Notice = { id: number; tone: NoticeTone; message: string; target?: HTMLElement; timer: number }

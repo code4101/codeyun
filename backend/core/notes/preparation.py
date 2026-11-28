@@ -179,22 +179,46 @@ class PreparationStore:
             self.write("packets.json", packets)
         return item
 
-    def overview(self) -> dict:
+    def overview_inputs(self) -> dict:
+        """Read one owner's overview facts and only the fingerprints used by packets."""
         with self.lock:
             snapshot = self.snapshot()
             packets = list(self.read("packets.json", {}).values())
             runs = self.read("runs.json", [])
         latest = {source["id"]: source["hash"] for source in (snapshot or {}).get("sources", [])}
-        # Read each distinct snapshot once, not once per packet (large diaries).
-        snapshot_hashes = {(snapshot or {}).get("id"): latest}
+        latest_id = (snapshot or {}).get("id")
+        evidence_by_snapshot = {}
         for packet in packets:
-            if packet["snapshot_id"] not in snapshot_hashes:
-                old = self.snapshot(packet["snapshot_id"]) or {}
-                snapshot_hashes[packet["snapshot_id"]] = {source["id"]: source["hash"] for source in old.get("sources", [])}
-            hashes = snapshot_hashes[packet["snapshot_id"]]
-            packet["stale"] = any(latest.get(key) != hashes.get(key) for key in packet["evidence_ids"])
+            evidence_by_snapshot.setdefault(packet["snapshot_id"], set()).update(packet["evidence_ids"])
+        snapshot_hashes = {}
+        for identity, evidence in evidence_by_snapshot.items():
+            if identity == latest_id:
+                hashes = latest
+            else:
+                old = self.snapshot(identity) or {}
+                hashes = {source["id"]: source["hash"] for source in old.get("sources", [])}
+            snapshot_hashes[identity] = {key: hashes[key] for key in evidence if key in hashes}
+        current_evidence = set().union(*evidence_by_snapshot.values())
         summary = {**snapshot, "sources": [], "source_count": len(snapshot["sources"])} if snapshot else None
-        return {"snapshot": summary, "packets": sorted(packets, key=lambda item: item["created_at"], reverse=True), "runs": runs}
+        return {"snapshot": summary, "packets": packets, "runs": runs,
+                "latest_hashes": {key: latest[key] for key in current_evidence if key in latest},
+                "snapshot_hashes": snapshot_hashes}
+
+    @staticmethod
+    def render_overview(inputs: dict) -> dict:
+        """Render the same overview for the CLI, archive export and older gateways."""
+        latest = inputs["latest_hashes"]
+        packets = []
+        for packet in inputs["packets"]:
+            hashes = inputs["snapshot_hashes"][packet["snapshot_id"]]
+            stale = any(latest.get(key) != hashes.get(key) for key in packet["evidence_ids"])
+            packets.append({**packet, "stale": stale})
+        return {"snapshot": inputs["snapshot"],
+                "packets": sorted(packets, key=lambda item: item["created_at"], reverse=True),
+                "runs": inputs["runs"]}
+
+    def overview(self) -> dict:
+        return self.render_overview(self.overview_inputs())
 
     def decision(self, packet_id: str, decision: str, note: str) -> dict:
         if decision not in {"pending", "interested", "deferred", "dismissed"}:

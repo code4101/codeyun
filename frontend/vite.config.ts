@@ -52,7 +52,6 @@ const devOptimizedDeps = [
   'react-dom/client',
   'sortablejs',
   'turndown',
-  'vue',
 ]
 
 // https://vitejs.dev/config/
@@ -60,17 +59,13 @@ export default defineConfig(({ command, mode }) => ({
   define: {
     __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target),
     __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' ? lingnet2Canonical : mode === 'lingnet2-release',
-    // The Lingnet adapters still use Vue's precompiled runtime.
-    __VUE_OPTIONS_API__: true,
-    __VUE_PROD_DEVTOOLS__: false,
-    __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
   },
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
-    lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true, excludeStandalone: true }),
+    lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true, excludeStandalone: true, reactHost: true }),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
     fileViewerRenderers({
@@ -90,17 +85,9 @@ export default defineConfig(({ command, mode }) => ({
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@lingnet': lingnetWeb,
-      '#lingnet-queue-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneQueueViews.ts'),
-      '#lingnet-message-metrics-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageMetricViews.ts'),
-      '#lingnet-message-feedback-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageFeedbackView.ts'),
-      '#lingnet-message-menu-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageMenuView.ts'),
-      '#lingnet-message-image-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneMessageImageViews.ts'),
-      '#lingnet-conversation-chrome-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneConversationViews.ts'),
-      '#lingnet-session-panels-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneSessionPanelViews.ts'),
-      '#lingnet-ui-feedback-fallback': path.resolve(__dirname, 'src/plugins/modules/lingnet/standaloneUiFeedback.ts'),
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['vue', 'mermaid', 'echarts', 'zrender'],
+    dedupe: ['mermaid', 'echarts', 'zrender'],
   },
   build: {
     manifest: true,

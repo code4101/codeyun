@@ -28,18 +28,28 @@ class UsagePart(BaseModel):
     retained_bytes: int = 0
 
 
-class UsageCategory(BaseModel):
+class UsageMeasurement(BaseModel):
     key: str
     title: str
     resource_count: int = 0
-    data_bytes: int = 0
     file_bytes: int = 0
-    total_bytes: int = 0
-    retained_bytes: int = 0
     external_reference_bytes: int = 0
     unknown_external_size_count: int = 0
     parts: list[UsagePart] = Field(default_factory=list)
     unavailable_count: int = 0
+
+
+class UsageCategory(UsageMeasurement):
+    data_bytes: int = 0
+    total_bytes: int = 0
+    retained_bytes: int = 0
+
+
+class AccountUsageMeasurement(BaseModel):
+    owner_id: int
+    generated_at: float
+    categories: list[UsageMeasurement]
+    notes: list[str]
 
 
 class AccountUsage(BaseModel):
@@ -67,8 +77,8 @@ def _part(session: Session, model, condition, label: str) -> UsagePart:
     return UsagePart(label=label, count=count, bytes=total, retained_bytes=retained)
 
 
-def collect_account_usage(session: Session, owner_id: int) -> AccountUsage:
-    """Return logical storage for one owner, including retained data and originals.
+def measure_account_usage(session: Session, owner_id: int) -> AccountUsageMeasurement:
+    """Measure logical storage for one owner, including retained data and originals.
 
     Files are measured only under provider-owned user directories; source paths
     from documents are never used for arbitrary filesystem access. External PDF
@@ -76,19 +86,19 @@ def collect_account_usage(session: Session, owner_id: int) -> AccountUsage:
     """
     if owner_id <= 0:
         raise ValueError('owner_id must be positive')
-    note = UsageCategory(key='notes', title='星图笔记', parts=[
+    note = UsageMeasurement(key='notes', title='星图笔记', parts=[
         _part(session, NoteNode, NoteNode.user_id == owner_id, '笔记正文、历史与元数据'),
         _part(session, NoteEdge, NoteEdge.user_id == owner_id, '笔记关系'),
     ])
     note.resource_count = note.parts[0].count
-    sheets = UsageCategory(key='sheets', title='星云表格', parts=[
+    sheets = UsageMeasurement(key='sheets', title='星云表格', parts=[
         _part(session, SheetDocument, SheetDocument.owner_user_id == owner_id, '表格数据与元数据'),
         _part(session, WorkbookDocument, WorkbookDocument.owner_user_id == owner_id, '工作簿'),
         _part(session, SheetPageSnapshot, SheetPageSnapshot.sheet_id.in_(
             select(SheetDocument.id).where(SheetDocument.owner_user_id == owner_id)), '表格分页缓存'),
     ])
     sheets.resource_count = sheets.parts[0].count + sheets.parts[1].count
-    library = UsageCategory(key='library', title='图书馆', parts=[
+    library = UsageMeasurement(key='library', title='图书馆', parts=[
         _part(session, PdfDocument, PdfDocument.owner_user_id == owner_id, 'PDF 文档元数据'),
         _part(session, LibraryBookAsset, LibraryBookAsset.owner_user_id == owner_id, '电子书元数据'),
     ])
@@ -111,21 +121,34 @@ def collect_account_usage(session: Session, owner_id: int) -> AccountUsage:
     ).where(PdfDocument.owner_user_id == owner_id, external)).one()
     library.external_reference_bytes = max(0, total)
     library.unknown_external_size_count = unknown
-    graph = UsageCategory(key='project_graph', title='ProjectGraph', parts=[
+    graph = UsageMeasurement(key='project_graph', title='ProjectGraph', parts=[
         _part(session, GraphResource, GraphResource.owner_id == owner_id, '图文件、原始导入副本与目录元数据'),
     ])
     graph.resource_count = session.exec(select(func.count()).select_from(GraphResource).where(
         GraphResource.owner_id == owner_id, GraphResource.kind == 'document')).one()
-    categories = [note, sheets, library, graph]
-    for category in categories:
-        category.data_bytes = sum(part.bytes for part in category.parts)
-        category.retained_bytes = sum(part.retained_bytes for part in category.parts)
-        category.total_bytes = category.data_bytes + category.file_bytes
-    return AccountUsage(owner_id=owner_id, generated_at=time.time(),
-        total_bytes=sum(item.total_bytes for item in categories), categories=categories, notes=[
+    return AccountUsageMeasurement(owner_id=owner_id, generated_at=time.time(),
+        categories=[note, sheets, library, graph], notes=[
             '按唯一拥有者统计；分享、书架摆放和工作簿引用不重复计算资源。',
             '统计数据库中的文本、JSON、二进制内容及图书馆账号目录文件；包含回收站、原始导入副本和表格分页缓存。',
             '这是可归属内容的逻辑字节数，不包含数据库索引、固定字段、空闲页、日志及系统备份。',
             '旧版全局图片附件尚无拥有者记录，暂未计入；个人阅读状态、批注及系统技能源文件暂未计入。',
             '外部设备 PDF 仅列出登记大小，不计入服务器占用。目录扫描失败或链接跳过时，总量为已统计部分。',
         ])
+
+
+def summarize_account_usage(measurement: AccountUsageMeasurement) -> AccountUsage:
+    """Python view for local callers and gateways that do not speak the snapshot protocol."""
+    categories = []
+    for category in measurement.categories:
+        data_bytes = sum(part.bytes for part in category.parts)
+        categories.append(UsageCategory(
+            **category.model_dump(), data_bytes=data_bytes, total_bytes=data_bytes + category.file_bytes,
+            retained_bytes=sum(part.retained_bytes for part in category.parts),
+        ))
+    return AccountUsage(owner_id=measurement.owner_id, generated_at=measurement.generated_at,
+        total_bytes=sum(item.total_bytes for item in categories), categories=categories, notes=measurement.notes)
+
+
+def collect_account_usage(session: Session, owner_id: int) -> AccountUsage:
+    """Return the complete storage report for one owner."""
+    return summarize_account_usage(measure_account_usage(session, owner_id))

@@ -4,12 +4,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import test, { after } from 'node:test'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
+import { createWorkspaceState } from '../src/utils/workspaceState.ts'
 
 // Exercise the shared session controller's native textarea bindings in isolation.
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const chatSource = path.resolve(frontend, '../../lingnet/lingnet/web/chat')
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'https://composer.test/', pretendToBeVisual: true })
-for (const name of ['window', 'document', 'Element', 'HTMLElement', 'HTMLTextAreaElement', 'SVGElement', 'Node', 'localStorage']) {
+for (const name of ['window', 'document', 'Element', 'HTMLElement', 'HTMLTextAreaElement', 'SVGElement', 'Node', 'localStorage', 'AbortController']) {
   Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] })
 }
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
@@ -24,10 +25,12 @@ dom.window.setInterval = setInterval
 dom.window.clearInterval = clearInterval
 dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
 dom.window.HTMLElement.prototype.scrollTo = function ({ top }) { this.scrollTop = top }
-const { createApp, h, nextTick, reactive } = await import('vue')
+const { createElement: h } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { flushSync } = await import('react-dom')
 
 const calls = []
-globalThis.__lingnetComposerApi = {
+const api = {
   cacheScope: 'composer-test',
   exchangeRates: async () => ({ base: 'USD', rates: { CNY: 7 }, rate_date: '2026-01-01' }),
   modelPreferences: async () => ({ resource: null, resources: {} }),
@@ -42,59 +45,57 @@ globalThis.__lingnetComposerApi = {
 
 const compiled = await build({
   stdin: { resolveDir: chatSource, contents: `
-    import { defineComponent, h } from 'vue'
-    import { useChatSession } from '../standalone/conversation/chatSessionVue'
-    export { UI_FEEDBACK } from '../uiFeedback'
-    export default defineComponent({
-      props: ['sessionId', 'info'],
-      setup(props) {
-        const state = useChatSession(props, () => {})
-        const bindings = state.composerFieldBindings
-        let current
-        let detach
-        const attach = field => {
-          if (current === field) return
-          detach?.()
-          current = field
-          detach = field ? bindings.attach(field) : undefined
-        }
-        return () => h('div', { ref: state.chatRoot }, [h('textarea', {
-          ref: attach, disabled: state.restoringDraft.value,
-          onInput: bindings.input, onKeydown: bindings.keydown, onPaste: bindings.paste,
-          onCompositionstart: bindings.compositionStart, onCompositionend: bindings.compositionEnd,
-        })])
-      },
-    })
+    export { createChatSession } from './chatSessionController'
+    export { default as ComposerField } from '${path.join(frontend, 'src/plugins/modules/lingnet/LingnetComposerField.tsx').replaceAll('\\', '/')}'
   ` }, bundle: true, write: false, format: 'esm', platform: 'node',
   loader: { '.css': 'empty' },
   nodePaths: [path.join(frontend, 'node_modules')],
-  plugins: [{ name: 'real-lingnet-composer', setup(builder) {
-    builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
-    builder.onResolve({ filter: /^#lingnet-ui-feedback-fallback$/ }, () => ({ path: path.join(frontend, 'src/plugins/modules/lingnet/standaloneUiFeedback.ts') }))
-    builder.onResolve({ filter: /(^|\/)api$/ }, () => ({ path: 'api', namespace: 'composer-fixture' }))
-    builder.onLoad({ filter: /.*/, namespace: 'composer-fixture' }, () => ({
-      contents: 'export const useApi = () => globalThis.__lingnetComposerApi; export const errorMessage = error => String(error);',
-      loader: 'js',
+  plugins: [{ name: 'shared-react-runtime', setup(builder) {
+    builder.onResolve({ filter: /^react$/ }, () => ({
+      path: pathToFileURL(path.join(frontend, 'node_modules/react/index.js')).href, external: true,
     }))
   } }],
 })
-const { default: ChatView, UI_FEEDBACK } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
-const tick = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
-after(() => { dom.window.close(); delete globalThis.__lingnetComposerApi })
+const { createChatSession, ComposerField } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+after(() => { dom.window.close() })
 
 async function mount(t, name, text = '') {
   localStorage.clear()
   calls.length = 0
   const key = `lingnet:chat:composer-test:draft:${name}`
   if (text) localStorage.setItem(key, text)
-  const props = reactive({
+  const scope = createWorkspaceState()
+  const props = scope.record({
+    readonly: false,
     sessionId: name,
     info: { id: 'composer-test', label: 'Test', cwd: '', models: [], default_mode: 'read-only', permission_modes: { 'read-only': '只读' }, capabilities: { feedback: false } },
   })
-  const app = createApp({ render: () => h(ChatView, props) })
-  app.provide(UI_FEEDBACK, { notify() {}, async confirm() { return false } })
-  app.mount('#app')
-  t.after(() => app.unmount())
+  const root = createRoot(document.querySelector('#app'))
+  const mounted = [], cleanups = []
+  const nextTick = () => scope.afterUpdate()
+  const state = createChatSession(props, () => {}, {
+    api, uiFeedback: { notify() {}, async confirm() { return false } },
+    ref: scope.deepCell, shallowRef: scope.cell, computed: scope.computed,
+    watch: (source, callback, options) => scope.watch(source, callback, {
+      ...options, phase: options?.flush === 'post' ? 'afterRender' : options?.flush,
+    }),
+    onMounted: callback => mounted.push(callback), onBeforeUnmount: callback => cleanups.push(callback),
+    onActivated() {}, onDeactivated() {}, nextTick, afterTranscriptRender: nextTick,
+  })
+  const bindRoot = element => { state.chatRoot.value = element ?? undefined }
+  scope.watchEffect(() => {
+    const view = h('div', { ref: bindRoot }, h(ComposerField, {
+      bindings: state.composerFieldBindings, disabled: state.restoringDraft.value, readonly: props.readonly,
+    }))
+    flushSync(() => root.render(view))
+  })
+  mounted.forEach(callback => callback())
+  t.after(() => {
+    cleanups.forEach(callback => callback())
+    scope.dispose()
+    root.unmount()
+  })
   await tick()
   // The production desktop autofocus runs once after mount; it is unrelated to
   // subsequent IME transactions and must finish before cursor assertions.

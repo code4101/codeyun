@@ -1,14 +1,18 @@
 """Run against Vite: uv run --with playwright python frontend/tests/workspaceMenu.browser.py"""
-import asyncio,re,urllib.request
+import asyncio
 from playwright.async_api import async_playwright
 async def main():
- source=urllib.request.urlopen('http://localhost:5173/src/components/editor-workspace/VueWorkspaceMenuHost.ts').read().decode()
- vue=re.search(r'"([^" ]*/deps/vue.js[^" ]*)"',source).group(1)
- html=f"""<meta charset="UTF-8"><div id="app"></div><script type="module">
- import {{createApp,h}} from '{vue}';
- import {{VueWorkspaceMenuHost as Menu}} from '/src/components/editor-workspace/VueWorkspaceMenuHost.ts';
- const items=[{{id:'window',label:'窗口',children:[{{id:'grid',label:'背景网格',children:[{{id:'dots',label:'网点'}}]}},{{id:'locked',label:'锁定命令',disabled:true,disabledReason:'需要编辑权限'}}]}},{{id:'about',label:'关于',children:[{{id:'license',label:'许可'}}]}}];
- window.commands=[];createApp({{render:()=>h('div',{{style:'height:800px;--reader-panel:#252a32;--reader-text:#fff;--reader-border:#444;--reader-hover:#333'}},[h(Menu,{{items,onSelect:id=>window.commands.push(id)}}),h('button',{{style:'position:absolute;top:500px;left:700px'}},'外部')])}}).mount('#app');</script>"""
+ html="""<meta charset="UTF-8"><div id="app" style="height:800px;--reader-panel:#252a32;--reader-text:#fff;--reader-border:#444;--reader-hover:#333"></div>
+ <button type="button" style="position:absolute;top:500px;left:700px">外部</button><script type="module">
+ import { h, createRoot } from '/tests/fixtures/reactBrowser.ts';
+ import { WorkspaceMenuView } from '/src/components/editor-workspace/WorkspaceMenuView.tsx';
+ const items = [{id:'window', label:'窗口', children:[
+   {id:'grid', label:'背景网格', children:[{id:'dots', label:'网点'}]},
+   {id:'locked', label:'锁定命令', disabled:true, disabledReason:'需要编辑权限'},
+ ]}, {id:'about', label:'关于', children:[{id:'license', label:'许可'}]}];
+ window.commands = [];
+ createRoot(document.getElementById('app')).render(h(WorkspaceMenuView, {items, onSelect: id => window.commands.push(id)}));
+ </script>"""
  async with async_playwright() as p:
   browser=await p.chromium.launch(channel='chrome',headless=True)
   try:

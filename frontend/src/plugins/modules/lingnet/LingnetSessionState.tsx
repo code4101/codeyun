@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Session } from '@lingnet/api'
+import type { Session } from '@lingnet/apiClient'
 import { shortStamp } from '@lingnet/chat/time'
 import { readSpinTokens } from '@lingnet/spinPreference'
 import styles from './lingnetSessionState.module.css'

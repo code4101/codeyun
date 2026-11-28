@@ -1,5 +1,5 @@
 import React from 'react'
-import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/apiClient'
 import type { QueuedMessageProps } from '@lingnet/chat/queuedMessageProps'
 import { LingnetQueuedAttachment } from './LingnetQueuedAttachment'
 import { LingnetQueuedEditor } from './LingnetQueuedEditor'

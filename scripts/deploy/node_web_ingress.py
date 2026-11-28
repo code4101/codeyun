@@ -11,16 +11,20 @@ import sys
 import uuid
 
 from scripts.deploy.node_web_release import (
-    ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES,
-    AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE,
+    ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES, ACCOUNT_USAGE_URL,
+    AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EBOOK_DETAIL_PROBE_URL, EBOOK_LIST_URL,
+    EBOOK_RESOURCE_PROBE_URL, EXACT_ROUTES, EXCHANGE_URL, GUIDE_FILE,
     CALENDAR_MEMOS_URL, CALENDAR_SUMMARY_HEADER, CALENDAR_SUMMARY_PROBE, CALENDAR_SUMMARY_URL,
-    CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_RULES_URL, MUSIC_INSTRUMENTS_URL,
+    CALENDAR_WORKLOAD_URL, CODEX_WEEKLY_QUOTA_URL, FREEBILL_DASHBOARD_URL, FREEBILL_FILTERS_URL, FREEBILL_RECORDS_URL,
+    FREEBILL_RULES_URL, JOB_EXPORT_URL, MUSIC_INSTRUMENTS_URL,
     NOTE_CATEGORY_PALETTE_URLS,
-    PAPER_DISCOVERY_URL,
+    PAPER_AUTHOR_SEARCH_URL, PAPER_DISCOVERY_URL, PDF_SEARCH_PROBE_URL, PREPARATION_EVIDENCE_PROBE_URL,
+    PREPARATION_OVERVIEW_URL,
     MYSTIA_ASSET_PREFIX, MYSTIA_ASSET_ROUTE, MYSTIA_MISSING_ASSET, PYTHON_PORT,
-    ROUTES, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
+    ROUTES, SKILL_BOOK_READING_URL, THEATER_IMAGE_PATTERN, THEATER_IMAGE_ROUTE, THEATER_MISSING_IMAGE, THEATER_URL,
+    TCG_CARDS_URL, TCG_CATALOG_HEADER, TCG_META_URL,
     HttpProbe, admin_download_baselines, author_resume_baselines, common_site_logo_baselines, default_api_baselines, expected_responses,
-    local_http_baseline, release_content,
+    local_http_baseline, release_content, tcg_image_baselines,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -340,14 +344,26 @@ def deploy(client, password: str, command: str) -> dict:
         probes.update((path, local_http_baseline(path, {200})) for path in NOTE_CATEGORY_PALETTE_URLS)
         probes[CODEX_WEEKLY_QUOTA_URL] = local_http_baseline(CODEX_WEEKLY_QUOTA_URL, {401})
         probes[PAPER_DISCOVERY_URL] = local_http_baseline(PAPER_DISCOVERY_URL, {403})
+        probes[PAPER_AUTHOR_SEARCH_URL] = local_http_baseline(PAPER_AUTHOR_SEARCH_URL, {403})
+        probes[ACCOUNT_USAGE_URL] = local_http_baseline(ACCOUNT_USAGE_URL, {401})
+        for path in (EBOOK_LIST_URL, EBOOK_DETAIL_PROBE_URL, EBOOK_RESOURCE_PROBE_URL, SKILL_BOOK_READING_URL, JOB_EXPORT_URL):
+            probes[path] = local_http_baseline(path, {401})
+        for path in (PREPARATION_OVERVIEW_URL, PREPARATION_EVIDENCE_PROBE_URL):
+            probes[path] = local_http_baseline(path, {401})
+        probes[PDF_SEARCH_PROBE_URL] = local_http_baseline(PDF_SEARCH_PROBE_URL, {404})
+        for path in (TCG_META_URL, f'{TCG_CARDS_URL}?page_size=1'):
+            tcg_catalog = local_http_baseline(path, {200})
+            probes[path] = HttpProbe(tcg_catalog.body, native_header=TCG_CATALOG_HEADER)
+        probes.update(tcg_image_baselines(probes[f'{TCG_CARDS_URL}?page_size=1'].body))
         probes['/api/paper-research/papers'] = local_http_baseline('/api/paper-research/papers', {403})
         paper_detail = '/api/paper-research/papers/__codeyun_gateway_probe__'
         probes[paper_detail] = local_http_baseline(paper_detail, {403})
         for suffix in ('pdf', 'zh', 'refs', 'refs/1.pdf', 'html', 'html/assets/example.png', 'faq', 'highlights', 'analysis'):
             path = f'{paper_detail}/{suffix}'
             probes[path] = local_http_baseline(path, {403})
-        demo_rules = f'{FREEBILL_RULES_URL}?dataset=demo'
-        probes[demo_rules] = local_http_baseline(demo_rules, {401, 403})
+        for endpoint in (FREEBILL_RULES_URL, FREEBILL_DASHBOARD_URL, FREEBILL_RECORDS_URL, FREEBILL_FILTERS_URL):
+            path = f'{endpoint}?dataset=demo'
+            probes[path] = local_http_baseline(path, {401, 403})
     default_runtime = 'nodejs' if default_api else 'python'
     if current is not None and current_default == default_api and current_routes == ROUTES and MYSTIA_ASSET_LOCATION in config:
         try:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import asyncio
+from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
@@ -24,12 +25,16 @@ from backend.core.freebill.core import (
     list_freebill_filter_options,
     list_freebill_records,
     recompute_freebill_interpretation,
+    render_freebill_dashboard,
+    render_freebill_filter_options,
+    render_freebill_record_page,
     save_freebill_interpret_rules,
     upsert_freebill_category_branch_overrides,
     upsert_freebill_category_branch_manual_overrides,
     upsert_freebill_record_manual_overrides,
     upsert_freebill_record_overrides,
 )
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
 from backend.core.freebill.sheet import get_freebill_sheet_workbook, refresh_freebill_sheet_workbook
 from backend.core.freebill.wechat_local_db import sync_wechat_local_db_to_freebill
 from backend.db import get_session
@@ -40,6 +45,10 @@ from backend.core.freebill.dataset import freebill_dataset_scope, ensure_demo_da
 
 _demo_locks: dict[int, asyncio.Lock] = {}
 INTERPRET_RULE_STATE_MEDIA_TYPE = "application/vnd.codeyun.freebill-interpret-state+json"
+FREEBILL_DASHBOARD_MEDIA_TYPE = "application/vnd.codeyun.freebill-dashboard-snapshot+json"
+FREEBILL_RECORDS_MEDIA_TYPE = "application/vnd.codeyun.freebill-records-snapshot+json"
+FREEBILL_FILTERS_MEDIA_TYPE = "application/vnd.codeyun.freebill-filters-snapshot+json"
+FREEBILL_VIEW_MAX_BYTES = 8 * 1024 * 1024
 
 
 async def select_freebill_dataset(
@@ -213,6 +222,21 @@ def reset_demo():
     return ensure_demo_dataset(reset=True)
 
 
+def _freebill_view_response(request: Request | None, media_type: str, query: Callable[..., dict[str, Any]],
+                            render: Callable[[dict[str, Any]], dict[str, Any]], **options: Any) -> dict[str, Any] | JSONResponse:
+    if request is None or not accepts_local_gateway_snapshot(request, media_type):
+        return query(**options)
+    inputs = query(**options, gateway_snapshot=True)
+    if uses_safe_json_numbers(inputs):
+        try:
+            snapshot = JSONResponse(inputs, media_type=media_type)
+        except (TypeError, ValueError):
+            snapshot = None
+        if snapshot is not None and len(snapshot.body) <= FREEBILL_VIEW_MAX_BYTES:
+            return snapshot
+    return render(inputs)
+
+
 @router.get("/dashboard")
 def get_dashboard(
     start_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
@@ -223,8 +247,11 @@ def get_dashboard(
     q: str | None = Query(default=None),
     trend_granularity: Literal["day", "week", "month", "year"] = Query(default="month"),
     trend_standard_nature: Literal["常规", "借贷", "理财", "转账", "流水"] | None = Query(default=None),
+    *,
+    request: Request = None,
 ):
-    return get_freebill_dashboard(
+    return _freebill_view_response(
+        request, FREEBILL_DASHBOARD_MEDIA_TYPE, get_freebill_dashboard, render_freebill_dashboard,
         start_date=start_date,
         end_date=end_date,
         source=source,
@@ -237,9 +264,10 @@ def get_dashboard(
 
 
 @router.post("/dashboard-program")
-def get_dashboard_by_program(payload: FreebillDashboardProgramRequest):
+def get_dashboard_by_program(payload: FreebillDashboardProgramRequest, *, request: Request = None):
     try:
-        return get_freebill_dashboard(
+        return _freebill_view_response(
+            request, FREEBILL_DASHBOARD_MEDIA_TYPE, get_freebill_dashboard, render_freebill_dashboard,
             program=payload.program.model_dump(),
             programs=[program.model_dump() for program in payload.programs] or None,
             trend_granularity=payload.trend_granularity,
@@ -260,8 +288,11 @@ def get_records(
     q: str | None = Query(default=None),
     limit: int = Query(default=80, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    *,
+    request: Request = None,
 ):
-    return list_freebill_records(
+    return _freebill_view_response(
+        request, FREEBILL_RECORDS_MEDIA_TYPE, list_freebill_records, render_freebill_record_page,
         start_date=start_date,
         end_date=end_date,
         source=source,
@@ -274,9 +305,10 @@ def get_records(
 
 
 @router.post("/category-branch-records")
-def get_category_branch_records(payload: FreebillCategoryBranchRecordsRequest):
+def get_category_branch_records(payload: FreebillCategoryBranchRecordsRequest, *, request: Request = None):
     try:
-        return list_freebill_category_branch_records(
+        return _freebill_view_response(
+            request, FREEBILL_RECORDS_MEDIA_TYPE, list_freebill_category_branch_records, render_freebill_record_page,
             program=payload.program.model_dump(),
             programs=[program.model_dump() for program in payload.programs] or None,
             path=[item.model_dump() for item in payload.path] or None,
@@ -293,8 +325,10 @@ def get_category_branch_records(payload: FreebillCategoryBranchRecordsRequest):
 
 
 @router.get("/filter-options")
-def get_filter_options():
-    return list_freebill_filter_options()
+def get_filter_options(*, request: Request = None):
+    return _freebill_view_response(
+        request, FREEBILL_FILTERS_MEDIA_TYPE, list_freebill_filter_options, render_freebill_filter_options,
+    )
 
 
 @router.get("/interpret-rules")

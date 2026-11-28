@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { NodeConfig } from '@lingnet/deviceApi'
-import type { SidebarPreferences, SidebarSettingOptions } from '@lingnet/sessionDocumentPanels'
+import type { SidebarPreferences, SidebarSettingOptions } from '@lingnet/sessionPanelTypes'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
 import { errorMessage } from '@/api/httpErrors'
 import type { LingnetHostApi } from './lingnetHostApi'

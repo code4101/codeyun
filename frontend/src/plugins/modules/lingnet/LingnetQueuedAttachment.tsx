@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/apiClient'
 import { localImageUrl } from '@lingnet/chat/localFiles'
 
 export function LingnetQueuedAttachment({ item, label = item.name, inline, api, signal }: {

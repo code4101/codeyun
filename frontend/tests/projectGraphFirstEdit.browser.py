@@ -1,15 +1,15 @@
-import asyncio,re,urllib.request,time,statistics
+import asyncio, time, statistics
 from playwright.async_api import async_playwright,expect
 async def main():
- source=urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
- vue=re.search(r'"([^" ]*/deps/vue.js[^" ]*)"',source).group(1)
- html='''<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column}</style><div id="app"></div><script type="module">
- import {createApp,h,ref} from 'VUE';import Tool from '/tests/fixtures/VueGraphNodeDetailsHarness.ts';
+ html='''<style>html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}</style><div id="app"></div><script type="module">
+ import { mountNodeDetails } from '/tests/fixtures/mountNodeDetails.ts';
  window.created=0;window.saved=[];window.release=null;
- createApp({setup(){const node=ref({id:'n0',title:'New',value:[]}),tool=ref();
- window.select=i=>node.value={id:'n'+i,title:'New',value:[]};window.enter=()=>tool.value.toggleMode();
  const host={graphId:'latency-'+crypto.randomUUID(),create:async()=>{window.created++;return await new Promise(resolve=>window.release=resolve)},save:async(id,value)=>window.saved.push(value)};
- return()=>h('div',{class:'host'},[h(Tool,{ref:tool,node:node.value,pendingHost:host,warmEditor:true})]);}}).mount('#app');</script>'''.replace('VUE',vue)
+ const node = i => ({id:'n'+i, title:'New', value:[]});
+ const details = mountNodeDetails(document.getElementById('app'), {node: node(0), pendingHost: host, warmEditor: true});
+ window.select = i => details.update({node: node(i)});
+ window.enter = () => details.controller.toggleMode();
+ </script>'''
  async with async_playwright() as p:
   browser=await p.chromium.launch(channel='chrome',headless=True,args=['--no-proxy-server'])
   try:

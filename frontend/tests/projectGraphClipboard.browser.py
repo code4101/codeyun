@@ -5,9 +5,7 @@ No application accounts or user files are changed.
 import asyncio
 import base64
 import io
-import re
 import sys
-import urllib.request
 import zipfile
 import msgpack
 from PIL import Image
@@ -40,20 +38,24 @@ def fixture():
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
+    import { mountGraphCanvas } from '/tests/fixtures/mountGraphCanvas.ts';
     window.errors=[];window.writes=[];window.gallery=null;window.docs={source:{id:'source',bytes:Uint8Array.from(atob('SOURCE'),c=>c.charCodeAt(0)),revision:0,role:'manager'}};
     const storage={clipboardScope:'pg-clipboard-test',read:async id=>window.docs[id]??(id==='readonly'?{id,bytes:new Uint8Array(),revision:0,role:'viewer'}:undefined),write:async(id,title,bytes,revision)=>{
       window.writes.push(id);
       return window.docs[id]={id,title,bytes,revision:revision+1,updatedAt:Date.now(),role:'manager'};}};
-    createApp({setup(){const editor=ref(),active=ref('source');window.switchDoc=id=>{active.value=id};window.flush=()=>editor.value.flush();
-      window.run=id=>editor.value.executeMenu(id);
-      return()=>h(Editor,{key:active.value,ref:editor,documentId:active.value,title:active.value,storage,
-      galleryActive:true,onGallery:v=>window.gallery=v,onError:e=>window.errors.push(e)});
-    }}).mount('#app');</script>'''.replace('VUE_URL', vue).replace('SOURCE', base64.b64encode(fixture()).decode())
+    let canvas, active;
+    window.switchDoc = id => {
+      if (active === id) return;
+      canvas?.dispose();
+      active = id;
+      canvas = mountGraphCanvas(document.getElementById('app'), {documentId: id, title: id, storage, galleryActive: true},
+        {gallery: value => window.gallery = value, error: message => window.errors.push(message)});
+    };
+    window.flush = () => canvas.handle.flush();
+    window.run = id => canvas.handle.executeMenu(id);
+    window.switchDoc('source');
+    </script>'''.replace('SOURCE', base64.b64encode(fixture()).decode())
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
-import type { LingnetApi, OutboxAttachment, OutboxItem } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment, OutboxItem } from '@lingnet/apiClient'
 import { queueEdits } from '@lingnet/chat/queueEdits'
 import type { SessionQueueProps } from '@lingnet/chat/sessionQueueProps'
 import { queuedAt } from '@lingnet/chat/time'

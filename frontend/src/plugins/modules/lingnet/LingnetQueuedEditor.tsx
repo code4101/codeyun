@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import type { LingnetApi, OutboxAttachment } from '@lingnet/api'
+import type { LingnetApi, OutboxAttachment } from '@lingnet/apiClient'
 import { errorMessage } from '@/api/httpErrors'
 import { LingnetQueuedAttachment } from './LingnetQueuedAttachment'
 

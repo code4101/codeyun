@@ -1,6 +1,6 @@
 import React from 'react'
 import { LingnetContextMenu } from './LingnetContextMenu'
-import type { QueuePlan } from '@lingnet/api'
+import type { QueuePlan } from '@lingnet/apiClient'
 import { queuePlanOptions, type QueueMenuTarget, type QueueRowCommand } from '@lingnet/chat/queuePlanOptions'
 import './lingnetQueuePlanning.css'
 

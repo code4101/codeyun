@@ -62,7 +62,6 @@
     "sortablejs": "^1.15.7",
     "turndown": "^7.2.4",
     "unified": "^11.0.5",
-    "vue": "3.5.39",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

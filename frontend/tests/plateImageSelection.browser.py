@@ -6,32 +6,32 @@ Only an isolated in-memory document is used; no user documents are changed.
 import asyncio
 import os
 from pathlib import Path
-import re
-import urllib.request
 
 from playwright.async_api import async_playwright, expect
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = """<style>html,body,#app{height:100%;margin:0}.host{height:100%;display:flex;flex-direction:column}</style>
     <div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
+    import { h, createRoot, useState } from '/tests/fixtures/reactBrowser.ts';
+    import { PlateEditor } from '/src/components/rich-text/PlateEditor.tsx';
     const image=color=>({type:'img',url:'data:image/svg+xml,'+encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="100"><rect width="220" height="100" fill="${color}"/></svg>`),children:[{text:''}]});
     const value=JSON.stringify({schema:'codeyun.plate',version:1,value:[
       {type:'p',children:[{text:'Click here to deselect'}]},image('#fff'),image('#111')
     ]});
     window.changes=[];
-    createApp({setup(){const theme=ref({background:'#fff',text:'#111',dark:false}),readonly=ref(false);
-      window.setTheme=next=>theme.value=next;window.setReadonly=next=>readonly.value=next;
-      return()=>h('div',{class:['host',{'is-reader-theme-dark':theme.value.dark}],style:{
-        '--reader-content':theme.value.background,'--reader-panel':theme.value.background,
-        '--reader-text':theme.value.text,'--reader-border':theme.value.text
-      }},[h(Editor,{modelValue:value,readOnly:readonly.value,onChange:value=>window.changes.push(value)})]);
-    }}).mount('#app');</script>""".replace('VUE_URL', vue)
+    function App() {
+      const [theme, setTheme] = useState({background:'#fff',text:'#111',dark:false});
+      const [readOnly, setReadOnly] = useState(false);
+      window.setTheme = setTheme;
+      window.setReadonly = setReadOnly;
+      return h('div', {className: theme.dark ? 'host is-reader-theme-dark' : 'host', style: {
+        '--reader-content': theme.background, '--reader-panel': theme.background,
+        '--reader-text': theme.text, '--reader-border': theme.text
+      }}, h(PlateEditor, {modelValue: value, readOnly, onChange: value => window.changes.push(value)}));
+    }
+    createRoot(document.getElementById('app')).render(h(App));</script>"""
     output = Path(os.environ['TEMP']) / 'codeyun' / 'plate-image-selection'
     output.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as p:

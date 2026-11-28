@@ -2,9 +2,7 @@
 Run: uv run --with playwright python frontend/tests/projectGraphTouch.browser.py
 """
 import asyncio
-import re
 import sys
-import urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.core.project_graph.codec import import_prg
@@ -12,20 +10,19 @@ from playwright.async_api import async_playwright
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
+    import { mountGraphCanvas } from '/tests/fixtures/mountGraphCanvas.ts';
     window.errors=[];window.details=null;window.gallery=null;
     const storage={read:async()=>window.doc,write:async(id,title,bytes,revision)=>{
       return window.doc={id,title,bytes,revision:revision+1,updatedAt:Date.now()};}};
-    createApp({setup(){const editor=ref();window.flush=()=>editor.value.flush();
-      window.run=id=>editor.value.executeMenu(id);
-      return()=>h(Editor,{ref:editor,documentId:'touch-fixture',title:'touch-fixture',storage,
-      viewStateKey:'touch-fixture:view',detailsActive:true,galleryActive:true,
-      onDetails:v=>window.details=v,onGallery:v=>window.gallery=v,onError:e=>window.errors.push(e)});
-    }}).mount('#app');</script>'''.replace('VUE_URL', vue)
+    const canvas = mountGraphCanvas(document.getElementById('app'), {
+      documentId:'touch-fixture', title:'touch-fixture', storage,
+      viewStateKey:'touch-fixture:view', detailsActive:true, galleryActive:true,
+    }, {details: value => window.details = value, gallery: value => window.gallery = value,
+        error: message => window.errors.push(message)});
+    window.flush = () => canvas.handle.flush();
+    window.run = id => canvas.handle.executeMenu(id);
+    </script>'''
     async with async_playwright() as p:
         webkit = '--webkit' in sys.argv
         browser = await p.webkit.launch(headless=True) if webkit else await p.chromium.launch(channel='chrome', headless=True)

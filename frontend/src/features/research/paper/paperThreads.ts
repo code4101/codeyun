@@ -1,4 +1,4 @@
-import type { ChatItem } from '@lingnet/api'
+import type { ChatItem } from '@lingnet/apiClient'
 
 /** 引用提问：读论文时选中原文点「引用」再提问，发出去的消息是「> 原文 / > —— 出处」引用块 + 问题（ChatView.quoteBlock）。
  *  从会话记录里认出这样的提问和其后的 AI 回复，正文里按原文找回位置、标上对话图标（PaperHtml）。 */

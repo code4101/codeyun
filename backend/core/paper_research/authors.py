@@ -16,14 +16,18 @@ import sqlite3
 import threading
 from typing import Any, Iterator
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from backend.core.access.feature_access_guard import require_feature_access_dependency
 from .settings import get_settings
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot, uses_safe_json_numbers
 
 FEATURE_KEY = "paper-research.papers"
 guard = Depends(require_feature_access_dependency(FEATURE_KEY))
 router = APIRouter(prefix="/authors", tags=["paper-authors"])
+AUTHOR_SEARCH_MEDIA_TYPE = "application/vnd.codeyun.paper-author-search-snapshot+json"
+AUTHOR_SEARCH_MAX_BYTES = 4 * 1024 * 1024
 SEED_PATH = Path(__file__).parent / "data" / "authors.json"
 _LOCK = threading.RLock()
 
@@ -248,13 +252,25 @@ def _searchable_fields(author: dict[str, Any], papers: list[dict[str, Any]] | No
     return [str(field) for field in fields if field is not None]
 
 
+def _name_search_keys(author: dict[str, Any]) -> list[str]:
+    names = [author["id"], author["canonical_name_en"], author.get("canonical_name_zh") or "",
+             *author.get("aliases", []), *author.get("pinyin_variants", [])]
+    return [_normalize(name) for name in names if name]
+
+
+def _matches_paper(author: dict[str, Any], papers: list[dict[str, Any]], paper_id: str) -> bool:
+    return (
+        not paper_id
+        or any(paper.get("paper_id") == paper_id for paper in papers)
+        or any(fnmatch.fnmatchcase(paper_id, pattern) for pattern in author.get("paper_patterns", []))
+    )
+
+
 def _score(author: dict[str, Any], papers: list[dict[str, Any]], query: str, affiliation: str,
            paper_id: str) -> int | None:
     q = _normalize(query)
     if q:
-        names = [author["id"], author["canonical_name_en"], author.get("canonical_name_zh") or "",
-                 *author.get("aliases", []), *author.get("pinyin_variants", [])]
-        normalized_names = [_normalize(name) for name in names if name]
+        normalized_names = _name_search_keys(author)
         if q in normalized_names:
             score = 120
         elif any(name.startswith(q) for name in normalized_names):
@@ -273,9 +289,7 @@ def _score(author: dict[str, Any], papers: list[dict[str, Any]], query: str, aff
             return None
         score += 20
     if paper_id:
-        if not any(paper.get("paper_id") == paper_id for paper in papers) and not any(
-            fnmatch.fnmatchcase(paper_id, pattern) for pattern in author.get("paper_patterns", [])
-        ):
+        if not _matches_paper(author, papers, paper_id):
             return None
         score += 20
     return score
@@ -286,9 +300,8 @@ def search_authors(query: str = "", affiliation: str = "", paper_id: str = "", l
     return search_author_page(query, affiliation, paper_id, limit)["items"]
 
 
-def search_author_page(query: str = "", affiliation: str = "", paper_id: str = "",
-                       limit: int = 100, offset: int = 0) -> dict[str, Any]:
-    """Page over the ranked matches without losing the total at the per-request limit."""
+def _search_author_records() -> Iterator[dict[str, Any]]:
+    """Read author identities and explicit paper associations from one store generation."""
     with _database() as connection:
         rows = connection.execute("SELECT * FROM authors").fetchall()
         associations = connection.execute("SELECT * FROM author_papers").fetchall()
@@ -296,16 +309,25 @@ def search_author_page(query: str = "", affiliation: str = "", paper_id: str = "
     for association in associations:
         by_author.setdefault(association["author_id"], []).append(dict(association))
     title_map = _paper_titles({item["paper_id"] for items in by_author.values() for item in items})
-    result: list[tuple[int, dict[str, Any]]] = []
     for row in rows:
         author = _author_from_row(row)
         papers = []
         for item in by_author.get(author["id"], []):
             papers.append({**item, "title": title_map.get(item["paper_id"], item["paper_id"]),
                            "role_label": ROLE_LABELS.get(item["role"], item["role"])})
-        score = _score(author, papers, query, affiliation, paper_id)
+        if papers:
+            author["papers"] = papers
+        yield author
+
+
+def search_author_page(query: str = "", affiliation: str = "", paper_id: str = "",
+                       limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    """Page over the ranked matches without losing the total at the per-request limit."""
+    result: list[tuple[int, dict[str, Any]]] = []
+    for author in _search_author_records():
+        score = _score(author, author.get("papers", []), query, affiliation, paper_id)
         if score is not None:
-            result.append((score, {**author, **({"papers": papers} if papers else {})}))
+            result.append((score, author))
     result.sort(key=lambda entry: (
         -entry[0], entry[1]["zh_name_status"] != "verified",
         entry[1]["canonical_name_zh"] is None, entry[1]["canonical_name_en"].casefold(),
@@ -313,6 +335,31 @@ def search_author_page(query: str = "", affiliation: str = "", paper_id: str = "
     limit, offset = max(1, min(limit, 200)), max(0, offset)
     items = [author for _, author in result[offset:offset + limit]]
     return {"items": items, "count": len(items), "total": len(result), "offset": offset, "limit": limit}
+
+
+def _author_search_snapshot(query: str, affiliation: str, paper_id: str, limit: int, offset: int) -> JSONResponse | None:
+    """Supply records and identity keys for website ranking without duplicating Unicode case folding."""
+    normalized_query = _normalize(query)
+    records = []
+    for author in _search_author_records():
+        papers = author.get("papers", [])
+        records.append({
+            "author": author,
+            "names": _name_search_keys(author) if normalized_query else [],
+            "searchable": _normalize(" ".join(_searchable_fields(author, papers))) if normalized_query else "",
+            "affiliations": [_normalize(item) for item in author["affiliations"]] if affiliation else [],
+            "matches_paper": _matches_paper(author, papers, paper_id),
+            "sort_name": author["canonical_name_en"].casefold(),
+        })
+    body = {
+        "records": records, "query": query, "normalized_query": normalized_query,
+        "affiliation": _normalize(affiliation) if affiliation else None,
+        "has_paper_filter": bool(paper_id), "limit": limit, "offset": offset,
+    }
+    if not uses_safe_json_numbers(body):
+        return None
+    response = JSONResponse(body, media_type=AUTHOR_SEARCH_MEDIA_TYPE)
+    return response if len(response.body) <= AUTHOR_SEARCH_MAX_BYTES else None
 
 
 ROLE_LABELS = {
@@ -411,11 +458,18 @@ def find_match_candidates(name: str, affiliation: str = "", paper_id: str = "") 
     return search_authors(query=name, affiliation=affiliation, paper_id=paper_id)
 
 
-@router.get("")
+@router.get("", response_model=dict[str, Any])
 def get_authors(q: str = Query("", max_length=120), affiliation: str = Query("", max_length=160),
                 paper: str = Query("", max_length=120), limit: int = Query(100, ge=1, le=200),
-                offset: int = Query(0, ge=0),
-                user=guard) -> dict[str, Any]:
+                offset: int = Query(0, ge=0), user=guard, *, request: Request = None) -> dict[str, Any] | JSONResponse:
+    if request is not None and accepts_local_gateway_snapshot(request, AUTHOR_SEARCH_MEDIA_TYPE):
+        try:
+            snapshot = _author_search_snapshot(q, affiliation, paper, limit, offset)
+        except (AttributeError, TypeError, ValueError):
+            # Legacy values can be irrelevant to this search but unsuitable as index keys.
+            snapshot = None
+        if snapshot is not None:
+            return snapshot
     return {**search_author_page(q, affiliation, paper, limit, offset), "query": q}
 
 

@@ -6,9 +6,7 @@ Uses only in-memory fixture documents; never opens or changes a user's note/PRG.
 import asyncio
 import base64
 import json
-import re
 import tempfile
-import urllib.request
 from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
@@ -17,20 +15,23 @@ PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = """<div id="app" style="height:850px"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
+    import { h, createRoot, useState } from '/tests/fixtures/reactBrowser.ts';
+    import { PlateEditor } from '/src/components/rich-text/PlateEditor.tsx';
     window.saved=JSON.stringify({schema:'codeyun.plate',version:1,value:
       ['before','wrap A','wrap B','after'].map(text=>({type:'p',children:[{text}]}))});
     window.changes=0;
-    createApp({setup(){const generation=ref(0),readonly=ref(false);return()=>h('div',{style:'height:100%'},[
-      h('button',{onClick:()=>generation.value++},'reload'),
-      h('button',{onClick:()=>readonly.value=true},'readonly'),
-      h(Editor,{key:generation.value,modelValue:window.saved,readOnly:readonly.value,
-        onChange:value=>{window.saved=value;window.changes++}})
-    ])}}).mount('#app');</script>""".replace('VUE_URL', vue)
+    function App() {
+      const [generation, setGeneration] = useState(0);
+      const [readOnly, setReadOnly] = useState(false);
+      return h('div', {style: {height: '100%'}},
+        h('button', {onClick: () => setGeneration(value => value + 1)}, 'reload'),
+        h('button', {onClick: () => setReadOnly(true)}, 'readonly'),
+        h(PlateEditor, {key: generation, modelValue: window.saved, readOnly,
+          imageUploader: async dataUrl => dataUrl,
+          onChange: value => {window.saved = value; window.changes++}}));
+    }
+    createRoot(document.getElementById('app')).render(h(App));</script>"""
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:

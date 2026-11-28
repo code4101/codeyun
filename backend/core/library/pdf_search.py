@@ -6,6 +6,7 @@ by its source page JSON timestamp and cached in a bounded in-process LRU.
 import json
 import os
 import tempfile
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -36,22 +37,41 @@ def _blocks(path: str, mtime: int, size: int):
     return blocks
 
 
-def search_pdf_ocr(source: Path, revision: str, query: str, start: int, end: int, offset: int = 0):
-    """Return bounded results plus coverage; matches never cross paragraph boundaries."""
+@dataclass(frozen=True)
+class PdfSearchScope:
+    term: str
+    pages: list[tuple[int, Path]]
+    scope_pages: int
+    offset: int
+
+
+def read_pdf_search_scope(source: Path, revision: str, query: str, start: int, end: int, offset: int) -> PdfSearchScope:
+    """Resolve cached pages and normalize the query with the existing OCR text rules."""
     term = "".join(query.lower().split())
     folder = pdf_ocr_cache_directory(source, revision)
     pages = sorted((int(p.stem), p) for p in folder.glob("*.json")
                    if p.stem.isdecimal() and start <= int(p.stem) <= end)
+    return PdfSearchScope(term, pages, end - start + 1, offset)
+
+
+def iter_pdf_search_blocks(scope: PdfSearchScope):
+    """Yield normalized paragraphs for each readable cached page in file order."""
+    for page, path in scope.pages:
+        try:
+            stat = path.stat()
+            yield page, _blocks(str(path), stat.st_mtime_ns, stat.st_size)
+        except (OSError, ValueError, KeyError):
+            continue
+
+
+def render_pdf_search(scope: PdfSearchScope):
+    """Return bounded results plus coverage; matches never cross paragraph boundaries."""
+    term, offset = scope.term, scope.offset
     hits, count, indexed = [], 0, 0
     page_matches = []
     if not term:
-        return {"hits": [], "pages": [], "total": 0, "indexed_pages": len(pages), "scope_pages": end-start+1}
-    for page, path in pages:
-        try:
-            stat = path.stat()
-            blocks = _blocks(str(path), stat.st_mtime_ns, stat.st_size)
-        except (OSError, ValueError, KeyError):
-            continue
+        return {"hits": [], "pages": [], "total": 0, "indexed_pages": len(scope.pages), "scope_pages": scope.scope_pages}
+    for page, blocks in iter_pdf_search_blocks(scope):
         indexed += 1
         occurrence = 0
         first_snippet = ""
@@ -70,4 +90,8 @@ def search_pdf_ocr(source: Path, revision: str, query: str, start: int, end: int
                 position = text.find(term, position + len(term))
         if occurrence:
             page_matches.append({"page": page, "count": occurrence, "snippet": first_snippet})
-    return {"hits": hits, "pages": page_matches, "total": count, "indexed_pages": indexed, "scope_pages": end-start+1}
+    return {"hits": hits, "pages": page_matches, "total": count, "indexed_pages": indexed, "scope_pages": scope.scope_pages}
+
+
+def search_pdf_ocr(source: Path, revision: str, query: str, start: int, end: int, offset: int = 0):
+    return render_pdf_search(read_pdf_search_scope(source, revision, query, start, end, offset))

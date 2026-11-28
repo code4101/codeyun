@@ -24,7 +24,6 @@
     "paths": {
       "@/*": ["src/*"],
       "@lingnet/*": ["../../lingnet/lingnet/web/*"],
-      "vue": ["node_modules/vue"],
       "echarts/*": ["node_modules/echarts/*"]
     }
   },

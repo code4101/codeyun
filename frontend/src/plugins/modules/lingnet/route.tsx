@@ -37,7 +37,7 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
   const docs = lingnetHelp(active)
   const dialog = useRef<HTMLDialogElement>(null)
   const panels = useRef<HTMLDivElement>(null)
-  const mounted = useRef<ReturnType<typeof mountLingnetPanels> | null>(null)
+  const mounted = useRef<Awaited<ReturnType<typeof mountLingnetPanels>> | null>(null)
   const [runtime, setRuntime] = useState<Runtime>()
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState('')
@@ -107,10 +107,13 @@ function LingnetWorkspace({ account, route, navigation, sessionReturnHash }: Wor
     signal.addEventListener('abort', dispose, { once: true })
     setReady(false)
     setFailure('')
-    void import('./mountLingnetPanels').then(({ mountLingnetPanels }) => {
+    void import('./mountLingnetPanels').then(async ({ mountLingnetPanels }) => {
       if (!live || signal.aborted) return
-      mounted.current = mountLingnetPanels(host, api, signal, latest.current.current,
+      const workspace = await mountLingnetPanels(host, api, signal, latest.current.current,
         (hash, replace) => { if (live && !signal.aborted) latest.current.navigateHash(hash, replace) })
+      if (!live || signal.aborted) { workspace.unmount(); return }
+      mounted.current = workspace
+      workspace.update(latest.current.current)
       setReady(true)
     }).catch(error => { if (live && !signal.aborted) setFailure(errorMessage(error)) })
     return () => { live = false; signal.removeEventListener('abort', dispose); dispose() }

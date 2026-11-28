@@ -1,5 +1,5 @@
 import React, { Fragment, type CSSProperties, type KeyboardEvent } from 'react'
-import type { FolderPermission } from '@lingnet/api'
+import type { FolderPermission } from '@lingnet/apiClient'
 import type { SessionsController } from '@lingnet/sessionsController'
 import LingnetNewSessionControl from './LingnetNewSessionControl'
 import { LingnetSessionState } from './LingnetSessionState'
@@ -121,7 +121,7 @@ function renderSessionRow(state: SessionsController, group: Group, folderId: str
   const renaming = state.renaming.value === key
   const over = state.dragOver.value
   const web = state.isWeb(group.key)
-  const collapsed = state.collapsedBranches.has(key)
+  const collapsed = state.collapsedBranches.value.has(key)
   const warm = () => state.warmSession(session)
   return <Fragment key={key}>
     {isHistory && (entry.index === 0 || group.items[entry.index - 1]?.ai !== session.ai) && <button type="button"

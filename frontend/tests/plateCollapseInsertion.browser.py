@@ -2,22 +2,20 @@
 uv run --with playwright python frontend/tests/plateCollapseInsertion.browser.py
 """
 import asyncio
-import re
-import urllib.request
 from playwright.async_api import async_playwright, expect
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<div id="app" style="height:550px;width:400px"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
-    const content=ref(''),generation=ref(0);
-    window.load=value=>{content.value=JSON.stringify({schema:'codeyun.plate',version:1,value});generation.value++};
+    import { h, createRoot } from '/tests/fixtures/reactBrowser.ts';
+    import { PlateEditor } from '/src/components/rich-text/PlateEditor.tsx';
+    const root = createRoot(document.getElementById('app'));
+    let generation = 0;
+    window.load = value => root.render(h(PlateEditor, {key: ++generation,
+      modelValue: JSON.stringify({schema:'codeyun.plate',version:1,value}),
+      onChange: value => {window.saved = value}}));
     window.load(Array.from({length:40},(_,i)=>({type:'p',children:[{text:'Paragraph '+i+' text '.repeat(20)}]})));
-    createApp({setup:()=>()=>h(Editor,{key:generation.value,modelValue:content.value,
-      onChange:v=>{window.saved=v}})}).mount('#app');</script>'''.replace('VUE_URL', vue)
+    </script>'''
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:

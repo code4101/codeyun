@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { errorMessage } from '@/api/httpErrors'
-import type { ChannelAvailability, CombinationState, LingnetApi, SessionChannel } from '@lingnet/api'
+import type { ChannelAvailability, CombinationState, LingnetApi, SessionChannel } from '@lingnet/apiClient'
 import { canonicalModel } from '@lingnet/modelAliases'
 import { friendlyResourceLabel } from '@lingnet/chat/resourceLabel'
 import { effortLabel } from '@lingnet/chat/modelConfiguration'

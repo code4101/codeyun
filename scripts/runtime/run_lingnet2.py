@@ -85,6 +85,7 @@ def main() -> None:
         )
         settings['LINGNET2_DATA_DIR'] = str(workspace)
         settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if options.candidate else '0'
+        settings['LINGNET2_LEGACY_TERMINAL_HANDOFF'] = '1' if options.candidate else '0'
         if options.candidate:
             settings['LINGNET2_ACL_REHEARSAL_ISSUER'] = PRODUCTION_BINDING['issuer']
             settings['LINGNET2_SHARED_AGENT_HOME'] = str(Path.home())

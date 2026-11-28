@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { LingnetApi, SessionTrigger } from '@lingnet/api'
+import type { LingnetApi, SessionTrigger } from '@lingnet/apiClient'
 import { newSessionTrigger, readTriggerClock, writeTriggerClock, type TriggerClock } from '@lingnet/chat/sessionTriggerEditor'
 import { triggerQueueRow } from '@lingnet/chat/triggerQueue'
 import './lingnetQueuedMessage.css'

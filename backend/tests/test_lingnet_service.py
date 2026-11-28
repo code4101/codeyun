@@ -59,6 +59,7 @@ def test_foreign_or_unidentified_port_never_spawns_a_competing_daemon(tmp_path, 
 
 def test_two_host_instances_reconnect_same_core_without_replay(monkeypatch):
     calls = []
+    terminal_fence = 'a' * 64
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
         def log_message(self, *_): pass
@@ -77,9 +78,14 @@ def test_two_host_instances_reconnect_same_core_without_replay(monkeypatch):
             self.reply(b'{"run_id":"original-run"}', 'application/json')
         def do_GET(self):
             calls.append((self.path, None, self.headers.get('Authorization')))
+            if '/terminal-handoff/' in self.path:
+                return self.reply(b'{"state":"ready","paused":true}', 'application/json',
+                                  {'X-LingNet-Terminal-Fence': terminal_fence, 'Cache-Control': 'no-store'})
             self.reply(b'data: {"seq":2,"run_id":"original-run"}\n\n', 'text/event-stream')
-        def reply(self, body, kind):
+        def reply(self, body, kind, headers=None):
             self.send_response(200); self.send_header('Content-Type', kind)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header('Content-Length', str(len(body))); self.end_headers()
             self.wfile.write(body)
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
@@ -96,9 +102,14 @@ def test_two_host_instances_reconnect_same_core_without_replay(monkeypatch):
             response = client.get('/api/lingnet/admin/chat/codex/runs/original-run/events?after=2', headers={'Authorization':'Bearer test'})
             assert response.status_code == 200 and 'original-run' in response.text
             assert response.headers['content-type'].startswith('text/event-stream')
+            proof = client.get('/api/lingnet/admin/outbox/claude-code/original/terminal-handoff/pending-item?digest=' + 'b' * 64,
+                               headers={'Authorization': 'Bearer test'})
+            assert proof.json() == {'state': 'ready', 'paused': True}
+            assert proof.headers['X-LingNet-Terminal-Fence'] == terminal_fence
+            assert proof.headers['Cache-Control'] == 'no-store'
         assert len([row for row in calls if row[1] is not None]) == 1
         assert json.loads(calls[0][1]) == {'prompt':'原问题'}
-        assert calls[-1][0].endswith('?after=2')
+        assert calls[-2][0].endswith('?after=2')
         assert all(row[2] == 'Bearer test' for row in calls)
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)

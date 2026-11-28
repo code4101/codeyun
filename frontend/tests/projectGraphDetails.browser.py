@@ -4,28 +4,28 @@ Verify sticky body target through the public editor bridge, using an isolated
 in-memory PRG. No user documents are read or changed.
 """
 import asyncio
-import re
-import urllib.request
 from playwright.async_api import async_playwright
 
 
 async def main():
-    source = urllib.request.urlopen('http://localhost:5173/tests/fixtures/VuePlateEditorHarness.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<style>html,body,#app{height:100%;margin:0}</style><div id="app"></div><script type="module">
-    import {createApp,h,ref} from 'VUE_URL';
-    import Editor from '/tests/fixtures/VueGraphCanvasHarness.ts';
+    import { mountGraphCanvas } from '/tests/fixtures/mountGraphCanvas.ts';
     window.details=null;window.errors=[];window.snapshots=[];
     const docs=new Map();const storage={read:async id=>docs.get(id),write:async(id,title,bytes,revision)=>{
       const doc={id,title,bytes,revision:revision+1,updatedAt:Date.now()};docs.set(id,doc);return doc;}};
-    createApp({setup(){const editor=ref(),id=ref('A'),visible=ref(true);
-      window.toggle=()=>visible.value=!visible.value;
-      window.switchFile=()=>id.value='B';window.flush=()=>editor.value.flush();
-      window.run=command=>editor.value.executeMenu(command);
-      window.edit=value=>editor.value.updateDetails(window.details.id,[{type:'p',children:[{text:value}]}]);
-      return()=>h(Editor,{ref:editor,key:id.value,documentId:id.value,title:id.value,storage,detailsActive:visible.value,
-        onDetails:value=>{window.details=value;window.snapshots.push(value)},onError:error=>window.errors.push(error)});
-    }}).mount('#app');</script>'''.replace('VUE_URL', vue)
+    let canvas, visible = true;
+    function open(id) {
+      canvas?.dispose();
+      canvas = mountGraphCanvas(document.getElementById('app'), {documentId: id, title: id, storage, detailsActive: visible},
+        {details: value => {window.details = value; window.snapshots.push(value)}, error: message => window.errors.push(message)});
+    }
+    window.toggle = () => {visible = !visible; canvas.update({detailsActive: visible})};
+    window.switchFile = () => open('B');
+    window.flush = () => canvas.handle.flush();
+    window.run = id => canvas.handle.executeMenu(id);
+    window.edit = text => canvas.handle.updateDetails(window.details.id, [{type:'p', children:[{text}]}]);
+    open('A');
+    </script>'''
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome', headless=True)
         try:

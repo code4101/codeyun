@@ -4,11 +4,13 @@ from hashlib import sha256
 from http.client import HTTPConnection
 import json
 import os
+import re
 import secrets
 import socket
 from threading import Thread
 import time
 from types import SimpleNamespace
+from urllib.parse import quote, urlencode
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
@@ -16,46 +18,64 @@ from PIL import Image
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session
+from sqlmodel import Session, select
 import uvicorn
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from backend.api.routes.access import access as access_api
 from backend.api.routes.admin import admin_downloads as downloads_api
+from backend.api.routes.finance import freebill as freebill_api
 from backend.api.routes.finance.freebill import INTERPRET_RULE_STATE_MEDIA_TYPE, router as freebill_router
 from backend.api.routes.library import pdf_documents as pdf_api
+from backend.api.routes.library import linux_do_books as ebooks_api
+from backend.api.routes.library import skill_books as skill_books_api
 from backend.api.routes.music.music_tools import MUSIC_FILE_MEDIA_TYPE, router as music_router
 from backend.api.routes.notes import notes as notes_api
+from backend.api.routes.notes import notes_preparation as preparation_api
 from backend.api.routes.personal_data import author_resume as resume_api
+from backend.api.routes.pokemon_tcg import pokemon_tcg as tcg_api
 from backend.api.routes.reference_data import common_sites as sites_api
+from backend.api.routes.resources import resources as account_usage_api
 from backend.api.routes.zaohua.zaohua import router as zaohua_router
 from backend.core.access import auth
 from backend.core.access.feature_access_events import FEATURE_ACCESS_REVISION_ROOM, broadcast_feature_access_revision
 from backend.core.access.feature_access import save_feature_access_policy_overrides
 from backend.core.codex import weekly_quota
-from backend.core.freebill import dataset
+from backend.core.freebill import core as freebill_core, dataset
 from backend.core.freebill import open_score_library
+from backend.core.library import storage as library_storage
 from backend.core.music import service as music_service
 from backend.core.notes import guest as notes_guest
 from backend.core.notes.semantics import build_note_category_palette_setting_key, build_note_type_palette_setting_key
+from backend.core.paper_research import authors as paper_authors_api
 from backend.core.paper_research import discovery as papers_api
 from backend.core.paper_research import paper_faq as paper_faq_api, papers as paper_files_api
 from backend.core.paper_research import paper_analysis as paper_analysis_api
 from backend.core.paper_research import paper_highlights as paper_highlights_api
 from backend.core.resources import admin_downloads as bundles
+from backend.core.resources import account_usage as account_usage_core
 from backend.core.zaohua.catalog import get_zaohua_catalog_path
-from backend.models import AppSetting, FeatureAccessPolicy, NoteNode, PdfDocument, ResourceAccessGrant, User
+from backend.models import (
+    AppSetting, FeatureAccessPolicy, GraphResource, LibraryBookAsset, LibraryBookPlacement, LibraryReadingState,
+    NoteEdge, NoteNode, PdfDocument,
+    PdfBookshelfPlacement, PdfLibraryBookshelf, PokemonTcgCardRecord, ResourceAccessGrant, ResourceIdentity,
+    SheetDocument, SheetPageSnapshot, User, WorkbookDocument,
+)
 from scripts.deploy import node_web_candidate as candidate
 from scripts.deploy.node_web_release import (
-    ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, GUIDE_URL,
+    ACCESS_CONTEXT_URL, ACCESS_EVENTS_URL, ACCESS_REVISION_URL, ACCOUNT_USAGE_URL, EBOOK_LIST_URL, GUIDE_URL,
     HttpProbe, OPEN_SCORES_URL, OPEN_SCORE_HEADER, OPEN_SCORE_MISSING, ZAOHUA_FURNACES_HEADER, ZAOHUA_FURNACES_URL,
+    FREEBILL_BRANCH_RECORDS_URL, FREEBILL_DASHBOARD_HEADER, FREEBILL_DASHBOARD_PROGRAM_URL, FREEBILL_DASHBOARD_URL,
+    FREEBILL_FILTERS_HEADER, FREEBILL_FILTERS_URL, FREEBILL_RECORDS_HEADER, FREEBILL_RECORDS_URL,
     FREEBILL_RULES_HEADER, FREEBILL_RULES_URL,
     ADMIN_DOWNLOAD_CATALOG_URL, ADMIN_DOWNLOAD_HEADER, ADMIN_DOWNLOAD_METADATA_URL, admin_download_baselines,
     AUTHOR_RESUME_HEADER, AUTHOR_RESUME_URL, author_resume_baselines,
     CALENDAR_MEMOS_URL, CALENDAR_SUMMARY_HEADER, CALENDAR_SUMMARY_PROBE, CALENDAR_SUMMARY_URL,
     CODEX_WEEKLY_QUOTA_URL, COMMON_SITE_LOGO_PROBE, NOTE_CATEGORY_PALETTE_URLS,
-    PAPER_DISCOVERY_HEADER, PAPER_DISCOVERY_URL,
+    JOB_EXPORT_URL, PAPER_AUTHOR_SEARCH_URL, PAPER_DISCOVERY_HEADER, PAPER_DISCOVERY_URL, PREPARATION_OVERVIEW_URL,
+    SKILL_BOOK_READING_URL,
+    TCG_CARDS_URL, TCG_CATALOG_HEADER, TCG_IMAGE_HEADER, TCG_IMAGE_PREFIX, TCG_META_URL,
     release_content,
 )
 
@@ -472,6 +492,224 @@ def test_paper_discovery_node_uses_current_reading_list_and_permissions(monkeypa
                                                      overrides={'paper-research.papers': 'deny'})
                 session.commit()
             compare(owner_headers, status=403, projected=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_author_directory_node_ranks_the_authorized_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(paper_authors_api, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    engine = create_engine(f'sqlite:///{(tmp_path / "accounts.sqlite").as_posix()}')
+    for table in (User, AppSetting, FeatureAccessPolicy):
+        table.__table__.create(engine)
+    with Session(engine) as session:
+        reader = User(username='author-directory-reader', hashed_password='unused', is_active=True)
+        session.add(reader)
+        session.flush()
+        reader_id = reader.id
+        credentials = {'Authorization': f'Bearer {auth.create_user_access_token(reader)}'}
+        save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=reader_id,
+                                             overrides={'paper-research': 'allow', 'paper-research.papers': 'allow'})
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(paper_authors_api.router, prefix='/api/paper-research')
+    app.dependency_overrides[auth.get_session] = sessions
+    path = PAPER_AUTHOR_SEARCH_URL
+    media_type = paper_authors_api.AUTHOR_SEARCH_MEDIA_TYPE
+    native = 'X-CodeYun-Paper-Author-Search'
+    supports_snapshot = True
+
+    @app.middleware('http')
+    async def previous_backend(request, call_next):
+        if not supports_snapshot and request.headers.get('accept') == media_type:
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+            request = Request(request.scope, request.receive)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(query='', *, request_headers=credentials, status=200, projected=True):
+                expected = http(upstream, 'GET', path + query, headers=request_headers)
+                actual = http(port, 'GET', path + query, headers=request_headers)
+                assert actual[0] == expected[0] == status
+                assert json.loads(actual[2]) == json.loads(expected[2])
+                assert actual[1].get('WWW-Authenticate') == expected[1].get('WWW-Authenticate')
+                assert actual[1].get(native) == ('typescript' if projected else None)
+                if projected:
+                    assert actual[1].get_all('Content-Type') == ['application/json']
+                    assert actual[1].get_all('Cache-Control') == ['private, no-store']
+                return json.loads(actual[2])
+
+            compare(request_headers={}, status=403, projected=False)
+            compare(request_headers={'Authorization': 'Bearer invalid'}, status=401, projected=False)
+            assert not paper_authors_api.store().path.exists()
+
+            first = compare('?limit=200')
+            ordered = list(first['items'])
+            while len(ordered) < first['total']:
+                page = compare(f'?limit=200&offset={len(ordered)}')
+                assert page['items'] and page['total'] == first['total']
+                ordered.extend(page['items'])
+            assert len({author['id'] for author in ordered}) == first['total']
+
+            for filters in (
+                {'q': '吴伟铭'}, {'q': ' Wéi-ming '}, {'q': 'browsergym'}, {'q': '0009-0007-6023-3155'},
+                {'q': 'ß'}, {'q': '😀'}, {'affiliation': ' '}, {'affiliation': '南京大学', 'paper': 'osworld-2'},
+                {'paper': 'mind2web-2', 'limit': 2, 'offset': 2},
+            ):
+                compare('?' + urlencode(filters))
+            assert compare('?q=wrong&q=REIGN12')['items'][0]['id'] == 'jingcheng-hu-deepseek'
+            for invalid in ('?limit=201', '?offset=-1', '?' + urlencode({'q': '\U0001f600' * 121})):
+                compare(invalid, status=422, projected=False)
+            assert compare(f'?offset={2**53 + 1}', projected=False)['offset'] == 2**53 + 1
+            with monkeypatch.context() as compatibility:
+                compatibility.setattr(paper_authors_api, 'AUTHOR_SEARCH_MAX_BYTES', 1)
+                compare('?limit=1', projected=False)
+
+            private = {**credentials, 'Accept': media_type}
+            origin = {**private, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'}
+            compare('?limit=1', request_headers=origin)
+            snapshot = http(upstream, 'GET', path + '?limit=1', headers=private)
+            assert snapshot[1].get_content_type() == media_type and 'records' in json.loads(snapshot[2])
+            supports_snapshot = False
+            compare('?limit=1', projected=False)
+            supports_snapshot = True
+
+            with Session(engine) as session:
+                save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=reader_id,
+                                                     overrides={'paper-research': 'allow', 'paper-research.papers': 'deny'})
+                session.commit()
+            compare('?limit=1', status=403, projected=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_account_usage_node_aggregates_authenticated_owner_measurements(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(library_storage, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path / 'data'))
+    monkeypatch.setattr(account_usage_core, 'time', SimpleNamespace(time=lambda: 1795470000.125))
+    engine = create_engine(f'sqlite:///{(tmp_path / "usage.sqlite").as_posix()}')
+    for table in (User, NoteNode, NoteEdge, SheetDocument, WorkbookDocument, SheetPageSnapshot,
+                  GraphResource, ResourceAccessGrant, PdfDocument, LibraryBookAsset):
+        table.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='usage-owner', hashed_password='unused', is_active=True)
+        viewer = User(username='usage-viewer', hashed_password='unused', is_active=True)
+        session.add_all([owner, viewer])
+        session.flush()
+        owner_id, viewer_id = owner.id, viewer.id
+        owner_headers = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        viewer_headers = {'Authorization': f'Bearer {auth.create_user_access_token(viewer)}'}
+        session.add_all([
+            NoteNode(id='usage-note', user_id=owner_id, content='正文', deleted_at=1),
+            SheetDocument(id='usage-sheet', owner_user_id=owner_id, document_json={'data': [['中文']]}),
+            GraphResource(id=409, owner_id=owner_id, kind='document', title='个人图谱', content=b'owned', deleted=True),
+            ResourceAccessGrant(resource_type='project_graph', resource_id='409', subject_key=f'user:{viewer_id}',
+                                subject_type='user', subject_user_id=viewer_id, role='viewer'),
+            PdfDocument(owner_user_id=owner_id, title='Known external', source_device_id='remote',
+                        source_absolute_path='/other', size_bytes=2400),
+            PdfDocument(owner_user_id=owner_id, title='Unknown external', source_device_id='remote',
+                        source_absolute_path='/unknown'),
+        ])
+        session.commit()
+
+    root = library_storage.library_owner_roots(owner_id)[0]
+    root.mkdir(parents=True)
+    hosted = root / 'fixture.pdf'
+    hosted.write_bytes(b'f' * 73)
+    other = library_storage.library_owner_roots(viewer_id)[0]
+    other.mkdir(parents=True)
+    (other / 'private.pdf').write_bytes(b'v' * 11)
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(account_usage_api.router, prefix='/api/resources')
+    app.dependency_overrides[auth.get_session] = sessions
+    path = ACCOUNT_USAGE_URL
+    media_type = account_usage_api.ACCOUNT_USAGE_MEDIA_TYPE
+    native = 'X-CodeYun-Account-Usage'
+    supports_snapshot = True
+
+    @app.middleware('http')
+    async def previous_backend(request, call_next):
+        if not supports_snapshot and request.headers.get('accept') == media_type:
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+            request = Request(request.scope, request.receive)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, suffix='', *, status=200, projected=True):
+                expected = http(upstream, 'GET', path + suffix, headers=headers)
+                actual = http(port, 'GET', path + suffix, headers=headers)
+                assert actual[0] == expected[0] == status
+                assert actual[1].get('WWW-Authenticate') == expected[1].get('WWW-Authenticate')
+                assert actual[1].get(native) == ('typescript' if projected else None)
+                assert json.loads(actual[2]) == json.loads(expected[2])
+                if projected:
+                    assert actual[1].get_all('Cache-Control') == ['private, no-store']
+                return json.loads(actual[2])
+
+            compare({}, status=401, projected=False)
+            compare({'Authorization': 'Bearer invalid'}, status=401, projected=False)
+            report = compare(owner_headers, f'?owner_id={viewer_id}')
+            assert report['owner_id'] == owner_id
+            by_key = {category['key']: category for category in report['categories']}
+            assert by_key['notes']['retained_bytes'] == by_key['notes']['data_bytes'] > 0
+            assert by_key['project_graph']['total_bytes'] == by_key['project_graph']['retained_bytes'] > 0
+            library = by_key['library']
+            assert library['file_bytes'] == 73
+            assert library['external_reference_bytes'] == 2400 and library['unknown_external_size_count'] == 1
+            assert library['total_bytes'] == library['data_bytes'] + 73
+            assert compare(viewer_headers, f'?owner_id={owner_id}')['total_bytes'] == 11
+            hosted.write_bytes(b'f' * 82)
+            assert compare(owner_headers)['total_bytes'] == report['total_bytes'] + 9
+
+            protocol_headers = {**owner_headers, 'Accept': media_type}
+            snapshot = http(upstream, 'GET', path, headers=protocol_headers)
+            assert snapshot[1].get_content_type() == media_type and 'total_bytes' not in json.loads(snapshot[2])
+            compare({**protocol_headers, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'})
+            supports_snapshot = False
+            compare(owner_headers, projected=False)
+            supports_snapshot = True
+
+            real_measure = account_usage_api.measure_account_usage
+            def near_limit(session, user_id):
+                measurement = real_measure(session, user_id)
+                measurement.categories[2].file_bytes = 2**53 - 1
+                return measurement
+            with monkeypatch.context() as legacy:
+                legacy.setattr(account_usage_api, 'measure_account_usage', near_limit)
+                assert compare(owner_headers, projected=False)['total_bytes'] > 2**53
+
+            with Session(engine) as session:
+                session.get(User, owner_id).is_active = False
+                session.commit()
+            compare(owner_headers, status=400, projected=False)
         finally:
             candidate.stop_worker(worker)
             engine.dispose()
@@ -979,7 +1217,7 @@ def test_author_resume_reads_use_live_python_permissions_and_shared_files(monkey
             engine.dispose()
 
 
-def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch, tmp_path):
+def test_freebill_gateway_preserves_authorized_dataset_views(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
     monkeypatch.setattr(dataset, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setenv('CODEYUN_FREEBILL_WORK_DIR', str(tmp_path / 'personal'))
@@ -1058,9 +1296,101 @@ def test_freebill_rule_catalog_composes_authorized_dataset_snapshots(monkeypatch
             assert len(json.loads(http(port, 'GET', route, headers=second)[2])['rules']) == 3
             assert json.loads(http(port, 'GET', FREEBILL_RULES_URL, headers=first)[2])['rules'] == []
 
+            dashboard = f'{FREEBILL_DASHBOARD_URL}?dataset=demo'
+            program = f'{FREEBILL_DASHBOARD_PROGRAM_URL}?dataset=demo'
+
+            def compare_view(path, headers, *, body=None, status=200, projected=True, marker=FREEBILL_DASHBOARD_HEADER):
+                method = 'POST' if body is not None else 'GET'
+                request = {'headers': headers}
+                if body is not None:
+                    request = {'headers': {**headers, 'Content-Type': 'application/json'}, 'body': json.dumps(body)}
+                baseline = http(upstream, method, path, **request)
+                actual = http(port, method, path, **request)
+                assert actual[0] == baseline[0] == status
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                assert actual[1].get(marker) == ('typescript' if projected else None)
+                assert actual[1].get('WWW-Authenticate') == baseline[1].get('WWW-Authenticate')
+                if projected:
+                    assert actual[1].get_all('Cache-Control') == ['private, no-store']
+                return json.loads(actual[2])
+
+            anonymous = http(upstream, 'GET', dashboard)[0]
+            assert anonymous in (401, 403)
+            compare_view(dashboard, {}, status=anonymous, projected=False)
+            for filters in ({}, {'trend_granularity': 'day'}, {'trend_granularity': 'year', 'trend_standard_nature': '理财'},
+                            {'start_date': '2025-11-01', 'end_date': '2025-11-30'}):
+                compare_view(f'{dashboard}&{urlencode(filters)}', first)
+            compare_view(dashboard + '&trend_granularity=unknown', first, status=422, projected=False)
+            initial = compare_view(dashboard, second)
+            with dataset.freebill_dataset_scope('demo', users[0][0]):
+                sample = dataset.default_demo_records()[0]
+                additional = [{**sample, 'trade_no': f'fixture-{i}', 'merchant_order_no': f'order-{i}',
+                               'raw_sequence': f'sample-{i}', 'counterparty': f'new-party-{i}', 'amount': i + 0.25}
+                              for i in range(12)]
+                freebill_core.import_bill_records(additional, filename='gateway fixtures')
+            criteria = {'program': {'default': True}, 'category_dimensions': ['type', 'counterparty'],
+                        'trend_granularity': 'week'}
+            response = compare_view(program, first, body=criteria)
+            assert response['summary']['total_count'] == initial['summary']['total_count'] + 12
+            food = next(row for row in response['category_tree'] if row['name'] == '餐饮')
+            tail = food['children'][-1]
+            assert tail['is_remainder']
+            assert tail['remainder_items'][0]['path'][0] == {'dimension': 'type', 'value': '餐饮'}
+            assert 'path' not in tail
+            assert compare_view(dashboard, second) == initial
+            compare_view(program, first, body={**criteria, 'trend_granularity': 'unknown'}, status=422, projected=False)
+            private_accept = {**first, 'Accept': freebill_api.FREEBILL_DASHBOARD_MEDIA_TYPE}
+            private = http(upstream, 'GET', dashboard, headers=private_accept)
+            assert private[1].get_content_type() == freebill_api.FREEBILL_DASHBOARD_MEDIA_TYPE
+            facts = json.loads(private[2])
+            assert 'path' not in facts['category_tree'][0] and 'monthly_trend' not in facts
+            compare_view(dashboard, {**private_accept, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'})
+            with monkeypatch.context() as oversized:
+                oversized.setattr(freebill_api, 'FREEBILL_VIEW_MAX_BYTES', 1)
+                compare_view(dashboard, first, projected=False)
+            records = f'{FREEBILL_RECORDS_URL}?dataset=demo'
+            branch = f'{FREEBILL_BRANCH_RECORDS_URL}?dataset=demo'
+            filters = f'{FREEBILL_FILTERS_URL}?dataset=demo'
+            record_edit = {'trade_no': 'DEMO-0001', 'overrides': {'amount': 999, 'type': '个人标记', 'standard_direction': '收入'}}
+            edited = http(port, 'PUT', '/api/freebill/record-manual-overrides?dataset=demo',
+                          headers={**first, 'Content-Type': 'application/json'}, body=json.dumps(record_edit))
+            assert edited[0] == 200 and FREEBILL_RECORDS_HEADER not in edited[1]
+            initial_records = compare_view(f'{records}&limit=80', first, marker=FREEBILL_RECORDS_HEADER)
+            assert initial_records['total'] == initial['summary']['total_count'] + 12
+            found = next(row for row in initial_records['items'] if row['trade_no'] == 'DEMO-0001')
+            assert found['amount'] == 999 and found['raw_values']['amount'] == 28.5
+            assert found['direction'] == '收入' and found['raw_direction'] == '支出'
+            assert found['type'] == '个人标记' and found['raw_type'] == '餐饮'
+            assert found['has_record_override'] == 1 and found['manual_overrides'] == record_edit['overrides']
+            next_page = compare_view(f'{records}&limit=2&offset=1', first, marker=FREEBILL_RECORDS_HEADER)
+            assert next_page['items'] == initial_records['items'][1:3]
+            peer_records = compare_view(records, second, marker=FREEBILL_RECORDS_HEADER)
+            found_peer = next(row for row in peer_records['items'] if row['trade_no'] == 'DEMO-0001')
+            assert found_peer['amount'] == 28.5 and found_peer['manual_overrides'] == {}
+            branch_query = {'program': {'default': True}, 'path': [{'dimension': 'type', 'value': '个人标记'}],
+                            'sort_by': 'create_time', 'sort_order': 'asc', 'limit': 2}
+            assert compare_view(branch, first, body=branch_query, marker=FREEBILL_RECORDS_HEADER)['items'] == [found]
+            assert compare_view(branch, second, body=branch_query, marker=FREEBILL_RECORDS_HEADER)['items'] == []
+            assert '个人标记' in compare_view(filters, first, marker=FREEBILL_FILTERS_HEADER)['categories']
+            assert '个人标记' not in compare_view(filters, second, marker=FREEBILL_FILTERS_HEADER)['categories']
+            compare_view(f'{records}&limit=501', first, status=422, projected=False, marker=FREEBILL_RECORDS_HEADER)
+            compare_view(branch, first, body={'path': []}, status=400, projected=False, marker=FREEBILL_RECORDS_HEADER)
+            with dataset.freebill_dataset_scope('demo', users[0][0]):
+                freebill_core.import_bill_records([{**sample, 'trade_no': 'high-amount-fixture', 'amount': 1e18}],
+                                                  filename='precision fixture')
+            compare_view(dashboard, first, projected=False)
+            compare_view(records, first, projected=False, marker=FREEBILL_RECORDS_HEADER)
+
             allow(users[0][0], False)
             assert http(port, 'GET', route, headers=first)[0] == 403
+            compare_view(dashboard, first, status=403, projected=False)
+            compare_view(program, first, body=criteria, status=403, projected=False)
+            compare_view(records, first, status=403, projected=False, marker=FREEBILL_RECORDS_HEADER)
+            compare_view(filters, first, status=403, projected=False, marker=FREEBILL_FILTERS_HEADER)
+            compare_view(branch, first, body=branch_query, status=403, projected=False, marker=FREEBILL_RECORDS_HEADER)
             legacy_upstream = True
+            compare_view(dashboard, second, projected=False)
+            compare_view(records, second, projected=False, marker=FREEBILL_RECORDS_HEADER)
             status, headers, body = http(port, 'GET', route, headers=second)
             assert status == 200 and headers.get(FREEBILL_RULES_HEADER) is None
             assert json.loads(body) == json.loads(http(upstream, 'GET', route, headers=second)[2])
@@ -1421,6 +1751,113 @@ def test_paper_file_reads_preserve_python_contract(monkeypatch, tmp_path):
             engine.dispose()
 
 
+def test_node_pdf_search_matches_python_unicode_pages_and_access(monkeypatch, tmp_path):
+    from backend.core.library import pdf_ocr, pdf_reading, pdf_storage
+
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    settings = SimpleNamespace(data_dir=tmp_path)
+    monkeypatch.setattr(pdf_ocr, 'get_settings', lambda: settings)
+    monkeypatch.setattr(pdf_storage, 'get_settings', lambda: settings)
+    source = tmp_path / 'fixture.pdf'
+    source.write_bytes(b'%PDF fixture')
+    folder = pdf_ocr.pdf_ocr_cache_directory(source, 'search-fixture')
+    folder.mkdir(parents=True)
+
+    def page(number, *paragraphs):
+        (folder / f'{number}.json').write_text(json.dumps({
+            'lines': [{'line_id': number, 'text': text} for number, text in enumerate(paragraphs)],
+        }, ensure_ascii=False), encoding='utf-8')
+
+    page(1, '🙂' * 32 + '𠀀 A ' + '尾' * 45, '边', '界')
+    (folder / '2.json').write_text('{malformed}', encoding='utf-8')
+    page(3, '𠀀a' * 62)
+    engine = create_engine(f'sqlite:///{(tmp_path / "pdf-search.sqlite").as_posix()}')
+    for model in (User, PdfDocument, PdfBookshelfPlacement, ResourceAccessGrant):
+        model.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='pdf-search-owner', hashed_password='unused', is_active=True)
+        outsider = User(username='pdf-search-outsider', hashed_password='unused', is_active=True)
+        session.add_all([owner, outsider])
+        session.flush()
+        first = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        other = {'Authorization': f'Bearer {auth.create_user_access_token(outsider)}'}
+        session.add(PdfDocument(numeric_id=71, owner_user_id=owner.id, source_entry_id=pdf_api.PDF_HOSTED_ENTRY_ID,
+                                source_absolute_path=str(source), content_hash='search-fixture',
+                                metadata_json={'page_count': 4}))
+        session.add(PdfDocument(numeric_id=72, owner_user_id=owner.id, source_entry_id='legacy-device',
+                                metadata_json={'page_count': 4}))
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.add_api_route('/api/pdf-documents/{pdf_id}/search', pdf_api.search_pdf_document)
+    app.dependency_overrides[auth.get_session] = sessions
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(query, headers=first, status=200, *, native=True, number=71):
+                path = f'/api/pdf-documents/{number}/search?' + urlencode(query)
+                original = http(upstream, 'GET', path, headers=headers)
+                actual = http(port, 'GET', path, headers=headers)
+                assert original[0] == actual[0] == status
+                assert json.loads(actual[2]) == json.loads(original[2])
+                assert actual[1].get('X-CodeYun-PDF-Search') == ('typescript' if native else None)
+                return json.loads(actual[2])
+
+            params = {'q': '𠀀\x1cA'}
+            compare(params, {}, 403, native=False)
+            compare(params, other, 403, native=False)
+            compare(params, first, 422, native=False, number=72)
+            compare({**params, 'start': 4, 'end': 2}, first, 422, native=False)
+            compare({'q': '字' * 121}, first, 422, native=False)
+            result = compare(params)
+            assert result['total'] == 63 and result['indexed_pages'] == 2 and result['scope_pages'] == 4
+            assert result['hits'][0] == {'page': 1, 'occurrence': 0, 'block': 0, 'start': 8, 'end': 74,
+                                        'snippet': '🙂' * 24 + '𠀀a' + '尾' * 40}
+            assert len(result['hits']) == 50
+            remainder = compare({**params, 'offset': 50})
+            assert len(remainder['hits']) == 13 and remainder['hits'][0]['occurrence'] == 49
+            assert compare({'q': '边界'})['total'] == 0
+            assert compare({'q': '\x1c'})['indexed_pages'] == 3
+            with monkeypatch.context() as scope:
+                scope.setattr(pdf_api, 'PDF_SEARCH_MAX_BYTES', 300)
+                assert compare(params, native=False) == result
+            with monkeypatch.context() as scope:
+                scope.delattr(pdf_reading, 'get_pdf_search_scope')
+                scope.setattr(pdf_reading, 'search_pdf_document', lambda *_: result)
+                assert compare(params, native=False) == result
+            assert compare({**params, 'offset': 2**53 + 1}, native=False)['hits'] == []
+
+            with Session(engine) as session:
+                grant = ResourceAccessGrant(resource_type='pdf', resource_id='71', subject_key='anonymous',
+                                            subject_type='anonymous', role='viewer')
+                session.add(grant)
+                session.flush()
+                grant_id = grant.id
+                session.commit()
+            assert compare(params, {}) == result
+            page(1, '替换')
+            page(4, '𠀀a')
+            updated = compare(params, {})
+            assert updated['total'] == 63 and [item['page'] for item in updated['pages']] == [3, 4]
+            with Session(engine) as session:
+                session.delete(session.get(ResourceAccessGrant, grant_id))
+                session.commit()
+            compare(params, {}, 403, native=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
 def test_hosted_pdf_stream_preserves_token_permissions_ranges_and_fallback(monkeypatch, tmp_path):
     from sqlmodel import SQLModel
     from backend.core.library import pdf_outline_sync, pdf_storage
@@ -1675,6 +2112,579 @@ def test_open_score_details_use_current_projection_and_relay_cache_misses(monkey
             assert compare('GET', route, native=False)[0] == 502
         finally:
             candidate.stop_worker(process)
+
+
+def test_node_preparation_views_track_current_evidence_and_permissions(monkeypatch, tmp_path):
+    from backend.core.notes.preparation import PreparationPacket, PreparationStore
+    from backend.core.notes import preparation
+
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(preparation, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    engine = create_engine(f'sqlite:///{(tmp_path / "preparation.sqlite").as_posix()}')
+    for model in (User, AppSetting, FeatureAccessPolicy):
+        model.__table__.create(engine)
+
+    def set_access(user_id, decision):
+        with Session(engine) as session:
+            save_feature_access_policy_overrides(session, subject_type='user', subject_user_id=user_id,
+                                                 overrides={'note-tools': 'allow', 'notes.preparation': decision})
+
+    users = []
+    with Session(engine) as session:
+        for username in ('preparation-first', 'preparation-other'):
+            user = User(username=username, hashed_password='unused', is_active=True)
+            session.add(user)
+            session.flush()
+            users.append((user.id, {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}))
+        session.commit()
+    for user_id, _ in users:
+        set_access(user_id, 'allow')
+    (owner, first), (_, other) = users
+    store = PreparationStore(owner)
+    sources = [{'id': key, 'hash': key, 'text': key} for key in ('changed', 'same', '__proto__')]
+    old = store.cache_snapshot(sources, {'complete': True})
+    change = store.save_packet(old['id'], PreparationPacket(title='追踪变化', intent='测试', evidence_ids=['changed']))
+    stable = store.save_packet(old['id'], PreparationPacket(title='保持', intent='测试', evidence_ids=['same']))
+    removed = store.save_packet(old['id'], PreparationPacket(title='被移除的证据', intent='测试', evidence_ids=['__proto__']))
+    store.record_run({'status': 'done'})
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(preparation_api.router, prefix=PREPARATION_OVERVIEW_URL)
+    app.dependency_overrides[auth.get_session] = sessions
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, headers, status=200, *, native=True):
+                baseline = http(upstream, 'GET', path, headers=headers)
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get('X-CodeYun-Preparation-View') == ('typescript' if native else None)
+                assert actual[1].get('WWW-Authenticate') == baseline[1].get('WWW-Authenticate')
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                return json.loads(actual[2])
+
+            path = PREPARATION_OVERVIEW_URL
+            evidence = f'{path}/snapshots/{old["id"]}'
+            query = evidence + '?evidence_ids=__proto__&evidence_ids=changed&evidence_ids=changed'
+            compare(path, {}, 401, native=False)
+            compare(query, {}, 401, native=False)
+            assert compare(path, other)['packets'] == []
+            compare(query, other, 404, native=False)
+            assert len(compare(evidence, first, native=False)['sources']) == 3
+            assert [item['id'] for item in compare(query, first)['sources']] == ['changed', '__proto__']
+            assert compare(evidence + '?evidence_ids=missing', first)['sources'] == []
+            assert not any(item['stale'] for item in compare(path, first)['packets'])
+
+            store.cache_snapshot([{**sources[0], 'hash': 'updated'}, sources[1]], {'complete': False})
+            body = compare(path, first)
+            assert body['snapshot']['sources'] == [] and body['snapshot']['source_count'] == 2
+            assert body['runs'][0]['status'] == 'done'
+            assert {item['id']: item['stale'] for item in body['packets']} == {
+                change['id']: True, stable['id']: False, removed['id']: True,
+            }
+            reviewed = http(port, 'PATCH', f'{path}/packets/{change["id"]}',
+                            headers={**first, 'Content-Type': 'application/json'}, body='{"decision":"deferred"}')
+            assert reviewed[0] == 200 and reviewed[1].get('X-CodeYun-Preparation-View') is None
+            assert next(item for item in compare(path, first)['packets'] if item['id'] == change['id'])['decision'] == 'deferred'
+            with monkeypatch.context() as scope:
+                scope.setattr(preparation_api, 'PREPARATION_VIEW_MAX_BYTES', 1)
+                compare(path, first, native=False)
+                compare(query, first, native=False)
+            with monkeypatch.context() as scope:
+                scope.setattr(preparation_api, 'PreparationStore', lambda _: SimpleNamespace(overview=store.overview))
+                compare(path, first, native=False)
+            store.record_run({'status': 'legacy', 'revision': 2**53 + 1})
+            assert compare(path, first, native=False)['runs'][-1]['revision'] == 2**53 + 1
+            set_access(owner, 'deny')
+            compare(path, first, 403, native=False)
+            compare(query, first, 403, native=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_node_job_export_matches_python_csv_and_checks_current_owner(monkeypatch, tmp_path):
+    from backend.plugins.modules import job_intel
+    from backend.plugins.modules.job_intel import api as job_api, paths, storage
+
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(paths, 'data_root', lambda: tmp_path)
+    engine = create_engine(f'sqlite:///{(tmp_path / "users.sqlite").as_posix()}')
+    User.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='job-owner', hashed_password='unused', is_active=True, is_superuser=True)
+        user = User(username='job-reader', hashed_password='unused', is_active=True)
+        session.add_all([owner, user])
+        session.flush()
+        owner_id = owner.id
+        owner_headers = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        user_headers = {'Authorization': f'Bearer {auth.create_user_access_token(user)}'}
+        session.commit()
+    with storage.connect() as connection:
+        for index, title in enumerate(('ignored listing', 'SQL, "分析"\r\n职位', '=SQL公式'), 1):
+            storage.upsert_job(connection, {
+                'url': f'https://www.liepin.com/job/{index}.shtml', 'title': title,
+                'company': '示例公司', 'salary_text': '20-30k', 'location': '广州',
+            }, kind='list', source_id='fixture', run_id=1, now=1700000000 + index)
+    jobs = storage.list_jobs(sort='last_seen')['items']
+    storage.update_job_flags(jobs[0]['id'], starred=True, note='@示例')
+    storage.update_job_flags(jobs[1]['id'], note='很长的备注' * 92)
+    storage.update_job_flags(jobs[2]['id'], ignored=True)
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    job_intel.register(app)
+    app.dependency_overrides[auth.get_session] = sessions
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(query='', headers=owner_headers, status=200, *, native=True):
+                path = JOB_EXPORT_URL + query
+                baseline = http(upstream, 'GET', path, headers=headers)
+                actual = http(port, 'GET', path, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[2] == baseline[2]
+                for name in ('Content-Type', 'Content-Length', 'X-Export-Total', 'X-Export-Count', 'X-Export-Truncated',
+                             'X-Export-Limit', 'Access-Control-Expose-Headers', 'WWW-Authenticate'):
+                    assert actual[1].get(name) == baseline[1].get(name)
+                if status == 200:
+                    assert re.fullmatch(r'attachment; filename="job-intel-\d{8}-\d{6}\.csv"', actual[1]['Content-Disposition'])
+                assert actual[1].get('X-CodeYun-Job-Export') == ('typescript' if native else None)
+                return actual[1], actual[2]
+
+            compare(headers={}, status=401, native=False)
+            compare(headers=user_headers, status=400, native=False)
+            compare('?ignored=invalid', status=422, native=False)
+            export_headers, csv_bytes = compare('?q=SQL&sort=last_seen')
+            assert export_headers['X-Export-Count'] == '2'
+            assert csv_bytes.startswith(b'\xef\xbb\xbfid,')
+            content = csv_bytes.decode('utf-8-sig')
+            assert "'=SQL公式" in content and '"SQL, ""分析""\r\n职位"' in content
+            assert "'@示例" in content and '2023-11-15T06:13:23+08:00' in content
+            assert compare('?' + urlencode({'q': '不存在'}))[0]['X-Export-Count'] == '0'
+            assert compare('?starred=true')[0]['X-Export-Count'] == '1'
+            assert compare('?ignored=only')[0]['X-Export-Count'] == '1'
+            host_headers = {**owner_headers, 'Host': 'codeyun.example', 'Accept': job_api.JOB_EXPORT_MEDIA_TYPE}
+            ordinary = http(upstream, 'GET', JOB_EXPORT_URL + '?q=SQL&sort=last_seen', headers=host_headers)
+            assert ordinary[1]['Content-Type'] == 'text/csv; charset=utf-8' and ordinary[2] == csv_bytes
+
+            full_query = '?ignored=all&sort=last_seen'
+            with monkeypatch.context() as scope:
+                scope.setattr(job_api, 'EXPORT_MAX_ROWS', 2)
+                truncated_headers, truncated_csv = compare(full_query)
+                assert truncated_headers['X-Export-Truncated'] == '1'
+                assert '# 已截断：共 3 条' in truncated_csv.decode('utf-8-sig')
+            with monkeypatch.context() as scope:
+                scope.setattr(job_api, 'JOB_EXPORT_MAX_SNAPSHOT_BYTES', 960)
+                assert compare('?starred=true')[0]['X-Export-Count'] == '1'
+                compare(full_query, native=False)
+            with monkeypatch.context() as scope:
+                scope.setattr(job_api, 'JOB_EXPORT_MEDIA_TYPE', 'application/x-legacy-fixture')
+                compare(native=False)
+            with Session(engine) as session:
+                user = session.get(User, owner_id)
+                user.is_superuser = False
+                session.add(user)
+                session.commit()
+            compare(status=400, native=False)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_skill_book_reading_preserves_reader_anchor_and_shelf_permissions(monkeypatch, tmp_path):
+    from backend.core.library.skill_book_access import ensure_local_skill_book_asset
+
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setenv('CODEYUN_SKILLS_ROOT', str(tmp_path))
+    skill = tmp_path / 'example'
+    skill.mkdir()
+    source = skill / 'SKILL.md'
+    source.write_text('阅' * 1000, encoding='utf-8')
+    engine = create_engine(f'sqlite:///{(tmp_path / "skills.sqlite").as_posix()}')
+    for model in (User, LibraryBookAsset, LibraryBookPlacement, LibraryReadingState, ResourceIdentity,
+                  PdfLibraryBookshelf, PdfBookshelfPlacement, ResourceAccessGrant):
+        model.__table__.create(engine)
+    with Session(engine) as session:
+        owner = User(username='code4101', hashed_password='unused', is_active=True)
+        reader = User(username='skill-reader', hashed_password='unused', is_active=True)
+        session.add_all([owner, reader])
+        session.commit()
+        asset, _, shelf, _ = ensure_local_skill_book_asset(session)
+        shelf.logical_page_target_characters = 500
+        asset.metadata_json = {'page_format': 'A5'}
+        shelf_id = shelf.id
+        owner_headers = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        reader_headers = {'Authorization': f'Bearer {auth.create_user_access_token(reader)}'}
+        grant = ResourceAccessGrant(resource_type=pdf_api.LIBRARY_BOOKSHELF_RESOURCE_TYPE,
+                                    resource_id=shelf_id, subject_key=f'user:{reader.id}', subject_type='user',
+                                    subject_user_id=reader.id, role='viewer', updated_by_user_id=owner.id)
+        session.add_all([asset, shelf, grant])
+        session.flush()
+        grant_id = grant.id
+        session.commit()
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(skill_books_api.router, prefix='/api/skill-books')
+    app.dependency_overrides[auth.get_session] = sessions
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, status=200, *, native=True):
+                baseline = http(upstream, 'GET', SKILL_BOOK_READING_URL, headers=headers)
+                actual = http(port, 'GET', SKILL_BOOK_READING_URL, headers=headers)
+                assert actual[0] == baseline[0] == status
+                for name in ('WWW-Authenticate', 'Content-Type', 'Cache-Control', 'Pragma'):
+                    assert actual[1].get(name) == baseline[1].get(name)
+                assert actual[1].get('X-CodeYun-Skill-Book-Reading') == ('typescript' if native else None)
+                assert json.loads(actual[2]) == json.loads(baseline[2])
+                return json.loads(actual[2])
+
+            compare({}, 401, native=False)
+            before = compare(reader_headers)
+            assert before['current_page'] == 1 and before['page_format'] == 'A5'
+            catalog_status, _, catalog = http(upstream, 'GET', f'/api/skill-books/local/catalog?bookshelf_id={shelf_id}',
+                                              headers=reader_headers)
+            assert catalog_status == 200
+            chapter_id = json.loads(catalog)['skills'][0]['chapters'][0]['id']
+            payload = json.dumps({'chapter_id': chapter_id, 'character_offset': 1000, 'chapter_revision': 'saved'}).encode()
+            headers = {**reader_headers, 'Content-Type': 'application/json'}
+            saved_status, saved_headers, saved_body = http(port, 'PUT', SKILL_BOOK_READING_URL, headers=headers, body=payload)
+            assert saved_status == 200 and 'X-CodeYun-Skill-Book-Reading' not in saved_headers
+            current = compare(reader_headers)
+            assert current == json.loads(saved_body)
+            assert current['character_offset'] == 1000 and current['current_page'] == 2
+            assert compare(owner_headers) == before
+            ordinary = http(upstream, 'GET', SKILL_BOOK_READING_URL, headers={
+                **reader_headers, 'Host': 'codeyun.example', 'Accept': skill_books_api.SKILL_BOOK_READING_MEDIA_TYPE,
+            })
+            assert ordinary[1]['Content-Type'] == 'application/json'
+            assert json.loads(ordinary[2]) == current
+
+            source.write_text('阅' * 499, encoding='utf-8')
+            shortened = compare(reader_headers)
+            assert shortened['character_offset'] == 499 and shortened['current_page'] == 1
+            assert shortened['chapter_revision'] == 'saved'
+            with monkeypatch.context() as oversized:
+                oversized.setattr(skill_books_api, 'SKILL_BOOK_READING_MAX_BYTES', 1)
+                assert compare(reader_headers, native=False) == shortened
+            with monkeypatch.context() as older_core:
+                older_core.delattr(skill_books_api.management, 'get_local_skill_book_reading_inputs')
+                older_core.setattr(skill_books_api.management, 'get_local_skill_book_reading_state',
+                                   lambda *_: skill_books_api.SkillBookReadingStatePayload(**shortened))
+                assert compare(reader_headers, native=False) == shortened
+
+            with Session(engine) as session:
+                session.delete(session.get(ResourceAccessGrant, grant_id))
+                session.commit()
+            compare(reader_headers, 404, native=False)
+            assert compare(owner_headers) == before
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_ebook_views_and_resources_check_current_owner(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
+    monkeypatch.setattr(library_storage, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path / 'data'))
+    engine = create_engine(f'sqlite:///{(tmp_path / "ebooks.sqlite").as_posix()}')
+    for model in (User, LibraryBookAsset, LibraryBookPlacement, LibraryReadingState):
+        model.__table__.create(engine)
+    book_id = 'ebook:gateway'
+    with Session(engine) as session:
+        owner = User(username='ebook-owner', hashed_password='unused', is_active=True)
+        other = User(username='ebook-other', hashed_password='unused', is_active=True, is_superuser=True)
+        session.add_all([owner, other])
+        session.flush()
+        owner_id = owner.id
+        owner_headers = {'Authorization': f'Bearer {auth.create_user_access_token(owner)}'}
+        other_headers = {'Authorization': f'Bearer {auth.create_user_access_token(other)}'}
+        for identity, topic, kind, fmt, shelf in (
+            (book_id, 12, 'ebook', 'epub', 'shelf-a'),
+            ('source', 13, 'ebook', 'markdown', 'shelf-a'),
+            ('draft', 14, 'article-collection', 'html', 'shelf-b'),
+        ):
+            session.add(LibraryBookAsset(id=identity, title=identity, resource_type=ebooks_api.BOOK_RESOURCE_TYPE,
+                                         owner_user_id=owner_id, source_kind=f'fixture:{topic}',
+                                         metadata_json={'topic_id': topic, 'book_kind': kind, 'format': fmt}))
+            session.add(LibraryBookPlacement(book_asset_id=identity, user_id=owner_id, bookshelf_id=shelf, shelf_index=2))
+        session.add(LibraryReadingState(resource_type=ebooks_api.BOOK_RESOURCE_TYPE, resource_id=book_id,
+                                        user_id=owner_id, chapter_id='start', state_json={'current_page': 2, 'page_count': 4}))
+        session.commit()
+
+    resource = library_storage.library_book_path(owner_id, 12).parent / 'resources' / '插图.png'
+    resource.parent.mkdir(parents=True)
+    original = b'ebook-fixture-image'
+    resource.write_bytes(original)
+    document = library_storage.library_book_path(owner_id, 12)
+    document.write_text(json.dumps({
+        'topic_id': 12, 'title': '文档标题', 'author': '', 'source_url': '',
+        'content_html': '<article id="start">正文</article>', 'content_markdown': '正文',
+        'toc': [{'title': '开篇', 'anchor': 'start', 'number': '1', 'level': 1}],
+        'revision': 'rev-1', 'post_count': 1, 'selected_reply_count': 0, 'imported_at': 100.0,
+    }, ensure_ascii=False), encoding='utf-8')
+    font = resource.with_name('font.woff2')
+    font.write_bytes(b'ebook-fixture-font')
+    path = '/api/linux-do-books/' + quote(book_id, safe='') + '/resources/' + quote(resource.name)
+    marker = 'X-CodeYun-Ebook-Resource'
+    supports_snapshot = True
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(ebooks_api.router, prefix='/api/linux-do-books')
+    app.dependency_overrides[auth.get_session] = sessions
+
+    @app.middleware('http')
+    async def legacy_listener(request, call_next):
+        if not supports_snapshot and request.headers.get('accept') in (
+            ebooks_api.EBOOK_RESOURCE_MEDIA_TYPE, ebooks_api.EBOOK_LIST_MEDIA_TYPE, ebooks_api.EBOOK_DETAIL_MEDIA_TYPE,
+        ):
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+            request = Request(request.scope, request.receive)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        ebook_resource_root=str(library_storage.library_books_root()))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(headers, status, *, native=False, url=path, native_marker=marker, expect_json=False):
+                baseline = http(upstream, 'GET', url, headers=headers)
+                actual = http(port, 'GET', url, headers=headers)
+                assert actual[0] == baseline[0] == status
+                assert actual[1].get(native_marker) == ('typescript' if native else None)
+                for header in ('WWW-Authenticate', 'Content-Type', 'Content-Range', 'ETag', 'Last-Modified'):
+                    assert actual[1].get(header) == baseline[1].get(header)
+                if expect_json:
+                    assert json.loads(actual[2]) == json.loads(baseline[2])
+                    return json.loads(actual[2])
+                assert actual[2] == baseline[2]
+                return actual[2]
+
+            def book_view(url, headers, status=200, *, native=True):
+                return compare(headers, status, native=native, url=url, native_marker='X-CodeYun-Ebook-View',
+                               expect_json=True)
+
+            detail_url = EBOOK_LIST_URL + '/' + quote(book_id, safe='')
+            book_view(EBOOK_LIST_URL, {}, 401, native=False)
+            assert book_view(EBOOK_LIST_URL, other_headers) == []
+            book_view(detail_url, other_headers, 404, native=False)
+            listed = {book['id']: book for book in book_view(EBOOK_LIST_URL, owner_headers)}
+            assert set(listed) == {book_id, 'source', 'draft'}
+            assert listed[book_id]['reading_state']['current_page'] == 2
+            assert [listed[entry]['capabilities']['edit_mode'] for entry in (book_id, 'source', 'draft')] == [None, 'source', 'html']
+            assert len(book_view(EBOOK_LIST_URL + '?bookshelf_id=shelf-a', owner_headers)) == 2
+            detail = book_view(detail_url, owner_headers)
+            assert detail['toc'][0]['anchor'] == 'start' and detail['content_markdown'] == '正文'
+            assert detail['bookshelf_placement']['shelf_index'] == 2
+            with monkeypatch.context() as oversized:
+                oversized.setattr(ebooks_api, 'EBOOK_VIEW_MAX_BYTES', 1)
+                book_view(detail_url, owner_headers, native=False)
+
+            compare({}, 401)
+            compare({'Authorization': 'Bearer invalid'}, 401)
+            compare(other_headers, 404)
+            assert compare(owner_headers, 200, native=True) == original
+            assert compare({**owner_headers, 'Range': 'bytes=2-6'}, 206, native=True) == original[2:7]
+            assert compare({**owner_headers, 'Range': 'bytes=-4'}, 206) == original[-4:]
+            assert compare(owner_headers, 200, native=True, url=path.rsplit('/', 1)[0] + '/font.woff2') == b'ebook-fixture-font'
+            compare(owner_headers, 404, url=path.rsplit('/', 1)[0] + '/absent.png')
+            private_headers = {**owner_headers, 'Accept': ebooks_api.EBOOK_RESOURCE_MEDIA_TYPE}
+            assert http(upstream, 'GET', path, headers=private_headers)[1].get_content_type() == ebooks_api.EBOOK_RESOURCE_MEDIA_TYPE
+            assert compare({**private_headers, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'}, 200, native=True) == original
+
+            supports_snapshot = False
+            assert compare(owner_headers, 200) == original
+            book_view(EBOOK_LIST_URL, owner_headers, native=False)
+            supports_snapshot = True
+            resource.write_bytes(b'replacement')
+            assert compare(owner_headers, 200, native=True) == b'replacement'
+            with Session(engine) as session:
+                session.get(User, owner_id).is_active = False
+                session.commit()
+            compare(owner_headers, 400)
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
+
+
+def test_tcg_catalog_node_matches_provider_and_legacy_views(monkeypatch, tmp_path):
+    monkeypatch.setattr(tcg_api, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path / 'data'))
+    engine = create_engine(f'sqlite:///{(tmp_path / "tcg.sqlite").as_posix()}')
+    PokemonTcgCardRecord.__table__.create(engine)
+    root = tmp_path / 'data' / 'pokemon_tcg' / tcg_api.DATASET_ID
+    root.mkdir(parents=True)
+    raw_cards = root / 'raw_cards.json'
+    images = root / 'images'
+    image = images / 'fixture' / '示例.png'
+    image.parent.mkdir(parents=True)
+    initial_bytes = b'tcg-image-fixture-contents'
+    image.write_bytes(initial_bytes)
+
+    def write_cards(cards):
+        candidate_file = raw_cards.with_suffix('.tmp')
+        candidate_file.write_text(json.dumps(cards, ensure_ascii=False), encoding='utf-8')
+        candidate_file.replace(raw_cards)
+
+    def card(slug, number, *, set_slug='fixture', color='{ G }'):
+        return {'set_slug': set_slug, 'source_card_slug': slug, 'official_number': number,
+                'official_name': 'FiXture', 'color': color, 'zh': {'name': '测试'}}
+
+    cards = [card('ten', '10'), card('two', '２'), card('missing', '', color=''),
+             card('other', '1', set_slug='__proto__', color='__proto__')]
+    write_cards([*cards, None])
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(tcg_api.router, prefix='/api/pokemon-tcg')
+    app.dependency_overrides[tcg_api.get_session] = sessions
+    supports_snapshot = True
+
+    @app.middleware('http')
+    async def previous_backend(request, call_next):
+        if not supports_snapshot and request.headers.get('accept') in (
+            tcg_api.TCG_META_MEDIA_TYPE, tcg_api.TCG_CARDS_MEDIA_TYPE, tcg_api.TCG_IMAGE_MEDIA_TYPE,
+        ):
+            request.scope['headers'] = [(key, value) for key, value in request.scope['headers'] if key != b'accept']
+            request = Request(request.scope, request.receive)
+        return await call_next(request)
+
+    revision, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    with serve(app) as upstream:
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        tcg_image_root=str(images))
+        with socket.socket() as address:
+            address.bind(('127.0.0.1', 0))
+            port = address.getsockname()[1]
+        worker = candidate.start_worker(release, candidate.ROOT, port)
+        try:
+            def compare(path, *, status=200, projected=True, headers=None):
+                expected = http(upstream, 'GET', path, headers=headers or {})
+                actual = http(port, 'GET', path, headers=headers or {})
+                assert actual[0] == expected[0] == status
+                assert json.loads(actual[2]) == json.loads(expected[2])
+                assert actual[1].get(TCG_CATALOG_HEADER) == ('typescript' if projected else None)
+                assert actual[1].get('Cache-Control') == expected[1].get('Cache-Control')
+                assert actual[1].get_content_type() == 'application/json'
+                return json.loads(actual[2])
+
+            meta = compare(TCG_META_URL)
+            assert meta['storage'] == 'snapshot' and meta['card_count'] == 4
+            assert meta['set_counts']['__proto__'] == 1
+            assert meta['type_counts']['none']['label'] == '无属性'
+            query = urlencode({'q': ' 测试 ', 'set': 'fixture', 'type': '{ G }', 'page_size': 1})
+            result = compare(f'{TCG_CARDS_URL}?{query}')
+            assert result['total'] == 2 and result['items'][0]['source_card_slug'] == 'two'
+            assert compare(f'{TCG_CARDS_URL}?{query}&page=2')['items'][0]['source_card_slug'] == 'ten'
+            assert compare(f'{TCG_CARDS_URL}?type=none&q=FIXTURE')['total'] == 1
+            assert not compare(f'{TCG_CARDS_URL}?page=100')['items']
+            compare(f'{TCG_CARDS_URL}?page_size=241', status=422, projected=False)
+            assert compare(f'{TCG_CARDS_URL}?page={2**53 + 1}', projected=False)['page'] == 2**53 + 1
+
+            private = {'Accept': tcg_api.TCG_META_MEDIA_TYPE}
+            assert http(upstream, 'GET', TCG_META_URL, headers=private)[1].get_content_type() == tcg_api.TCG_META_MEDIA_TYPE
+            compare(TCG_META_URL, headers={**private, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'})
+            supports_snapshot = False
+            compare(TCG_META_URL, projected=False)
+            supports_snapshot = True
+
+            old_file = raw_cards.stat()
+            write_cards([cards[0], {**cards[1], 'zh': {'name': '更新'}}, *cards[2:], None])
+            assert raw_cards.stat().st_size == old_file.st_size
+            os.utime(raw_cards, ns=(old_file.st_atime_ns, old_file.st_mtime_ns))
+            assert raw_cards.stat().st_mtime_ns == old_file.st_mtime_ns
+            assert compare(f'{TCG_CARDS_URL}?{urlencode({"q": "更新"})}')['total'] == 1
+
+            write_cards([*cards, card('legacy-large', str(2**53 + 1))])
+            assert compare(TCG_META_URL)['card_count'] == 5
+            assert compare(TCG_CARDS_URL, projected=False)['total'] == 5
+            with Session(engine) as session:
+                session.add(PokemonTcgCardRecord(dataset_id=tcg_api.DATASET_ID, source_card_slug='translated',
+                                                 raw_json=card('translated', '1'),
+                                                 zh_json={'translation_version': 'v2', 'name': '新译本'}))
+                session.commit()
+            assert compare(TCG_META_URL)['translation'] == {'available': True, 'version': 'v2'}
+            result = compare(f'{TCG_CARDS_URL}?{urlencode({"q": "新译本"})}')
+            assert result['total'] == 1 and result['items'][0]['_storage'] == 'database'
+            with Session(engine) as session:
+                record = session.exec(select(PokemonTcgCardRecord)).one()
+                updated_at = record.updated_at
+                record.zh_json = {'translation_version': 'v2', 'name': '新版本'}
+                session.add(record)
+                session.commit()
+                assert record.updated_at == updated_at
+            assert compare(f'{TCG_CARDS_URL}?{urlencode({"q": "新译本"})}')['total'] == 0
+            assert compare(f'{TCG_CARDS_URL}?{urlencode({"q": "新版本"})}')['total'] == 1
+
+            image_url = TCG_IMAGE_PREFIX + 'fixture/' + quote(image.name)
+            private_image = {'Accept': tcg_api.TCG_IMAGE_MEDIA_TYPE}
+            metadata = http(upstream, 'GET', image_url, headers=private_image)
+            assert metadata[1].get_content_type() == tcg_api.TCG_IMAGE_MEDIA_TYPE
+            assert json.loads(metadata[2])['path'] == 'fixture/示例.png'
+            for request_headers, expected_bytes, status, native in (
+                ({}, initial_bytes, 200, True),
+                ({'Range': 'bytes=2-6'}, initial_bytes[2:7], 206, True),
+                ({'Range': 'bytes=-4'}, initial_bytes[-4:], 206, False),
+                ({'Range': 'bytes=2-6', 'If-Range': '"old"'}, initial_bytes, 200, True),
+                ({**private_image, 'Host': 'codeyun.test', 'X-Forwarded-Proto': 'https'}, initial_bytes, 200, True),
+            ):
+                baseline = http(upstream, 'GET', image_url, headers=request_headers)
+                actual = http(port, 'GET', image_url, headers=request_headers)
+                assert actual[0] == baseline[0] == status and actual[2] == baseline[2] == expected_bytes
+                assert actual[1].get(TCG_IMAGE_HEADER) == ('typescript' if native else None)
+                for key in ('Content-Type', 'ETag', 'Last-Modified', 'Content-Range', 'Content-Disposition'):
+                    assert actual[1].get(key) == baseline[1].get(key)
+            assert http(port, 'HEAD', image_url)[0] == http(upstream, 'HEAD', image_url)[0] == 405
+            assert http(port, 'GET', TCG_IMAGE_PREFIX + 'missing.png')[0] == 404
+            image.write_bytes(b'updated fixture')
+            assert http(port, 'GET', image_url)[2] == b'updated fixture'
+            supports_snapshot = False
+            legacy_image = http(port, 'GET', image_url, headers=private_image)
+            assert legacy_image[2] == b'updated fixture' and TCG_IMAGE_HEADER not in legacy_image[1]
+        finally:
+            candidate.stop_worker(worker)
+            engine.dispose()
 
 
 def test_furnace_reads_match_python_and_reload_the_catalog(monkeypatch, tmp_path):

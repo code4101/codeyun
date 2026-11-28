@@ -1,58 +1,23 @@
-"""Exercise the public Plate editor from Vue and React against the built Plate frame.
+"""Exercise the React Plate editor against the built Plate frame.
 
 uv run python frontend/tests/plateEditorHost.browser.py [Vite base URL]
 The documents and upload results are in memory.
 """
 import asyncio
 import base64
-import re
 import sys
-from urllib.request import urlopen
 
 from playwright.async_api import async_playwright, expect
 
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5173').rstrip('/')
-PLATE = '/src/components/rich-text/PlateEditor.tsx'
-VUE_PLATE = '/tests/fixtures/VuePlateEditorHarness.ts'
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=')
 
 
-def dependency(source_path, filename):
-    with urlopen(BASE + source_path, timeout=15) as response:
-        source = response.read().decode()
-    return re.search(rf'"([^" ]*/deps/{re.escape(filename)}\.js[^" ]*)"', source).group(1)
-
-
-def host_html(framework):
-    if framework == 'Vue':
-        vue = dependency(VUE_PLATE, 'vue')
-        renderer = f"""
-        import {{ createApp, h, shallowRef }} from '{vue}';
-        import Editor from '{VUE_PLATE}';
-        const editor = shallowRef(), props = shallowRef(initial);
-        createApp({{ setup: () => () => h(Editor, {{ ...props.value, ref: editor }}) }}).mount('#app');
-        window.renderEditor = next => {{ props.value = {{ ...props.value, ...next }} }};
-        window.editor = () => editor.value;
-        """
-    else:
-        react = dependency(PLATE, 'react')
-        react_dom = react.replace('/react.js', '/react-dom_client.js')
-        renderer = f"""
-        import React from '{react}';
-        import ReactDOM from '{react_dom}';
-        import {{ PlateEditor as Editor }} from '{PLATE}';
-        const root = ReactDOM.createRoot(document.getElementById('app'));
-        const editor = React.createRef();
-        let props = initial;
-        window.renderEditor = next => {{
-          props = {{ ...props, ...next }};
-          root.render(React.createElement(Editor, {{ ...props, ref: editor }}));
-        }};
-        window.renderEditor({{}});
-        window.editor = () => editor.current;
-        """
+def host_html():
     return """<div id="app" class="is-reader-theme-dark" style="height:600px;--reader-content:#1c2127"></div><script type="module">
+    import { h, createRef, createRoot } from '/tests/fixtures/reactBrowser.ts';
+    import { PlateEditor } from '/src/components/rich-text/PlateEditor.tsx';
     window.scoped = []; window.changed = []; window.saves = 0; window.readyCount = 0;
     window.plateValue = text => JSON.stringify({schema:'codeyun.plate',version:1,value:[{type:'p',children:[{text}]}]});
     const initial = {contentKey: 'plate', modelValue: plateValue('Plate draft'),
@@ -68,15 +33,24 @@ def host_html(framework):
       window.editor()?.captureSnapshot();
       window.keepalive = changed.at(-1);
     });
-    """ + renderer + '</script>'
+    const root = createRoot(document.getElementById('app'));
+    const editor = createRef();
+    let props = initial;
+    window.renderEditor = next => {
+      props = { ...props, ...next };
+      root.render(h(PlateEditor, { ...props, ref: editor }));
+    };
+    window.renderEditor({});
+    window.editor = () => editor.current;
+    </script>"""
 
 
-async def exercise(browser, framework):
+async def exercise(browser):
     page = await browser.new_page()
     try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        html = host_html(framework)
+        html = host_html()
         await page.route('**/__plate-editor-host', lambda route: route.fulfill(content_type='text/html', body=html))
         await page.route('**/static/attachments/plate-editor-host.png', lambda route: route.fulfill(body=PNG, content_type='image/png'))
         await page.goto(BASE + '/__plate-editor-host')
@@ -138,7 +112,7 @@ async def exercise(browser, framework):
         await expect(body).not_to_have_attribute('contenteditable', 'true')
         assert await iframe.get_attribute('src') == src
         assert not errors, errors
-        print(f'{framework} Plate editor passed formats, scoped edits, images, shortcuts, keepalive capture and read-only mode')
+        print('React Plate editor passed formats, scoped edits, images, shortcuts, keepalive capture and read-only mode')
     finally:
         await page.close()
 
@@ -147,8 +121,7 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
-            for framework in ('Vue', 'React'):
-                await exercise(browser, framework)
+            await exercise(browser)
         finally:
             await browser.close()
 

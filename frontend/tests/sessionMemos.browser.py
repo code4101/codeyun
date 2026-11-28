@@ -1,40 +1,34 @@
 """Run against Vite with uv run --with playwright python frontend/tests/sessionMemos.browser.py."""
-from pathlib import Path
 import re
 
-import httpx
 from playwright.sync_api import expect, sync_playwright
 
 
 ORIGIN = 'http://localhost:5173'
-PANEL_URL = '/@fs/' + (Path(__file__).resolve().parents[3] / 'lingnet/lingnet/web/SessionMemosPanel.vue').as_posix()
 
 
 def fixture():
-    with httpx.Client(trust_env=False) as client:
-        source = client.get(ORIGIN + PANEL_URL).raise_for_status().text
-    vue_url = re.search(r'from "([^"\n]+/deps/vue\.js[^"\n]*)"', source)[1]
-    api_url = re.search(r'from "([^"\n]+/web/api\.ts[^"\n]*)"', source)[1]
-    editor_key_url = re.search(r'from "([^"\n]+/web/markdownEditing\.ts[^"\n]*)"', source)[1]
-    return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    return '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <div id="app"></div><script type="module">
-import {{ createApp, h }} from '{vue_url}';
-import Panel from '{PANEL_URL}';
-import Editor from '/tests/fixtures/VuePlateEditorHarness.ts';
-import {{ API_KEY }} from '{api_url}';
-import {{ MARKDOWN_EDITOR }} from '{editor_key_url}';
+import { createRoot, h } from '/tests/fixtures/reactBrowser.ts';
+import LingnetSessionMemos from '/src/plugins/modules/lingnet/LingnetSessionMemos.tsx';
+import { PlateEditor } from '/src/components/rich-text/PlateEditor.tsx';
 window.writes = [];
 window.memoCounts = [];
 window.failSave = false;
-createApp({{render: () => h('div', [h('aside', {{style:'width:260px'}}, [h(Panel, {{ai:'codex',sessionId:'fixture',active:true,onCount:(...args) => window.memoCounts.push(args)}})]),
-  h('main', [h(Editor, {{markdown:true, modelValue:'Ordinary document', hideToolbar:true, onSave:() => window.writes.push('document save')}})])])}})
-.provide(MARKDOWN_EDITOR, Editor)
-.provide(API_KEY, {{
+const api = {
   sessionMemos: async () => [],
-  addSessionMemo: async (ai, session, text) => {{ window.writes.push(text); if (window.failSave) throw new Error('Save failed'); return {{id:'memo',text}}; }},
-  editSessionMemo: async (ai, session, id, text) => {{ window.writes.push(text); return {{id,text}}; }},
-  removeSessionMemo: async () => {{}},
-}}).mount('#app'); </script>'''
+  addSessionMemo: async (ai, session, text) => { window.writes.push(text); if (window.failSave) throw new Error('Save failed'); return {id:'memo',text}; },
+  editSessionMemo: async (ai, session, id, text) => { window.writes.push(text); return {id,text}; },
+  removeSessionMemo: async () => {},
+};
+const signal = new AbortController().signal;
+createRoot(document.getElementById('app')).render(h('div', null,
+  h('aside', {style: {width: 260}}, h(LingnetSessionMemos, {api, signal, ai:'codex', sessionId:'fixture', active:true,
+    count: (...args) => window.memoCounts.push(args)})),
+  h('main', null, h(PlateEditor, {markdown:true, modelValue:'Ordinary document', hideToolbar:true,
+    onSave: () => window.writes.push('document save')}))));
+</script>'''
 
 
 def main():

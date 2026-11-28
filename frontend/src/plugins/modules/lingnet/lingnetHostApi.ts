@@ -13,7 +13,7 @@ import { createSessionDocumentsApi } from '@lingnet/sessionDocumentsApi'
 import { createChatAttachmentsApi } from '@lingnet/chatAttachmentsApi'
 import { createLingnetBinding } from './lingnetBinding'
 
-/** Both the React panels and the remaining Vue panels use the host's authentication and lifetime. */
+/** All workspace panels share the host account and its request lifetime. */
 export function createLingnetHostApi(account: AccountSession, signal: AbortSignal) {
   const binding = createLingnetBinding(account, signal)
   const { http } = binding

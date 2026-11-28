@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
 const dom = new JSDOM('<body><div id="app"></div></body>', { url: 'http://localhost/', pretendToBeVisual: true })
 for (const key of ['window', 'document', 'Document', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'MutationObserver', 'MessageEvent', 'getComputedStyle', 'location', 'localStorage'])
   globalThis[key] = dom.window[key]
-const { createApp, h, nextTick, ref } = await import('vue')
 const { createElement, createRef } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { flushSync } = await import('react-dom')
@@ -23,29 +20,21 @@ export async function listPlannerModels(){if(!control.models)throw new Error('of
 export async function savePlannerSettings(value){calls.saved.push(value);control.settings={...value};return value}
 export async function submitConversationDraft(body){calls.submitted.push(body);return {task:{id:'t',state:'ready'},document:{}}}`
 const compiled = await build({
-  stdin: { contents: `export {AgentTaskQueue as Queue} from './src/features/agent-tasks/AgentTaskQueue.tsx'; export {default as PlateEditor} from './tests/fixtures/VuePlateEditorHarness.ts'; export {calls,control} from '@/api/agentTasks'; export {useDocumentAgentTasks} from './src/features/agent-tasks/documentAgentTasks.ts'; export {subscribeDocumentAgentStatus} from './src/components/rich-text/documentAgentStatus.ts';`, resolveDir: frontend },
+  stdin: { contents: `export {AgentTaskQueue as Queue} from './src/features/agent-tasks/AgentTaskQueue.tsx'; export {PlateEditor} from './src/components/rich-text/PlateEditor.tsx'; export {calls,control} from '@/api/agentTasks'; export {useDocumentAgentTasks} from './src/features/agent-tasks/documentAgentTasks.ts'; export {subscribeDocumentAgentStatus} from './src/components/rich-text/documentAgentStatus.ts';`, resolveDir: frontend },
   bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.css': 'empty' },
   plugins: [{ name: 'agent-queue-test', setup(builder) {
-    builder.onResolve({ filter: /^vue$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/vue/index.mjs')).href, external: true }))
     builder.onResolve({ filter: /^react$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/react/index.js')).href, external: true }))
     builder.onResolve({ filter: /^react-dom\/client$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/react-dom/client.js')).href, external: true }))
     builder.onResolve({ filter: /^axios$/ }, () => ({ path: pathToFileURL(path.join(frontend, 'node_modules/axios/index.js')).href, external: true }))
-    builder.onResolve({ filter: /^element-plus$/ }, () => ({ namespace: 'message-mock', path: 'message' }))
-    builder.onLoad({ filter: /.*/, namespace: 'message-mock' }, () => ({ contents: 'export const ElMessage={error(){},info(){}}' }))
     builder.onResolve({ filter: /^@\/api\/agentTasks$/ }, () => ({ namespace: 'mock', path: 'api' }))
     builder.onResolve({ filter: /^@\/api$/ }, () => ({ namespace: 'http-mock', path: 'http' }))
     builder.onLoad({ filter: /.*/, namespace: 'http-mock' }, () => ({ contents: 'export default { post(){throw new Error("Unexpected HTTP write in queue test")} }', loader: 'js' }))
     builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(frontend, 'src', args.path.slice(2)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: apiMock, resolveDir: frontend, loader: 'ts' }))
-    builder.onLoad({ filter: /\.vue$/ }, async ({ path: filename }) => {
-      const { descriptor, errors } = parse(await readFile(filename, 'utf8'), { filename })
-      assert.deepEqual(errors, [])
-      return { contents: compileScript(descriptor, { id: filename, inlineTemplate: true }).content, loader: 'ts' }
-    })
   } }],
 })
 const { Queue, PlateEditor, calls, control, useDocumentAgentTasks, subscribeDocumentAgentStatus } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
-const settle = async () => { for (let i = 0; i < 3; i++) { await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)) } }
+const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const root = () => document.getElementById('app')
 const buttons = () => [...root().querySelectorAll('button')]
 const button = text => buttons().find(item => item.textContent.trim() === text)
@@ -146,14 +135,13 @@ test('queue polling pauses while the page is hidden', async t => {
   let state = 'visible'
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
   const app = mountQueue()
-  for (let i = 0; i < 5; i++) await nextTick()
-  await Promise.resolve(); await Promise.resolve()
+  for (let i = 0; i < 7; i++) await Promise.resolve()
   const first = calls.list
-  t.mock.timers.tick(4000); await Promise.resolve(); await Promise.resolve(); await nextTick()
+  t.mock.timers.tick(4000); await Promise.resolve(); await Promise.resolve()
   assert.ok(calls.list > first, 'polls while visible')
   state = 'hidden'; document.dispatchEvent(new dom.window.Event('visibilitychange'))
   const hidden = calls.list
-  t.mock.timers.tick(20000); await Promise.resolve(); await nextTick()
+  t.mock.timers.tick(20000); await Promise.resolve(); await Promise.resolve()
   assert.equal(calls.list, hidden)
   app.unmount()
   delete document.visibilityState
@@ -161,12 +149,12 @@ test('queue polling pauses while the page is hidden', async t => {
 
 test('editor bridge: correlated submit calls the host once and reports errors without touching the draft', async () => {
   const submissions = []
-  const readOnly = ref(false)
   let fail = false, capability = true, notice = ''
-  const app = createApp({ setup: () => () => h(PlateEditor, { modelValue: JSON.stringify({ schema: 'codeyun.plate', version: 1, value: [{ type: 'p', children: [{ text: '' }] }] }), readOnly: readOnly.value, contentKey: 'doc:42',
+  const app = createRoot(root())
+  const renderEditor = readOnly => flushSync(() => app.render(createElement(PlateEditor, { modelValue: JSON.stringify({ schema: 'codeyun.plate', version: 1, value: [{ type: 'p', children: [{ text: '' }] }] }), readOnly, contentKey: 'doc:42',
     submitDraft: async value => { submissions.push(value); if (fail) throw new Error('正文尚未保存'); return notice ? { notice } : undefined },
-    agentCapability: async () => capability }) })
-  app.mount('#app'); await settle()
+    agentCapability: async () => capability })))
+  renderEditor(false); await settle()
   const frame = root().querySelector('iframe')
   const session = new URL(frame.src, location.href).searchParams.get('session')
   const outgoing = []
@@ -194,7 +182,7 @@ test('editor bridge: correlated submit calls the host once and reports errors wi
   assert.deepEqual(outgoing.find(message => message.id === 'r2').payload, { error: '正文尚未保存' })
   fromFrame('submit-draft', { conversationId: 'c', draftId: 'd', executor: 'cc', blocks, contentKey: 'other', loadId: load.payload.loadId }, 'r3'); await settle()
   assert.match(outgoing.find(message => message.id === 'r3').payload.error, /正文已切换/)
-  readOnly.value = true; await settle()
+  renderEditor(true); await settle()
   assert.deepEqual(outgoing.filter(message => message.type === 'agent-capability').at(-1).payload, { canSubmit: false }, 'read-only revokes capability')
   fromFrame('submit-draft', { conversationId: 'c', draftId: 'd', executor: 'cc', blocks, contentKey: 'doc:42', loadId: load.payload.loadId + 1 }, 'r4'); await settle()
   assert.match(outgoing.find(message => message.id === 'r4').payload.error, /不可提交/)

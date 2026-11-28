@@ -1,48 +1,50 @@
-"""真实 Chromium 验证共享 Shell/Pane。先启动 Vite，再运行 uv run --with playwright python frontend/tests/workbenchLayout.browser.py。"""
+"""真实 Chromium 验证 React 工作台停靠与滚动。运行前启动本地 Vite。"""
 import asyncio
 import json
-import re
-import urllib.request
 from playwright.async_api import async_playwright
 
 ORIGIN = 'http://127.0.0.1:5173'
 
 
 async def main():
-    source = urllib.request.urlopen(ORIGIN + '/src/components/editor-workspace/VueEditorTabsHost.ts').read().decode()
-    vue = re.search(r'"([^" ]*/deps/vue.js[^" ]*)"', source).group(1)
     html = '''<!doctype html><meta charset="UTF-8"><div id="app"></div><script type="module">
-import {createApp,h,ref} from 'VUE_URL';
-import Shell from '/src/layout/components/WorkbenchShell.vue';
-import Pane from '/src/layout/components/WorkbenchPane.vue';
-import {VueEditorTabsHost as Tabs} from '/src/components/editor-workspace/VueEditorTabsHost.ts';
-import Dock from '/src/components/docking/DockWorkspace.vue';
-import {useDockLayout} from '/src/components/docking/useDockLayout.ts';
+import { h, createRoot, useSyncExternalStore } from '/tests/fixtures/reactBrowser.ts';
+import { EditorTabsView } from '/src/components/editor-workspace/EditorTabsView.tsx';
+import { WorkbenchDock } from '/src/components/docking/WorkbenchDock.tsx';
+import { createWorkbenchDockState } from '/src/components/docking/workbenchDockState.ts';
+import '/src/layout/appFrame.css';
 import '/src/style.css';
-const long = name => h('div',{'data-long':name,style:'height:6000px;flex:none;overflow-wrap:anywhere'},name+' 超长内容');
-createApp({setup(){
- const search=ref('initial query');
- const dock=useDockLayout(null,[{id:'toc',title:'目录',icon:'document',position:'left',open:true},
+const long = name => h('div', {'data-long': name, style: {height: '6000px', flex: 'none', overflowWrap: 'anywhere'}}, name + ' 超长内容');
+const tools = [{id:'toc',title:'目录',icon:'document',position:'left',open:true},
  {id:'search',title:'搜索',icon:'search',position:'left'},
  {id:'info',title:'信息',icon:'info',position:'right',open:true},
- {id:'logs',title:'日志',icon:'info',position:'bottom',open:true}]);
- window.dock=dock;window.tabMoves=[];
- return()=>h(Shell,{}, {
- top:()=>h('div',{'data-chrome':'top',style:'height:32px'},'菜单'),
- left:()=>h('nav',{'data-chrome':'navigation',style:'width:48px;flex:none;background:#f5f7fa'},'导航'),
- bottom:()=>h('div',{'data-chrome':'status',style:'height:24px'},'状态'),
- default:()=>h(Pane,{scroll:'hidden'},()=>h(Shell,{class:'book-reader-page'},{ default:()=>h(Dock,{dock},{
- // 不自行包 Pane：直接验证框架默认正文滚动契约。
- 'content-header':()=>h('div',{'data-chrome':'tabs'},[h(Tabs,{tabs:Array.from({length:10},(_,i)=>({id:String(i),title:'Doc '+i})),active:'0',
-   onMove:(id,before)=>window.tabMoves.push([id,before])})]),
- default:()=>long('body'),
- toc:()=>long('toc'),search:()=>[h('input',{onInput:e=>search.value=e.target.value,value:search.value}),long('search')],info:()=>long('info'),logs:()=>long('logs')
- })}))
- });
-}}).directive('context-menu',{}).mount('#app');window.ready=true;
-</script>'''.replace('VUE_URL', vue)
+ {id:'logs',title:'日志',icon:'info',position:'bottom',open:true}];
+const dock = createWorkbenchDockState(null, tools);
+window.dock = dock;
+window.tabMoves = [];
+const tabs = Array.from({length: 10}, (_, index) => ({id: String(index), title: 'Doc ' + index}));
+function App() {
+  const { layout, request } = useSyncExternalStore(dock.subscribe, dock.getSnapshot);
+  const header = h('div', {'data-chrome': 'tabs'}, h(EditorTabsView, {tabs, active: '0',
+    onActivate() {}, onClose() {}, onMove: (id, before) => window.tabMoves.push([id, before])}));
+  return h('div', {className: 'common-layout'}, h('div', {className: 'workbench-shell'},
+    h('div', {'data-chrome': 'top', style: {height: 32}}, '菜单'),
+    h('div', {className: 'shell-body'},
+      h('nav', {'data-chrome': 'navigation', style: {width: 48, flex: 'none', background: '#f5f7fa'}}, '导航'),
+      h('div', {className: 'shell-center'}, h(WorkbenchDock, {tools, layout, request, actions: dock,
+        header, contentScroll: 'auto', renderTitle: () => null, renderActions: () => null,
+        renderTool: id => id === 'search'
+          ? [h('input', {key: 'query', defaultValue: 'initial query'}),
+            h('div', {key: 'results', 'data-long': id, style: {height: 6000, flex: 'none'}}, '搜索结果')]
+          : long(id),
+      }, long('body')))),
+    h('div', {'data-chrome': 'status', style: {height: 24}}, '状态')));
+}
+createRoot(document.getElementById('app')).render(h(App));
+window.ready = true;
+</script>'''
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(channel='chrome', headless=True)
         try:
             page = await browser.new_page()
             errors = []
@@ -57,7 +59,7 @@ createApp({setup(){
                 result = await page.evaluate('''() => {
  const rect = el => {const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
  const visible=el => el.getClientRects().length>0;
- const chrome=[...document.querySelectorAll('[data-chrome],.dock-rail,.mobile-tools-bar')].filter(visible);
+ const chrome=[...document.querySelectorAll('[data-chrome],[data-dock-rail],.mobile-tools-bar')].filter(visible);
  const before=chrome.map(rect);
  const compact=Boolean(document.querySelector('.mobile-tools-bar'));
  const panes=[...document.querySelectorAll('[data-long]')].filter(visible).map(el=>el.parentElement);
@@ -83,14 +85,13 @@ createApp({setup(){
             await page.locator('.mobile-tools-bar').wait_for(state='hidden')
             await page.get_by_role('tab', name='Doc 0', exact=True).drag_to(page.get_by_role('tab', name='Doc 1', exact=True))
             await page.wait_for_function('window.tabMoves.length === 1 && window.tabMoves[0].join(",") === "0,1"')
-            body = page.locator('.reader-content > .workbench-pane > .pane-body')
+            body = page.locator('.reader-content [data-long="body"]').locator('..')
             await body.evaluate('e => e.scrollTop = 0')
             box = await body.bounding_box()
             await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
             await page.mouse.wheel(0, 120)
             await page.wait_for_timeout(200)
-            # overflow:hidden 仍允许程序改 scrollTop，所以必须用真实滚轮验证。
-            assert await body.evaluate('e => e.scrollTop') > 0, 'Default central document cannot wheel-scroll'
+            assert await body.evaluate('e => e.scrollTop') > 0, 'Scrollable central document cannot wheel-scroll'
             await page.get_by_role('button', name='搜索', exact=True).click()
             await page.locator('[data-dock-tool=search] input').fill('retained query')
             await page.get_by_role('button', name='目录', exact=True).click()
@@ -102,8 +103,8 @@ createApp({setup(){
             await page.evaluate("dock.open('info')")
             await page.wait_for_timeout(150)
             await page.evaluate('''() => {
- const search=document.querySelector('[data-dock-tool=search] .pane-body');
- const info=document.querySelector('[data-dock-tool=info] .pane-body');
+ const search=document.querySelector('[data-dock-tool=search] [data-long]').parentElement;
+ const info=document.querySelector('[data-dock-tool=info] [data-long]').parentElement;
  if(search.clientHeight<=0 || info.clientHeight<=0) throw Error('Split pane collapsed');
  info.scrollTop=83;search.scrollTop=110;
  if(info.scrollTop!==83 || search.scrollTop!==110) throw Error('Split scroll interference');

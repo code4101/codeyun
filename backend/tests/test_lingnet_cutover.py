@@ -166,7 +166,11 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     verified = dict.fromkeys(('verified', 'completeDirectory', 'stoppedDeliveryMatches', 'stoppedSourceMatches',
                               'stoppedPrivateScopeComplete', 'stoppedPrivateMatches'), True)
     verified.update(issuer='codeyun', existingNativeBackupSha256=expected['nativeBackupSha256'],
-                    goals={'count': 0, 'maintenanceBindings': 0})
+                    goals={'count': 0, 'maintenanceBindings': 0}, sourceNode='fixture-node',
+                    stoppedTerminalOutboxMatches=True, terminalOutbox={
+                        'node': 'fixture-node', 'copyId': expected['legacyCopyId'], 'sha256': 'e' * 64,
+                        'items': 0, 'waitingReview': 0,
+                    })
     saved = {'mode': 'native', 'sha256': expected['nativeBackupSha256'], 'sourceRuntimeInstance': instances['native']}
     operations = []
     restart_on_verify = False
@@ -316,14 +320,23 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     holds = {'legacy': 'a' * 32, 'native': 'b' * 32}
     instances = {'legacy': '1' * 32, 'native': '2' * 32}
     backup = '3' * 64
-    report = {'verified': True, 'issuer': 'codeyun', 'existingNativeBackupSha256': backup, 'goals': {'count': 0}}
+    report = {'verified': True, 'issuer': 'codeyun', 'existingNativeBackupSha256': backup, 'goals': {'count': 0},
+              'terminalOutbox': {'node': 'fixture-node', 'copyId': '4' * 32, 'sha256': 'e' * 64, 'items': 0, 'waitingReview': 0}}
     prepared = {'format': 'codeyun-lingnet-cutover-prepared-v1', 'holds': holds, 'instances': instances,
                 'legacyCopyId': '4' * 32, 'nativeBackupSha256': backup,
                 'candidateManifestSha256': sha256(manifest.read_bytes()).hexdigest(),
                 'combinationSha256': sha256(combination.read_bytes()).hexdigest(),
-                'verification': {**report, **dict.fromkeys(('completeDirectory', 'stoppedDeliveryMatches',
-                                                           'stoppedSourceMatches', 'stoppedPrivateScopeComplete'), True)}}
+                'verification': {**report, 'sourceNode': 'fixture-node',
+                                 **dict.fromkeys(('completeDirectory', 'stoppedDeliveryMatches', 'stoppedSourceMatches',
+                                                  'stoppedPrivateScopeComplete', 'stoppedTerminalOutboxMatches'), True)}}
     seal = directory / 'prepared.json'
+    verification = prepared['verification']
+    terminal_census = verification['terminalOutbox']
+    verification['terminalOutbox'] = {**terminal_census, 'items': 1, 'waitingReview': 1}
+    seal.write_text(json.dumps(prepared), encoding='utf-8')
+    with pytest.raises(RuntimeError, match='1 条终端队列已保存'):
+        cutover.arm_takeover(directory)
+    verification['terminalOutbox'] = terminal_census
     seal.write_text(json.dumps(prepared), encoding='utf-8')
     for side, hold_id in holds.items():
         cutover.hold_marker(side).write_text(hold_id, encoding='ascii')
@@ -448,6 +461,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert candidate['LINGNET2_PORT'] == '8795'
         assert candidate['LINGNET2_MIGRATION_HOLD_FILE'] == str(marker)
         assert candidate['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '1'
+        assert candidate['LINGNET2_LEGACY_TERMINAL_HANDOFF'] == '1'
         assert candidate['LINGNET2_COMBINATION_FILE'] == str(combination)
         assert candidate['LINGNET2_ACL_REHEARSAL_ISSUER'] == 'codeyun'
         assert candidate['LINGNET2_SHARED_AGENT_HOME'] == str(Path.home())

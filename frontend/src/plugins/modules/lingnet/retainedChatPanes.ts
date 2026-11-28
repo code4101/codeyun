@@ -18,6 +18,7 @@ export function createRetainedChatPanes(ports: Ports) {
   const batch = lingnetPortalBatch(signal)
   const retained = new Map<string, { host: HTMLDivElement; pane: ChatPane; selection: Selection }>()
   let visible: string | undefined
+  let disposed = false
 
   function hide() {
     const entry = visible === undefined ? undefined : retained.get(visible)
@@ -27,6 +28,8 @@ export function createRetainedChatPanes(ports: Ports) {
   }
 
   function dispose() {
+    if (disposed) return
+    disposed = true
     signal.removeEventListener('abort', dispose)
     for (const entry of retained.values()) {
       entry.pane.dispose()
@@ -37,6 +40,7 @@ export function createRetainedChatPanes(ports: Ports) {
   }
 
   function show(target?: HTMLElement, selection?: Selection, excerpts?: MessageExcerpts) {
+    if (disposed) return
     if (signal.aborted || !target || !selection) {
       hide()
       return
@@ -52,9 +56,9 @@ export function createRetainedChatPanes(ports: Ports) {
     } else {
       const host = document.createElement('div')
       host.style.display = 'contents'
-      target.append(host)
       const emit: ChatViewEmit = (...event) => (entry?.selection ?? selection).emit(...event)
       const pane = mountReactChatPane(host, selection.props, { ...ports, batch, emit }, excerpts)
+      target.append(host)
       entry = { host, pane, selection }
     }
     retained.set(key, entry)

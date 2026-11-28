@@ -44,7 +44,9 @@ function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: str
 /** The legacy browser remains the durable owner until a receipt is observed. */
 export async function handoffLegacyBrowserOutbox(owner: string, token: string, signal: AbortSignal): Promise<BrowserHandoffState> {
   function request(path: string, options: RequestInit = {}) {
-    return fetch(path, { ...options, headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'error',
+    const headers = new Headers(options.headers)
+    headers.set('Authorization', `Bearer ${token}`)
+    return fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) })
   }
 
@@ -81,8 +83,20 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
   }
 
   function canReplay(item: LocalItem) {
-    return item.channel !== 'terminal' && !item.run_id &&
-      !item.uncertain && (!item.error || item.retryable === true)
+    return !item.run_id && !item.uncertain && (!item.error || item.retryable === true)
+  }
+
+  async function transferTerminal(item: LocalItem) {
+    if (item.ai !== 'claude-code' || !item.session_id || !/^[\w-]{8,64}$/.test(item.id)) throw 409
+    const response = await request(`${api}/legacy-browser-terminals/${item.session_id}/${item.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner, text: item.text, steer: item.steer, attachments: item.attachments,
+        replay: canReplay(item) && !item.cached_attachments?.length }),
+    })
+    if (!response.ok) throw response.status
+    const receipt = await response.json()
+    if (receipt?.state !== 'retired' && receipt?.state !== 'queued') throw 422
   }
 
   async function transferDraft(item: LocalItem) {
@@ -119,7 +133,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
       if (!item) continue
       if (!item.owner) { state.review++; continue }
       if (item.owner !== owner) continue
-      const key = `${item.ai}/${item.session_id ?? item.thread_id ?? item.id}`
+      const key = `${item.channel ?? 'chat'}/${item.ai}/${item.session_id ?? item.thread_id ?? item.id}`
       if (blocked.has(key)) { state.waiting++; continue }
       if (!harnesses.has(item.ai) || (item.session_id && !identifier.test(item.session_id)) || !identifier.test(item.id)) {
         state.review++
@@ -127,6 +141,11 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         continue
       }
       try {
+        if (item.channel === 'terminal') {
+          await transferTerminal(item)
+          forgetAccepted(item, signal)
+          continue
+        }
         if (!item.session_id || (item.run_id && item.thread_id === item.id)) {
           forgetAccepted(item, signal, await transferDraft(item))
           continue

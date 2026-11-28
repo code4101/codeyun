@@ -17,8 +17,13 @@ import { createPythonForwarder, type JsonProjection } from './forward-python.mts
 import { createTheaterImageHandler, isTheaterImagePath } from '../volcano_princess/theater-images.mts'
 import { createFurnaceHandler, isFurnacePath } from '../zaohua/furnaces.mts'
 import { createFreebillInterpretRuleProjection, freebillInterpretRulesPath } from '../freebill/interpret-rules.mts'
+import { freebillDashboardPath, freebillDashboardProgramPath, freebillDashboardProjection } from '../freebill/dashboard.mts'
+import { freebillBranchRecordsPath, freebillFiltersPath, freebillFiltersProjection,
+  freebillRecordsPath, freebillRecordsProjection } from '../freebill/records.mts'
 import { calendarWorkloadPath, calendarWorkloadProjection } from '../notes/calendar-workload.mts'
 import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-memos.mts'
+import { preparationEvidencePath, preparationEvidenceProjection,
+  preparationOverviewPath, preparationOverviewProjection } from '../notes/preparation.mts'
 import { calendarSummaryPath, calendarSummaryProjection } from '../notes/calendar-summary.mts'
 import { noteCategoryPalettePaths, noteCategoryPaletteProjection } from '../notes/category-palette.mts'
 import { createPaperDiscoveryReader, paperDiscoveryPath } from '../paper_research/discovery.mts'
@@ -27,8 +32,17 @@ import { paperReferencesPath, paperReferencesProjection } from '../paper_researc
 import { paperAnalysisPath, paperAnalysisProjection } from '../paper_research/analysis.mts'
 import { paperArticlePath, paperArticleProjection } from '../paper_research/article.mts'
 import { paperCatalogPath, paperCatalogProjection } from '../paper_research/catalog.mts'
+import { paperAuthorSearchPath, paperAuthorSearchProjection } from '../paper_research/author-search.mts'
+import { accountUsagePath, accountUsageProjection } from '../resources/account-usage.mts'
+import { tcgCardsPath, tcgCardsProjection, tcgMetaPath, tcgMetaProjection } from '../pokemon_tcg/catalog.mts'
+import { createTcgImageReader, tcgImageMediaType, tcgImagePrefix } from '../pokemon_tcg/images.mts'
 import { createPaperReadingItemsReader, paperReadingItemsRoute } from '../paper_research/reading-items.mts'
 import { createHostedPdfReader, hostedPdfMediaType, isHostedPdfRead } from '../library/hosted-pdf.mts'
+import { pdfSearchPath, pdfSearchProjection } from '../library/pdf-search.mts'
+import { createEbookResourceReader, ebookResourceMediaType, isEbookResourceRead } from '../library/ebook-resources.mts'
+import { ebookDetailPath, ebookDetailProjection, ebookListPath, ebookListProjection } from '../library/ebook-views.mts'
+import { skillBookReadingPath, skillBookReadingProjection } from '../library/skill-book-reading.mts'
+import { jobExportPath, jobExportProjection } from '../job_intel/export.mts'
 import { codexWeeklyQuotaAccessType, codexWeeklyQuotaPath, createCodexWeeklyQuotaReader } from '../notes/codex-weekly-quota.mts'
 import { createAdminDownloadHandler, isAdminDownloadRead } from '../admin_downloads/catalog.mts'
 import { createAuthorResumeReader, isAuthorResumeRead, type ResumeReaderConfig } from '../author_resume/reader.mts'
@@ -69,10 +83,26 @@ const defaultApi = process.env.CODEYUN_WEB_DEFAULT_API === '1'
 if (defaultApi && !gateway) throw new Error('The default API entry requires a Python upstream')
 const gatewayProjections = new Map<string, JsonProjection>(defaultApi ? [
   [freebillInterpretRulesPath, createFreebillInterpretRuleProjection()],
+  [freebillDashboardPath, freebillDashboardProjection],
+  [freebillRecordsPath, freebillRecordsProjection],
+  [freebillFiltersPath, freebillFiltersProjection],
   [calendarWorkloadPath, calendarWorkloadProjection],
   [calendarMemosPath, calendarMemosProjection],
+  [preparationOverviewPath, preparationOverviewProjection],
+  [paperAuthorSearchPath, paperAuthorSearchProjection],
+  [accountUsagePath, accountUsageProjection],
+  [ebookListPath, ebookListProjection],
+  [skillBookReadingPath, skillBookReadingProjection],
+  [jobExportPath, jobExportProjection],
+  [tcgCardsPath, tcgCardsProjection],
+  [tcgMetaPath, tcgMetaProjection],
   ...noteCategoryPalettePaths.map(path => [path, noteCategoryPaletteProjection] as const),
 ] : [])
+const gatewayPostProjections = new Map<string, JsonProjection>([
+  [calendarSummaryPath, calendarSummaryProjection],
+  [freebillDashboardProgramPath, freebillDashboardProjection],
+  [freebillBranchRecordsPath, freebillRecordsProjection],
+])
 const downloadsRoot = process.env.CODEYUN_WEB_ADMIN_DOWNLOADS_ROOT
 const adminDownloads = defaultApi && downloadsRoot ? createAdminDownloadHandler(downloadsRoot, pythonPort) : null
 const resumeConfig: ResumeReaderConfig | null = JSON.parse(process.env.CODEYUN_WEB_AUTHOR_RESUME || 'null')
@@ -93,6 +123,10 @@ const musicMediaRoots: MusicMediaRoots | null = JSON.parse(process.env.CODEYUN_W
 const musicJobMedia = defaultApi && musicMediaRoots ? createMusicJobMediaReader(musicMediaRoots, pythonPort, runtimeHeaders) : null
 const hostedPdfRoot = process.env.CODEYUN_WEB_HOSTED_PDF_ROOT
 const hostedPdf = defaultApi && hostedPdfRoot ? createHostedPdfReader(hostedPdfRoot, pythonPort, runtimeHeaders) : null
+const ebookResourceRoot = process.env.CODEYUN_WEB_EBOOK_RESOURCE_ROOT
+const ebookResources = defaultApi && ebookResourceRoot ? createEbookResourceReader(ebookResourceRoot, pythonPort, runtimeHeaders) : null
+const tcgImageRoot = process.env.CODEYUN_WEB_TCG_IMAGE_ROOT
+const tcgImages = defaultApi && tcgImageRoot ? createTcgImageReader(tcgImageRoot, pythonPort, runtimeHeaders) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -217,11 +251,15 @@ const server = createServer((request, response) => {
   const path = decodePath(rawPath)
   const musicRead = isMusicJobMediaRead(path, request.method)
   const pdfRead = isHostedPdfRead(path, request.method)
+  const ebookResourceRead = isEbookResourceRead(path, request.method)
   const paperRead = isPaperFileRead(path, request.method)
+  const tcgImageRead = request.method === 'GET' && path.startsWith(tcgImagePrefix)
   const paperItemsRead = paperReadingItemsRoute(path, request.method)
   if (musicRead && request.headers.accept === musicJobMediaType) delete request.headers.accept
   if (pdfRead && request.headers.accept === hostedPdfMediaType) delete request.headers.accept
+  if (ebookResourceRead && request.headers.accept === ebookResourceMediaType) delete request.headers.accept
   if (paperRead && request.headers.accept === paperFileMediaType) delete request.headers.accept
+  if (tcgImageRead && request.headers.accept === tcgImageMediaType) delete request.headers.accept
   if (paperItemsRead && request.headers.accept === paperItemsRead.mediaType) delete request.headers.accept
   if (gateway && accessRoutes.has(path)) return gateway.relayHttp(request, response)
   if (path === commonSiteLogoMetadataPath) {
@@ -292,6 +330,15 @@ const server = createServer((request, response) => {
     void paperFiles(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
     return
   }
+  const resourceReader = tcgImageRead ? tcgImages : ebookResourceRead ? ebookResources : null
+  if (gateway && resourceReader) {
+    applyCors(request, response)
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true)
+    }
+    void resourceReader(request, response).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   if (gateway && paperItems && paperItemsRead) {
     applyCors(request, response)
     const fallback = () => {
@@ -308,10 +355,11 @@ const server = createServer((request, response) => {
       else if (paperAnalysisPath.test(path)) projection = paperAnalysisProjection
       else if (paperArticlePath.test(path)) projection = paperArticleProjection
       else if (paperCatalogPath.test(path)) projection = paperCatalogProjection
+      else if (ebookDetailPath.test(path)) projection = ebookDetailProjection
+      else if (preparationEvidencePath.test(path)) projection = preparationEvidenceProjection
+      else if (pdfSearchPath.test(path)) projection = pdfSearchProjection
       else projection = gatewayProjections.get(path)
-    } else if (request.method === 'POST' && path === calendarSummaryPath) {
-      projection = calendarSummaryProjection
-    }
+    } else if (request.method === 'POST') projection = gatewayPostProjections.get(path)
     return gateway.relayHttp(request, response, true, projection)
   }
   if (applyCors(request, response)) return

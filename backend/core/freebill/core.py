@@ -3904,6 +3904,7 @@ def get_freebill_dashboard(
     trend_standard_nature: str | None = None,
     category_dimensions: list[str] | tuple[str, ...] | None = None,
     work_dir: Path | None = None,
+    gateway_snapshot: bool = False,
 ) -> dict[str, Any]:
     trend_granularity = _normalize_trend_granularity(trend_granularity)
     normalized_category_dimensions = _normalize_freebill_category_dimensions(category_dimensions)
@@ -3982,14 +3983,12 @@ def get_freebill_dashboard(
             level_limit=category_limit,
             child_limit=category_child_limit,
         )
-        expense_categories = _get_direction_categories(direction_category_tree, "支出")
-        income_categories = _get_direction_categories(direction_category_tree, "收入")
         trend_where_sql, trend_params = _build_trend_filter_conditions(
             where_sql,
             params,
             standard_nature=trend_standard_nature,
         )
-        monthly_trend = _query_period_trend(
+        trend_rows_desc = _query_period_trend(
             conn,
             trend_where_sql,
             trend_params,
@@ -4001,15 +4000,46 @@ def get_freebill_dashboard(
             ),
         )
 
-    return {
+    inputs = {
         "summary": summary,
         "sources": source_breakdown,
-        "expense_categories": expense_categories,
-        "income_categories": income_categories,
+        "direction_category_tree": direction_category_tree,
         "category_tree": category_tree,
         "category_dimensions": normalized_category_dimensions,
-        "monthly_trend": monthly_trend,
+        "trend_rows_desc": trend_rows_desc,
         "trend_granularity": trend_granularity,
+    }
+    return inputs if gateway_snapshot else render_freebill_dashboard(inputs)
+
+
+def render_freebill_dashboard(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Keep the public dashboard available to Python callers and older gateways."""
+    dimensions = inputs["category_dimensions"]
+
+    def annotate(rows: list[dict[str, Any]], path: list[dict[str, str]]) -> list[dict[str, Any]]:
+        result = []
+        for row in rows:
+            if row.get("is_remainder"):
+                result.append({**row, "remainder_items": annotate(row["remainder_items"], path)})
+                continue
+            dimension = dimensions[len(path)]
+            next_path = [*path, {"dimension": dimension, "value": str(row.get("name") or "")}]
+            node = {**row, "dimension": dimension, "path": next_path}
+            if "children" in row:
+                node["children"] = annotate(row["children"], next_path)
+            result.append(node)
+        return result
+
+    directions = inputs["direction_category_tree"]
+    return {
+        "summary": inputs["summary"],
+        "sources": inputs["sources"],
+        "expense_categories": _get_direction_categories(directions, "支出"),
+        "income_categories": _get_direction_categories(directions, "收入"),
+        "category_tree": annotate(inputs["category_tree"], []),
+        "category_dimensions": dimensions,
+        "monthly_trend": list(reversed(inputs["trend_rows_desc"])),
+        "trend_granularity": inputs["trend_granularity"],
     }
 
 
@@ -4299,8 +4329,6 @@ def _query_category_tree_level(
 
     def populate_row(row: dict[str, Any]) -> None:
         next_path = [*path, {"dimension": dimension, "value": str(row.get("name") or "")}]
-        row["dimension"] = dimension
-        row["path"] = next_path
         if next_depth < len(dimensions):
             row["children"] = _query_category_tree_level(
                 conn,
@@ -4517,7 +4545,7 @@ def _query_period_trend(
             query_params,
         ).fetchall()
     ]
-    return list(reversed(rows))
+    return rows
 
 
 def _get_trend_period_sql(granularity: str) -> str:
@@ -4542,6 +4570,7 @@ def list_freebill_records(
     limit: int = 80,
     offset: int = 0,
     work_dir: Path | None = None,
+    gateway_snapshot: bool = False,
 ) -> dict[str, Any]:
     where_sql, params = _build_filter_conditions(
         start_date=start_date,
@@ -4559,7 +4588,7 @@ def list_freebill_records(
             params,
         ).fetchone()
         rows = [
-            _normalize_freebill_record_row(_row_to_dict(row))
+            _prepare_freebill_record_row(_row_to_dict(row))
             for row in conn.execute(
                 f"""
                 SELECT
@@ -4584,10 +4613,12 @@ def list_freebill_records(
                 {**params, "limit": limit, "offset": offset},
             ).fetchall()
         ]
-    return {
+    inputs = {
         "total": int(total_row["total"] or 0),
         "items": rows,
+        "override_fields": list(FREEBILL_MANUAL_OVERRIDE_FIELDS),
     }
+    return inputs if gateway_snapshot else render_freebill_record_page(inputs)
 
 
 def list_freebill_category_branch_records(
@@ -4603,6 +4634,7 @@ def list_freebill_category_branch_records(
     sort_by: str = "amount",
     sort_order: str = "desc",
     work_dir: Path | None = None,
+    gateway_snapshot: bool = False,
 ) -> dict[str, Any]:
     branch_where_sql, query_params = _build_category_branch_filter_conditions(
         program=program,
@@ -4621,7 +4653,7 @@ def list_freebill_category_branch_records(
             query_params,
         ).fetchone()
         rows = [
-            _normalize_freebill_record_row(_row_to_dict(row))
+            _prepare_freebill_record_row(_row_to_dict(row))
             for row in conn.execute(
                 f"""
                 SELECT
@@ -4646,10 +4678,12 @@ def list_freebill_category_branch_records(
                 {**query_params, "limit": limit, "offset": offset},
             ).fetchall()
         ]
-    return {
+    inputs = {
         "total": int(total_row["total"] or 0),
         "items": rows,
+        "override_fields": list(FREEBILL_MANUAL_OVERRIDE_FIELDS),
     }
+    return inputs if gateway_snapshot else render_freebill_record_page(inputs)
 
 
 def _build_category_branch_records_order_sql(sort_by: str, sort_order: str) -> str:
@@ -4716,20 +4750,27 @@ def _build_category_branch_filter_conditions(
     return f"({where_sql}) AND " + " AND ".join(branch_conditions), {**params, **branch_params}
 
 
-def list_freebill_filter_options(work_dir: Path | None = None) -> dict[str, list[str]]:
+def list_freebill_filter_options(work_dir: Path | None = None, *,
+                                 gateway_snapshot: bool = False) -> dict[str, list[str]]:
     with get_freebill_connection(work_dir) as conn:
-        return {
+        inputs = {
             "sources": _query_distinct_values(conn, _freebill_effective_text_field_sql("source")),
-            "directions": _sort_preferred_values(
-                _query_distinct_values(conn, _freebill_display_direction_sql()),
-                list(FREEBILL_STANDARD_DIRECTIONS),
-            ),
-            "types": _sort_preferred_values(
-                _query_distinct_values(conn, _freebill_effective_standard_nature_sql()),
-                list(FREEBILL_STANDARD_NATURES),
-            ),
+            "directions": _query_distinct_values(conn, _freebill_display_direction_sql()),
+            "types": _query_distinct_values(conn, _freebill_effective_standard_nature_sql()),
             "categories": _query_distinct_values(conn, _freebill_effective_text_field_sql("type")),
+            "direction_priority": list(FREEBILL_STANDARD_DIRECTIONS),
+            "type_priority": list(FREEBILL_STANDARD_NATURES),
         }
+    return inputs if gateway_snapshot else render_freebill_filter_options(inputs)
+
+
+def render_freebill_filter_options(inputs: dict[str, list[str]]) -> dict[str, list[str]]:
+    return {
+        "sources": inputs["sources"],
+        "directions": _sort_preferred_values(inputs["directions"], inputs["direction_priority"]),
+        "types": _sort_preferred_values(inputs["types"], inputs["type_priority"]),
+        "categories": inputs["categories"],
+    }
 
 
 def _sort_preferred_values(values: list[str], preferred_values: list[str]) -> list[str]:
@@ -4802,11 +4843,23 @@ def _query_distinct_values(conn: sqlite3.Connection, expression_sql: str) -> lis
     return [str(row["value"]) for row in rows]
 
 
-def _normalize_freebill_record_row(row: dict[str, Any]) -> dict[str, Any]:
+def _prepare_freebill_record_row(row: dict[str, Any]) -> dict[str, Any]:
+    row["manual_overrides"] = _normalize_freebill_manual_overrides(row.pop("manual_overrides_json", None))
+    return row
+
+
+def render_freebill_record_page(inputs: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "total": inputs["total"],
+        "items": [_render_freebill_record(row, inputs["override_fields"]) for row in inputs["items"]],
+    }
+
+
+def _render_freebill_record(row: dict[str, Any], override_fields: list[str]) -> dict[str, Any]:
     normalized = dict(row)
     raw_values = {
         field: normalized.get(field)
-        for field in FREEBILL_MANUAL_OVERRIDE_FIELDS
+        for field in override_fields
     }
     raw_direction = normalized.get("direction")
     raw_type = normalized.get("type")
@@ -4814,7 +4867,7 @@ def _normalize_freebill_record_row(row: dict[str, Any]) -> dict[str, Any]:
         normalized["standard_nature"] = normalized.pop("effective_standard_nature")
     if "effective_standard_direction" in normalized:
         normalized["standard_direction"] = normalized.pop("effective_standard_direction")
-    manual_overrides = _normalize_freebill_manual_overrides(normalized.pop("manual_overrides_json", None))
+    manual_overrides = normalized.pop("manual_overrides")
     for field, value in manual_overrides.items():
         normalized[field] = value
     normalized["raw_direction"] = raw_direction

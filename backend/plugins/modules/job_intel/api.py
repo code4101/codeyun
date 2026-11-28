@@ -9,17 +9,20 @@ from __future__ import annotations
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from backend.core.access.auth import get_current_active_superuser
+from backend.core.services.gateway_snapshots import accepts_local_gateway_snapshot
 
 from . import profile as profile_store
 from . import scheduled, storage
-from .export import EXPORT_MAX_ROWS, export_jobs_csv
+from .export import EXPORT_MAX_ROWS, prepare_jobs_export
 from .profile import JobProfile, SourcesConfig
 
 router = APIRouter(dependencies=[Depends(get_current_active_superuser)])
+JOB_EXPORT_MEDIA_TYPE = "application/vnd.codeyun.job-export-snapshot+json"
+JOB_EXPORT_MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 
 IgnoredFilter = Literal["exclude", "only", "all"]
 JOB_RUN_FIELDS = ("id", "job_type", "status", "running", "stage", "message", "result", "error",
@@ -95,15 +98,21 @@ def export_jobs(
     q: str = "", company_id: int | None = None, starred: bool | None = None,
     ignored: IgnoredFilter = "exclude", location: str = "", work_type: str = "",
     sort: Literal["score", "last_seen", "first_seen", "last_changed", "published_at"] = "score",
+    *, request: Request = None,
 ) -> Response:
     """CSV (UTF-8 BOM) of *all* matching jobs up to ``EXPORT_MAX_ROWS``.
 
     Headers ``X-Export-Total`` / ``X-Export-Count`` / ``X-Export-Truncated`` / ``X-Export-Limit``;
     a truncated file also ends with a ``#`` note row.
     """
-    body, meta = export_jobs_csv(**_job_filters(q, company_id, starred, ignored, location, work_type, sort))
+    internal = request is not None and accepts_local_gateway_snapshot(request, JOB_EXPORT_MEDIA_TYPE)
+    body, meta, snapshot = prepare_jobs_export(
+        max_rows=EXPORT_MAX_ROWS,
+        max_snapshot_bytes=JOB_EXPORT_MAX_SNAPSHOT_BYTES if internal else 0,
+        **_job_filters(q, company_id, starred, ignored, location, work_type, sort),
+    )
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    return Response(content=body, media_type="text/csv; charset=utf-8", headers={
+    return Response(content=body, media_type=JOB_EXPORT_MEDIA_TYPE if snapshot else "text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="job-intel-{stamp}.csv"',
         "X-Export-Total": str(meta["total"]), "X-Export-Count": str(meta["exported"]),
         "X-Export-Truncated": "1" if meta["truncated"] else "0", "X-Export-Limit": str(EXPORT_MAX_ROWS),

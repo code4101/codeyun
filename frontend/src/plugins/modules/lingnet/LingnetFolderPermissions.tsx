@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import type { FolderPermission, FolderPermissions, FolderUser } from '@lingnet/api'
+import type { FolderPermission, FolderPermissions, FolderUser } from '@lingnet/apiClient'
 import { filterPermissionUsers, folderPermissionRows, movePermissionMember, removePermissionMember } from '@lingnet/permissionUsers'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
 import { PermissionPanelView } from '@/features/access/components/PermissionPanelView'

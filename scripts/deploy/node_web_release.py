@@ -48,6 +48,14 @@ ACCESS_EVENTS_URL = f'{ACCESS_CONTEXT_URL}/events'
 ACCESS_ROUTES = (ACCESS_CONTEXT_URL, ACCESS_REVISION_URL, ACCESS_EVENTS_URL)
 FREEBILL_RULES_URL = '/api/freebill/interpret-rules'
 FREEBILL_RULES_HEADER = 'X-CodeYun-Freebill-Interpret-Rules'
+FREEBILL_DASHBOARD_URL = '/api/freebill/dashboard'
+FREEBILL_DASHBOARD_PROGRAM_URL = '/api/freebill/dashboard-program'
+FREEBILL_DASHBOARD_HEADER = 'X-CodeYun-Freebill-Dashboard'
+FREEBILL_RECORDS_URL = '/api/freebill/records'
+FREEBILL_BRANCH_RECORDS_URL = '/api/freebill/category-branch-records'
+FREEBILL_FILTERS_URL = '/api/freebill/filter-options'
+FREEBILL_RECORDS_HEADER = 'X-CodeYun-Freebill-Records'
+FREEBILL_FILTERS_HEADER = 'X-CodeYun-Freebill-Filters'
 ADMIN_DOWNLOAD_CATALOG_URL = '/api/admin-downloads/catalog'
 ADMIN_DOWNLOAD_METADATA_URL = '/api/admin-downloads/codeyun-node-probe/metadata'
 ADMIN_DOWNLOAD_HEADER = 'X-CodeYun-Admin-Downloads'
@@ -72,6 +80,21 @@ NOTE_CATEGORY_PALETTE_URLS = ('/api/notes/category-palette', '/api/notes/type-pa
 CODEX_WEEKLY_QUOTA_URL = '/api/notes/codex-weekly-quota'
 PAPER_DISCOVERY_URL = '/api/paper-research/discovery'
 PAPER_DISCOVERY_HEADER = 'X-CodeYun-Paper-Discovery'
+PAPER_AUTHOR_SEARCH_URL = '/api/paper-research/authors'
+ACCOUNT_USAGE_URL = '/api/resources/account-usage'
+TCG_META_URL = '/api/pokemon-tcg/meta'
+TCG_CARDS_URL = '/api/pokemon-tcg/cards'
+TCG_CATALOG_HEADER = 'X-CodeYun-Tcg-Catalog'
+TCG_IMAGE_PREFIX = '/api/pokemon-tcg/images/'
+TCG_IMAGE_HEADER = 'X-CodeYun-Tcg-Image'
+EBOOK_RESOURCE_PROBE_URL = '/api/linux-do-books/__codeyun_gateway_probe__/resources/preview.png'
+EBOOK_LIST_URL = '/api/linux-do-books'
+EBOOK_DETAIL_PROBE_URL = f'{EBOOK_LIST_URL}/__codeyun_gateway_probe__'
+SKILL_BOOK_READING_URL = '/api/skill-books/local/my-state'
+JOB_EXPORT_URL = '/api/job-intel/jobs/export.csv'
+PREPARATION_OVERVIEW_URL = '/api/notes-preparation'
+PREPARATION_EVIDENCE_PROBE_URL = f'{PREPARATION_OVERVIEW_URL}/snapshots/{"0" * 64}?evidence_ids=probe'
+PDF_SEARCH_PROBE_URL = '/api/pdf-documents/0/search'
 DEFAULT_API_PROBES = (('/api/auth/me', 401), ('/api/__codeyun_gateway_probe__', 404))
 ACCESS_EVENT_UPGRADE_HEADERS = (
     ('Connection', 'Upgrade'), ('Upgrade', 'websocket'),
@@ -190,6 +213,28 @@ def local_http_baseline(path: str, expected: set[int], *, headers: dict[str, str
 
 def default_api_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
     return {path: local_http_baseline(path, {status}, port=port) for path, status in DEFAULT_API_PROBES}
+
+
+def tcg_image_baselines(cards: object, port: int = PYTHON_PORT) -> dict[str, HttpProbe]:
+    missing = TCG_IMAGE_PREFIX + '__codeyun_gateway_missing__.png'
+    probes = {missing: local_http_baseline(missing, {404}, port=port)}
+    items = cards.get('items', []) if isinstance(cards, dict) else []
+    for card in items:
+        if not isinstance(card, dict):
+            continue
+        path = card.get('local_image_path')
+        size = card.get('image_bytes')
+        if not isinstance(path, str) or not isinstance(size, int) or not 0 < size <= 512 * 1024:
+            continue
+        relative = path.replace('\\', '/').removeprefix('images/')
+        if any(part in ('', '.', '..') for part in relative.split('/')):
+            continue
+        url = TCG_IMAGE_PREFIX + quote(relative, safe='/')
+        probe = local_http_baseline(url, {200, 404}, port=port)
+        if probe.status == 200:
+            probes[url] = HttpProbe(probe.body, probe.status, probe.media_type, TCG_IMAGE_HEADER)
+            break
+    return probes
 
 
 def common_site_logo_baselines(port: int = PYTHON_PORT) -> dict[str, HttpProbe]:

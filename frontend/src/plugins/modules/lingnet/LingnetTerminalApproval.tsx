@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react'
-import type { TerminalDigitKey } from '@lingnet/api'
+import type { TerminalDigitKey } from '@lingnet/apiClient'
 import type { TerminalChoice } from '@lingnet/chat/terminalChoice'
 import './lingnetTerminalApproval.css'
 
