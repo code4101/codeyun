@@ -17,7 +17,8 @@ export default function LingnetPreview({ account, route, production = false, act
   const [resources, setResources] = useState<ResourceSession>()
   const title = production ? '灵网二代' : '灵网二代隔离预演'
   const collection = route.hash === '#collection' || route.hash === '#feedback'
-  const returnSession = collectionReturnHash?.startsWith('#sessions/') ? collectionReturnHash.slice('#sessions'.length) : ''
+  const returnSession = collectionReturnHash?.startsWith('#sessions/') && !collectionReturnHash.includes('/draft/')
+    ? collectionReturnHash.slice('#sessions'.length) : ''
   const sessionHash = collection ? '#collection' + returnSession : route.hash === '#node' ? '#node' + returnSession
     : route.hash.startsWith('#sessions/') ? route.hash : production ? '#sessions' : ''
   const frameRoute = useRef(sessionHash)
@@ -87,7 +88,7 @@ export default function LingnetPreview({ account, route, production = false, act
       }
       if (event.data?.type !== 'lingnet2:route') return
       const hash = event.data.hash
-      if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/[\w.-]+|\/device\/[a-zA-Z0-9][\w.-]{0,99})?$/.test(hash)) return
+      if (typeof hash !== 'string' || !/^#sessions(?:\/(?:codex|claude-code|dsh)\/(?:[\w.-]+|draft\/legacy-browser-[\w-]+)|\/device\/[a-zA-Z0-9][\w.-]{0,99})?$/.test(hash)) return
       routeListener.current?.(hash)
     }
     window.addEventListener('message', followFrame)

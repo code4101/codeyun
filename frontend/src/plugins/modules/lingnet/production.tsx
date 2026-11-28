@@ -1,8 +1,10 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccessDialog } from '@/features/access/components/AccessDialog'
 import type { ReactRouteLocation, ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
 import { lingnetGroups, lingnetTabFromHash } from './lingnetNavigation'
+import { findLegacyFollowUp, hasLegacySessionDraft, legacyDraftFingerprint, markLegacyFollowUpRestored,
+  readLegacySessionDraft, transferredDraft } from './legacyBrowserDraft'
 import type { BrowserHandoffChoice, BrowserHandoffReview, BrowserHandoffState } from './legacyBrowserOutbox'
 import './lingnetRoute.css'
 
@@ -13,6 +15,12 @@ type ReleaseMode = 'off' | 'enabled' | 'primary'
 type SessionStatus = 'available' | 'unavailable' | 'retrying'
 const connectionTimeout = 12_000
 type RetainedRoute = { generation: number; route: ReactRouteLocation; returnHash?: string }
+type LegacyDraft = ReturnType<typeof import('./legacyBrowserOutbox').readLegacyUnsentDraft> | ReturnType<typeof readLegacySessionDraft>
+type DraftBridge = { importLegacyBrowserDraft?: (draft: LegacyDraft, owner: string, token: string, signal: AbortSignal,
+  confirmation?: string) => Promise<string | { merge: string }> }
+type LegacyFollowUp = NonNullable<Awaited<ReturnType<typeof findLegacyFollowUp>>>
+const oldDraftRoute = (hash: string) => /^#sessions\/(codex|claude-code|dsh)\/new\/([\w-]+)$/.exec(hash)
+const webSessionRoute = (hash: string) => /^#sessions\/(codex|claude-code|dsh)\/([\w.-]+)$/.exec(hash)
 const reviewReason: Record<BrowserHandoffReview['reason'], string> = {
   delivery: '原投递结果待确认', permission: '原运行权限未开放', access: '当前账号无法续发到原会话',
   attachment: '原附件不可用', target: '找不到对应的二代会话', rejected: '二代未接受这条消息',
@@ -49,18 +57,25 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const [sending, setSending] = useState<string>()
   const [confirming, setConfirming] = useState<{ generation: number; choice: BrowserHandoffChoice }>()
   const recoverHandoff = useRef<((choice: BrowserHandoffChoice) => Promise<void>) | undefined>(undefined)
+  const draftImport = useRef<AbortController>(undefined)
+  const [draftImportStatus, setDraftImportStatus] = useState<{ generation: number; path: string; error?: string; merge?: string }>()
+  const [followUpState, setFollowUpState] = useState<{ generation: number; hash: string; draft: LegacyFollowUp }>()
+  const lastAutomaticImport = useRef('')
+  const [draftReload, setDraftReload] = useState(0)
   const secondary = route.path === '/cluster/lingnet2'
   const forceLegacy = new URLSearchParams(route.fullPath.split('#', 1)[0].split('?')[1]).get('lingnet') === 'legacy'
   const collectionRoute = route.hash === '#collection' || route.hash === '#feedback'
-  const session = /^#sessions\/(codex|claude-code|dsh)\/([a-zA-Z0-9_.-]+)$/.exec(route.hash)
+  const session = webSessionRoute(route.hash)
   const peer = /^#sessions\/device\/([a-zA-Z0-9][\w.-]{0,99})$/.exec(route.hash)
   const allowGetFallback = !peer
-  const isLegacyDraft = /^#sessions\/(codex|claude-code|dsh)\/new\/[\w-]+$/.test(route.hash)
+  const legacyDraft = oldDraftRoute(route.hash)
+  const oldComposer = forceLegacy && session && hasLegacySessionDraft(session[1], session[2]) ? session : null
   const sessionPath = session ? `/api/lingnet2/api/sessions/${session[1]}/${encodeURIComponent(session[2])}`
     : peer ? `/api/lingnet2/api/peer-messages/${encodeURIComponent(peer[1])}` : null
   const target = forceLegacy || secondary ? null : sessionPath
   const activeRelease = release?.generation === generation ? release : undefined
   const sessionCheckKey = activeRelease?.mode === 'primary' && target ? JSON.stringify([generation, activeRelease.revision, target]) : null
+  useEffect(() => () => draftImport.current?.abort(), [generation, route.fullPath])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -155,13 +170,20 @@ export default function LingnetProduction(services: ReactRouteServices) {
     }
     async function reconcile(token: string, owner: string, choice?: BrowserHandoffChoice) {
       try {
-        const { handoffLegacyBrowserOutbox, transferredDraft } = await import('./legacyBrowserOutbox')
+        const { handoffLegacyBrowserOutbox, hasPendingLegacyDraft } = await import('./legacyBrowserOutbox')
         const state = await handoffLegacyBrowserOutbox(owner, token, active.signal, choice)
         if (!active.signal.aborted) {
           setHandoff(state)
-          const draft = /^#sessions\/(codex|claude-code|dsh)\/new\/([\w-]+)$/.exec(window.location.hash)
+          const currentHash = window.location.hash
+          const draft = oldDraftRoute(currentHash)
+          const session = forceLegacy ? null : webSessionRoute(currentHash)
+          const followUp = draft ? await findLegacyFollowUp(owner, draft[1], { draft: draft[2] })
+            : session ? await findLegacyFollowUp(owner, session[1], { session: session[2] }) : undefined
+          if (active.signal.aborted || window.location.hash !== currentHash) return
+          if (followUp?.automatic && hasPendingLegacyDraft(owner, followUp.ai, followUp.draft)) followUp.automatic = false
+          setFollowUpState(followUp ? { generation, hash: currentHash, draft: followUp } : undefined)
           const sessionId = draft && transferredDraft(owner, draft[1], draft[2])
-          if (sessionId) {
+          if (sessionId && !followUp && !forceLegacy) {
             const hash = `#sessions/${draft[1]}/${sessionId}`
             services.navigation.replace(compatibilityHref({ path: route.path, query: route.query, hash }))
           }
@@ -182,7 +204,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
       window.removeEventListener('online', autoRecover)
       window.clearInterval(poll)
     }
-  }, [account, acceptsHandoff, generation, activeRelease?.revision, route.path, route.query, services.navigation])
+  }, [account, acceptsHandoff, generation, activeRelease?.revision, forceLegacy, route.path, route.query, services.navigation])
 
   const mode = activeRelease?.mode
   const nativeDevice = secondary || !!activeRelease?.nativeNodeTransport
@@ -194,7 +216,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const requestedTab = lingnetTabFromHash(route.hash)
   const hostTab = hosted && (requestedTab === 'skills' || requestedTab === 'memory' || requestedTab === 'combos' ||
     requestedTab === 'node' && !nativeDevice) ? requestedTab : undefined
-  const useLingnet2 = hosted && !hostTab && !isLegacyDraft && (secondary || (!target || sessionAvailable) &&
+  const useLingnet2 = hosted && !hostTab && !legacyDraft && (secondary || (!target || sessionAvailable) &&
     (!route.hash || collectionRoute || (nativeDevice && route.hash === '#node') || /^#sessions(?:\/|$)/.test(route.hash)))
   const showHeader = useLingnet2 || !!hostTab
   const currentHash = embeddedRoute?.source === route.fullPath ? embeddedRoute.hash : route.hash
@@ -215,7 +237,9 @@ export default function LingnetProduction(services: ReactRouteServices) {
     if (hostTab) hostRoute.current = { generation, route }
     if (!hosted) { nativeRoute.current = undefined; hostRoute.current = undefined }
   }, [generation, hosted, hostTab, onSession, returnHash, route, sessionHash, useLingnet2])
-  const legacyHref = '/cluster/lingnet?lingnet=legacy' + currentHash
+  const importedDraft = /^#sessions\/(codex|claude-code|dsh)\/draft\/legacy-browser-([\w-]+)$/.exec(currentHash)
+  const legacyHref = '/cluster/lingnet?lingnet=legacy' + (importedDraft
+    ? `#sessions/${importedDraft[1]}/new/${importedDraft[2]}` : currentHash)
   const reviewCount = handoff ? handoff.review.length + handoff.unowned : 0
   const retry = confirming?.generation === generation && handoff?.review.some(row =>
     row.choice?.id === confirming.choice.id && row.choice.snapshot === confirming.choice.snapshot &&
@@ -225,6 +249,93 @@ export default function LingnetProduction(services: ReactRouteServices) {
     setSending(choice.id)
     try { await recoverHandoff.current(choice) } finally { setSending(undefined) }
   }
+  const importStatus = draftImportStatus?.generation === generation && draftImportStatus.path === route.fullPath ? draftImportStatus : undefined
+  const importingDraft = !!importStatus && !importStatus.error && !importStatus.merge
+  const followUp = followUpState?.generation === generation && followUpState.hash === route.hash ? followUpState.draft : undefined
+  const followUpHash = followUp && `#sessions/${followUp.ai}/${followUp.session}`
+  function openResumedDraft(hash: string, refresh = false) {
+    const query = { ...route.query }
+    if (forceLegacy) delete query.lingnet
+    setDraftImportStatus(undefined)
+    if (hash === route.hash && !forceLegacy) {
+      if (refresh) setDraftReload(reload => reload + 1)
+      return
+    }
+    services.navigation.replace(compatibilityHref({ path: route.path, query, hash }))
+  }
+  async function resumeDraft(confirmation?: string, automaticFingerprint?: string) {
+    if ((!legacyDraft && !oldComposer && !followUp) || (draftImport.current && !draftImport.current.signal.aborted)) return
+    const { token, user } = account.getSnapshot()
+    if (!token || !user) return
+    const active = new AbortController()
+    draftImport.current = active
+    const stop = account.subscribe(() => { if (generation !== account.getGeneration()) active.abort() })
+    const status = { generation, path: route.fullPath }
+    setDraftImportStatus(status)
+    try {
+      const owner = String(user.id)
+      const mapped = legacyDraft && transferredDraft(owner, legacyDraft[1], legacyDraft[2])
+      const source = followUp ?? (mapped && legacyDraft ? { ai: legacyDraft[1], draft: legacyDraft[2], session: mapped } : undefined)
+      const sourceKey = source && 'new/' + source.draft
+      if (source && sourceKey && !hasLegacySessionDraft(source.ai, sourceKey)) {
+        openResumedDraft(`#sessions/${source.ai}/${source.session}`)
+        return
+      }
+      const draft = source ? readLegacySessionDraft(source.ai, source.session, sourceKey)
+        : oldComposer ? readLegacySessionDraft(oldComposer[1], oldComposer[2])
+        : (await import('./legacyBrowserOutbox')).readLegacyUnsentDraft(legacyDraft![1], legacyDraft![2])
+      const fingerprint = source && await legacyDraftFingerprint(draft)
+      active.signal.throwIfAborted()
+      if (window.location.hash !== route.hash) return
+      if (source && automaticFingerprint && fingerprint !== automaticFingerprint) {
+        setFollowUpState({ generation, hash: route.hash, draft: { ...source, fingerprint, automatic: false } })
+        setDraftImportStatus(undefined)
+        return
+      }
+      const moduleUrl = '/api/lingnet2/host-preview.js'
+      const { importLegacyBrowserDraft } = await import(/* @vite-ignore */ moduleUrl) as DraftBridge
+      if (!importLegacyBrowserDraft) throw new Error('二代暂未开放旧草稿接续')
+      const signal = AbortSignal.any([active.signal, AbortSignal.timeout(120_000)])
+      const restored = await importLegacyBrowserDraft(draft, owner, token, signal, confirmation)
+      active.signal.throwIfAborted()
+      if (window.location.hash !== route.hash) return
+      if (typeof restored !== 'string') {
+        if (!draft.existing || !/^[a-f0-9]{64}$/.test(restored?.merge)) throw new Error('无法核对二代草稿')
+        setDraftImportStatus({ ...status, merge: restored.merge })
+        return
+      }
+      const base = `#sessions/${draft.ai}/`
+      const id = draft.existing ? draft.id : 'legacy-browser-' + draft.id
+      if (restored !== base + id && (draft.existing || restored !== base + 'draft/' + id)) throw new Error('无法打开接续后的草稿')
+      if (source && fingerprint) {
+        markLegacyFollowUpRestored(owner, source.ai, source.draft, source.session, fingerprint)
+        const updated = await findLegacyFollowUp(owner, source.ai, { draft: source.draft })
+        active.signal.throwIfAborted()
+        if (window.location.hash !== route.hash) return
+        if (updated) {
+          setFollowUpState({ generation, hash: route.hash, draft: updated })
+          setDraftImportStatus({ ...status, error: '旧页草稿在接续期间有更新，请核对后继续' })
+          if (restored === route.hash && !forceLegacy) setDraftReload(reload => reload + 1)
+          return
+        }
+        setFollowUpState(undefined)
+      }
+      openResumedDraft(restored, true)
+    } catch (error) {
+      if (!active.signal.aborted) setDraftImportStatus({ ...status, error: error instanceof Error ? error.message : '无法接续旧草稿' })
+    } finally {
+      stop()
+      if (draftImport.current === active) draftImport.current = undefined
+    }
+  }
+  const restoreAutomatically = useEffectEvent((fingerprint: string) => { void resumeDraft(undefined, fingerprint) })
+  useEffect(() => {
+    if (!acceptsHandoff || !legacyDraft || forceLegacy || !followUp?.automatic || !followUp.fingerprint) return
+    const attempt = JSON.stringify([generation, route.hash, followUp.fingerprint])
+    if (attempt === lastAutomaticImport.current) return
+    lastAutomaticImport.current = attempt
+    restoreAutomatically(followUp.fingerprint)
+  }, [acceptsHandoff, !!legacyDraft, forceLegacy, followUp?.automatic, followUp?.fingerprint, generation, route.hash])
   if (!activeRelease) return <p role="status">{releaseError === generation ? '灵网暂时无法连接，正在重试' : '正在连接灵网'}</p>
   if (secondary && mode === 'off') return <p>灵网二代未启用。<a href={legacyHref}>打开灵网</a></p>
   return <div className="lingnet-route-surface">
@@ -294,11 +405,26 @@ export default function LingnetProduction(services: ReactRouteServices) {
       <p>请先查看原会话记录。已发出可移除此浏览器的待发记录，未发出可在二代重试。</p>
       {retry.permission && <p>重试使用{retry.permission === 'read-only' ? '只读权限' : '运行器默认权限'}。</p>}
     </AccessDialog>}
+    {acceptsHandoff && (legacyDraft || oldComposer || followUp) && <div className="lingnet-draft-resume">
+      {importStatus?.merge ? <>
+        <span role="status">二代已有草稿。合并会把旧正文加到末尾，并保留两边的附件。</span>
+        <button type="button" onClick={() => { void resumeDraft(importStatus.merge) }}>合并并打开</button>
+        <button type="button" onClick={() => openResumedDraft(followUpHash || route.hash)}>只打开二代草稿</button>
+      </> : <>
+        {followUp && !importingDraft && <span>{followUp.automatic ? '旧页还有一份未提交的草稿。' : '旧页还有草稿，请核对是否已发送。'}</span>}
+        <button type="button" disabled={importingDraft} onClick={() => { void resumeDraft() }}>
+          {importingDraft ? '正在接续旧草稿…' : followUp && !legacyDraft ? '恢复旧页草稿' : '在二代继续编辑'}
+        </button>
+        {followUpHash && legacyDraft && !importingDraft &&
+          <button type="button" onClick={() => openResumedDraft(followUpHash)}>只打开二代会话</button>}
+      </>}
+      {importStatus?.error && <span role="alert">{importStatus.error}</span>}
+    </div>}
     <div className="lingnet-route-surface lingnet-route-content">
       {waitingForSession && <p role="status">{sessionStatus === 'retrying' ? '灵网暂时无法连接，正在重试' : '正在连接灵网'}</p>}
       {preview && <div className="lingnet-route-surface lingnet-route-slot" inert={!useLingnet2}>
         <Suspense fallback={<p role="status">正在加载灵网</p>}>
-          <Lingnet2 key={generation} {...services} route={preview.route} production active={useLingnet2}
+          <Lingnet2 key={`${generation}/${draftReload}`} {...services} route={preview.route} production active={useLingnet2}
             connectionRevision={activeRelease.revision} collectionReturnHash={preview.returnHash} onSessionRoute={hash => {
               setEmbeddedRoute({ source: preview.route.fullPath, hash })
               setLastSession({ generation, hash })

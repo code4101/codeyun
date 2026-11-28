@@ -78,6 +78,297 @@ async def expect_frame_hash(page, hash, timeout=10_000):
     }""", arg=hash, timeout=timeout)
 
 
+async def check_unsent_legacy_draft(browser, width):
+    from base64 import b64decode
+    from email.parser import BytesParser
+    from email.policy import default
+    from json import loads
+
+    dist = Path(__file__).resolve().parents[3] / 'lingnet2' / 'dist'
+    original = 'unstaged-browser-draft'
+    imported = 'legacy-browser-' + original
+    prior = f'#sessions/codex/new/{original}'
+    old_url = BASE + PATH + '?lingnet=legacy' + prior
+    resumed = f'#sessions/codex/draft/{imported}'
+    content_key = f'lingnet:chat:codex:draft:new/{original}'
+    drafts_key = 'lingnet:session-drafts:/api'
+    file_key = content_key.replace(':draft:', ':draft-files:')
+    original_text = '旧草稿的原始正文'
+    title = '旧草稿自定义名'
+    original_png = b64decode('iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAGklEQVR4nGNw6bhANmIY1TyqeVTzqOaB1QwAc1eD3ydiKd0AAAAASUVORK5CYII=')
+    page = await browser.new_page(viewport={'width': width, 'height': 900}, has_touch=width < 500, is_mobile=width < 500)
+    try:
+        await attach(page)
+        await page.add_init_script(f"""(() => {{
+          if (localStorage.getItem('unsent-draft-fixture-ready')) return;
+          localStorage.setItem('unsent-draft-fixture-ready', 'yes');
+          localStorage.setItem('{drafts_key}', JSON.stringify([{{ ai: 'codex', id: '{original}', folder: 'work', name: '{title}',
+            parent: {{ ai: 'codex', id: 'draft-parent' }} }}]));
+          localStorage.setItem('{content_key}', '{original_text}');
+          localStorage.setItem('{file_key}', JSON.stringify([{{ path: 'attached-image', name: '旧草稿图片.png', size: {len(original_png)},
+            media_type: 'image/png', kind: 'image' }}]));
+        }})()""")
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(
+            json={'mode': 'primary', 'revision': 'unsent-fixture', 'acceptingHandoff': True}))
+        file_ready = False
+        edit_during_download = None
+        fetched = []
+        submitted = []
+        first_messages = {}
+        accepted = set()
+        original_owner = '71'
+        archive_can_reopen = False
+        archive = {'ai': 'codex', 'id': 'archived-composer', 'folder': 'old-archive', 'name': '原归档会话', 'updated': 1, 'archived': True}
+        view = {'mode': 'native', 'viewer': {'id': '72', 'name': '测试账号'}, 'harnesses': ['codex'],
+                'sessions': [{'ai': 'codex', 'id': 'draft-parent', 'folder': 'work', 'name': '原父会话', 'updated': 1}],
+                'folders': [{'id': 'work', 'name': '旧草稿分组', 'writable': False, 'harness': 'codex', 'color': '#3b6088'}]}
+
+        async def attachment(route):
+            nonlocal edit_during_download
+            assert route.request.headers['authorization'] == 'Bearer lingnet-navigation-fixture'
+            assert parse_qs(urlsplit(route.request.url).query) == {'path': ['attached-image']}
+            fetched.append(file_ready)
+            if edit_during_download:
+                await page.evaluate("([key, text]) => localStorage.setItem(key, text)", edit_during_download)
+                edit_during_download = None
+            if file_ready:
+                return await route.fulfill(body=original_png, content_type='image/png')
+            await route.fulfill(status=404)
+
+        async def runtime(route):
+            name = urlsplit(route.request.url).path.removeprefix('/api/lingnet2/')
+            if name == 'api/host-session':
+                return await route.fulfill(status=204)
+            if name == 'api/overview':
+                return await route.fulfill(json=view)
+            if name == 'api/submissions':
+                if first_messages:
+                    request = route.request
+                    header = ('Content-Type: ' + request.headers['content-type'] + '\r\n\r\n').encode()
+                    form = BytesParser(policy=default).parsebytes(header + request.post_data_buffer)
+                    payload = loads(next(part for part in form.iter_parts() if part.get_param('name', header='content-disposition') == 'payload')
+                                    .get_payload(decode=True))
+                    request_id = payload['id']
+                    if request_id in first_messages:
+                        assert payload['text'] == first_messages[request_id]
+                        assert payload['target']['draft']['id'] == 'legacy-draft-' + request_id
+                        submitted.append(request_id)
+                        accepted.add(request_id)
+                        return await route.abort('connectionreset')
+                submitted.append('unexpected')
+                return await route.fulfill(status=409)
+            receipt = re.fullmatch(r'api/legacy-browser-drafts/codex/(legacy-draft-([\w-]+))/([\w-]+)', name)
+            if receipt and receipt[2] == receipt[3] and receipt[3] in first_messages:
+                session = {'ai': 'codex', 'id': receipt[1]} if receipt[3] in accepted else None
+                return await route.fulfill(json={'session': session})
+            if name.startswith('api/sessions/codex/'):
+                row = next((row for row in view['sessions'] if name == 'api/sessions/codex/' + row['id']), None)
+                if name == 'api/sessions/codex/' + archive['id']:
+                    row = archive
+                if row:
+                    if route.request.method == 'HEAD':
+                        return await route.fulfill(status=204, headers={'X-LingNet-Session-Probe': '1'})
+                    return await route.fulfill(json={'session': row, 'messages': [], 'queue': [], 'turn': None, 'memos': [], 'excerpts': [],
+                                                     'canReopenArchive': row is archive and archive_can_reopen})
+            if not name.startswith('api/') and (not name or name == 'host-preview.js' or re.fullmatch(r'assets/[\w.-]+', name)):
+                if urlsplit(BASE).hostname not in ('127.0.0.1', 'localhost'):
+                    return await route.continue_()
+                return await route.fulfill(path=dist / (name or 'index.html'))
+            await route.fallback()
+
+        await page.route('**/api/lingnet2/**', runtime)
+        await page.route('**/api/lingnet/admin/chat/uploads/file?*', attachment)
+        await page.goto(old_url, wait_until='domcontentloaded')
+        resume = page.get_by_role('button', name='在二代继续编辑', exact=True)
+        await resume.click(timeout=30_000)
+        await expect(page.get_by_text('当前账号无法接续旧草稿', exact=True)).to_be_visible()
+        assert fetched == []
+        view['viewer']['id'] = original_owner
+        await resume.click()
+        await expect(page.get_by_text('原分组或父会话当前不可编辑', exact=True)).to_be_visible()
+        assert fetched == []
+        view['folders'][0]['writable'] = True
+        await resume.click()
+        await expect(page.get_by_text('旧草稿附件暂不可用：旧草稿图片.png', exact=True)).to_be_visible()
+        await expect(page).to_have_url(old_url)
+        file_ready = True
+        await resume.click()
+        await expect(page).to_have_url(BASE + PATH + resumed)
+        frame = page.get_by_title('灵网二代', exact=True).content_frame
+        composer = frame.get_by_role('textbox', name='消息', exact=True)
+        await expect(frame.get_by_role('heading', name=title, exact=True)).to_be_visible()
+        await expect(composer).to_have_value(original_text)
+        await frame.get_by_role('button', name='查看原图', exact=True).click()
+        picture = frame.get_by_role('dialog', name='草稿原图').get_by_role('img')
+        await expect(picture).to_be_visible()
+        assert await picture.evaluate('(image) => image.decode().then(() => image.naturalWidth)') == 20
+        await frame.get_by_role('button', name='关闭原图', exact=True).click()
+        await composer.fill('在二代接着写')
+        await page.reload(wait_until='domcontentloaded')
+        await expect(composer).to_have_value('在二代接着写')
+        legacy = page.get_by_role('link', name='旧版会话', exact=True)
+        await expect(legacy).to_have_attribute('href', PATH + '?lingnet=legacy' + prior)
+        await legacy.click()
+        await expect(page).to_have_url(old_url)
+        await resume.click()
+        await expect(page).to_have_url(BASE + PATH + resumed)
+        await expect(composer).to_have_value('在二代接着写')
+        assert await page.evaluate('(key) => localStorage.getItem(key)', content_key) == original_text
+        assert await page.evaluate('(key) => JSON.parse(localStorage.getItem(key))[0].path', file_key) == 'attached-image'
+        assert await page.evaluate("""() => JSON.parse(localStorage.getItem('lingnet2:session-drafts:native/71/'))[0].parent""") == {
+            'ai': 'codex', 'id': 'draft-parent',
+        }
+        assert fetched == [False, True] and submitted == []
+
+        fresh, existing, racing = 'fresh-composer', 'existing-composer', 'racing-composer'
+        ids = [fresh, existing, racing]
+        view['sessions'].extend({'ai': 'codex', 'id': key, 'folder': 'work', 'name': '会话 ' + key, 'updated': 1} for key in ids)
+        await page.evaluate("""([keys, size]) => {
+          for (const id of keys) {
+            localStorage.setItem('lingnet:chat:codex:draft:' + id, '原会话旧正文');
+            localStorage.setItem('lingnet:chat:codex:draft-files:' + id, JSON.stringify([
+              { path: 'attached-image', name: '旧草稿图片.png', size, media_type: 'image/png', kind: 'image' },
+            ]));
+          }
+        }""", [ids, len(original_png)])
+        old = lambda key: BASE + PATH + '?lingnet=legacy#sessions/codex/' + key
+        native = lambda key: BASE + PATH + '#sessions/codex/' + key
+        await page.goto(old(fresh), wait_until='domcontentloaded')
+        view['folders'][0]['writable'] = False
+        await resume.click()
+        await expect(page.get_by_text('原会话当前不可编辑', exact=True)).to_be_visible()
+        assert fetched == [False, True]
+        view['folders'][0]['writable'] = True
+        await resume.click()
+        await expect(page).to_have_url(native(fresh))
+        await expect(composer).to_have_value('原会话旧正文')
+        await expect(frame.get_by_role('list', name='草稿附件').get_by_role('img', name='旧草稿图片.png')).to_be_visible()
+
+        await page.goto(native(existing), wait_until='domcontentloaded')
+        await composer.fill('二代已有正文')
+        await frame.locator('.composer-area input[type=file]:not([accept])').set_input_files(
+            {'name': '二代附原件.txt', 'mimeType': 'text/plain', 'buffer': b'two'})
+        draft_files = frame.get_by_role('list', name='草稿附件')
+        await expect(draft_files.get_by_text('二代附原件.txt', exact=True)).to_be_visible()
+        await page.goto(old(existing), wait_until='domcontentloaded')
+        await resume.click()
+        await expect(page.get_by_text('二代已有草稿。合并会把旧正文加到末尾，并保留两边的附件。')).to_be_visible()
+        assert fetched == [False, True, True]
+        await page.get_by_role('button', name='只打开二代草稿').click()
+        await expect(page).to_have_url(native(existing))
+        await expect(composer).to_have_value('二代已有正文')
+        await expect(draft_files.get_by_text('二代附原件.txt', exact=True)).to_be_visible()
+        await expect(draft_files.get_by_role('img')).to_have_count(0)
+        await page.goto(old(existing), wait_until='domcontentloaded')
+        await resume.click()
+        merge = page.get_by_role('button', name='合并并打开', exact=True)
+        await merge.click()
+        await expect(page).to_have_url(native(existing))
+        await expect(composer).to_have_value('二代已有正文\n\n原会话旧正文')
+        await expect(draft_files.get_by_text('二代附原件.txt', exact=True)).to_be_visible()
+        await expect(draft_files.get_by_role('img', name='旧草稿图片.png')).to_have_count(1)
+        await page.goto(old(existing), wait_until='domcontentloaded')
+        await resume.click()
+        await expect(page).to_have_url(native(existing))
+        await expect(composer).to_have_value('二代已有正文\n\n原会话旧正文')
+        await expect(draft_files.get_by_role('img', name='旧草稿图片.png')).to_have_count(1)
+        assert fetched == [False, True, True, True]
+
+        edit_during_download = [f'lingnet2:draft:native/71/codex/{racing}', '下载期间在二代输入']
+        await page.goto(old(racing), wait_until='domcontentloaded')
+        await resume.click()
+        await expect(merge).to_be_visible()
+        await expect(page).to_have_url(old(racing))
+        await merge.click()
+        await expect(page).to_have_url(native(racing))
+        await expect(composer).to_have_value('下载期间在二代输入\n\n原会话旧正文')
+        await page.reload(wait_until='domcontentloaded')
+        await expect(composer).to_have_value('下载期间在二代输入\n\n原会话旧正文')
+        assert await page.evaluate('(id) => localStorage.getItem("lingnet:chat:codex:draft:" + id)', racing) == '原会话旧正文'
+        assert fetched == [False, True, True, True, True, True] and submitted == []
+
+        await page.evaluate('(id) => localStorage.setItem("lingnet:chat:codex:draft:" + id, "归档输入草稿")', archive['id'])
+        await page.goto(old(archive['id']), wait_until='domcontentloaded')
+        await resume.click()
+        await expect(page.get_by_text('原会话当前不可编辑', exact=True)).to_be_visible()
+        archive_can_reopen = True
+        await resume.click()
+        await expect(page).to_have_url(native(archive['id']))
+        await expect(composer).to_have_value('归档输入草稿')
+        assert fetched == [False, True, True, True, True, True] and submitted == []
+
+        async def opening(request_id, following, first_text='发出的首条消息'):
+            original_id = 'old-' + request_id
+            destination = 'legacy-draft-' + request_id
+            first_messages[request_id] = first_text
+            view['sessions'].append({'ai': 'codex', 'id': destination, 'folder': 'work', 'name': '交接后会话', 'updated': 1})
+            await page.evaluate("""([id, draftId, nextText, firstText, size]) => {
+              localStorage.setItem('lingnet:chat:codex:draft:new/' + draftId, nextText);
+              localStorage.setItem('lingnet:chat:codex:draft-files:new/' + draftId, JSON.stringify([
+                { path: 'attached-image', name: '旧草稿图片.png', size, media_type: 'image/png', kind: 'image' },
+              ]));
+              localStorage.setItem('lingnet:local-outbox', JSON.stringify([{
+                id, ai: 'codex', owner: '71', draft_id: draftId, draft_folder: 'work', thread_id: id, session_id: null,
+                text: firstText, attachments: [], steer: false, options: {}, created_at: 1,
+              }]));
+            }""", [request_id, original_id, following, first_text, len(original_png)])
+            origin = BASE + PATH + '#sessions/codex/new/' + original_id
+            await page.goto(origin, wait_until='domcontentloaded')
+            return origin, destination
+
+        original_url, restored = await opening('automatic-follow-up', '等首条回执时写的下一条')
+        await expect(page).to_have_url(native(restored), timeout=30_000)
+        await expect(composer).to_have_value('等首条回执时写的下一条')
+        await expect(draft_files.get_by_role('img', name='旧草稿图片.png')).to_have_count(1)
+        assert await page.evaluate("""() => localStorage.getItem('lingnet:chat:codex:draft:new/old-automatic-follow-up')""") == '等首条回执时写的下一条'
+        await page.goto(original_url, wait_until='domcontentloaded')
+        await expect(page).to_have_url(native(restored))
+        await expect(composer).to_have_value('等首条回执时写的下一条')
+        assert submitted == ['automatic-follow-up']
+
+        conflict_id = 'conflicting-follow-up'
+        await page.evaluate('(id) => localStorage.setItem("lingnet2:draft:native/71/codex/legacy-draft-" + id, "二代现存草稿")', conflict_id)
+        conflict_url, conflicted = await opening(conflict_id, '旧页等待合并的下一条')
+        await expect(merge).to_be_visible(timeout=30_000)
+        await expect(page).to_have_url(conflict_url)
+        await page.get_by_role('button', name='只打开二代草稿').click()
+        await expect(page).to_have_url(native(conflicted))
+        await expect(composer).to_have_value('二代现存草稿')
+        await page.get_by_role('button', name='恢复旧页草稿', exact=True).click()
+        await merge.click()
+        await expect(composer).to_have_value('二代现存草稿\n\n旧页等待合并的下一条')
+        await expect(draft_files.get_by_role('img', name='旧草稿图片.png')).to_have_count(1)
+        await expect(page.get_by_role('button', name='恢复旧页草稿', exact=True)).to_have_count(0)
+
+        stale_url, stale = await opening('stale-follow-up', '可能是尚未清理的首条消息',
+                                        '可能是尚未清理的首条消息\n\n【本条偏好】\n分析探讨')
+        await expect(page.get_by_role('button', name='只打开二代会话', exact=True)).to_be_visible(timeout=30_000)
+        await expect(page).to_have_url(stale_url)
+        await page.get_by_role('button', name='只打开二代会话', exact=True).click()
+        await expect(page).to_have_url(native(stale))
+        await expect(composer).to_have_value('')
+        await expect(page.get_by_role('button', name='恢复旧页草稿', exact=True)).to_be_visible()
+        assert submitted == ['automatic-follow-up', conflict_id, 'stale-follow-up']
+        assert fetched == [False, True, True, True, True, True, True, True]
+
+        earlier = 'earlier-handoff'
+        view['sessions'].append({'ai': 'codex', 'id': earlier, 'folder': 'work', 'name': '此前接续的会话', 'updated': 1})
+        await page.evaluate("""id => {
+          const key = 'lingnet:handoff-drafts:71';
+          const aliases = JSON.parse(localStorage.getItem(key));
+          aliases['codex/old-previous'] = id;
+          localStorage.setItem(key, JSON.stringify(aliases));
+          localStorage.setItem('lingnet:chat:codex:draft:new/old-previous', '此前交接留在旧页的草稿');
+        }""", earlier)
+        await page.goto(native(earlier), wait_until='domcontentloaded')
+        await page.get_by_role('button', name='恢复旧页草稿', exact=True).click()
+        await expect(composer).to_have_value('此前交接留在旧页的草稿')
+        await expect(page.get_by_role('button', name='恢复旧页草稿', exact=True)).to_have_count(0)
+        assert submitted == ['automatic-follow-up', conflict_id, 'stale-follow-up']
+    finally:
+        await page.close()
+
+
 async def check_primary_handoff(browser, width=1280):
     page = await browser.new_page(viewport={'width': width, 'height': 900})
     entered, finish = asyncio.Event(), asyncio.Event()
@@ -3991,6 +4282,11 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel='chrome', headless=True)
         try:
+            if os.environ.get('LINGNET_UNSENT_LEGACY_DRAFT'):
+                for width in (1440, 390):
+                    await check_unsent_legacy_draft(browser, width)
+                    print(f'{width}px unsent legacy draft passed')
+                return
             if capture := os.environ.get('LINGNET_PERMISSION_CAPTURE'):
                 await check_permission_cards(browser, capture)
                 return

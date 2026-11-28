@@ -1,10 +1,13 @@
 import { acceptBrowserDraft, drop, readLocalOutbox, type LocalItem } from '@lingnet/chat/localOutbox'
 import { clearLocalAttachments, loadLocalAttachments } from '@lingnet/chat/localAttachmentStore'
 import { stoppedAtMigrationHold } from '@lingnet/chat/outboxRecovery'
+import { legacyComposerDraft, legacyDraftFingerprint, rememberTransferredDraft, transferredDraft } from './legacyBrowserDraft'
+export { transferredDraft } from './legacyBrowserDraft'
 
 const api = '/api/lingnet2/api'
 const harnesses = new Set(['codex', 'claude-code', 'dsh'])
 const identifier = /^[\w-]{1,100}$/
+const legacyDraftsKey = 'lingnet:session-drafts:/api'
 
 export interface BrowserHandoffState {
   waiting: number
@@ -46,6 +49,47 @@ function reviewedState(item: LocalItem) {
   return JSON.stringify([identity(item), item.uncertain, item.error, item.retryable])
 }
 
+export function hasPendingLegacyDraft(owner: string, ai: string, draft: string) {
+  return readLocalOutbox().some(row => row.owner === owner && row.ai === ai && row.draft_id === draft)
+}
+
+function savedLegacyDraft(ai: string, id: string, folder?: string) {
+  const drafts: unknown = JSON.parse(localStorage.getItem(legacyDraftsKey) || '[]')
+  if (Array.isArray(drafts)) return drafts.find(row => row?.id === id && row.ai === ai && (folder === undefined || row.folder === folder))
+}
+
+function openingDraftTitle(item: LocalItem, folder: string) {
+  if (!item.draft_id) return
+  try {
+    const draft = savedLegacyDraft(item.ai, item.draft_id, folder)
+    const name = typeof draft?.name === 'string' ? draft.name.trim() : ''
+    // The legacy catalog has no rename revision. Use the initial revision for its saved name.
+    if (name && name.length <= 200) return { name, revision: 1 }
+  } catch { /* An unreadable custom name must not hold up the first message. */ }
+}
+
+/** Read an explicitly opened legacy draft. Records without an outbox owner are never imported in the background. */
+export function readLegacyUnsentDraft(ai: string, id: string) {
+  const draft = savedLegacyDraft(ai, id)
+  if (!harnesses.has(ai) || !identifier.test(id) || !draft || typeof draft.folder !== 'string') {
+    throw new Error('此浏览器找不到原草稿')
+  }
+  if (draft.resolvedId || readLocalOutbox().some(row => row.ai === ai && row.draft_id === id)) {
+    throw new Error('原草稿已有待发消息，请从待核对记录或对应会话继续')
+  }
+  const parent = draft.parent
+  if (parent && (!harnesses.has(parent.ai) || typeof parent.id !== 'string' ||
+      !/^[\w.-]{1,200}$/.test(parent.id) || parent.id === '.' || parent.id === '..')) {
+    throw new Error('原草稿的父会话地址无效')
+  }
+  const { text, files } = legacyComposerDraft(ai, 'new/' + id)
+  const name = typeof draft.name === 'string' ? draft.name.trim() || undefined : undefined
+  if (!text.trim() && !files.length && !name) throw new Error('原草稿没有可接续的内容')
+  return { existing: false as const, ai, id, folder: draft.folder as string,
+    parent: parent ? { ai: parent.ai as string, id: parent.id as string } : null,
+    name, cwd: typeof draft.cwd === 'string' ? draft.cwd : undefined, text, files }
+}
+
 function inheritDraftTurnStyle(owner: string, ai: string, draft: string, session: string) {
   try {
     const key = `lingnet2:turn-style:native/${encodeURIComponent(owner)}/${ai}/${session}`
@@ -54,29 +98,32 @@ function inheritDraftTurnStyle(owner: string, ai: string, draft: string, session
   } catch { /* A saved preference is optional for completing the message handoff. */ }
 }
 
-const draftAddressKey = (owner: string) => `lingnet:handoff-drafts:${owner}`
-
-export function transferredDraft(owner: string, ai: string, draftId: string): string | undefined {
+async function followUpEvidence(item: LocalItem, draft: string) {
   try {
-    const id: unknown = JSON.parse(localStorage.getItem(draftAddressKey(owner)) || '{}')[`${ai}/${draftId}`]
-    if (typeof id === 'string' && identifier.test(id)) return id
-  } catch { /* The original draft remains visible if storage is inaccessible. */ }
+    const input = legacyComposerDraft(item.ai, 'new/' + draft)
+    const text = input.text.trim()
+    if (!text && !input.files.length) return
+    // The legacy composer may still hold the submitted text if its local acknowledgement was interrupted.
+    const submitted = item.text.split(/(?:^|\n\n)【本条偏好】\n/, 1)[0]!.trim()
+    const repeatsText = !!text && (item.text.trim() === text || submitted === text || submitted.endsWith('\n\n' + text))
+    const repeatsFile = input.files.some(file => item.attachments.some(sent => file.path === sent.path))
+    return { fingerprint: await legacyDraftFingerprint(input), distinct: !repeatsText && !repeatsFile }
+  } catch { /* The accepted message is independent of the follow-up composer. */ }
 }
 
-function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: string, reviewed?: BrowserHandoffChoice) {
+async function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: string, reviewed?: BrowserHandoffChoice) {
+  const linked = item.draft_id && item.owner ? transferredDraft(item.owner, item.ai, item.draft_id) : undefined
+  const target = draftSession ?? (item.session_id === linked ? linked : undefined)
+  const evidence = target && item.draft_id && !reviewed ? await followUpEvidence(item, item.draft_id) : undefined
   signal.throwIfAborted()
   const current = readLocalOutbox().find(row => row.id === item.id)
   if (!current) return
   if (identity(current) !== identity(item) || (reviewed && reviewed.snapshot !== reviewedState(current))) throw 425
+  if (target && item.draft_id && item.owner) {
+    rememberTransferredDraft(item.owner, item.ai, item.draft_id, target, !!draftSession, evidence)
+    if (draftSession) inheritDraftTurnStyle(item.owner, item.ai, item.draft_id, draftSession)
+  }
   if (draftSession) {
-    if (item.draft_id && item.owner) {
-      const key = draftAddressKey(item.owner)
-      const saved = Object.entries(JSON.parse(localStorage.getItem(key) || '{}'))
-        .filter(([draft]) => draft !== `${item.ai}/${item.draft_id}`).slice(-255)
-      saved.push([`${item.ai}/${item.draft_id}`, draftSession])
-      localStorage.setItem(key, JSON.stringify(Object.fromEntries(saved)))
-      inheritDraftTurnStyle(item.owner, item.ai, item.draft_id, draftSession)
-    }
     acceptBrowserDraft(item, draftSession)
   } else drop(item.id)
   if (item.cached_attachments?.length) void clearLocalAttachments(item.id).catch(() => {})
@@ -187,8 +234,10 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
     if (!folder || item.session_id || item.steer || !canReplay(item) || item.options.embedded === '1') throw 409
     const { model, effort, cwd, resource, permission_mode: permission } = item.options
     const draft = { ai: item.ai, id: targetId, folder, parent: item.child?.parent ?? null }
+    const draftTitle = openingDraftTitle(item, folder)
     await submit(item, requestId, { draft }, targetId, {
       ...(model ? { model } : {}), ...(effort ? { effort, draftEffort: effort } : {}), ...(cwd ? { cwd } : {}),
+      ...(draftTitle ? { draftTitle } : {}),
       legacyDraft: { resource, ...(permission ? { permission } : {}) },
     })
     return targetId
@@ -214,11 +263,11 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         if (!harnesses.has(item.ai) || (item.session_id && !session) || !identifier.test(item.id)) throw new ReviewRequired('target')
         if (item.channel === 'terminal') {
           await transferTerminal(item)
-          forgetAccepted(item, signal)
+          await forgetAccepted(item, signal)
           continue
         }
         if (!item.session_id || (item.run_id && item.thread_id === item.id)) {
-          forgetAccepted(item, signal, await transferDraft(item))
+          await forgetAccepted(item, signal, await transferDraft(item))
           continue
         }
         const receipt = await request(`${api}/sessions/${item.ai}/${item.session_id}/legacy-browser-submission/${item.id}`)
@@ -227,7 +276,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         if (typeof status?.accepted !== 'boolean' || typeof status?.archived !== 'boolean') throw 422
         if (!status.accepted) {
           if (approved?.review === 'delivered' && canReviewDelivery(item)) {
-            forgetAccepted(item, signal, undefined, approved)
+            await forgetAccepted(item, signal, undefined, approved)
             continue
           }
           const retry = allowsReviewedRetry(item, approved) ? approved : undefined
@@ -244,7 +293,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
             { ...(status.archived ? { reopenArchived: true } : {}), ...(item.steer ? { legacyBrowserGuide: true } : {}),
               ...(permission ? { continuationPermission: permission } : {}) }, retry)
         }
-        forgetAccepted(item, signal)
+        await forgetAccepted(item, signal)
       } catch (error) {
         signal.throwIfAborted()
         const retryable = error === 401 || error === 408 || error === 425 || error === 429

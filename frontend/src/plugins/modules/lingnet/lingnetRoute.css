@@ -5,6 +5,12 @@
 .lingnet-route-slot[inert] { visibility: hidden; pointer-events: none; }
 .lingnet-route-actions:empty { display: none; }
 .lingnet-route-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.lingnet-draft-resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 12px;
+  border-bottom: 1px solid #e4e7ed; background: #fff; font-size: 13px; }
+.lingnet-draft-resume button { border: 1px solid #c6dbf2; border-radius: 4px; padding: 4px 8px;
+  background: #fff; color: #246dc5; font: inherit; cursor: pointer; }
+.lingnet-draft-resume button:disabled { opacity: .65; cursor: wait; }
+.lingnet-draft-resume [role='alert'] { color: #a83c29; }
 .lingnet-route-header { position: relative; display: flex; align-items: center; gap: 4px; min-height: 40px; flex: none; padding: 0 12px; background: #fff; border-bottom: 1px solid #e4e7ed; }
 .lingnet-route-header nav { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 4px; }
 .lingnet-route-header a { flex: none; white-space: nowrap; padding: 5px 12px; border-radius: 6px; font-size: 13px; color: #606266; text-decoration: none; }
