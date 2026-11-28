@@ -58,6 +58,10 @@ export default function LingnetPreview({ account, route, production = false, con
     const followFrame = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow ||
           window.location.pathname !== currentPath) return
+      if (event.data?.type === 'lingnet2:reconnect-request') {
+        refreshConnection.current?.()
+        return
+      }
       if (event.data?.type === 'lingnet2:session-resources') {
         const { ai, id } = event.data
         if (!account.getSnapshot().user?.is_superuser || (ai !== 'codex' && ai !== 'claude-code') ||

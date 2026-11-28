@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from backend.core.resources import filesystem_desktop as core
+from backend.core.runtime import resource_leases as leases
 
 
 @pytest.fixture
@@ -83,3 +84,29 @@ def test_invalid_paths_never_launch(target):
     for fn,path,code in [(core.reveal_scoped_entry,target.parent/'absent',404),(core.open_scoped_file_in_local_browser,target.parent/'absent',404),(core.open_scoped_file_in_local_browser,target.parent,400)]:
         with pytest.raises(HTTPException) as error:fn(absolute_path=str(path))
         assert error.value.status_code==code
+
+
+def test_lingnet_file_manager_requires_the_desktop_lease(target, tmp_path, monkeypatch):
+    monkeypatch.setattr(leases, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.delenv(leases.SESSION_TOKEN_ENV, raising=False)
+    store = leases.ResourceLeaseStore()
+    grant = store.acquire(leases.DESKTOP_GUI_RESOURCE, 'other-desktop-task')
+    with pytest.raises(leases.LeaseError, match='resource_busy'):
+        core.reveal_local_path(target)
+    assert store.release(leases.DESKTOP_GUI_RESOURCE, grant['token'])
+
+    calls = []
+    platform(monkeypatch, 'win32')
+
+    def select(path):
+        leases.require_held(leases.DESKTOP_GUI_RESOURCE)
+        calls.append(path)
+        return True
+
+    monkeypatch.setattr(core, '_select_windows_item', select)
+    assert core.reveal_local_path(target.resolve())
+    with pytest.raises(FileNotFoundError):
+        core.reveal_local_path(target.parent / 'removed')
+    assert calls == [target.resolve()]
+    following = store.acquire(leases.DESKTOP_GUI_RESOURCE, 'following-task')
+    assert store.release(leases.DESKTOP_GUI_RESOURCE, following['token'])

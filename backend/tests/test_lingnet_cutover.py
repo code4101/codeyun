@@ -1,5 +1,7 @@
 import gc
 import json
+import os
+import sys
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,6 +12,24 @@ import httpx
 import pytest
 
 from backend.core.runtime import lingnet_cutover as cutover
+
+
+def test_supervised_workspace_replaces_a_drained_child_and_propagates_other_exits(tmp_path):
+    from scripts.runtime.run_lingnet2 import MANAGED_RESTART_EXIT, supervise_workspace
+
+    proof = tmp_path / 'children.txt'
+    program = ('import os, pathlib, sys; '
+               'proof = pathlib.Path(sys.argv[1]); existed = proof.exists(); '
+               'with_proof = proof.open("a"); print(os.getpid(), file=with_proof); with_proof.close(); '
+               'sys.exit(4 if existed else int(sys.argv[2]))')
+    checks = []
+    with (tmp_path / 'child.log').open('wb') as output:
+        code = supervise_workspace([sys.executable, '-c', program, str(proof), str(MANAGED_RESTART_EXIT)],
+                                   cwd=tmp_path, env=os.environ.copy(), output=output, before_restart=lambda: checks.append('verified'))
+    children = proof.read_text().splitlines()
+    assert code == 4
+    assert checks == ['verified']
+    assert len(children) == len(set(children)) == 2
 
 
 def _web_fixture(directory):
@@ -536,6 +556,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     assert base['LINGNET2_DATA_DIR'] == str(production / 'workspace')
     assert base['LINGNET2_PORT'] == '8793'
     assert base['LINGNET2_LEGACY_HOSTED_TAKEOVER'] == '0'
+    assert base['LINGNET2_MANAGED_RESTART'] == '1'
     assert base['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] == '0'
     assert 'LINGNET2_TERMINAL_CLAUDE_HOME' not in base
     assert 'LINGNET2_COMBINATION_FILE' not in base
@@ -638,6 +659,13 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert browser.post(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
         assert browser.get('/api/lingnet-host/release').json()['acceptingHandoff'] is True
+        with pytest.raises(RuntimeError, match='运行实例已变化'):
+            cutover.hold_live_candidate('0' * 32)
+        assert not marker.exists()
+        live_instance = cutover.hold_status('candidate')['instance']
+        assert cutover.hold_live_candidate(live_instance) == second_owner
+        assert browser.post(endpoint).status_code == 503
+        assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         monkeypatch.setattr(sys, 'argv', ['run_lingnet2'])
         with pytest.raises(SystemExit, match='0'):
             launcher.main()

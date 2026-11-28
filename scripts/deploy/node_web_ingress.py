@@ -192,11 +192,14 @@ def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe])
 
 
 def switch_site(client, password: str, original: bytes, updated: bytes,
-                expected: dict[str, tuple[int, ...]], revision: str | None) -> None:
+                expected: dict[str, tuple[int, ...]], revision: str | None, *, backup_group: str = 'node-web',
+                verify_runtime: bool = True) -> None:
+    if backup_group not in ('node-web', 'lingnet2-web'):
+        raise ValueError('Unknown CodeYun ingress backup group')
     token = uuid.uuid4().hex
     staged = f'/tmp/codeyun-node-web-{token}.conf'
     site = shlex.quote(SITE)
-    backup = shlex.quote(SITE + '.node-web.previous')
+    backup = shlex.quote(SITE + f'.{backup_group}.previous')
     temp = shlex.quote(SITE + f'.node-web-{token}.new')
     quote_stage = shlex.quote(staged)
     digest = hashlib.sha256(original).hexdigest()
@@ -209,6 +212,8 @@ def switch_site(client, password: str, original: bytes, updated: bytes,
                       for path, statuses in expected.items())
     check_header = (f"grep -qi '^x-codeyun-web-revision: {revision}$'" if revision else
                     "awk 'tolower($1) == \"x-codeyun-web-runtime:\" { found=1 } END { exit found }'")
+    if not verify_runtime:
+        check_header = 'cat >/dev/null'
     default_path, default_status = DEFAULT_API_PROBES[0]
     python_default_probe = ''
     if revision and default_path not in expected:

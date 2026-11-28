@@ -10,7 +10,7 @@ for source in (repository, repository.parent / 'xlproject' / 'src'):
 import xlproject.loadenv  # noqa: F401
 
 from backend.core.runtime.lingnet_cutover import (
-    arm_takeover, capture_cutover, change_takeover, estimate_cutover, hold_status, prepare_cutover, prepare_cutover_accounts,
+    arm_takeover, audit_candidate_folder_defaults, capture_cutover, change_takeover, estimate_cutover, hold_status, prepare_cutover, prepare_cutover_accounts,
     release_hold, request_hold, require_cutover_gateway, serve_cutover_mirror, verify_cutover_suppliers,
 )
 from backend.core.runtime.lingnet_cutover_job import run_cutover_job, start_cutover_job, verify_published_entry
@@ -34,6 +34,10 @@ def main() -> None:
     estimate.add_argument('--reuse-from', type=Path)
     commands.add_parser('accounts').add_argument('destination', type=Path)
     commands.add_parser('suppliers', help='rehearse binding the current original suppliers')
+    folders = commands.add_parser('audit-folder-defaults', help='verify defaults from the original held source')
+    folder_output = folders.add_mutually_exclusive_group()
+    folder_output.add_argument('--proof', type=Path)
+    folder_output.add_argument('--stage', action='store_true', help='stage verified defaults for the next candidate start')
     commands.add_parser('verify-gateway', help='verify the running CodeYun host can route to a takeover candidate')
     verify = commands.add_parser('verify-entry', help='verify the released candidate and original session links on the public entry')
     verify.add_argument('sessions', metavar='harness/session', nargs='+')
@@ -86,6 +90,8 @@ def main() -> None:
         print(json.dumps(prepare_cutover_accounts(options.destination)))
     elif options.action == 'suppliers':
         print(json.dumps(verify_cutover_suppliers()))
+    elif options.action == 'audit-folder-defaults':
+        print(json.dumps(audit_candidate_folder_defaults(options.proof, stage=options.stage)))
     elif options.action == 'verify-gateway':
         print(json.dumps({'verified': require_cutover_gateway()}))
     elif options.action == 'verify-entry':

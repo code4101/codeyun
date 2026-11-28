@@ -21,10 +21,22 @@ from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observatio
 from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, PRODUCTION_BINDING
 from backend.core.runtime.lingnet_cutover import (
-    candidate_launch_settings, candidate_service_lock, hold_marker, read_takeover_selection,
+    candidate_launch_settings, candidate_service_lock, candidate_workspace, hold_marker, read_takeover_selection,
 )
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
+
+
+# Only a successfully drained child uses this exit code to request replacement.
+MANAGED_RESTART_EXIT = 86
+
+
+def supervise_workspace(command, *, cwd, env, output, before_restart):
+    while True:
+        result = run_quiet(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+        if result.returncode != MANAGED_RESTART_EXIT:
+            return result.returncode
+        before_restart()
 
 
 def main() -> None:
@@ -44,10 +56,14 @@ def main() -> None:
     settings = {key: value for key, value in os.environ.items() if not key.startswith("LINGNET2_")}
     settings.update(values)
     settings.pop('LINGNET2_WEB_DIST', None)  # Only a verified candidate may override the built-in frontend.
+    settings.pop('LINGNET2_LEGACY_FOLDER_DEFAULTS', None)
     settings.pop('LINGNET2_HOST_PEER_VERIFY_URL', None)
     settings.pop('LINGNET2_HOST_PEER_VERIFY_TOKEN', None)
+    settings.pop('LINGNET2_DESKTOP_REVEAL_COMMAND', None)
+    settings.pop('LINGNET2_PEER_NOTIFY_COMMAND', None)
     settings.update(
         LINGNET2_NATIVE="1",
+        LINGNET2_MANAGED_RESTART="1",
         LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('candidate' if candidate else 'native', root)),
         LINGNET2_PORT=str(urlsplit(CANDIDATE_ORIGIN if candidate else ORIGIN).port),
         LINGNET2_MOUNT_PATH=MOUNT,
@@ -92,6 +108,11 @@ def main() -> None:
             settings.update(additions)
             if additions.get('LINGNET2_NODE_ID'):
                 verify_peer = host.verify_peer_token
+                settings['LINGNET2_DESKTOP_REVEAL_COMMAND'] = json.dumps(
+                    [sys.executable, str(_REPOSITORY / 'scripts' / 'runtime' / 'lingnet2_reveal.py')])
+                if sys.platform == 'darwin':
+                    settings['LINGNET2_PEER_NOTIFY_COMMAND'] = json.dumps(
+                        [sys.executable, str(_REPOSITORY / 'scripts' / 'runtime' / 'lingnet2_notify.py')])
             settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
         terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
         # Original addresses and feature-level access apply only to the same directory as LingNet 1.
@@ -104,6 +125,15 @@ def main() -> None:
         if candidate:
             settings['LINGNET2_ACL_REHEARSAL_ISSUER'] = PRODUCTION_BINDING['issuer']
             settings['LINGNET2_SHARED_AGENT_HOME'] = str(Path.home())
+
+        def verify_restart():
+            current = read_takeover_selection(root)
+            if candidate:
+                if not current or current['state'] != 'live' or candidate_workspace(root) != workspace:
+                    raise RuntimeError('接管入口已变化，不能按原工作区重启灵网二代')
+            elif current and current['state'] in ('serving', 'live'):
+                raise RuntimeError('接管入口已换到候选工作区，原二代进程退出')
+
         with shared_legacy_suppliers(settings) as suppliers:
             settings.update(suppliers)
             with shared_codex_quota(settings, Path.home() / ".codex") as quota, \
@@ -112,9 +142,9 @@ def main() -> None:
                 settings.update(quota)
                 settings.update(observers)
                 settings.update(device_auth)
-                result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
-                                   stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-    raise SystemExit(result.returncode)
+                result = supervise_workspace(node_script_command(repository / 'server' / 'main.ts'), cwd=repository,
+                                             env=settings, output=output, before_restart=verify_restart)
+    raise SystemExit(result)
 
 
 if __name__ == "__main__":

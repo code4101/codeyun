@@ -56,24 +56,34 @@ def _identity(value, expected: str) -> dict:
                 (address.scheme != 'https' and not (address.scheme == 'http' and address.hostname == '127.0.0.1'))):
             raise ValueError('旧节点对外地址无效')
     sharing = value.get('shareFiles', True)
+    notify = value.get('notify', True)
     runtime, model = value.get('runtime', ''), value.get('model', '')
-    if (type(sharing) is not bool or not isinstance(runtime, str) or not re.fullmatch(r'[A-Za-z0-9._-]{0,60}', runtime)
+    if (type(sharing) is not bool or type(notify) is not bool or not isinstance(runtime, str) or not re.fullmatch(r'[A-Za-z0-9._-]{0,60}', runtime)
             or not isinstance(model, str) or len(model) > 160 or '\0' in model):
         raise ValueError('旧节点共享或接待配置无效')
-    workdir, idle = value.get('workdir', ''), value.get('idleSeconds')
+    workdir, inbox_dir, idle = value.get('workdir', ''), value.get('inboxDir', ''), value.get('idleSeconds')
     role, role_notes = value.get('role', 'steward'), value.get('roleNotes', '')
-    if (not isinstance(workdir, str) or len(workdir) > 4096 or '\0' in workdir
+    permission = value.get('permission', 'default')
+    if (any(not isinstance(path, str) or len(path) > 4096 or '\0' in path for path in (workdir, inbox_dir))
             or (idle is not None and (type(idle) is not int or not 60 <= idle <= 7200))
             or role not in ('steward', 'secretary') or not isinstance(role_notes, str) or len(role_notes) > 8192 or '\0' in role_notes):
         raise ValueError('旧节点工作目录、超时或角色无效')
+    if permission not in ('default', 'acceptEdits', 'plan', 'bypassPermissions'):
+        raise ValueError('旧节点接待权限无效')
     if workdir:
         path = Path(workdir).expanduser()
         if not path.is_absolute():
             raise ValueError('旧节点接待工作目录须为绝对路径')
         workdir = str(path)
+    if inbox_dir:
+        path = Path(inbox_dir).expanduser()
+        if not path.is_absolute():
+            raise ValueError('旧节点收件目录须为绝对路径')
+        inbox_dir = str(path.resolve())
     return {'nodeId': expected, 'name': name, 'token': token, 'enabled': enabled, 'endpoint': endpoint,
-            'shareFiles': sharing, 'runtime': runtime, 'model': model,
-            'workdir': workdir, 'idleSeconds': idle, 'role': role, 'roleNotes': role_notes, **metadata}
+            'shareFiles': sharing, 'notify': notify, 'runtime': runtime, 'model': model,
+            'workdir': workdir, 'inboxDir': inbox_dir, 'idleSeconds': idle, 'role': role, 'roleNotes': role_notes,
+            'permission': permission, **metadata}
 
 
 def _legacy_node_inputs(client: httpx.Client, expected: str):
@@ -83,9 +93,12 @@ def _legacy_node_inputs(client: httpx.Client, expected: str):
         raise ValueError('旧节点配置缺失')
     identity = _identity({'nodeId': config.get('node_id'), 'name': view.get('display_name'),
                           'token': config.get('token'), 'enabled': config.get('enabled'), 'endpoint': view.get('endpoint') or '',
-                          'shareFiles': config.get('share_files', True), 'runtime': config.get('runtime', ''), 'model': config.get('model', ''),
-                          'workdir': config.get('cwd', ''), 'idleSeconds': config.get('timeout_seconds'),
+                          'shareFiles': config.get('share_files', True), 'notify': config.get('notify', True),
+                          'runtime': config.get('runtime', ''), 'model': config.get('model', ''),
+                          'workdir': config.get('cwd', ''), 'inboxDir': config.get('inbox_dir', ''),
+                          'idleSeconds': config.get('timeout_seconds'),
                           'role': config.get('role', 'steward'), 'roleNotes': config.get('role_notes', ''),
+                          'permission': config.get('permission_mode', 'default'),
                           **{key: config.get(key, '') for key in _NODE_FIELDS}}, expected)
     raw = _json_from_legacy(client, '/api/lingnet/admin/peers', _MAX_ROSTER)
     if not isinstance(raw, list) or len(raw) > 4096 or any(not isinstance(row, dict) or not isinstance(row.get('id'), str) for row in raw):
@@ -207,10 +220,14 @@ def node_launch_settings(directory: Path, prepared: dict, *, verify_roster: bool
                 'LINGNET2_NODE_NAME': identity['name'], 'LINGNET2_PEER_DIRECTORY': '1',
                 'LINGNET2_PEER_RECEPTION_ENABLED': '1' if identity['enabled'] else '0',
                 'LINGNET2_PEER_SHARE_ENABLED': '1' if identity['shareFiles'] else '0',
+                'LINGNET2_PEER_NOTIFY': '1' if identity['notify'] else '0',
+                'LINGNET2_PEER_PERMISSION_MODE': identity['permission'],
                 'LINGNET2_PEER_ROLE': identity['role'], 'LINGNET2_PEER_ROLE_NOTES': identity['roleNotes'],
                 **{'LINGNET2_NODE_' + key.upper(): identity[key] for key in _NODE_FIELDS}}
     if identity['workdir']:
         settings['LINGNET2_PEER_WORKDIR'] = identity['workdir']
+    if identity['inboxDir']:
+        settings['LINGNET2_PEER_INBOX_DIR'] = identity['inboxDir']
     if identity['idleSeconds'] is not None:
         settings['LINGNET2_PEER_IDLE_SECONDS'] = str(identity['idleSeconds'])
     if identity['runtime'] in _NATIVE_RUNTIMES:

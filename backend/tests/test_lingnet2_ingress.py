@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from scripts.deploy.lingnet2_ingress import MOUNT, route_config
+from scripts.deploy.lingnet2_web import route_config as web_routes
 from scripts.deploy.node_web_ingress import route_config as node_web_config
 
 
@@ -38,6 +39,18 @@ SITE = '''server {
     }
 }
 '''.replace('{spa}', SPA)
+
+
+def test_lingnet2_web_publish_changes_only_static_routes_and_can_be_reversed():
+    original = SITE.replace('{frontend}', '8080').replace('{legacy}', '8000')
+    first = web_routes(original, 'a' * 64)
+    second = web_routes(first, 'b' * 64)
+    assert web_routes(second, None) == original
+    assert first != second
+    assert 'location = /api/lingnet2/ {' in second
+    assert '"/api/lingnet2/api/' not in second
+    assert 'try_files $uri @codeyun_lingnet2_sealed_asset;' in second
+    assert first.count('location /api {') == 1
 
 
 def _process_env(root):

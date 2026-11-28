@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import webbrowser
@@ -33,14 +34,14 @@ def _has_desktop_session() -> bool:
     )
 
 
-def _launch_path_in_file_manager(target_path: Path) -> tuple[bool, bool, str, str]:
+def _launch_path_in_file_manager(target_path: Path, *, select_directory: bool = False) -> tuple[bool, bool, str, str]:
     normalized_target_path = target_path.resolve(strict=False)
 
     try:
         if sys.platform == "win32":
             command = (
                 ["explorer", os.fspath(normalized_target_path)]
-                if normalized_target_path.is_dir()
+                if normalized_target_path.is_dir() and not select_directory
                 else ["explorer", "/select,", os.fspath(normalized_target_path)]
             )
             popen_service(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -49,7 +50,7 @@ def _launch_path_in_file_manager(target_path: Path) -> tuple[bool, bool, str, st
         if sys.platform == "darwin":
             command = (
                 ["open", os.fspath(normalized_target_path)]
-                if normalized_target_path.is_dir()
+                if normalized_target_path.is_dir() and not select_directory
                 else ["open", "-R", os.fspath(normalized_target_path)]
             )
             popen_service(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -67,6 +68,40 @@ def _launch_path_in_file_manager(target_path: Path) -> tuple[bool, bool, str, st
         return True, True, "xdg-open", ""
     except OSError as exc:
         return False, False, "", str(exc)
+
+
+def reveal_local_path(target_path: Path) -> bool:
+    """Dispatch an already authorized path while holding the local desktop lease."""
+    from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
+
+    with hold_resource(DESKTOP_GUI_RESOURCE, 'lingnet2-file-manager', wait_seconds=0) as lease:
+        info = target_path.lstat()
+        if (not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode))
+                or target_path.resolve(strict=True) != target_path
+                or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise FileNotFoundError('文件路径已改变')
+        lease.check()
+        if sys.platform == 'win32':
+            return _select_windows_item(target_path)
+        launched, _, _, _ = _launch_path_in_file_manager(target_path, select_directory=True)
+        return launched
+
+
+def _select_windows_item(target_path: Path) -> bool:
+    try:
+        import pythoncom
+        from win32com.shell import shell
+    except ImportError:
+        return _launch_path_in_file_manager(target_path, select_directory=True)[0]
+    pythoncom.CoInitialize()
+    try:
+        item, _ = shell.SHParseDisplayName(os.fspath(target_path), 0)
+        shell.SHOpenFolderAndSelectItems(item, [])
+        return True
+    except pythoncom.com_error:
+        return False
+    finally:
+        pythoncom.CoUninitialize()
 
 
 def _launch_file_in_local_browser(target_path: Path) -> tuple[bool, bool, str, str]:

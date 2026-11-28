@@ -67,6 +67,7 @@ def _digest(value, length: int) -> bool:
 
 
 LEGACY_DISPATCH_RESOURCE = 'lingnet:cutover:legacy-dispatch'
+FOLDER_DEFAULTS_REPAIR = 'folder-defaults-repair.json'
 
 
 def hold_marker(target: str, data: Path | None = None) -> Path:
@@ -306,6 +307,40 @@ def candidate_workspace(data: Path) -> Path:
     return _registered_candidate(data)[0]
 
 
+def audit_candidate_folder_defaults(destination: Path | None = None, *, stage: bool = False) -> dict:
+    """Read folder defaults from the original, still-held source of the selected takeover."""
+    from backend.core.access.auth import create_local_owner_session
+    from backend.core.runtime.lingnet_service import BASE
+    from backend.core.temp_paths import codeyun_temp_root
+
+    data = get_settings().data_dir
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        if not selection or selection['state'] != 'live':
+            raise RuntimeError('分组补迁要求已启用的接管工作区')
+        workspace, prepared, _profiles = _registered_candidate(data)
+        hold_id, instance = prepared['holds']['legacy'], prepared['instances']['legacy']
+        require_same_drained_runtime('legacy', hold_id, instance)
+        token = create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
+        env = {**os.environ, 'LINGNET2_LEGACY_URL': BASE, 'LINGNET2_LEGACY_TOKEN': token}
+        target = workspace.parent / FOLDER_DEFAULTS_REPAIR if stage else destination
+        if target is None:
+            result = _recovery('audit-legacy-folder-repair', workspace.parent / 'batch', env=env, timeout=120)
+            require_same_drained_runtime('legacy', hold_id, instance)
+            return result
+        with TemporaryDirectory(dir=codeyun_temp_root('lingnet2'), prefix='folder-repair-') as temporary:
+            proof = Path(temporary) / FOLDER_DEFAULTS_REPAIR
+            result = _recovery('audit-legacy-folder-repair', workspace.parent / 'batch', proof, env=env, timeout=120)
+            require_same_drained_runtime('legacy', hold_id, instance)
+            content = _read_bounded(proof, 512 * 1024)
+            if target.exists():
+                if _read_bounded(target, 512 * 1024) != content:
+                    raise FileExistsError('分组补迁凭据已存在且内容不同')
+            else:
+                _publish(target, content)
+            return {**result, 'staged': True}
+
+
 def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Path, dict]:
     """Use the candidate's sealed frontend, supplier and node settings."""
     workspace, prepared, profiles = _registered_candidate(data)
@@ -319,6 +354,11 @@ def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Pat
         additions['LINGNET2_COMBINATION_FILE'] = str(workspace.parent / 'combinations.json')
     if 'webSha256' in prepared:
         additions['LINGNET2_WEB_DIST'] = str(workspace.parent / 'web')
+    folder_repair = workspace.parent / FOLDER_DEFAULTS_REPAIR
+    if folder_repair.exists():
+        if not folder_repair.is_file() or folder_repair.is_symlink():
+            raise ValueError('分组补迁凭据不是普通文件')
+        additions['LINGNET2_LEGACY_FOLDER_DEFAULTS'] = str(folder_repair)
     additions.update(node_launch_settings(workspace.parent, prepared, verify_roster=False))
     return workspace, additions
 
@@ -417,6 +457,34 @@ def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
 
 def candidate_service_lock(data: Path) -> Path:
     return data / 'lingnet2' / 'candidate-service.lock'
+
+
+def hold_live_candidate(expected_instance: str) -> str:
+    """Fence new work on the selected live candidate before maintenance."""
+    from backend.core.runtime.lingnet2_service import release_mode
+
+    if not _digest(expected_instance, 32):
+        raise ValueError('候选运行实例无效')
+    data = get_settings().data_dir
+    marker = hold_marker('candidate', data)
+    with _takeover_locks(data):
+        selection = read_takeover_selection(data)
+        current = hold_status('candidate')
+        if (not selection or selection['state'] != 'live' or release_mode() != 'primary'
+                or current['state'] != 'open' or current['instance'] != expected_instance
+                or current.get('workspace') != selection['workspace'] or marker.exists()):
+            raise RuntimeError('生产候选工作区或运行实例已变化')
+        hold_id = selection['candidateHoldId']
+        _publish(marker, hold_id.encode('ascii'))
+        try:
+            installed = hold_status('candidate')
+            if (installed['instance'] != expected_instance or installed.get('holdId') != hold_id
+                    or installed.get('workspace') != selection['workspace'] or installed['state'] not in ('draining', 'held')):
+                raise RuntimeError('候选进程没有接收维护停派编号')
+        except Exception:
+            marker.unlink(missing_ok=True)
+            raise
+        return hold_id
 
 
 def change_takeover(action: str, hold_id: str) -> dict:

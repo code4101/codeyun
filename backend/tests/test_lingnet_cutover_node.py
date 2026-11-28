@@ -1,11 +1,31 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from backend.core.runtime import lingnet_cutover_node as node
+
+
+def test_lingnet2_notification_delivery_reuses_the_original_platform_adapter(monkeypatch):
+    from scripts.runtime import lingnet2_notify
+
+    calls = []
+    monkeypatch.setattr(lingnet2_notify, 'current_platform', lambda: SimpleNamespace(notify=lambda *args: calls.append(args)))
+    title, body = '灵网 · 测试设备', '带引号 " 和 \\ 的通知'
+    text = json.dumps({'title': title, 'body': body}, ensure_ascii=False).encode()
+
+    def deliver(platform, payload):
+        monkeypatch.setattr(lingnet2_notify, 'sys', SimpleNamespace(platform=platform, stdin=SimpleNamespace(buffer=BytesIO(payload))))
+        return lingnet2_notify.main()
+
+    assert deliver('win32', text) == 3
+    assert deliver('darwin', b'{"title": "missing body"}') == 4
+    assert deliver('darwin', text) == 0
+    assert calls == [(title, body)]
 
 
 @pytest.mark.parametrize('accepting', [False, True])
@@ -28,8 +48,10 @@ def test_stage_original_node_and_roster_and_verify_before_launch(tmp_path, monke
             return httpx.Response(200, json={'display_name': 'original device',
                 'endpoint': 'https://node.example.test/api/lingnet',
                 'config': {'node_id': 'original-node', 'token': source_token, 'enabled': accepting, 'device_role': 'original role',
-                           'share_files': False, 'runtime': 'codex', 'model': 'gpt-5.5', 'cwd': str(tmp_path),
-                           'timeout_seconds': 90, 'role': 'secretary', 'role_notes': 'role fixture'}})
+                           'share_files': False, 'notify': accepting, 'runtime': 'codex', 'model': 'gpt-5.5', 'cwd': str(tmp_path),
+                           'inbox_dir': str(tmp_path / '原收件'),
+                           'timeout_seconds': 90, 'role': 'secretary', 'role_notes': 'role fixture',
+                           'permission_mode': 'bypassPermissions'}})
         # Health fields are not part of the pair identity.
         return httpx.Response(200, json=[{**expected_peer, 'checked_at': len(requests)}])
 
@@ -56,11 +78,14 @@ def test_stage_original_node_and_roster_and_verify_before_launch(tmp_path, monke
     assert settings['LINGNET2_PEER_DIRECTORY'] == '1'
     assert settings['LINGNET2_PEER_RECEPTION_ENABLED'] == ('1' if accepting else '0')
     assert settings['LINGNET2_PEER_SHARE_ENABLED'] == '0'
+    assert settings['LINGNET2_PEER_NOTIFY'] == ('1' if accepting else '0')
     assert settings['LINGNET2_PEER_DEFAULT_RUNTIME'] == 'codex'
     assert settings['LINGNET2_PEER_DEFAULT_MODEL'] == 'gpt-5.5'
     assert settings['LINGNET2_PEER_WORKDIR'] == str(tmp_path)
+    assert settings['LINGNET2_PEER_INBOX_DIR'] == str((tmp_path / '原收件').resolve())
     assert settings['LINGNET2_PEER_IDLE_SECONDS'] == '90'
     assert settings['LINGNET2_PEER_ROLE'] == 'secretary'
+    assert settings['LINGNET2_PEER_PERMISSION_MODE'] == 'bypassPermissions'
     assert settings['LINGNET2_PEER_ROLE_NOTES'] == 'role fixture'
     assert not list(candidate.glob('node-handoff-*'))
     (candidate / 'workspace' / node.PEER_DIRECTORY_FILE).write_bytes(b'changed roster')
