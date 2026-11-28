@@ -10,6 +10,8 @@ from backend.core.settings import get_settings
 MOUNT = '/api/lingnet2'
 ORIGIN = 'http://127.0.0.1:8793'
 CANDIDATE_ORIGIN = 'http://127.0.0.1:8795'
+TAKEOVER_PROTOCOL_HEADER = 'X-LingNet-Takeover'
+TAKEOVER_PROTOCOL = '1'
 PRODUCTION_BINDING = {
     'issuer': 'codeyun',
     'verifier': 'http://127.0.0.1:8000/api/lingnet-host/production-identity',
@@ -40,6 +42,7 @@ def require_release() -> None:
 
 def status(response: Response) -> dict[str, str | bool]:
     response.headers['Cache-Control'] = 'no-store'
+    response.headers[TAKEOVER_PROTOCOL_HEADER] = TAKEOVER_PROTOCOL
     mode = release_mode()
     result: dict[str, str | bool] = {'mode': mode if mode != 'staging' else 'off'}
     if mode in ('enabled', 'primary'):

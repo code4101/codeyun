@@ -61,6 +61,8 @@ def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch, tm
             assert browser.get(production, headers=headers).json() == {**identity, "issuer": "codeyun"}
             assert browser.get(production, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
             switch.write_text("primary", encoding="utf-8")
-            assert browser.get("/api/lingnet-host/release").json() == {"mode": "primary"}
+            release = browser.get("/api/lingnet-host/release")
+            assert release.json() == {"mode": "primary"}
+            assert release.headers["X-LingNet-Takeover"] == "1"
     finally:
         engine.dispose()

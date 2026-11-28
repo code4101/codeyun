@@ -77,8 +77,15 @@ def hold_marker(target: str, data: Path | None = None) -> Path:
 def hold_status(target: str, token: str | None = None) -> dict:
     if target == 'legacy':
         from backend.core.runtime.lingnet_service import BASE, runtime_health
-        if not runtime_health():
-            raise RuntimeError('不能确认当前一代进程属于本机工作区')
+        # Busy dispatch can delay a valid health response beyond the quick UI probe.
+        try:
+            health = runtime_health(require_identity=True)
+        except RuntimeError as exc:
+            if isinstance(exc.__cause__, httpx.TransportError):
+                raise httpx.ConnectError('一代健康接口暂时不可读') from exc
+            raise
+        if not health:
+            raise httpx.ConnectError('一代运行实例暂时未就绪')
         url = BASE + '/_runtime/migration-hold'
         headers = {}
     elif target in ('native', 'candidate', 'entry'):
@@ -103,6 +110,23 @@ def hold_status(target: str, token: str | None = None) -> dict:
     ):
         raise RuntimeError(f'{target} 停派状态无效')
     return status
+
+
+def require_cutover_gateway() -> bool:
+    """Confirm the running CodeYun host understands the candidate slot."""
+    from backend.core.runtime.lingnet2_service import (
+        PRODUCTION_BINDING, TAKEOVER_PROTOCOL, TAKEOVER_PROTOCOL_HEADER,
+    )
+
+    verifier = urlsplit(PRODUCTION_BINDING['verifier'])
+    origin = f'{verifier.scheme}://{verifier.netloc}'
+    with httpx.Client(timeout=5, trust_env=False) as client:
+        response = client.get(origin + '/api/lingnet-host/release').raise_for_status()
+    if response.headers.get(TAKEOVER_PROTOCOL_HEADER) != TAKEOVER_PROTOCOL:
+        raise RuntimeError('现网 CodeYun 宿主尚未加载灵网候选路由，请先完成宿主 staged 发布')
+    if response.json().get('mode') != 'primary':
+        raise RuntimeError('现网 CodeYun 宿主尚未使用灵网主入口模式')
+    return True
 
 
 def request_hold(target: str) -> str:
@@ -584,6 +608,25 @@ def estimate_cutover(destination: Path, reuse_from: Path | None = None) -> dict:
     return _estimate_capture(legacy, native, target, paths, reuse_from)
 
 
+def _live_operator_thread(token: str) -> str | None:
+    """Only a standalone desktop chat may keep appending while the two LingNet runtimes are held."""
+    from backend.core.runtime.lingnet_service import BASE
+
+    thread = os.environ.get('CODEYUN_LINGNET_CUTOVER_OPERATOR_THREAD')
+    if not thread:
+        return None
+    if thread != os.environ.get('CODEX_THREAD_ID') or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', thread):
+        raise ValueError('交接操作员线程与当前 Codex 桌面聊天不符')
+    with httpx.Client(base_url=BASE + '/api/lingnet/admin', timeout=12, trust_env=False,
+                      headers={'Authorization': f'Bearer {token}'}) as client:
+        directory = client.get('/sessions').raise_for_status().text
+        outbox = client.get(f'/outbox/codex/{thread}').raise_for_status().json()
+        goal = client.get(f'/chat/codex/sessions/{thread}/goal').raise_for_status().json()
+    if thread in directory or outbox.get('items') != [] or goal.get('goal') is not None:
+        raise ValueError('交接操作员线程属于正在迁移的灵网工作区')
+    return thread
+
+
 def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_from: Path | None = None) -> dict:
     """Capture both independently sealed inputs under the same live holds."""
     from lingnet.migration_copy import stage_migration_copy
@@ -609,8 +652,10 @@ def capture_cutover(destination: Path, legacy_id: str, native_id: str, reuse_fro
             raise RuntimeError('迁移快照预计占用超过可用空间')
         target.mkdir(mode=0o700)
         original = target / 'legacy'
+        operator = _live_operator_thread(token)
         copied = stage_migration_copy(legacy, original, mode='stopped-copy', reuse_from=reuse_from,
-                                      source_hold=(PORT, legacy_id), **runner_paths)
+                                      source_hold=(PORT, legacy_id),
+                                      **({'operator_thread': operator} if operator else {}), **runner_paths)
         if copied.get('sourceRuntimeInstance') != instances['legacy']:
             raise RuntimeError('一代停写运行实例已变化')
         check_holds()
@@ -714,6 +759,8 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         raise ValueError('供应映射和组合候选须同时提供')
     if reuse_suppliers and supplier_mapping:
         raise ValueError('直接复用原供应与手动供应映射只能选一项')
+    if reuse_suppliers:
+        require_cutover_gateway()
     mapping = mapping.resolve(strict=True)
     permissions = _read_object(mapping, 1024 * 1024)
     if permissions.get('target') != PRODUCTION_BINDING:
@@ -789,6 +836,7 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         if combination_bytes is not None:
             suppliers = ['--supplier-mapping', mapped_suppliers, '--combinations', staged_combinations,
                          '--combination-source', legacy_origin]
+            env['LINGNET2_COMBINATION_FILE'] = str(staged_combinations)
         mapped_accounts = target / 'mapping.json'
         with mapped_accounts.open('x', encoding='utf-8') as file:
             json.dump(permissions, file, ensure_ascii=False)

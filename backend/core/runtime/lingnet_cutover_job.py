@@ -5,6 +5,7 @@ import json
 from hashlib import sha256
 from math import isfinite
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -15,10 +16,13 @@ import httpx
 from filelock import FileLock, Timeout
 
 from backend.core.runtime import lingnet_cutover as cutover
-from backend.core.runtime.lingnet2_service import MOUNT, PRODUCTION_BINDING, release_mode
+from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, PRODUCTION_BINDING, release_mode
 from backend.core.runtime.resource_leases import LEASE_SECONDS, LeaseError, ResourceLease, ResourceLeaseStore
 from backend.core.services.launcher import popen_service, run_quiet_tree_safe
 from backend.core.settings import ROOT_DIR, get_settings
+
+_TRANSIENT_PROBE_STATUS = (502, 503, 504)
+_PUBLIC_PROBE_TIMEOUT = 60
 
 
 def _command(script: str, *args) -> list[str]:
@@ -66,6 +70,10 @@ def _wait_until(label, timeout, check, *, child: subprocess.Popen | None = None)
             value = check()
         except httpx.TransportError:
             value = None
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in _TRANSIENT_PROBE_STATUS:
+                raise
+            value = None
         if value:
             return value
         remaining = deadline - monotonic()
@@ -88,15 +96,23 @@ def _owner_token() -> str:
     return create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
 
 
-def _public_status(revision: str, expected: dict, state: str, web: dict[str, str] | None = None) -> None:
+def _require_public_login(client: httpx.Client, path: str, error: str) -> None:
+    response = client.get(path)
+    if response.status_code in _TRANSIENT_PROBE_STATUS:
+        response.raise_for_status()
+    if response.status_code != 401:
+        raise RuntimeError(error)
+
+
+def _public_status(revision: str, expected: dict, state: str, web: dict[str, str] | None = None) -> bool:
     with httpx.Client(base_url=PRODUCTION_BINDING['origin'], timeout=15, trust_env=False) as client:
         release = client.get('/api/lingnet-host/release').raise_for_status().json()
         endpoint = MOUNT + '/api/runtime/migration-hold'
         catalog = MOUNT + '/api/overview'
         if release.get('mode') != 'primary' or release.get('revision') != revision:
             raise RuntimeError('公网入口尚未指向已验封的候选')
-        if any(client.get(path).status_code != 401 for path in (endpoint, catalog)):
-            raise RuntimeError('公网工作区未按宿主身份限制访问')
+        for path in (endpoint, catalog):
+            _require_public_login(client, path, '公网工作区未按宿主身份限制访问')
         headers = {'Authorization': f'Bearer {_owner_token()}'}
         actual = client.get(endpoint, headers=headers).raise_for_status().json()
         if actual.get('state') != state or any(actual.get(key) != expected.get(key) for key in ('workspace', 'instance')):
@@ -119,6 +135,72 @@ def _public_status(revision: str, expected: dict, state: str, web: dict[str, str
                     actual_hash.update(chunk)
             if actual_hash.hexdigest() != expected_hash:
                 raise RuntimeError(f'公网前端资源与验封候选不一致：{name}')
+    return True
+
+
+def _verify_public_session_history(references: list[str], headers: dict[str, str]) -> list[dict]:
+    timeout = httpx.Timeout(25, connect=5)
+    with (httpx.Client(base_url=CANDIDATE_ORIGIN, timeout=timeout, trust_env=False) as local,
+          httpx.Client(base_url=PRODUCTION_BINDING['origin'], timeout=timeout, trust_env=False) as public):
+        results = []
+        for reference in references:
+            path = f'{MOUNT}/api/sessions/{reference}'
+            for protected in (path, f'{path}/history'):
+                _require_public_login(public, protected, f'公网会话未按宿主身份限制访问：{reference}')
+            ai, session_id = reference.split('/')
+            latest = []
+            for client in (local, public):
+                view = client.get(path, headers=headers).raise_for_status().json()
+                session = view.get('session', {})
+                if session.get('id') != session_id or session.get('ai') != ai:
+                    raise RuntimeError(f'原会话地址没有读回同一会话：{reference}')
+                latest.append((view.get('messages'), view.get('nextBefore')))
+            if latest[0] != latest[1] or not isinstance(latest[0][0], list):
+                raise RuntimeError(f'公网会话正文与候选不一致：{reference}')
+            initial, before = latest[0]
+            pages, messages = 1, len(initial)
+            if before is not None:
+                if type(before) is not int or before < 0:
+                    raise RuntimeError(f'公网会话历史游标无效：{reference}')
+                params = {'before': before}
+                history = local.get(f'{path}/history', headers=headers, params=params).raise_for_status().json()
+                actual = public.get(f'{path}/history', headers=headers, params=params).raise_for_status().json()
+                if not isinstance(history.get('messages'), list) or history != actual:
+                    raise RuntimeError(f'公网会话历史与候选不一致：{reference}')
+                pages = 2
+                messages += len(history['messages'])
+            results.append({'session': reference, 'pages': pages, 'messages': messages})
+        return results
+
+
+def _session_references(values: object) -> list[str]:
+    if not isinstance(values, list) or not values or any(
+        not isinstance(ref, str) or not re.fullmatch(r'(codex|claude-code|dsh)/[a-zA-Z0-9][a-zA-Z0-9._-]{0,159}', ref)
+        for ref in values
+    ):
+        raise ValueError('会话地址须使用 运行器/原会话编号')
+    return list(dict.fromkeys(values))
+
+
+def verify_published_entry(references: list[str]) -> dict:
+    """Verify old deep links and private history through the selected public mount."""
+    references = _session_references(references)
+    data = get_settings().data_dir
+    selection = cutover.read_takeover_selection(data)
+    if not selection or selection['state'] != 'live':
+        raise RuntimeError('尚未选择已开放写入的生产候选')
+    token = _owner_token()
+    standby = cutover.hold_status('candidate', token)
+    if standby.get('state') != 'open' or standby.get('workspace') != selection['workspace']:
+        raise RuntimeError('本机候选与生产选择不一致')
+    revision = selection['preparedSha256'][:16]
+    directory = Path(selection['prepared'])
+    web = cutover._web_bundle_hashes(directory / 'web') if (directory / 'web').is_dir() else None
+    _public_status(revision, standby, 'open', web)
+    checked = _verify_public_session_history(references, {'Authorization': f'Bearer {token}'})
+    if cutover.read_takeover_selection(data) != selection:
+        raise RuntimeError('验证期间生产选择发生变化')
+    return {'verified': True, 'revision': revision, 'sessions': checked}
 
 
 def run_cutover_job(directory: Path, *, publish: bool, reuse_from: Path | None,
@@ -151,6 +233,7 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
     outcome = 'failed'
     prepared = directory / 'prepared'
     observed_work = {}
+    entry_sessions = []
     dispatch_lease = None
     dispatch_generation = None
     legacy_queue_drain = False
@@ -182,8 +265,10 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
         _job_status(directory, phase)
         if release_mode() != 'primary' or cutover.read_takeover_selection(data):
             raise RuntimeError('原入口须处于二代主入口模式且没有其他接管候选')
+        if publish:
+            _wait_until('CodeYun 宿主候选路由', 20, cutover.require_cutover_gateway)
         for name in ('legacy', 'native'):
-            status = source_status(name)
+            status = _wait_until(f'{name} 运行状态', 20, lambda: source_status(name))
             if status['state'] != 'open':
                 raise RuntimeError(f'{name} 已有交接停派')
             if name == 'legacy' and 'dispatchPause' in status:
@@ -234,6 +319,8 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
             phase = 'waiting-idle'
             _job_status(directory, phase)
             _wait_until('原运行实例空闲', max(0, idle_deadline - monotonic()), idle)
+        if publish:
+            cutover.require_cutover_gateway()
         cutover.prepare_cutover_accounts(directory / 'accounts')
 
         phase = 'draining'
@@ -264,7 +351,7 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
         if reuse_from is not None:
             args.extend(['--reuse-from', reuse_from])
         captured = run_quiet_tree_safe(_command('lingnet_cutover.py', *args), cwd=ROOT_DIR, timeout=work_timeout,
-                                       check=True, capture_output=True, encoding='utf-8')
+                                       check=True, stdout=subprocess.PIPE, encoding='utf-8')
         copy_id = json.loads(captured.stdout)['legacyCopyId']
         command, env = cutover.cutover_mirror_command(capture, directory / 'accounts' / 'accounts.json', mirror_port)
         with (directory / 'mirror.log').open('ab') as output:
@@ -283,9 +370,15 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
         _wait_until('停写镜像', 60, mirror_ready, child=mirror)
         phase = 'sealing'
         _job_status(directory, phase, holds=owned)
-        run_quiet_tree_safe(_command('lingnet_cutover.py', 'prepare', capture, prepared, '--legacy-python', sys.executable,
-                                    '--mirror', origin, '--mapping', directory / 'accounts' / 'mapping.json', '--reuse-suppliers'),
-                            cwd=ROOT_DIR, timeout=work_timeout, check=True)
+        sealed = run_quiet_tree_safe(
+            _command('lingnet_cutover.py', 'prepare', capture, prepared, '--legacy-python', sys.executable,
+                     '--mirror', origin, '--mapping', directory / 'accounts' / 'mapping.json', '--reuse-suppliers'),
+            cwd=ROOT_DIR, timeout=work_timeout, check=True, stdout=subprocess.PIPE, encoding='utf-8',
+        )
+        if publish:
+            references = _session_references(json.loads(sealed.stdout)['verification'].get('entrySamples'))
+            if len(references) > 6:
+                raise RuntimeError('接管验封的原会话抽查超出范围')
         _stop(mirror)
         mirror = None
 
@@ -311,13 +404,21 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
             cutover.change_takeover('promote', candidate_id)
             _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
             revision = selection['preparedSha256'][:16]
-            _public_status(revision, standby, 'held', web)
-            phase = 'opening'
+            _wait_until('公网候选停派状态', _PUBLIC_PROBE_TIMEOUT,
+                        lambda: _public_status(revision, standby, 'held', web), child=candidate)
+            phase = 'checking-entry'
             _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
+            entry_sessions = _wait_until('公网原会话历史', _PUBLIC_PROBE_TIMEOUT,
+                                         lambda: _verify_public_session_history(
+                                             references, {'Authorization': f'Bearer {_owner_token()}'}),
+                                         child=candidate)
+            phase = 'opening'
+            _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id, entrySessions=entry_sessions)
             cutover.change_takeover('open', candidate_id)
             phase = 'verifying'
-            _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id)
-            _public_status(revision, standby, 'open', web)
+            _job_status(directory, phase, holds=owned, candidateHoldId=candidate_id, entrySessions=entry_sessions)
+            _wait_until('公网候选开放状态', _PUBLIC_PROBE_TIMEOUT,
+                        lambda: _public_status(revision, standby, 'open', web), child=candidate)
             outcome = 'published'
         else:
             outcome = 'rehearsed'
@@ -356,7 +457,7 @@ def _run_job(directory: Path, publish: bool, reuse_from: Path | None, idle_timeo
         elif live and error:
             outcome = 'published-unverified'
         result = _job_status(directory, outcome, lastPhase=phase, holds=owned, candidateHoldId=candidate_id,
-                             sourceWork=observed_work,
+                             sourceWork=observed_work, entrySessions=entry_sessions,
                              error=str(error)[:2000] if error else None, cleanupErrors=cleanup_errors)
     if error:
         raise error

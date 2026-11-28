@@ -1,3 +1,4 @@
+import gc
 import json
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -5,6 +6,7 @@ from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from backend.core.runtime import lingnet_cutover as cutover
@@ -17,6 +19,25 @@ def _web_fixture(directory):
     (directory / 'host-preview.js').write_text('export {}', encoding='utf-8')
     (directory / 'index.html').write_text('<script type="module" src="./assets/index-fixture.js"></script>', encoding='utf-8')
     return cutover._web_bundle_digest(directory)
+
+
+def test_legacy_health_timeout_is_retryable_but_foreign_identity_is_not(monkeypatch):
+    from backend.core.runtime import lingnet_service
+
+    def timeout(*, require_identity):
+        assert require_identity
+        raise RuntimeError('健康接口不可确认') from httpx.ReadTimeout('fixture timeout')
+
+    def foreign(*, require_identity):
+        assert require_identity
+        raise RuntimeError('身份不同的实例占用')
+
+    monkeypatch.setattr(lingnet_service, 'runtime_health', timeout)
+    with pytest.raises(httpx.ConnectError, match='暂时不可读'):
+        cutover.hold_status('legacy')
+    monkeypatch.setattr(lingnet_service, 'runtime_health', foreign)
+    with pytest.raises(RuntimeError, match='身份不同'):
+        cutover.hold_status('legacy')
 
 
 def test_hold_requires_live_support_and_the_original_owner(tmp_path, monkeypatch):
@@ -44,6 +65,36 @@ def test_hold_requires_live_support_and_the_original_owner(tmp_path, monkeypatch
     assert marker.read_text() == owner
     cutover.release_hold('legacy', owner)
     assert not marker.exists()
+
+
+@pytest.mark.parametrize('foreign', [False, True])
+def test_legacy_hold_probe_allows_slow_health_and_still_rejects_foreign_runtime(tmp_path, monkeypatch, foreign):
+    from backend.core.runtime import lingnet_service
+
+    monkeypatch.setattr(lingnet_service, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    owner = lingnet_service.runtime_identity()
+    queried = []
+    client_type = httpx.Client
+
+    def client(*, timeout, **kwargs):
+        def respond(request):
+            queried.append(request.url.path)
+            if request.url.path == '/_runtime/health':
+                if timeout.read <= 1:
+                    raise httpx.ReadTimeout('slow health response', request=request)
+                return httpx.Response(200, json={'identity': 'foreign' if foreign else owner})
+            assert request.url.path == '/_runtime/migration-hold'
+            return httpx.Response(200, json={'instance': '1' * 32, 'state': 'open'})
+        return client_type(transport=httpx.MockTransport(respond), timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(lingnet_service.httpx, 'Client', client)
+    if foreign:
+        with pytest.raises(RuntimeError, match='身份不同'):
+            cutover.hold_status('legacy')
+        assert queried == ['/_runtime/health']
+    else:
+        assert cutover.hold_status('legacy')['state'] == 'open'
+        assert queried == ['/_runtime/health', '/_runtime/migration-hold']
 
 
 def test_capture_verifies_both_real_snapshots_and_rejects_a_restarted_writer(tmp_path, monkeypatch, request):
@@ -115,6 +166,8 @@ def test_capture_verifies_both_real_snapshots_and_rejects_a_restarted_writer(tmp
     (uploads / 'history.txt').write_text('fixture')
     seed = tmp_path / 'seed'
     migration_copy.stage_migration_copy(legacy, seed, mode='online-preview', runner_home=home, prepare_payload=True)
+    # Close unreachable fixture connections so no WAL shrinks after the capacity baseline.
+    gc.collect()
     sealed = tmp_path / 'capture'
     full = cutover.estimate_cutover(sealed)
     available = full['legacyBytes'] + full['nativeBytes'] - 1
@@ -218,6 +271,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
 
     monkeypatch.setattr(cutover, '_stage_supplier_profiles', stage_profiles)
     monkeypatch.setattr(cutover, '_stage_web_bundle', _web_fixture)
+    monkeypatch.setattr(cutover, 'require_cutover_gateway', lambda: True)
 
     def recover(command, *args, env):
         assert env['LINGNET2_LEGACY_URL'] == (legacy_origin if command == 'stage-legacy-combinations' else 'http://127.0.0.1:19377')
@@ -552,6 +606,12 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
         assert browser.post(endpoint).json() == {'slot': gateway.CANDIDATE_ORIGIN}
         assert browser.get('/api/lingnet-host/release').json()['acceptingHandoff'] is True
+        monkeypatch.setattr(sys, 'argv', ['run_lingnet2'])
+        with pytest.raises(SystemExit, match='0'):
+            launcher.main()
+        restarted = launched.pop()
+        assert restarted['LINGNET2_DATA_DIR'] == str(workspace)
+        assert restarted['LINGNET2_PORT'] == '8795'
         assert legacy_browser.put(edit_skill, json=skill_edit).status_code == 401
         assert legacy_browser.put(edit_memory, json=memory_edit).status_code == 401
         assert legacy_browser.put(edit_skill, headers=legacy_headers, json=skill_edit).status_code == 200

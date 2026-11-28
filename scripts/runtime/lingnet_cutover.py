@@ -4,14 +4,16 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'xlproject' / 'src'))
+repository = Path(__file__).resolve().parents[2]
+for source in (repository, repository.parent / 'xlproject' / 'src'):
+    sys.path.insert(0, str(source))
 import xlproject.loadenv  # noqa: F401
 
 from backend.core.runtime.lingnet_cutover import (
     arm_takeover, capture_cutover, change_takeover, estimate_cutover, hold_status, prepare_cutover, prepare_cutover_accounts,
-    release_hold, request_hold, serve_cutover_mirror, verify_cutover_suppliers,
+    release_hold, request_hold, require_cutover_gateway, serve_cutover_mirror, verify_cutover_suppliers,
 )
-from backend.core.runtime.lingnet_cutover_job import run_cutover_job, start_cutover_job
+from backend.core.runtime.lingnet_cutover_job import run_cutover_job, start_cutover_job, verify_published_entry
 
 
 def main() -> None:
@@ -32,6 +34,12 @@ def main() -> None:
     estimate.add_argument('--reuse-from', type=Path)
     commands.add_parser('accounts').add_argument('destination', type=Path)
     commands.add_parser('suppliers', help='rehearse binding the current original suppliers')
+    commands.add_parser('verify-gateway', help='verify the running CodeYun host can route to a takeover candidate')
+    verify = commands.add_parser('verify-entry', help='verify the released candidate and original session links on the public entry')
+    verify.add_argument('sessions', metavar='harness/session', nargs='+')
+    retire = commands.add_parser('retire-settled', help='verify or retire a stranded, already-settled Codex worker')
+    retire.add_argument('run_id')
+    retire.add_argument('--apply', action='store_true')
     mirror = commands.add_parser('serve-mirror')
     mirror.add_argument('capture', type=Path)
     mirror.add_argument('roster', type=Path)
@@ -65,6 +73,10 @@ def main() -> None:
         print(json.dumps(run(options.directory, publish=options.publish, reuse_from=options.reuse_from,
                              idle_timeout=options.idle_timeout, drain_timeout=options.drain_timeout, work_timeout=options.work_timeout,
                              mirror_port=options.mirror_port)))
+    elif options.action == 'retire-settled':
+        from backend.core.runtime.lingnet_cutover_workers import retire_settled_codex_worker
+
+        print(json.dumps(retire_settled_codex_worker(options.run_id, apply=options.apply)))
     elif options.action == 'capture':
         print(json.dumps(capture_cutover(options.destination, options.legacy_hold_id, options.native_hold_id, options.reuse_from)))
     elif options.action == 'estimate':
@@ -73,6 +85,10 @@ def main() -> None:
         print(json.dumps(prepare_cutover_accounts(options.destination)))
     elif options.action == 'suppliers':
         print(json.dumps(verify_cutover_suppliers()))
+    elif options.action == 'verify-gateway':
+        print(json.dumps({'verified': require_cutover_gateway()}))
+    elif options.action == 'verify-entry':
+        print(json.dumps(verify_published_entry(options.sessions)))
     elif options.action == 'serve-mirror':
         serve_cutover_mirror(options.capture, options.roster, options.port)
     elif options.action == 'prepare':

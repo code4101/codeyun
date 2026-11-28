@@ -139,11 +139,16 @@ export default function LingnetProduction(services: ReactRouteServices) {
           })}
         </React.Fragment>)}
       </nav>
+      {acceptsHandoff && handoff && (handoff.waiting > 0 || handoff.review > 0) && <details className="lingnet-handoff">
+        <summary>{handoff.review ? `${handoff.review} 条待核对` : `${handoff.waiting} 条接续中`}</summary>
+        <div className="lingnet-handoff-details">
+          {handoff.waiting > 0 && <p role="status">正在接续 {handoff.waiting} 条待发消息。</p>}
+          {handoff.review > 0 && <p role="status">{handoff.review} 条旧版待发消息待核对，原件仍保存在此浏览器。</p>}
+          {handoff.review > 0 && <a href="/cluster/lingnet?lingnet=legacy#sessions">查看旧版会话</a>}
+        </div>
+      </details>}
       <a href={legacyHref}>旧版会话</a>
     </header>}
-    {acceptsHandoff && handoff && (handoff.waiting > 0 || handoff.review > 0) &&
-      <p role="status">{handoff.waiting ? `正在接续 ${handoff.waiting} 条待发消息。` : ''}
-        {handoff.review ? `${handoff.review} 条旧版待发消息待核对，原件仍保存在此浏览器。` : ''}</p>}
     <Suspense fallback={<p role="status">正在加载灵网</p>}>
       {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production connectionRevision={release.revision} />
         : <LegacyLingnet {...services} sessionReturnHash={mode === 'primary' && !forceLegacy && lastSession && lastSession.generation === generation

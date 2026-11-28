@@ -9,7 +9,9 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "xlproject" / "src"))
+_REPOSITORY = Path(__file__).resolve().parents[2]
+for source in (_REPOSITORY, _REPOSITORY.parent / "xlproject" / "src"):
+    sys.path.insert(0, str(source))
 import xlproject.loadenv  # noqa: F401
 from filelock import FileLock
 
@@ -17,7 +19,9 @@ from backend.core.runtime.lingnet2_quota import shared_codex_quota
 from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observations
 from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, PRODUCTION_BINDING
-from backend.core.runtime.lingnet_cutover import candidate_launch_settings, candidate_service_lock, hold_marker
+from backend.core.runtime.lingnet_cutover import (
+    candidate_launch_settings, candidate_service_lock, hold_marker, read_takeover_selection,
+)
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -27,6 +31,8 @@ def main() -> None:
     parser.add_argument('--candidate', action='store_true', help='run the registered cutover candidate on its own loopback port')
     options = parser.parse_args()
     root = get_settings().data_dir
+    selection = read_takeover_selection(root) if not options.candidate else None
+    candidate = options.candidate or (selection or {}).get('state') == 'live'
     data = root / 'lingnet2'
     repository = Path(ROOT_DIR).parent / "lingnet2"
     values = json.loads((data / "runtime.json").read_text(encoding="utf-8"))
@@ -39,8 +45,8 @@ def main() -> None:
     settings.pop('LINGNET2_WEB_DIST', None)  # Only a verified candidate may override the built-in frontend.
     settings.update(
         LINGNET2_NATIVE="1",
-        LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('candidate' if options.candidate else 'native', root)),
-        LINGNET2_PORT=str(urlsplit(CANDIDATE_ORIGIN if options.candidate else ORIGIN).port),
+        LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('candidate' if candidate else 'native', root)),
+        LINGNET2_PORT=str(urlsplit(CANDIDATE_ORIGIN if candidate else ORIGIN).port),
         LINGNET2_MOUNT_PATH=MOUNT,
         LINGNET2_HOST_ORIGIN=PRODUCTION_BINDING['origin'],
         LINGNET2_HOST_VERIFY_URL=PRODUCTION_BINDING['verifier'],
@@ -66,28 +72,30 @@ def main() -> None:
         raise ValueError("生产灵网二代需要原生工作区")
 
     apply_background_node_env(settings, root_dir=ROOT_DIR)
-    log = root / 'logs' / ('lingnet2-candidate.log' if options.candidate else 'lingnet2.log')
+    log = root / 'logs' / ('lingnet2-candidate.log' if candidate else 'lingnet2.log')
     log.parent.mkdir(parents=True, exist_ok=True)
-    lock = candidate_service_lock(root) if options.candidate else data / 'service.lock'
-    with FileLock(str(lock), timeout=0), log.open('ab') as output:
+    lock = candidate_service_lock(root) if candidate else data / 'service.lock'
+    # After the switch, the normal scheduled startup can take over when the publisher's child exits.
+    wait_for_publisher = candidate and not options.candidate
+    with FileLock(str(lock), timeout=-1 if wait_for_publisher else 0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import CodeYunHost
         from lingnet.terminals import CLAUDE_DIR
 
         workspace = data / 'workspace'
-        if options.candidate:
+        if candidate:
             workspace, additions = candidate_launch_settings(root, settings)
             settings.update(additions)
-        if options.candidate:
+        if candidate:
             settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
         terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
         # Original addresses and feature-level access apply only to the same directory as LingNet 1.
         settings['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] = (
-            '1' if options.candidate and terminal_home and Path(terminal_home).resolve() == CLAUDE_DIR.resolve() else '0'
+            '1' if candidate and terminal_home and Path(terminal_home).resolve() == CLAUDE_DIR.resolve() else '0'
         )
         settings['LINGNET2_DATA_DIR'] = str(workspace)
-        settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if options.candidate else '0'
-        settings['LINGNET2_LEGACY_TERMINAL_HANDOFF'] = '1' if options.candidate else '0'
-        if options.candidate:
+        settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if candidate else '0'
+        settings['LINGNET2_LEGACY_TERMINAL_HANDOFF'] = '1' if candidate else '0'
+        if candidate:
             settings['LINGNET2_ACL_REHEARSAL_ISSUER'] = PRODUCTION_BINDING['issuer']
             settings['LINGNET2_SHARED_AGENT_HOME'] = str(Path.home())
         with shared_legacy_suppliers(settings) as suppliers:

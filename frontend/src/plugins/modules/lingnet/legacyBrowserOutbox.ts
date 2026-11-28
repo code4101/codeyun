@@ -1,5 +1,6 @@
 import { acceptBrowserDraft, drop, readLocalOutbox, type LocalItem } from '@lingnet/chat/localOutbox'
 import { clearLocalAttachments, loadLocalAttachments } from '@lingnet/chat/localAttachmentStore'
+import { stoppedAtMigrationHold } from '@lingnet/chat/outboxRecovery'
 
 const api = '/api/lingnet2/api'
 const harnesses = new Set(['codex', 'claude-code', 'dsh'])
@@ -83,7 +84,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
   }
 
   function canReplay(item: LocalItem) {
-    return !item.run_id && !item.uncertain && (!item.error || item.retryable === true)
+    return !item.run_id && !item.uncertain && (!item.error || item.retryable === true || stoppedAtMigrationHold(item))
   }
 
   async function transferTerminal(item: LocalItem) {
