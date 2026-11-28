@@ -15,6 +15,7 @@ for source in (_REPOSITORY, _REPOSITORY.parent / "xlproject" / "src"):
 import xlproject.loadenv  # noqa: F401
 from filelock import FileLock
 
+from backend.core.runtime.lingnet2_peer_auth import shared_peer_verifier
 from backend.core.runtime.lingnet2_quota import shared_codex_quota
 from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observations
 from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
@@ -43,6 +44,8 @@ def main() -> None:
     settings = {key: value for key, value in os.environ.items() if not key.startswith("LINGNET2_")}
     settings.update(values)
     settings.pop('LINGNET2_WEB_DIST', None)  # Only a verified candidate may override the built-in frontend.
+    settings.pop('LINGNET2_HOST_PEER_VERIFY_URL', None)
+    settings.pop('LINGNET2_HOST_PEER_VERIFY_TOKEN', None)
     settings.update(
         LINGNET2_NATIVE="1",
         LINGNET2_MIGRATION_HOLD_FILE=str(hold_marker('candidate' if candidate else 'native', root)),
@@ -81,11 +84,14 @@ def main() -> None:
         from backend.plugins.modules.lingnet import CodeYunHost
         from lingnet.terminals import CLAUDE_DIR
 
+        host = CodeYunHost()
+        verify_peer = None
         workspace = data / 'workspace'
         if candidate:
             workspace, additions = candidate_launch_settings(root, settings)
             settings.update(additions)
-        if candidate:
+            if additions.get('LINGNET2_NODE_ID'):
+                verify_peer = host.verify_peer_token
             settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
         terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
         # Original addresses and feature-level access apply only to the same directory as LingNet 1.
@@ -101,9 +107,11 @@ def main() -> None:
         with shared_legacy_suppliers(settings) as suppliers:
             settings.update(suppliers)
             with shared_codex_quota(settings, Path.home() / ".codex") as quota, \
-                    shared_trigger_observations(CodeYunHost().maintenance_observation) as observers:
+                    shared_trigger_observations(host.maintenance_observation) as observers, \
+                    shared_peer_verifier(verify_peer) as device_auth:
                 settings.update(quota)
                 settings.update(observers)
+                settings.update(device_auth)
                 result = run_quiet(node_script_command(repository / "server" / "main.ts"), cwd=repository, env=settings,
                                    stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     raise SystemExit(result.returncode)

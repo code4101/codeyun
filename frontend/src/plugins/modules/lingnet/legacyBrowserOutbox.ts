@@ -9,6 +9,7 @@ const identifier = /^[\w-]{1,100}$/
 export interface BrowserHandoffState {
   waiting: number
   review: number
+  reviewSessions?: readonly string[]
 }
 
 function identity(item: LocalItem) {
@@ -128,6 +129,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
   async function transfer() {
     const state: BrowserHandoffState = { waiting: 0, review: 0 }
     const blocked = new Set<string>()
+    const reviewSessions = new Set<string>()
     for (const original of readLocalOutbox()) {
       signal.throwIfAborted()
       const item = readLocalOutbox().find(row => row.id === original.id)
@@ -165,10 +167,13 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         signal.throwIfAborted()
         blocked.add(key)
         if (typeof error !== 'number' || error === 401 || error === 429 || error >= 500) state.waiting++
-        else state.review++
+        else {
+          state.review++
+          if (item.session_id) reviewSessions.add(`${item.ai}/${item.session_id}`)
+        }
       }
     }
-    return state
+    return reviewSessions.size ? { ...state, reviewSessions: [...reviewSessions] } : state
   }
 
   // Multiple open tabs can see the same queue. The receipt also protects

@@ -18,7 +18,7 @@ VUE_RUNTIME = re.compile(r'/assets/(?:vue-runtime|vue-router|pinia)-[^/]+\.js(?:
 ADMIN = '/api/lingnet/admin/'
 
 
-async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=None):
+async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=None, superuser=False):
     calls, chunks = [], []
     await page.add_init_script("localStorage.setItem('token', 'lingnet-navigation-fixture')")
     page.on('request', lambda request: chunks.append(request.url) if BRIDGE.search(request.url) else None)
@@ -34,14 +34,14 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
         if path == '/api/access/context':
             return await route.fulfill(json={
                 'registry_version': 2, 'navigation_revision': 'lingnet-fixture', 'items': [], 'overrides': {},
-                'subject': {'kind': 'user', 'is_authenticated': True, 'user_id': 71, 'is_superuser': False},
+                'subject': {'kind': 'user', 'is_authenticated': True, 'user_id': 71, 'is_superuser': superuser},
                 'effective_keys': [PERMISSION] if allowed else [],
                 'flat_items': {PERMISSION: {'visible': allowed, 'effective_value': allowed}},
             })
         if path == '/api/access/context/revision':
             return await route.fulfill(json={'revision': 'lingnet-fixture', 'user_id': 71})
         if path == '/api/auth/me':
-            return await route.fulfill(json={'id': 71, 'username': 'lingnet-fixture', 'is_superuser': False})
+            return await route.fulfill(json={'id': 71, 'username': 'lingnet-fixture', 'is_superuser': superuser})
         if path == '/api/auth/me/navigation-preferences':
             return await route.fulfill(json={})
         if path.startswith(ADMIN):
@@ -137,6 +137,12 @@ async def check_primary_handoff(browser, width=1280):
         nav = page.get_by_role('navigation', name='灵网主导航')
         for tab in ('会话', '评论收藏', '技能', '记忆', 'AI 搭配', '设备设置'):
             await expect(nav.get_by_role('link', name=tab, exact=True)).to_be_visible()
+        await nav.get_by_role('link', name='评论收藏', exact=True).click()
+        await expect(nav.get_by_role('link', name='评论收藏', exact=True)).to_have_attribute('aria-current', 'page')
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#collection/codex/next')
+        await frame.content_frame.locator('body').evaluate("() => parent.postMessage({ type: 'lingnet2:route', hash: '#sessions/codex/next' }, location.origin)")
+        await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('aria-current', 'page')
+        await expect(page).to_have_url(BASE + PATH + '#sessions/codex/next')
         await nav.get_by_role('link', name='技能').click()
         if width < 600:
             await page.get_by_role('button', name='选择技能', exact=True).click()
@@ -144,9 +150,141 @@ async def check_primary_handoff(browser, width=1280):
         await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next')
         await nav.get_by_role('link', name='会话', exact=True).click()
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
+        await page.route('**/legacy-browser-submission/pending-original',
+                         lambda route: route.fulfill(json={'accepted': False, 'archived': False}))
+        await page.evaluate("""() => localStorage.setItem('lingnet:local-outbox', JSON.stringify([{
+          id: 'pending-original', owner: '71', ai: 'codex', session_id: 'next', text: '旧版待发样本',
+          attachments: [], steer: false, options: {}, uncertain: true, created_at: 1,
+        }]))""")
+        release['acceptingHandoff'] = True
+        await expect(page.get_by_text('1 条待核对', exact=True)).to_be_visible(timeout=12_000)
+        await page.get_by_text('1 条待核对', exact=True).click()
+        await expect(page.get_by_role('link', name='查看旧版会话', exact=True)).to_have_attribute(
+            'href', PATH + '?lingnet=legacy#sessions/codex/next')
     finally:
         finish.set()
         next_ready.set()
+        await page.close()
+
+
+async def check_secondary_device_settings(browser, width):
+    page = await browser.new_page(viewport={'width': width, 'height': 900})
+    secondary = PATH + '2'
+    try:
+        await attach(page, superuser=True)
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+            content_type='text/javascript', body="""
+            export const createHostPreview = publish => ({
+              update: async () => publish('/__lingnet2_device_frame', ''), dispose: async () => {},
+            })
+            """))
+        await page.route('**/__lingnet2_device_frame', lambda route: route.fulfill(
+            content_type='text/html', body='<title>Node settings fixture</title>'))
+        await page.goto(BASE + secondary + '#sessions/codex/device-return', wait_until='commit')
+        nav = page.get_by_role('navigation', name='灵网主导航')
+        frame = page.get_by_title('灵网二代', exact=True)
+        device = nav.get_by_role('link', name='设备设置', exact=True)
+        await expect(device).to_have_attribute('href', secondary + '#node')
+        await device.click()
+        await expect(page).to_have_url(BASE + secondary + '#node')
+        await expect(device).to_have_attribute('aria-current', 'page')
+        await expect(frame).to_have_attribute('src', '/__lingnet2_device_frame#node/codex/device-return')
+        await nav.get_by_role('link', name='会话', exact=True).click()
+        await expect(frame).to_have_attribute('src', '/__lingnet2_device_frame#sessions/codex/device-return')
+    finally:
+        await page.close()
+
+
+async def check_hosted_session_resources(browser, width):
+    page = await browser.new_page(viewport={'width': width, 'height': 900})
+    scopes = []
+
+    def skill(name, root, agent='codex'):
+        return {'id': name, 'name': name, 'agent': agent, 'source': 'project', 'source_label': '项目',
+                'owner': f'C:/{root}', 'path': f'C:/{root}/skills/{name}', 'description': '',
+                'link': '', 'enabled': True, 'editable': True, 'override': ''}
+
+    async def resource(route):
+        parsed = urlsplit(route.request.url)
+        name = parsed.path.removeprefix(ADMIN)
+        if name in ('skills', 'memories'):
+            scopes.append((name, parse_qs(parsed.query).get('cwd', [''])[0]))
+        if name == 'skills':
+            await route.fulfill(json=[skill('当前工程技能', 'alpha'), skill('其他工程技能', 'beta'),
+                                      skill('其他运行器技能', 'alpha', 'claude')])
+        elif name.endswith('/files'):
+            await route.fulfill(json=['SKILL.md'])
+        elif name.startswith('skills/') and name.endswith('/file'):
+            await route.fulfill(json={'name': 'SKILL.md', 'text': '# 当前工程技能正文\n\n现有技能内容',
+                                      'mtime': 1, 'editable': True})
+        elif name == 'memories':
+            def item(identifier, label):
+                return {'id': identifier, 'name': label, 'path': f'C:/alpha/{identifier}.md',
+                        'description': '', 'type': '', 'enabled': True, 'toggle': False, 'editable': False}
+            await route.fulfill(json={'agents': [{'key': 'codex', 'label': 'Codex', 'switches': [],
+                'groups': [{'key': 'codex/instructions', 'label': '指令组', 'items': [item('rules', '当前工程指令')]},
+                           {'key': 'codex/memory', 'label': '记忆组', 'items': [item('recall', '当前工程记忆')]}]}], 'types': {}})
+        elif name in ('memories/rules/file', 'memories/recall/file'):
+            label = '当前工程指令正文' if '/rules/' in name else '当前工程记忆正文'
+            await route.fulfill(json={'text': f'# {label}', 'mtime': 1, 'editable': False})
+        else:
+            return False
+        return True
+
+    try:
+        await attach(page, superuser=True, collection=resource)
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+            content_type='text/javascript', body="""
+            export const createHostPreview = publish => ({
+              update: async () => publish('/__lingnet2_resource_fixture', ''), dispose: async () => {},
+            })
+            """))
+        await page.route('**/__lingnet2_resource_fixture', lambda route: route.fulfill(content_type='text/html; charset=utf-8', body="""
+          <input aria-label="会话草稿">
+          <button onclick="parent.postMessage({ type: 'lingnet2:session-resources', ai: 'codex',
+            id: 'alpha', cwd: 'C:/wrong' }, location.origin)">工程资源</button>
+        """))
+        async def get_session(route):
+            assert route.request.headers['authorization'] == 'Bearer lingnet-navigation-fixture'
+            await route.fulfill(json={'session': {'ai': 'codex', 'id': 'alpha', 'cwd': 'C:/alpha/src'}})
+
+        await page.route('**/api/lingnet2/api/sessions/codex/alpha', get_session)
+        await page.goto(BASE + PATH + '#sessions/codex/alpha', wait_until='commit')
+        frame = page.get_by_title('灵网二代', exact=True).content_frame
+        await frame.get_by_role('textbox', name='会话草稿').fill('保留草稿')
+        await page.evaluate("""postMessage({ type: 'lingnet2:session-resources', ai: 'codex',
+          id: 'alpha', cwd: 'C:/wrong' }, location.origin)""")
+        panel = page.get_by_role('dialog', name='当前会话的工程资源')
+        await expect(panel).to_have_count(0)
+        await frame.get_by_role('button', name='工程资源').click()
+        await expect(panel.get_by_role('heading', name='当前工程技能正文', exact=True)).to_be_visible()
+        await expect(panel.get_by_role('button', name='其他工程技能', exact=True)).to_have_count(0)
+        await expect(panel.get_by_role('button', name='其他运行器技能', exact=True)).to_have_count(0)
+        if width > 650:
+            await expect(panel.get_by_role('navigation', name='Markdown 标题目录')).to_be_visible()
+        await panel.get_by_role('button', name='编辑', exact=True).click()
+        editor = panel.frame_locator('iframe[title="Plate 正文编辑器"]').locator('[data-slate-editor][contenteditable="true"]')
+        await expect(editor).to_contain_text('现有技能内容')
+        await editor.press('End')
+        await page.keyboard.insert_text('保留未保存修改')
+        await expect(editor).to_contain_text('保留未保存修改')
+        page.once('dialog', lambda dialogue: dialogue.dismiss())
+        await panel.get_by_role('button', name='指令', exact=True).click()
+        await expect(editor).to_contain_text('保留未保存修改')
+        page.once('dialog', lambda dialogue: dialogue.accept())
+        await panel.get_by_role('button', name='指令', exact=True).click()
+        await expect(panel.get_by_role('heading', name='当前工程指令正文', exact=True)).to_be_visible()
+        await panel.get_by_role('button', name='记忆', exact=True).click()
+        heading = panel.get_by_role('heading', name='当前工程记忆正文', exact=True)
+        await expect(heading).to_be_visible()
+        await expect(heading).to_have_css('font-size', '22px')
+        assert scopes == [('skills', 'C:/alpha/src'), ('memories', 'C:/alpha/src'), ('memories', 'C:/alpha/src')]
+        await panel.get_by_role('button', name='关闭', exact=True).click()
+        await expect(panel).to_have_count(0)
+        await expect(frame.get_by_role('textbox', name='会话草稿')).to_have_value('保留草稿')
+    finally:
         await page.close()
 
 
@@ -3689,6 +3827,10 @@ async def main():
                 await check_session_docking(browser, capture)
                 return
             await check_primary_handoff(browser)
+            for width in (1440, 390):
+                await check_secondary_device_settings(browser, width)
+            for width in (1280, 390):
+                await check_hosted_session_resources(browser, width)
             await check_navigation(browser)
             await check_collection(browser)
             await check_memory(browser)

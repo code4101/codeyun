@@ -232,6 +232,7 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     (captured / 'capture.json').write_text(json.dumps(expected), encoding='utf-8')
     monkeypatch.setattr(migration_copy, 'read_migration_copy', lambda source: {
         'mode': 'stopped-copy', 'copy_id': expected['legacyCopyId'], 'sourceRuntimeInstance': instances['legacy'],
+        'node_id': 'fixture-node',
     } if source == captured / 'legacy' else pytest.fail('wrong captured mirror'))
     observed = dict(instances)
     monkeypatch.setattr(cutover, 'hold_status', lambda scope, token: {
@@ -273,8 +274,12 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     monkeypatch.setattr(cutover, '_stage_web_bundle', _web_fixture)
     monkeypatch.setattr(cutover, 'require_cutover_gateway', lambda: True)
 
+    task_counts = {'sessions': 3, 'turns': 4, 'needsReview': 1, 'requestConflicts': 0}
+    peer_history = {'nodeId': 'fixture-node', 'sourceSha256': 'f' * 64, 'messages': 2}
+
     def recover(command, *args, env):
-        assert env['LINGNET2_LEGACY_URL'] == (legacy_origin if command == 'stage-legacy-combinations' else 'http://127.0.0.1:19377')
+        live_reads = ('stage-legacy-combinations', 'stage-legacy-peer-tasks', 'verify-legacy-peer-tasks')
+        assert env['LINGNET2_LEGACY_URL'] == (legacy_origin if command in live_reads else 'http://127.0.0.1:19377')
         assert env['LINGNET2_LEGACY_TOKEN'] == env['LINGNET2_TARGET_ADMIN_TOKEN'] == 'fixture'
         assert env['LINGNET2_LEGACY_DOCUMENT_TOKEN_OWNER'] == env['LINGNET2_LEGACY_CARD_TOKEN_OWNER'] == 'fixture'
         assert env['LINGNET2_CODEX_HOME'] == 'runner-home'
@@ -299,6 +304,10 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
                 assert all(env.get(key) == value for key, value in managed_env.items())
             args[1].mkdir()
             (args[1] / 'legacy-hosted-takeover.json').write_bytes(fixture_manifest)
+            if args[1].parent.name == 'with-node':
+                assert args[-2:] == ('--peer-history-origin', legacy_origin)
+                return {'peerHistory': peer_history}
+            assert '--peer-history-origin' not in args
         if command == 'verify-legacy-hosted-takeover':
             assert args[-2:] == ('--private-mapping', args[0].parent / 'mapping.json')
             if change_manifest_on_verify:
@@ -307,9 +316,22 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
                 (args[0].parent / 'web' / 'host-preview.js').write_text('changed', encoding='utf-8')
             if restart_on_verify:
                 observed['native'] = '5' * 32
-            return verified
+            return {**verified, **({'peerHistory': peer_history} if args[0].parent.name == 'with-node' else {})}
         if command == 'stage-legacy-combinations':
             args[1].write_bytes(source_route_bytes)
+        if command == 'stage-legacy-peers':
+            assert args[2] == 'fixture-node'
+            assert json.loads(args[0].read_text(encoding='utf-8')) == []
+            args[1].mkdir()
+            (args[1] / 'node-peers.sqlite').write_bytes(b'fixture private directory')
+            return {'peers': 0, 'withIdentity': 0}
+        if command == 'stage-legacy-peer-tasks':
+            assert args[0] == 'fixture-node'
+            args[1].mkdir()
+            (args[1] / 'legacy-peer-tasks.json').write_text(json.dumps({'nodeId': 'fixture-node', **task_counts}), encoding='utf-8')
+            return task_counts
+        if command == 'verify-legacy-peer-tasks':
+            return {'nodeId': 'fixture-node', **task_counts}
         return {}
 
     monkeypatch.setattr(cutover, '_recovery', recover)
@@ -333,6 +355,16 @@ def test_prepare_binds_both_captured_sources_and_publishes_only_after_all_checks
     managed = prepare('managed-suppliers', reuse_suppliers=True)
     assert managed['supplierProfilesSha256'] == sha256(installed_profiles).hexdigest()
     assert managed['combinationSha256'] == sha256(route_bytes).hexdigest()
+    from backend.core.runtime import lingnet_cutover_node
+    monkeypatch.setattr(lingnet_cutover_node, '_json_from_legacy', lambda _client, path, _limit: [] if path.endswith('/peers') else {
+        'display_name': 'original device', 'config': {'node_id': 'fixture-node', 'enabled': True, 'token': 'a' * 40},
+    })
+    with_node = prepare('with-node', include_node=True)
+    assert with_node['nodeHandoff']['peers'] == 0 and with_node['verification']['peerHistory'] == peer_history
+    assert all(with_node['nodeTaskArchive'][key] == value for key, value in task_counts.items())
+    assert operations[-3:] == ['stage-legacy-peers', 'stage-legacy-peer-tasks', 'verify-legacy-peer-tasks']
+    assert lingnet_cutover_node.node_launch_settings(tmp_path / 'with-node', with_node, verify_roster=True)[
+        'LINGNET2_PEER_TASK_ARCHIVE_V1'] == '1'
     source_route_bytes = b'{}'
     with pytest.raises(RuntimeError, match='组合路由或映射在停写验封期间变化'):
         prepare('routing-drift', **with_suppliers)

@@ -54,6 +54,7 @@ def main() -> None:
     prepare.add_argument('--combinations', type=Path)
     prepare.add_argument('--native-checkpoints', type=Path)
     prepare.add_argument('--reuse-suppliers', action='store_true', help='bind the original supplier resources to the candidate')
+    prepare.add_argument('--include-node', action='store_true', help='seal the identity, peers and task history for a held rehearsal')
     commands.add_parser('arm').add_argument('prepared', type=Path)
     for action in ('promote', 'open', 'abort'):
         commands.add_parser(action).add_argument('--hold-id', required=True)
@@ -94,7 +95,8 @@ def main() -> None:
     elif options.action == 'prepare':
         print(json.dumps(prepare_cutover(options.capture, options.destination, options.legacy_python, options.mirror, options.mapping,
                                          supplier_mapping=options.supplier_mapping, combinations=options.combinations,
-                                         checkpoints=options.native_checkpoints, reuse_suppliers=options.reuse_suppliers)))
+                                         checkpoints=options.native_checkpoints, reuse_suppliers=options.reuse_suppliers,
+                                         include_node=options.include_node)))
     elif options.action == 'hold':
         print(json.dumps({'holdId': request_hold(options.target)}))
     elif options.action == 'release':

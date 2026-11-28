@@ -17,6 +17,7 @@ from filelock import FileLock
 
 from backend.core.runtime.lingnet2_supplier_profiles import FILENAME as SUPPLIER_PROFILES, MAX_BYTES as SUPPLIER_LIMIT
 from backend.core.runtime.lingnet2_supplier_profiles import supplier_profile_settings, supplier_profiles
+from backend.core.runtime.lingnet_cutover_node import node_launch_settings, stage_node_handoff, stage_node_task_archive
 from backend.core.settings import get_settings
 
 
@@ -276,6 +277,7 @@ def _prepared_candidate(directory: Path) -> tuple[dict, bytes, bytes | None]:
         profile_bytes = _read_bounded(profile_file, SUPPLIER_LIMIT)
         if sha256(profile_bytes).hexdigest() != profile_digest:
             raise ValueError('供应候选与已验封的运行配置不符')
+    node_launch_settings(directory, prepared, verify_roster=False)
     return prepared, seal, profile_bytes
 
 
@@ -284,6 +286,8 @@ def _selected_candidate(selection: dict) -> tuple[Path, dict, bytes | None]:
     prepared, sealed, profiles = _prepared_candidate(directory)
     if sha256(sealed).hexdigest() != selection['preparedSha256']:
         raise ValueError('登记后的交接凭据已变化')
+    if selection['state'] != 'live':
+        node_launch_settings(directory, prepared, verify_roster=True)
     return directory / 'workspace', prepared, profiles
 
 
@@ -303,7 +307,7 @@ def candidate_workspace(data: Path) -> Path:
 
 
 def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Path, dict]:
-    """Use the candidate's sealed frontend and supplier settings."""
+    """Use the candidate's sealed frontend, supplier and node settings."""
     workspace, prepared, profiles = _registered_candidate(data)
     additions = {}
     if profiles is not None:
@@ -315,6 +319,7 @@ def candidate_launch_settings(data: Path, settings: dict[str, str]) -> tuple[Pat
         additions['LINGNET2_COMBINATION_FILE'] = str(workspace.parent / 'combinations.json')
     if 'webSha256' in prepared:
         additions['LINGNET2_WEB_DIST'] = str(workspace.parent / 'web')
+    additions.update(node_launch_settings(workspace.parent, prepared, verify_roster=False))
     return workspace, additions
 
 
@@ -381,6 +386,7 @@ def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
     data = get_settings().data_dir
     directory = directory.resolve(strict=True)
     prepared, sealed, _ = _prepared_candidate(directory)
+    node_launch_settings(directory, prepared, verify_roster=True)
     _require_terminal_dispatch_ready(prepared)
     workspace = directory / 'workspace'
     if workspace.resolve(strict=True) != workspace:
@@ -400,6 +406,7 @@ def arm_takeover(directory: Path, *, timeout: float | None = None) -> dict:
         _require_original_holds(prepared)
         if _prepared_candidate(directory)[1] != sealed:
             raise RuntimeError('候选凭据在登记期间变化')
+        node_launch_settings(directory, prepared, verify_roster=True)
         hold_id = uuid4().hex
         selection = {'format': 'codeyun-lingnet-cutover-selection-v1', 'state': 'standby', 'prepared': str(directory),
                      'preparedSha256': sha256(sealed).hexdigest(), 'workspace': scope, 'candidateHoldId': hold_id}
@@ -436,6 +443,8 @@ def change_takeover(action: str, hold_id: str) -> dict:
         if release_mode() != 'primary':
             raise RuntimeError('原会话入口尚未指向灵网二代')
         _, prepared, _ = _selected_candidate(selection)
+        if 'nodeHandoff' in prepared and state != 'live':
+            raise RuntimeError('节点候选仅供停派预演，节点协议路由及在途任务仍需完成核对')
         if state != 'live':
             _require_terminal_dispatch_ready(prepared)
         _require_original_holds(prepared)
@@ -743,7 +752,8 @@ def verify_cutover_suppliers() -> dict:
 
 def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirror: str, mapping: Path, *,
                     supplier_mapping: Path | None = None, combinations: Path | None = None,
-                    checkpoints: Path | None = None, reuse_suppliers: bool = False) -> dict:
+                    checkpoints: Path | None = None, reuse_suppliers: bool = False,
+                    include_node: bool = False) -> dict:
     """Build and verify a production candidate while the exact captured sources remain held."""
     from lingnet.migration_copy import read_migration_copy
     from backend.core.access.auth import create_local_owner_session
@@ -784,6 +794,8 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
         raise ValueError('交接捕获清单无效')
     legacy_copy, native_backup = root / 'legacy', root / 'native'
     runtime = _runtime_settings()
+    if include_node and any(runtime.get(key) for key in ('LINGNET2_NODE_ID', 'LINGNET2_NODE_TOKEN')):
+        raise ValueError('原二代已有节点配置，需先核对两代的通讯录和收件记录')
     python = legacy_python.resolve(strict=True)
     combination_bytes = _read_bounded(combinations.resolve(strict=True), 4 * 1024**2) if combinations else None
     supplier_bytes = _read_bounded(supplier_mapping.resolve(strict=True), 256 * 1024) if supplier_mapping else None
@@ -851,8 +863,9 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
             raise RuntimeError('映射账号尚未通过原入口权限核对')
         if archived and acl_report.get('archiveAudience') != 'codeyun':
             raise RuntimeError('候选归档缺少一代的 CodeYun 入口访问权限')
-        recovery('stage-legacy-hosted-takeover', acl, native, '--source-stopped', '--same-host-native-backup', native_backup,
-                 '--goal-source', batch, python, legacy_copy, *checkpoint_args)
+        peer_history_args = ['--peer-history-origin', legacy_origin] if include_node else []
+        native_stage = recovery('stage-legacy-hosted-takeover', acl, native, '--source-stopped', '--same-host-native-backup', native_backup,
+                                '--goal-source', batch, python, legacy_copy, *checkpoint_args, *peer_history_args)
         manifest = native / 'legacy-hosted-takeover.json'
         candidate_manifest = _read_bounded(manifest, 64 * 1024)
         private = ['--private-mapping', mapped_accounts] if permissions.get('privateCards') or permissions.get('privateDocuments') else []
@@ -879,6 +892,24 @@ def prepare_cutover(capture: Path, destination: Path, legacy_python: Path, mirro
                   'legacyCopyId': expected['legacyCopyId'], 'nativeBackupSha256': expected['nativeBackupSha256'],
                   'candidateManifestSha256': sha256(candidate_manifest).hexdigest(), 'verification': verified,
                   'webSha256': web_digest}
+        if include_node:
+            source_node = copied.get('node_id')
+            if not source_node or verified.get('sourceNode') != source_node:
+                raise RuntimeError('一代接管清单中的节点身份不一致')
+            history = verified.get('peerHistory')
+            if (not isinstance(history, dict) or history != native_stage.get('peerHistory') or
+                    history.get('nodeId') != source_node or not _digest(history.get('sourceSha256'), 64)):
+                raise RuntimeError('原生接管工作区缺少已复核的节点聊天记录')
+            result['nodeHandoff'] = stage_node_handoff(target, legacy_origin, token, source_node,
+                                                        recovery=recovery, check_holds=check_holds)
+
+            def recover_node_archive(*args):
+                report = _recovery(*args, env={**env, 'LINGNET2_LEGACY_URL': legacy_origin})
+                check_holds()
+                return report
+
+            result['nodeTaskArchive'] = stage_node_task_archive(target, source_node, recovery=recover_node_archive)
+            node_launch_settings(target, result, verify_roster=True)
         if _web_bundle_digest(target / 'web') != web_digest:
             raise RuntimeError('交接前端资源在数据验封期间变化')
         if combination_bytes is not None:

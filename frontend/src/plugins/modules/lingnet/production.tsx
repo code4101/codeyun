@@ -17,9 +17,11 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const { route, account } = services
   const generation = useSyncExternalStore(account.subscribe, account.getGeneration)
   const [lastSession, setLastSession] = useState<{ generation: number; hash: string }>()
+  const [embeddedRoute, setEmbeddedRoute] = useState<{ source: string; hash: string }>()
   const [handoff, setHandoff] = useState<BrowserHandoffState>()
   const secondary = route.path === '/cluster/lingnet2'
   const forceLegacy = new URLSearchParams(route.fullPath.split('#', 1)[0].split('?')[1]).get('lingnet') === 'legacy'
+  const collectionRoute = route.hash === '#collection' || route.hash === '#feedback'
   const session = /^#sessions\/(codex|claude-code|dsh)\/([a-zA-Z0-9_.-]+)$/.exec(route.hash)
   const isLegacyDraft = /^#sessions\/(codex|claude-code|dsh)\/new\/[\w-]+$/.test(route.hash)
   const sessionPath = session ? `/api/lingnet2/api/sessions/${session[1]}/${encodeURIComponent(session[2])}` : null
@@ -116,8 +118,12 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const { mode, checkedSession, sessionAvailable } = release
   if (mode === 'primary' && target && target !== checkedSession) return <p role="status">正在连接灵网</p>
   const useLingnet2 = mode !== 'off' && !isLegacyDraft && (secondary || (mode === 'primary' && !forceLegacy && (!target || sessionAvailable) &&
-    (!route.hash || /^#sessions(?:\/|$)/.test(route.hash))))
-  const legacyHref = '/cluster/lingnet?lingnet=legacy' + route.hash
+    (!route.hash || collectionRoute || /^#sessions(?:\/|$)/.test(route.hash))))
+  const currentHash = embeddedRoute?.source === route.fullPath ? embeddedRoute.hash : route.hash
+  const returnHash = lastSession?.generation === generation ? lastSession.hash : undefined
+  const collectionActive = currentHash === '#collection' || currentHash === '#feedback'
+  const sessionHash = /^#sessions(?:\/|$)/.test(currentHash) ? currentHash : returnHash || '#sessions'
+  const legacyHref = '/cluster/lingnet?lingnet=legacy' + currentHash
   if (secondary && mode === 'off') return <p>灵网二代未启用。<a href={legacyHref}>打开灵网</a></p>
   return <div style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minHeight: 0 }}>
     {useLingnet2 && <header className="lingnet-route-header">
@@ -125,16 +131,16 @@ export default function LingnetProduction(services: ReactRouteServices) {
         {lingnetGroups.map((group, index) => <React.Fragment key={group[0].key}>
           {index > 0 && <span className="lingnet-route-separator" aria-hidden="true" />}
           {group.map(({ key, label, hint }) => {
-            const href = compatibilityHref({ path: key === 'sessions' ? route.path : '/cluster/lingnet',
-              query: route.query, hash: key === 'sessions' ? route.hash || '#sessions' : `#${key}` })
-            return <a href={href} key={key} title={hint} aria-current={key === 'sessions' ? 'page' : undefined}
+            const active = key === (currentHash === '#node' && secondary ? 'node' : collectionActive ? 'collection' : 'sessions')
+            const href = compatibilityHref({ path: key === 'sessions' || key === 'collection' || (key === 'node' && secondary) ? route.path : '/cluster/lingnet',
+              query: route.query, hash: key === 'sessions' ? sessionHash : `#${key}` })
+            return <a href={href} key={key} title={hint} aria-current={active ? 'page' : undefined}
               onClick={event => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
                 event.preventDefault()
-                if (key !== 'sessions') {
-                  setLastSession({ generation, hash: window.location.hash || '#sessions' })
-                  services.navigation.push(href)
-                }
+                if (active) return
+                if (key !== 'sessions') setLastSession({ generation, hash: sessionHash })
+                services.navigation.push(href)
               }}>{label}</a>
           })}
         </React.Fragment>)}
@@ -144,13 +150,15 @@ export default function LingnetProduction(services: ReactRouteServices) {
         <div className="lingnet-handoff-details">
           {handoff.waiting > 0 && <p role="status">正在接续 {handoff.waiting} 条待发消息。</p>}
           {handoff.review > 0 && <p role="status">{handoff.review} 条旧版待发消息待核对，原件仍保存在此浏览器。</p>}
-          {handoff.review > 0 && <a href="/cluster/lingnet?lingnet=legacy#sessions">查看旧版会话</a>}
+          {handoff.review > 0 && <a href={'/cluster/lingnet?lingnet=legacy#sessions' +
+            (handoff.review === 1 && handoff.reviewSessions?.length === 1 ? `/${handoff.reviewSessions[0]}` : '')}>查看旧版会话</a>}
         </div>
       </details>}
       <a href={legacyHref}>旧版会话</a>
     </header>}
     <Suspense fallback={<p role="status">正在加载灵网</p>}>
-      {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production connectionRevision={release.revision} />
+      {useLingnet2 ? <Lingnet2 key={route.hash} {...services} production connectionRevision={release.revision}
+        collectionReturnHash={returnHash} onSessionRoute={hash => setEmbeddedRoute({ source: route.fullPath, hash })} />
         : <LegacyLingnet {...services} sessionReturnHash={mode === 'primary' && !forceLegacy && lastSession && lastSession.generation === generation
           ? lastSession.hash : undefined} />}
     </Suspense>

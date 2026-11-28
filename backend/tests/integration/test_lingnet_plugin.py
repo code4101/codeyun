@@ -8,6 +8,7 @@ import httpx
 from backend.core.access import auth
 from backend.plugins.modules import lingnet as plugin
 from backend.core.runtime import lingnet_service as runtime
+from backend.core.runtime.lingnet2_peer_auth import shared_peer_verifier
 
 
 def test_lingnet_host_preserves_codeyun_identity_and_peer_auth(monkeypatch) -> None:
@@ -24,6 +25,39 @@ def test_lingnet_host_preserves_codeyun_identity_and_peer_auth(monkeypatch) -> N
     assert host.node_defaults()['display_name'] == '旧节点名'
     assert host.verify_peer_token('device-token') is True
     assert host.verify_peer_token('wrong') is False
+
+
+def test_lingnet2_peer_verifier_uses_live_codeyun_device_auth(monkeypatch) -> None:
+    current = 'first-device-token'
+    calls = []
+
+    def validate(token):
+        calls.append(token)
+        if token == 'unavailable':
+            raise RuntimeError()
+        if token != current:
+            raise HTTPException(401, 'Invalid authentication token')
+
+    monkeypatch.setattr(auth, 'validate_api_token_value', validate)
+    with shared_peer_verifier(plugin.CodeYunHost().verify_peer_token) as settings, httpx.Client(trust_env=False) as client:
+        url = settings['LINGNET2_HOST_PEER_VERIFY_URL']
+        headers = {'Authorization': 'Bearer ' + settings['LINGNET2_HOST_PEER_VERIFY_TOKEN']}
+
+        def status(value):
+            reply = client.get(url, headers={**headers, 'X-Device-Token': value})
+            assert reply.content == b'' and reply.headers.get('cache-control') == 'no-store'
+            return reply.status_code
+
+        assert client.get(url, headers={'X-Device-Token': current}).status_code == 403
+        assert client.get(url + '?token=' + current, headers=headers).status_code == 404
+        assert calls == []
+        assert status(current) == 204
+        current = 'second-device-token'
+        assert status('first-device-token') == 401
+        assert status(current) == 204
+        assert status('unavailable') == 503
+        assert status('x' * 513) == 401
+        assert calls == ['first-device-token', 'first-device-token', 'second-device-token', 'unavailable']
 
 
 def test_lingnet_plugin_registers_both_proxy_prefixes_without_real_runtime(monkeypatch) -> None:
