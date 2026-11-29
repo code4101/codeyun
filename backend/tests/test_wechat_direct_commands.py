@@ -233,11 +233,11 @@ def test_start_runtime_only_with_enabled_chats_and_shares_stop_event(env, monkey
     assert worker.stop_event is service.stop_event and service.workers == []  # start_threads=False
 
 
-def test_ingress_prepares_unmentioned_images_without_running_chat_worker(env, monkeypatch):
+def test_registered_chat_downloads_recent_image_only_after_mention(env, monkeypatch):
     from backend.core.messaging.wechat_content import MessageContentResolver
 
     service, relay, tmp = env
-    chat = direct_chat(tmp, trigger_mode='mention', trigger_manual=True)
+    chat = direct_chat(tmp, trigger_mode='mention', trigger_manual=True, debounce_seconds=0)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     began, release = threading.Event(), threading.Event()
     material = tmp / 'received.png'
@@ -252,19 +252,23 @@ def test_ingress_prepares_unmentioned_images_without_running_chat_worker(env, mo
         content = MessageContentResolver(attachment_reader=download)
         m.setattr(service.direct, 'content', content)
         try:
-            service.direct.prepare_ingress()
+            service.direct.sync()
+            worker = service.direct.workers[chat['key']]
+            assert worker.step() == 'idle'
             event = {'message_id': f'{GROUP}:17', 'chat_id': GROUP, 'local_id': 17, 'sender_id': MEMBER,
                      'timestamp': time.time(), 'text': '', 'mentions': [], 'message_type': 3}
             service.store.ingest(BOT, {'events': [event], 'cursor': {}})
-            service.direct.prepare_ingress()
+            assert worker.step() == 'idle'
+            assert content.attachment_jobs == {} and relay.calls == []
+
+            service.say('@管家 看前一张图', mention=True)
+            assert worker.step() == 'loading'
             assert began.wait(3)
-            key = 'incoming_materials:' + chat['key']
-            assert service.store.get_meta(key) == 0 and relay.calls == []
+            assert set(content.attachment_jobs) == {(BOT, GROUP, 17)} and relay.calls == []
             release.set()
             assert wait_for(lambda: not any(not job[0].done() for job in content.attachment_jobs.values()))
-            service.direct.prepare_ingress()
-            assert service.store.get_meta(key) == service.store.latest_sequence(BOT)
-            assert relay.calls == []
+            assert worker.step() == 'replied'
+            assert relay.calls[0]['images'] == [str(material)]
         finally:
             release.set()
             content.close()

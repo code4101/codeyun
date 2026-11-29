@@ -15,7 +15,7 @@ import threading
 import time
 
 from backend.core.agents import session_relay
-from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachments_loading,
+from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachment_kind, attachments_loading,
                                                   material_messages, required_material_error)
 from backend.core.messaging.wechat_direct import attachments, compose, group_invites, output, security, wake
 from backend.core.messaging.wechat_direct.attempt import TaskAttempt
@@ -76,9 +76,10 @@ class DirectWorker:
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
                  thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None,
-                 cancel_materials=None, read_turn_inputs=None, cancel_request=None, prepare_incoming=None):
+                 cancel_materials=None, read_turn_inputs=None, cancel_request=None, read_recent=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
+        self.read_recent = read_recent
         self.relay, self.sender, self.summarize, self.enrich = relay, sender, summarize, enrich
         self.save_session, self.tools = save_session, tools
         self.prompt_dir = Path(prompt_dir)
@@ -98,7 +99,6 @@ class DirectWorker:
         self.cancel_materials = cancel_materials
         self.read_turn_inputs = read_turn_inputs
         self.cancel_request = cancel_request
-        self.prepare_incoming = prepare_incoming
         self.attempt: TaskAttempt | None = None
         self.attempt_lock = threading.RLock()
         self.wake = wake.WakeState()
@@ -221,9 +221,9 @@ class DirectWorker:
             selected = attempt.tag(selected)
             if replay_error:
                 selected = [{**manual, 'attachments': {'status': 'failed', 'kind': 'quote', 'error': replay_error}}]
-            elif self.enrich:
-                selected = compose.scope_materials(selected,chat,private=private,implicit=frozenset(self.implicit))
-                selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
+            else:
+                selected = self._enrich_materials(selected, chat, private=private,
+                                                  implicit=frozenset({manual['seq']}), replay=bool(retry_of))
             # 补回复与自动接收遵守同一附件门禁；下载完成前保留待办。
             selected = self._prepare_materials(selected, chat, ('manual', manual.get('_manual_reply_attempt'), manual['local_id']))
             if selected is None:
@@ -255,11 +255,9 @@ class DirectWorker:
                 self.store.record_operational_notice(self.key, category='routine_housekeeping',
                     message=f"已静默忽略未授权管理指令 seq={e['seq']} reason={security.rejection_reason(e)}")
             events = admitted
-        events = self._prepared_for_routing(chat, events, commands)
-        if events is None:
-            return 'loading'
         if events and chat.get('kind') == 'group':
             chat = self._refresh_auto_trigger(chat, events)
+        # Decide from archive metadata. Only the accepted batch below can acquire originals.
         wake_epoch = self.wake_epoch
         self._judge_wake(chat, events, commands, cursor)
         if self.wake_epoch != wake_epoch:
@@ -286,9 +284,7 @@ class DirectWorker:
         if attempt is None:
             return 'stopped'
         selected = attempt.tag(selected)
-        if self.enrich:
-            selected = compose.scope_materials(selected,chat,private=private,implicit=frozenset(self.implicit))
-            selected = self.enrich(selected, chat['account_id'], chat['chat_id'], private=private)
+        selected = self._enrich_materials(selected, chat, private=private, implicit=frozenset(self.implicit))
         selected = self._prepare_materials(selected, chat, ('automatic',))
         if selected is None:
             return 'loading'
@@ -298,17 +294,6 @@ class DirectWorker:
             self._reset()
             return 'ignored'
         return self._run_turn(chat, selected, through, private)
-
-    def _prepared_for_routing(self, chat, events, commands):
-        """Use settled material snapshots for mode/AI routing, including live input."""
-        if self.prepare_incoming is None:
-            return events
-        prepared = self.prepare_incoming([event for event in events if event['seq'] not in commands],
-                                         chat['account_id'], chat['chat_id'])
-        if attachments_loading(prepared):
-            return None
-        by_seq = {message['seq']: message for message in prepared}
-        return [by_seq.get(event['seq'], event) for event in events]
 
     def _refresh_auto_trigger(self, chat: dict, events: list[dict]) -> dict:
         """群人数变化时重算非手动档位（写回 direct.json）；手动设置与人数未知时不变。"""
@@ -412,6 +397,30 @@ class DirectWorker:
                     self._discard_pending_attempt(attempt)
                     self.store.accept_turn(attempt.turn_id)
 
+    def _enrich_materials(self, selected: list[dict], chat: dict, *, private: bool, implicit: frozenset[int],
+                          replay: bool = False, delivered=frozenset()) -> list[dict]:
+        """After activation, include recent originals even across the submission cursor.
+
+        Extra archive messages only provide materials. Quotes still use their exact
+        source IDs and replays keep their recorded inputs.
+        """
+        if not self.enrich or not selected:
+            return selected
+        recent_seqs = None
+        if self.read_recent and not replay:
+            recent, commands = self.read_recent(chat['account_id'], chat['chat_id'], 0,
+                through=max(e['seq'] for e in selected), limit=compose.RECENT_MATERIAL_CONTEXT)
+            recent_seqs = frozenset(e['seq'] for e in recent)
+            present = {e['seq'] for e in selected} | delivered | commands
+            additions = [{**e, 'history_only': True} for e in recent if e['seq'] not in present
+                         and attachment_kind(e) and security.rejection_reason(e) is None]
+            if self.attempt:
+                additions = self.attempt.tag(additions)
+            selected = sorted([*selected, *additions], key=lambda event: event['seq'])
+        scoped = compose.scope_materials(selected, chat, private=private, implicit=implicit,
+                                         recent_seqs=recent_seqs)
+        return self.enrich(scoped, chat['account_id'], chat['chat_id'], private=private)
+
     def _prepare_materials(self, selected: list[dict], chat: dict, identity: tuple) -> list[dict] | None:
         """Automatic and explicit retries share a bounded, visible original-download gate.
 
@@ -478,6 +487,18 @@ class DirectWorker:
         finally:
             self._end_attempt(attempt)
 
+    def _finish_material_failure(self, chat: dict, turn: int, failure: str, *, lease) -> str:
+        # Group members should not receive operational diagnostics from attachment preparation.
+        with lease.fence():
+            self.store.accept_turn(turn)
+        text = None
+        if chat['kind'] == 'private':
+            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
+            self._send(chat, text, kind='reply', turn=turn, lease=lease)
+        with lease.fence():
+            self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
+        return 'failed'
+
     def _execute_turn(self, chat: dict, selected: list[dict], through: int, private: bool, *,
                   lease, manual_local_id: int | None = None, retry_of: int | None = None) -> str:
         self._reset(keep_attempt=True)
@@ -522,13 +543,7 @@ class DirectWorker:
         # Material readiness precedes even adapter/session probes. An unrelated
         # model outage must not obscure the actionable original-download failure.
         if failure := required_material_error(selected, asked):
-            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
-            with lease.fence():
-                self.store.accept_turn(turn)
-            self._send(chat, text, kind='reply', turn=turn, lease=lease)
-            with lease.fence():
-                self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
-            return 'failed'
+            return self._finish_material_failure(chat, turn, failure, lease=lease)
         if manual_local_id is not None and not asked:
             self.store.finish_turn(turn, status='failed', error='原消息不能作为机器人请求')
             return 'failed'
@@ -620,7 +635,9 @@ class DirectWorker:
 
         turn_stop = attempt.stop
         task = ActiveTask(self, chat, turn, through, private, writer=writer, lease=lease,
-                          participants={m['sender_id'] for m in asked}) if manual_local_id is None else None
+                          participants={m['sender_id'] for m in asked},
+                          material_seqs={m['seq'] for m in selected if not m.get('_material_background')}) \
+            if manual_local_id is None else None
         supplements = task if steerable else None
 
         def watch_service_stop():
@@ -688,11 +705,7 @@ class DirectWorker:
                 self.store.finish_turn(turn, status='interrupted', raw_text=result.text or None, error='stopped')
             return 'stopped'
         if task and (failure := task.material_error or required_material_error(selected + task.admitted_messages, asked)):
-            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
-            self._send(chat, text, kind='reply', turn=turn, lease=lease)
-            with lease.fence():
-                self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
-            return 'failed'
+            return self._finish_material_failure(chat, turn, failure, lease=lease)
         if result.ok:
             with lease.fence():
                 self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
@@ -868,9 +881,6 @@ class DirectWorker:
         new_events, new_commands = self.read_events(chat['account_id'], chat['chat_id'], cursor)
         accepted = self.store.manually_accepted_seqs(self.key, cursor)
         new_events = [event for event in new_events if event['seq'] not in accepted]
-        new_events = self._prepared_for_routing(chat, new_events, new_commands)
-        if new_events is None:
-            return
         if compose.triggers(new_events, chat, new_commands, frozenset(self.implicit)):
             return  # An old classifier timeout must not delay a new explicit request.
         candidate = pending[0]
@@ -878,13 +888,10 @@ class DirectWorker:
         events, commands = self.read_events(chat['account_id'], chat['chat_id'], seq - 1)
         event = next((e for e in events if e['seq'] == seq), None)
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
-        if event is None or not compose.is_conversational(event, chat, commands) or compose.addresses_other(event, hook):
+        if (event is None or not compose.is_conversational(event, chat, commands)
+                or compose.addresses_other(event, hook) or attachment_kind(event)):
             self.store.resolve_deferred_wake(self.key, seq)
             return
-        prepared = self._prepared_for_routing(chat, [event], commands)
-        if prepared is None:
-            return
-        event = prepared[0]
         yes = wake.ask(self.wake_judge, bot_name=candidate['bot_name'], last_reply=candidate['last_reply'],
                        recent=candidate['recent'], message=compose.render_event(event, []))
         with self.wake_lock:
@@ -929,7 +936,9 @@ class DirectWorker:
                 self.judged[event['seq']] = True
                 self.store.resolve_deferred_wake(self.key, event['seq'])
                 self.wake.touch(at, minutes)
-            elif minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook):
+            elif minutes <= 0 or not self.wake.awake(at) or compose.addresses_other(event, hook) or attachment_kind(event):
+                # Bare media stays in the inbox for the next request; the
+                # follow classifier only decides whether a person is speaking to us.
                 self.judged[event['seq']] = False
                 self.store.resolve_deferred_wake(self.key, event['seq'])
             elif first_hard is not None and event['seq'] < first_hard:
@@ -1094,12 +1103,13 @@ class ActiveTask:
     """
 
     def __init__(self, worker, chat: dict, turn: int, through: int, private: bool, *, writer: bool = False,
-                 participants=(), lease=None):
+                 participants=(), lease=None, material_seqs=()):
         self.worker, self.chat, self.turn, self.private = worker, chat, turn, private
         self.through = through
         self.writer = writer
         self.lease = lease
         self.participants = set(participants)
+        self.material_seqs = set(material_seqs)
         self.waiting_for_resources = False
         self.material_error = None
         self.resource_wait_started = None
@@ -1123,10 +1133,6 @@ class ActiveTask:
         events = [e for e in events if e['seq'] not in manually_accepted]
         events = [e for e in events if e['seq'] > self.through]
         if not events:
-            return None
-        events = w._prepared_for_routing(chat, events, commands)
-        if events is None:
-            self.waiting_for_resources = True
             return None
         hook = {'account_id': chat['account_id'], 'mention_aliases': [chat['bot_name'], *chat.get('aliases', [])]}
         for event in events:
@@ -1161,9 +1167,8 @@ class ActiveTask:
             selected = w.attempt.tag(selected)
         if w.turn_stop and w.turn_stop.is_set():
             return None
-        if w.enrich:
-            selected = compose.scope_materials(selected,chat,private=self.private,implicit=frozenset(w.implicit))
-            selected = w.enrich(selected, chat['account_id'], chat['chat_id'], private=self.private)
+        selected = w._enrich_materials(selected, chat, private=self.private, implicit=frozenset(w.implicit),
+                                       delivered=self.material_seqs)
         if w.turn_stop and w.turn_stop.is_set():
             return None
         selected = [e for e in selected if security.rejection_reason(e) is None]
@@ -1217,6 +1222,7 @@ class ActiveTask:
                 self.worker.attempt.pending_messages = []
             self.through = through
             self.admitted_messages.extend(selected)
+            self.material_seqs.update(m['seq'] for m in selected if not m.get('_material_background'))
             self.admitted_questions.extend(questions)
             self.admitted_texts.append(text)
             self.first_seen_at = self.last_changed_at = None
@@ -1292,6 +1298,7 @@ class WakeContext:
     def _eligible(self, event: dict, commands) -> bool:
         return (event.get('chat_id') == self.chat['chat_id'] and bool(event.get('sender_id'))
                 and event.get('seq') not in commands and str(event.get('message_type')) not in compose.SYSTEM_TYPES
+                and not attachment_kind(event)
                 and security.rejection_reason(event) is None)
 
     def _load_older(self):

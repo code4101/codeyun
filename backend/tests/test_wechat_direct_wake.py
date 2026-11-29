@@ -48,6 +48,35 @@ def test_at_wakes_and_qwen_yes_is_submitted_like_a_mention(tmp_path):
     assert sent == ['一', '二']
 
 
+def test_follow_keeps_bare_image_in_engineering_until_text_activates_it(tmp_path):
+    judge = Judge('是')
+    worker, inbox, relay, *_ = setup(tmp_path, judge, '一', '二')
+    original = tmp_path / 'image.jpg'
+    original.write_bytes(b'original')
+    checks = []
+
+    def enrich(events, *_, **kwargs):
+        result = []
+        for event in events:
+            if event['message_type'] == 3:
+                checks.append(event['seq'])
+                event = {**event, 'attachments': {'status': 'loaded' if original.is_file() else 'loading',
+                    'kind': 'image', 'files': [{'path': str(original), 'variant': 'standard'}]}}
+            result.append(event)
+        return result
+
+    worker.enrich = enrich
+    say(inbox, '@管家 麻烦帮忙', T0, mention=True)
+    assert worker.step() == 'replied'
+    picture = say(inbox, '<msg><img/></msg>', T0 + 1)
+    inbox.events[-1]['message_type'] = 3
+    assert worker.step() == 'idle' and checks == judge.calls == []
+    say(inbox, '帮我看看刚发的截图', T0 + 2)
+    assert worker.step() == 'replied' and checks == [picture]
+    assert len(judge.calls) == 1 and '[图片' not in judge.calls[0]
+    assert relay.calls[-1]['images'] == [str(original)]
+
+
 def test_long_running_task_keeps_participant_quote_and_refreshes_after_delivery(tmp_path):
     judge = Judge('是')
     worker, inbox, relay, store, sent, chat = setup(tmp_path, judge, '旧草稿', '统一结果', '继续回复')

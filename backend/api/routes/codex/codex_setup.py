@@ -86,9 +86,8 @@ def refresh_openai_api_credits(current_user: Optional[User] = Depends(get_option
 @router.get('/origincoder-balance')
 def get_origincoder_balance(current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
     _ensure_codex_setup_access(current_user)
-    from backend.core.ai.providers.balances import read_recorded_balance
-    from backend.core.ai.providers.origincoder_balance import PROVIDER_ID
-    return read_recorded_balance(PROVIDER_ID)
+    from backend.core.ai.providers.origincoder_balance import get_origincoder_balance_snapshot
+    return get_origincoder_balance_snapshot()
 
 
 @router.post('/origincoder-balance/refresh')

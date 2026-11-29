@@ -223,8 +223,6 @@ def describe_health(status: dict, config: dict) -> dict:
         status['listener_error'] = None  # a newer successful sweep supersedes it
     elif listener_error.get('error'):
         errors.append('微信归档轮询失败：' + listener_error['error'])
-    if error := (status.get('incoming_material_error') or {}).get('error'):
-        errors.append('微信入站材料准备失败：' + error)
     if status['running'] and polled and time.time() - polled > 75:
         errors.append('微信归档轮询成功记录已过期；当前无法确认实时收消息')
     errors.extend(f'{name}: worker thread exited' for name, alive in liveness.items() if alive is False)
@@ -297,7 +295,6 @@ class WechatAgentService:
                 from backend.core.messaging.wechat_commands import command_matcher, process_commands
                 counts[account] = refresh_account_events(self.store, account, self.source(account), stop_event=self.stop_event,
                                                          command_matcher=command_matcher(account, self.config))
-                self.prepare_incoming_materials(account_id=account)
                 try:
                     process_commands(self, account)
                     self.store.set_meta('command_error:' + account, None)
@@ -335,19 +332,6 @@ class WechatAgentService:
             self.store.set_meta("listener", {"last_poll_at": self.last_poll_at, "elapsed_seconds": elapsed, "new_events": counts})
             return {"elapsed_seconds": elapsed, "new_events": counts}
 
-    def prepare_incoming_materials(self, *, account_id: str | None = None):
-        """Kick the engineering queue even when there is no agent request."""
-        prepare = getattr(self.direct, 'prepare_ingress', None)
-        if prepare is None:
-            return
-        try:
-            prepare(account_id=account_id)
-            if self.store.get_meta('incoming_material_error') is not None:
-                self.store.set_meta('incoming_material_error', None)
-        except Exception as exc:
-            self.store.set_meta('incoming_material_error', {'at': time.time(), 'error': str(exc)})
-            logger.warning('WeChat incoming material preparation: %s', exc)
-
     def start(self):
         if self.workers:
             return
@@ -358,8 +342,6 @@ class WechatAgentService:
             self.storage_anchor = self.store.open_anchor()
             self.store.recover()
             self.store.set_meta("service", {"pid": os.getpid(), "heartbeat": time.time(), "stopped": False})
-            self.first_poll_sequence = {account: self.store.latest_sequence(account)
-                                        for account in self.config['accounts']}
             try:
                 self.poll_once()
             except Exception as exc:
@@ -372,8 +354,6 @@ class WechatAgentService:
             try:
                 from backend.core.messaging.wechat_direct.runtime import start_direct_runtime
                 self.direct = start_direct_runtime(self)
-                self.prepare_incoming_materials()
-                self.first_poll_sequence = {}
             except Exception:
                 raise RuntimeError('WeChat direct workers failed to start')
             specs = [(self._poll_loop, (), "wechat-account-listener")]
@@ -471,7 +451,6 @@ class WechatAgentService:
                 "poll_std_seconds": statistics.stdev(self.samples) if len(self.samples) > 1 else 0,
                 "memory": self.memory.last or None,
                 'listener_error': self.store.get_meta('listener_error'),
-                'incoming_material_error': self.store.get_meta('incoming_material_error'),
                 **self.store.status()}, self.config)
 
     def stop(self):
@@ -673,5 +652,4 @@ def wechat_agent_status() -> dict:
             'native_transport': native_transport_status(),
             "memory": store.get_meta("memory_diagnostics"),
             'listener_error': store.get_meta('listener_error'),
-            'incoming_material_error': store.get_meta('incoming_material_error'),
             "listener": store.get_meta("listener"), **store.status()}, load_config())

@@ -32,6 +32,27 @@ def test_supervised_workspace_replaces_a_drained_child_and_propagates_other_exit
     assert len(children) == len(set(children)) == 2
 
 
+def test_scheduled_lingnet_launcher_reloads_until_the_live_workspace_exits(monkeypatch):
+    from scripts.runtime import run_lingnet2
+
+    results = iter([(0, True), (4, False)])
+    launches = []
+    delays = []
+
+    def launch(*, explicit_candidate):
+        launches.append(explicit_candidate)
+        return next(results)
+
+    monkeypatch.setattr(sys, 'argv', ['run_lingnet2'])
+    monkeypatch.setattr(run_lingnet2, 'launch_workspace', launch)
+    monkeypatch.setattr(run_lingnet2.time, 'sleep', delays.append)
+    with pytest.raises(SystemExit) as closed:
+        run_lingnet2.main()
+    assert closed.value.code == 4
+    assert launches == [False, False]
+    assert delays == [1]
+
+
 def _web_fixture(directory):
     assets = directory / 'assets'
     assets.mkdir(parents=True)

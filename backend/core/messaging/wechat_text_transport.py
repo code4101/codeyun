@@ -28,7 +28,7 @@ def send_text(recipient: str, text: str, *, sender_account_id: str) -> dict:
     except subprocess.TimeoutExpired as exc:
         raise TextTransportError('微信文本发送超时，送达待核验') from exc
     except OSError as exc:
-        raise TextTransportError('无法启动微信文本发送子进程') from exc
+        raise TextTransportError('无法启动微信文本发送子进程', committed=False) from exc
     for line in reversed(proc.stdout.splitlines()):
         if not line.startswith(_RESULT):
             continue
@@ -47,13 +47,21 @@ def send_text(recipient: str, text: str, *, sender_account_id: str) -> dict:
 
 def main():
     try:
+        from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
+
+        ensure_attendance_engine_importable()
         import xlproject.loadenv  # noqa: F401
         from pyxllib.autogui.weixin4_instrumentation import send_text as native_send
 
-        receipt = {'result': native_send(**json.load(sys.stdin))}
+        payload = json.load(sys.stdin)
     except Exception as exc:
-        receipt = {'error': f'{type(exc).__name__}: {exc}'[:500],
-                   'committed': getattr(exc, 'committed', None)}
+        receipt = {'error': f'{type(exc).__name__}: {exc}'[:500], 'committed': False}
+    else:
+        try:
+            receipt = {'result': native_send(**payload)}
+        except Exception as exc:
+            receipt = {'error': f'{type(exc).__name__}: {exc}'[:500],
+                       'committed': getattr(exc, 'committed', None)}
     print(_RESULT + json.dumps(receipt), flush=True)
 
 

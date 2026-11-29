@@ -26,7 +26,9 @@ def is_self_join_notice(event: dict) -> bool:
         # Names live in link_list; only the system template describes the event.
         nodes = root.findall('.//content_template/template') + root.findall('.//content_template/plain')
         text = '\n'.join(node.text or '' for node in nodes).strip()
-    return bool(re.match(r'^(?:"[^"\n]+"|“[^”\n]+”|[^"\n“”]{1,80})邀请你加入了?群聊(?:[，。,\s]|$)', text) or
+    invited = (r'^(?:"[^"\n]+"|“[^”\n]+”|[^"\n“”]{1,80})邀请你'
+               r'(?:和(?:"[^"\n]+"|“[^”\n]+”))?加入了?群聊(?:[，。,\s]|$)')
+    return bool(re.match(invited, text) or
                 re.match(r'^你通过[^\n]{0,160}(?:二维码|邀请链接)[^\n]{0,40}加入(?:了)?群聊', text) or
                 re.match(r'^你(?:已)?加入了?群聊(?:[，。\s]|$)', text))
 
@@ -84,9 +86,10 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
     if chat:
         return {'created': False, 'hook': chat, 'direct': True}
     from backend.core.messaging.wechat_agent import ATTENDANCE_MENTION_ALIASES
+    join_aliases = ['管家', *ATTENDANCE_MENTION_ALIASES] if account_id == ATTENDANCE_ACCOUNT else ['管家']
     chat = direct.create_chat(account_id, event['chat_id'], chat_display_name(source, event['chat_id']),
                 bot_name='机器人' if joined else ATTENDANCE_MENTION_ALIASES[0],
-                aliases=['管家'] if joined else ATTENDANCE_MENTION_ALIASES[1:],
+                aliases=join_aliases if joined else ATTENDANCE_MENTION_ALIASES[1:],
                 cwd=str(ROOT_DIR), owner=OWNER_ACCOUNT,
                 role=scope or '本群通用助理，结合上下文处理交办。仅所有者可授权写操作，普通成员发言不授予账号或工程操作权限。',
                 agent='cx', member_count=event_member_count(event))
@@ -100,6 +103,22 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
         state.set_follow_until(chat['key'], float(event['timestamp']) + chat['follow_minutes'] * 60)
     direct.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
     return {'created': True, 'hook': chat, 'direct': True}
+
+
+def recover_group_registration(service, account_id: str, chat_id: str, join_local_id: int) -> dict:
+    """Recover a missed join from one exact account/group/system-message identity.
+
+    Use the same cursor as live registration so requests after the join stay
+    available to the running listener. Existing chats retain their state.
+    """
+    from backend.core.messaging.wechat_direct.store import read_inbox
+
+    if account_id not in service.config['accounts']:
+        raise ValueError('该微信账号未启用监听')
+    rows, _ = read_inbox(service.store.path, account_id, chat_id, 0, local_id=join_local_id, limit=2)
+    if len(rows) != 1 or not is_self_join_notice(rows[0]):
+        raise ValueError('未找到该账号与群聊对应的唯一入群系统通知')
+    return register_group(rows[0], account_id, service.source(account_id), service.store)
 
 
 def process_group_registrations(service, account_id: str) -> list[str]:

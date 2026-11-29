@@ -954,6 +954,30 @@ def test_stable_search_row_requires_one_unmoved_exact_row(monkeypatch):
         actions.stable_search_row(ctx, '文件传输助手', pause=0)
 
 
+def test_unnamed_group_opens_verified_member_title_from_session_list(monkeypatch):
+    from backend.core.messaging.wechat_vision import actions
+
+    title, clicks = ['另一个聊天'], []
+    row = {'text': '代号 4101、群友 18:54', 'x': 108, 'y': 86, 'w': 108, 'h': 15}
+    frame = SimpleNamespace()
+
+    def click(clicked_frame, box):
+        clicks.append((clicked_frame, box))
+        title[0] = '代号4101, 群友 (3)'
+
+    def wait(predicate, **kwargs):
+        assert predicate(ctx)
+
+    ctx = SimpleNamespace(observe=lambda: None, click_box=click, wait_until=wait)
+    monkeypatch.setattr(actions, '_check_list_safe', lambda _: None)
+    monkeypatch.setattr(actions, '_session_list', lambda _: (frame, [row]))
+    monkeypatch.setattr(actions, 'close_popups', lambda _: None)
+    monkeypatch.setattr(actions, 'chat_title', lambda _: title[0])
+    assert not actions.is_member_title('代号4101 (3)', ('代号4101', '群友🍭'))
+    actions.open_chat(ctx, '代号4101、群友🍭', group_members=('代号4101', '群友🍭'))
+    assert clicks == [(frame, (108, 86, 108, 15))]
+
+
 def test_open_chat_without_stable_row_clears_search_and_never_clicks_a_result(monkeypatch):
     from backend.core.messaging.wechat_vision import actions
     calls = []

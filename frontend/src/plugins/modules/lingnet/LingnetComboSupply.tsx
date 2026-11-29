@@ -105,7 +105,7 @@ export function LingnetComboSupply(props: ComboViewProps & {
               <button type="button" aria-expanded={!collapsed.has(group.id)} onClick={() => collapse(group.id)}>
                 <svg className="combo-chevron" viewBox="0 0 12 12" aria-hidden="true" style={{ transform: collapsed.has(group.id) ? 'rotate(-90deg)' : undefined }}>
                   <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg> {group.label} <span className="combo-label">{group.items.length}</span>
+                </svg>{group.label} <span className="combo-label">{group.items.length}</span>
               </button><Phase value={group.availability} />
             </th><td><Balance balance={group.balance} /></td><td /></tr>}
           {(!many || !collapsed.has(group.id)) && group.items.map(item => {
@@ -119,7 +119,7 @@ export function LingnetComboSupply(props: ComboViewProps & {
                 {fixed ? name : <button type="button" disabled={!view.editable} onClick={() => setEditor({ id: item.id })}>{name}</button>}
                 {(!many || !group.availability) && <Phase value={item.availability} />}
               </th>
-              <td>{!fixed && <button type="button" aria-label={`复制 ${item.label} 的 Key`} title="双击复制 Key" disabled={Boolean(item.disabled)}
+              <td>{!fixed && <button type="button" data-key aria-label={`复制 ${item.label} 的 Key`} title="双击复制 Key" disabled={Boolean(item.disabled)}
                 onDoubleClick={() => void copyKey(item)} onKeyDown={event => {
                   if (event.key === 'Enter') void copyKey(item)
                 }}>•••</button>}</td>

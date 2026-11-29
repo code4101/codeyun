@@ -169,9 +169,8 @@ def test_waiting_for_attachments_then_placeholder_after_timeout(tmp_path):
     assert worker.step() == 'loading'  # 普通文件放宽到 480 秒
     clock.now += 180
     assert worker.step() == 'failed'
-    assert relay.calls == []  # 文件问题没有原件时，工程直接报告阻塞，禁止模型泛答。
-    assert '工程下载未成功' in sent[0]
-    assert worker.step() == 'idle'  # 已报告的失败不重复刷屏
+    assert relay.calls == [] and sent == []
+    assert worker.step() == 'idle'
 
 
 
@@ -193,9 +192,10 @@ def test_download_failure_precedes_unavailable_model_adapter(tmp_path):
     worker.relay_for = unavailable
     image_event_inbox(inbox)
     assert worker.step() == 'failed'
-    assert len(sent) == 1 and '工程下载未成功' in sent[0] and '原图下载失败' in sent[0]
-    assert store.latest_turn(chat['key'])['status'] == 'failed'
-    assert worker.step() == 'idle' and len(sent) == 1
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'failed' and turn['error'] == '原图下载失败'
+    assert turn['model_accepted'] == 0 and store.sends(turn['id']) == []
+    assert worker.step() == 'idle' and sent == []
     assert relay.calls == []
 
 
@@ -204,7 +204,7 @@ def test_image_wait_stays_300_but_thumbnail_does_not_bypass_original_gate(tmp_pa
     thumb.write_bytes(b'jpg')
     looked = []
     relay = FakeRelay({'status': 'ok', 'text': '看到了'})
-    worker, inbox, clock, _, sent, _, chat = build(
+    worker, inbox, clock, store, sent, _, chat = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
         enrich=lambda messages, account, chat_id, private: [
             {**m, 'attachments': {'status': 'loading', 'kind': 'image'}} if m['seq'] == 1 else m for m in messages],
@@ -214,7 +214,8 @@ def test_image_wait_stays_300_but_thumbnail_does_not_bypass_original_gate(tmp_pa
     clock.now += 301  # 图片仍是 300 秒
     assert worker.step() == 'failed'
     assert looked == [1]
-    assert not relay.calls and '等待超过 300 秒' in sent[0]
+    assert not relay.calls and not sent
+    assert '等待超过 300 秒' in store.latest_turn(chat['key'])['error']
 
 
 def test_image_without_thumbnail_blocks_instead_of_passing_unloaded_placeholder(tmp_path):
@@ -228,7 +229,7 @@ def test_image_without_thumbnail_blocks_instead_of_passing_unloaded_placeholder(
     worker.step()
     clock.now += 301
     assert worker.step() == 'failed'
-    assert not relay.calls and '等待超过 300 秒' in sent[0]
+    assert not relay.calls and not sent
 
 
 def test_reader_attaches_thumbnail_when_gui_fails():

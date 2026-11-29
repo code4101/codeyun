@@ -33,6 +33,14 @@ def event(seq, text, *, sender=None, name='影蕴', chat_id=GROUP, mentions=(), 
             'mentions': list(mentions), 'message_type': type_, **extra}
 
 
+def test_attendance_account_resolves_roster_handoffs_from_course_context():
+    prompt = compose.system_prompt(chat(), private=False)
+    assert '考勤名单交接' in prompt
+    assert '合并单元格与学号' in prompt
+    assert '沿用当前交办者权限' in prompt
+    assert '考勤名单交接' not in compose.system_prompt(chat(account_id=OWNER), private=False)
+
+
 def test_old_background_picture_does_not_block_a_new_text_request():
     from backend.core.messaging.wechat_content import MessageContentResolver, required_material_error
     old = event(1,'',type_=3,ts=T0-3*86400)
@@ -228,6 +236,8 @@ def test_store_cursor_turns_and_inbox_reader(tmp_path):
     conn.close()
     events, commands = read_inbox(events_path, BOT, GROUP, 0)
     assert [e['seq'] for e in events] == [1, 2, 3] and commands == {2}
+    recent, commands = read_inbox(events_path, BOT, GROUP, 0, through=2, limit=1, recent=True)
+    assert [e['seq'] for e in recent] == [2] and commands == {2}
 
     store = DirectStore(tmp_path / 'direct.sqlite')
     assert store.ensure_chat('direct-1', 1) == 1 and store.ensure_chat('direct-1', 9) == 1
@@ -301,7 +311,7 @@ def test_missing_attachment_placeholders():
     text = compose.format_submission([event(1, file_xml, type_=49, attachments=failed),
                                       event(2, '<msg><img/></msg>', type_=3, attachments=failed)],
                                      chat(), private=True)['text']
-    assert text == '[文件：a.pdf，未能取得原件]\n\n[图片：未能加载]'
+    assert text == '[文件：a.pdf，未能取得原件]\n\n[图片：原件未加载]'
 
 
 def _focus_text(events, **chat_values):
@@ -369,8 +379,8 @@ def test_merged_forward_lists_loaded_sub_attachments_or_marks_missing():
 
 
 
-def test_image_thumbnail_fallback_placeholder():
+def test_submission_excludes_image_thumbnail():
     thumb = {'status': 'failed', 'thumbnail': 'C:/t.jpg'}
     rendered = compose.format_submission([event(1, '<msg><img/></msg>', type_=3, attachments=thumb)], chat(),
                                          private=True)
-    assert rendered == {'text': '[图片1，只有缩略图]', 'images': ['C:/t.jpg']}
+    assert rendered == {'text': '[图片：原件未加载]', 'images': []}

@@ -2,26 +2,6 @@
   <div class="page">
     <div class="head">
       <h1>本机 AI 模型与额度</h1>
-      <span v-if="switching" class="busy">切换中…</span>
-    </div>
-
-    <div class="picker">
-      <button class="apply" type="button" :disabled="switching || !canApply" @click="applySwitch">
-        {{ applyLabel }}
-      </button>
-      <select v-model="selectedProvider" :disabled="switching">
-        <option v-for="provider in providers" :key="provider.id" :value="provider.id">
-          {{ provider.label }}
-        </option>
-      </select>
-      <a
-        v-if="selectedProvider === 'deepseek'"
-        class="help"
-        :href="DOC_URL"
-        target="_blank"
-        rel="noopener noreferrer"
-        title="查看 DeepSeek 官方文档"
-      >?</a>
     </div>
 
     <div class="observed-row">
@@ -31,12 +11,8 @@
       <span class="observed">{{ latestObservedLabel }} · 常规额度每个整点采集，OriginCoder 每天采集</span>
     </div>
 
-    <p v-if="selectedProvider === 'opencode' && status && !status.opencode_proxy_running" class="hint">
-      OpenCode 代理未运行，请先在「集群 / 运行」里启动 opencode-proxy 服务。
-    </p>
-
     <div class="openai-quota-pair">
-    <section ref="codexSection" class="quota">
+    <section class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="CODEX_USAGE_URL" target="_blank" rel="noopener noreferrer">Codex 账号额度</a>
         <QuotaStatusDot :message="quotaError" :has-data="!!quotaGroups.length" />
@@ -109,7 +85,7 @@
       <p v-else-if="!originCoder.text" class="quota-empty">尚未采集</p>
     </section>
 
-    <section ref="opencodeSection" class="quota">
+    <section class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="OPENCODE_GO_URL" target="_blank" rel="noopener noreferrer">OpenCode Go</a>
         <QuotaStatusDot :message="opencode.error || (opencodeStale ? opencodeStaleReason : '')" :has-data="!!opencode.windows.length" />
@@ -140,7 +116,7 @@
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
 
-    <section ref="deepseekSection" class="quota">
+    <section class="quota">
       <div class="quota-head">
         <a class="quota-title" :href="DEEPSEEK_PLATFORM_URL" target="_blank" rel="noopener noreferrer">DeepSeek 余额</a>
         <QuotaStatusDot :message="deepseek.error" :has-data="!!deepseek.balances.length" />
@@ -162,8 +138,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from '@lingnet/quota/QuotaStatusDot.vue'
@@ -175,45 +151,25 @@ import {
   fetchOpenAiApiCredits,
   type OpenAiApiCredits,
   fetchCodexQuota,
-  fetchCodexSetupStatus,
   fetchDeepSeekBalance,
   fetchOpenCodeUsage,
   fetchOriginCoderBalance,
   refreshCodexQuota,
   refreshDeepSeekBalance,
   refreshOpenCodeUsage,
-  switchCodexSetup,
   type BalanceWindow,
   type DeepSeekBalanceResponse,
-  type CodexProviderInfo,
   type CodexQuotaGroup,
   type CodexQuotaResponse,
-  type CodexSetupStatus,
   type OpenCodeUsageResponse,
   type OriginCoderBalance,
 } from '@/api/codexSetup'
 
-const DOC_URL = 'https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrations/codex'
 const CODEX_USAGE_URL = 'https://chatgpt.com/codex/cloud/settings/analytics#usage'
 const DEEPSEEK_PLATFORM_URL = 'https://platform.deepseek.com/usage'
 const OPENCODE_GO_URL = 'https://opencode.ai/zh/go'
-const FALLBACK_PROVIDERS: CodexProviderInfo[] = [
-  { id: 'openai', label: 'OpenAI', models: [] },
-  {
-    id: 'deepseek',
-    label: 'DeepSeek',
-    models: [
-      { id: 'deepseek-flash', label: 'DeepSeek Flash' },
-      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
-    ],
-  },
-]
-
 const lifetime = new AbortController()
 const { signal } = lifetime
-const status = ref<CodexSetupStatus | null>(null)
-const switching = ref(false)
-const selectedProvider = ref('openai')
 const quotaGroups = ref<CodexQuotaGroup[]>([])
 const generalWindow = ref<CodexQuotaResponse['general_window']>(null)
 const observedAt = ref('')
@@ -266,21 +222,6 @@ async function loadOpenaiCredits(refresh = false) {
   }
 }
 const deepseek = ref<DeepSeekBalanceResponse>({ available: false, is_available: false, balances: [], total_window: null, observed_at: '', error: '' })
-
-const providers = computed<CodexProviderInfo[]>(() => (
-  status.value?.providers?.length ? status.value.providers : FALLBACK_PROVIDERS
-))
-
-// Allow re-applying the current provider too: re-running it rewrites the config
-// and regenerates the catalog, which is handy when debugging.  Only block until
-// the status is loaded or while a switch is already in flight.
-const canApply = computed(() => Boolean(status.value))
-
-const isReapply = computed(() => (
-  Boolean(status.value) && selectedProvider.value === status.value?.provider
-))
-
-const applyLabel = computed(() => (isReapply.value ? '重新应用当前供应商' : '切换 Codex 模型供应商'))
 
 const latestObservedLabel = computed(() => {
   let best = ''
@@ -383,47 +324,11 @@ function getErrorMessage(error: unknown) {
   return '请求失败'
 }
 
-function syncSelection() {
-  if (status.value) {
-    selectedProvider.value = status.value.provider
-  }
-}
-
-const codexSection = ref<HTMLElement | null>(null)
-const opencodeSection = ref<HTMLElement | null>(null)
-const deepseekSection = ref<HTMLElement | null>(null)
-
-// Keep the picker and the quota charts in sync: the sections follow the picker
-// order, and choosing a provider scrolls its section into view.
-const SECTION_BY_PROVIDER: Record<string, () => HTMLElement | null> = {
-  openai: () => codexSection.value,
-  opencode: () => opencodeSection.value,
-  deepseek: () => deepseekSection.value,
-}
-
-watch(selectedProvider, async (value) => {
-  if (!value) {
-    return
-  }
-  await nextTick()
-  SECTION_BY_PROVIDER[value]?.()?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-})
-
 function applyQuota(quota: CodexQuotaResponse) {
   quotaGroups.value = quota.groups ?? []
   generalWindow.value = quota.general_window ?? null
   observedAt.value = quota.observed_at || ''
   quotaError.value = quota.error || (quota.groups?.length ? '' : '点击「刷新」读取实时额度')
-}
-
-async function loadStatus() {
-  try {
-    status.value = await fetchCodexSetupStatus(signal)
-    syncSelection()
-  } catch (error) {
-    if (signal.aborted) return
-    ElMessage.error(getErrorMessage(error))
-  }
 }
 
 async function loadQuota() {
@@ -490,56 +395,15 @@ async function refreshAll() {
   }
 }
 
-async function applySwitch() {
-  if (switching.value || !canApply.value) {
-    return
-  }
-  const providerLabel = providers.value.find((item) => item.id === selectedProvider.value)?.label
-    ?? selectedProvider.value
-  try {
-    await ElMessageBox.confirm(
-      isReapply.value
-        ? `重新应用「${providerLabel}」？会重新写入本机配置并重启 Codex。`
-        : `切换到「${providerLabel}」？会自动关闭并重新打开 Codex，模型在 Codex 内切换。`,
-      isReapply.value ? '重新应用' : '切换 Codex',
-      { confirmButtonText: isReapply.value ? '重新应用' : '切换', cancelButtonText: '取消' },
-    )
-  } catch {
-    return
-  }
-
-  if (signal.aborted) return
-  switching.value = true
-  try {
-    const result = await switchCodexSetup(selectedProvider.value, undefined, undefined, signal)
-    if (signal.aborted) return
-    status.value = result.status
-    syncSelection()
-    const notice = result.notice?.replace(/^已还原为 OpenAI 默认配置：/, '')
-    ElMessage({
-      message: notice ? `${result.message}；${notice}` : result.message,
-      type: notice ? 'warning' : 'success',
-      duration: notice ? 10000 : 3000,
-      showClose: Boolean(notice),
-    })
-  } catch (error) {
-    if (signal.aborted) return
-    ElMessage.error(getErrorMessage(error))
-  } finally {
-    switching.value = false
-  }
-}
-
 let quotaPoll: number | undefined
 onMounted(async () => {
   // Open tabs only reread persisted snapshots.
   quotaPoll = window.setInterval(() => { void loadQuota(); void loadOpencode(); void loadDeepseek(); void loadOpenaiCredits(); void loadOriginCoder() }, 60_000)
-  await Promise.allSettled([loadStatus(), loadQuota(), loadOpencode(), loadDeepseek(), loadOpenaiCredits(), loadOriginCoder()])
+  await Promise.allSettled([loadQuota(), loadOpencode(), loadDeepseek(), loadOpenaiCredits(), loadOriginCoder()])
 })
 onUnmounted(() => {
   lifetime.abort()
   window.clearInterval(quotaPoll)
-  ElMessageBox.close()
 })
 </script>
 
@@ -562,30 +426,6 @@ h1 {
   color: #111827;
   font-size: 20px;
   font-weight: 600;
-}
-
-.help {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid #cbd5e1;
-  border-radius: 50%;
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1;
-  text-decoration: none;
-}
-
-.help:hover {
-  border-color: #94a3b8;
-  color: #1e293b;
-}
-
-.busy {
-  color: #2563eb;
-  font-size: 13px;
 }
 
 .status-link {
@@ -633,70 +473,6 @@ h1 {
 .refresh:disabled {
   cursor: not-allowed;
   opacity: 0.5;
-}
-
-.picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 20px;
-  flex-wrap: wrap;
-}
-
-.picker select {
-  flex: none;
-  width: auto;
-  padding: 8px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  color: #1f2937;
-  font-size: 14px;
-}
-
-.picker select:disabled {
-  background: #f8fafc;
-  color: #94a3b8;
-}
-
-.picker-note {
-  flex: 1;
-  color: #94a3b8;
-  font-size: 13px;
-}
-
-.apply {
-  flex: none;
-  padding: 8px 16px;
-  border: 1px solid #22c55e;
-  border-radius: 8px;
-  background: #22c55e;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.apply:hover:not(:disabled) {
-  background: #16a34a;
-}
-
-.apply:disabled {
-  border-color: #e2e8f0;
-  background: #f1f5f9;
-  color: #94a3b8;
-  cursor: not-allowed;
-}
-
-.hint {
-  max-width: 420px;
-  margin: 12px 0 0;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 13px;
-  line-height: 1.6;
 }
 
 .openai-quota-pair {

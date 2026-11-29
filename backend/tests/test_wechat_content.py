@@ -87,6 +87,18 @@ def test_attachment_reader_preserves_readback_failure_without_losing_first_gui_e
     assert acquire_attachments('account', 'chat', 5)['error'] == 'refresh unavailable'
 
 
+def test_attachment_reader_requires_a_complete_provider_receipt(monkeypatch):
+    from backend.core.messaging import wechat_content as content, wechat_resource_acquisition as provider
+
+    result = {'complete': False, 'pending': [], 'resources': {'items': [{'data_index': '0', 'export': {
+        'kind': 'image', 'readable': True, 'variant': 'standard', 'stored_path': 'C:/original.jpg'}}]},
+        'gui': {'error': 'GUI 未完成'}, 'transport': 'vision'}
+    monkeypatch.setattr(provider, 'acquire_message_resources', lambda *a, **k: result)
+    assert content.acquire_attachments('bot', 'room', 5)['status'] == 'failed'
+    result['complete'] = True
+    assert content.acquire_attachments('bot', 'room', 5)['status'] == 'loaded'
+
+
 def test_attachment_failure_retains_original_gui_evidence(monkeypatch):
     from backend.core.messaging import wechat_content as content, wechat_resource_acquisition as provider
     evidence = {'reason': 'different_input_desktop', 'input_desktop': 'Winlogon', 'thread_desktop': 'Default'}
@@ -166,7 +178,7 @@ def test_received_video_loads_once_through_shared_attachment_pipeline():
         resolver.close()
 
 
-def test_quote_loads_old_forward_and_injects_its_readable_images():
+def test_quote_blocks_partial_forward_and_excludes_its_images():
     source = {'local_id': 5, 'timestamp': 1, 'message_type': (19 << 32) | 49,
               'text': '<msg><appmsg><type>19</type><title>转发</title></appmsg></msg>'}
     reply = {'local_id': 10, 'timestamp': 30_000, 'message_type': '49',
@@ -199,7 +211,8 @@ def test_quote_loads_old_forward_and_injects_its_readable_images():
         images = []
         text = render_event(enriched[0], images)
         assert '请核查' in text and '转发' in text and '另一个附件未下载' in text
-        assert images == ['readable.png']
+        assert images == []
+        assert '另一个附件未下载' in required_material_error(enriched, [reply])
         assert calls == [('bot', 'room', 5)]
     finally:
         release.set()

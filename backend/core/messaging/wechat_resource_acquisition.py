@@ -62,6 +62,38 @@ def attachment_payload_ready(entry: dict, kind: str, asset: dict) -> bool:
     )
 
 
+def unnamed_group_members(storage, account_id: str, chat_id: str) -> tuple[str, ...]:
+    """Resolve the desktop's small unnamed-group title from archived member identities."""
+    from pyxllib.autogui.wechat_db import WeChatDbError
+
+    roster = storage.group_members(chat_id)
+    peers = [row for row in roster if row['username'] != account_id]
+    if len(roster) != len(peers) + 1 or not 1 <= len(peers) <= 3:
+        raise ValueError('未命名群缺少可核验的完整成员标题')
+    peer_ids = {row['username'] for row in peers}
+    sessions = storage.list_sessions()
+    for session in sessions:
+        other = session['username']
+        if other == chat_id or not other.endswith('@chatroom') or session['name'] != other:
+            continue
+        try:
+            other_members = storage.group_members(other)
+        except WeChatDbError:
+            continue
+        if {row['username'] for row in other_members} == peer_ids | {account_id}:
+            raise ValueError('存在成员相同的未命名群，无法唯一定位附件会话')
+    names = {row['username']: row['name'] for row in sessions
+             if row['username'] in peer_ids and row['name'] != row['username']}
+    for row in storage.list_messages(chat_id, limit=60, include_resources=False)['items']:
+        member, name = row.get('sender_username'), row.get('sender_name')
+        if member in peer_ids and name and name != member:
+            names.setdefault(member, name)
+    labels = tuple(names.get(row['username']) or row.get('display_name') for row in peers)
+    if not all(labels):
+        raise ValueError('未命名群缺少可核验的成员显示名')
+    return labels
+
+
 def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *,
                                  require_gui_identity: bool = True) -> dict:
     """Resolve an exact archived message; validate visible chat identity only for GUI.
@@ -87,12 +119,16 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *
     if not image and not file and not video and (appmsg.get("app_type") != 19 or not appmsg.get("forwarded_items")):
         raise ValueError("本接口仅接收普通图片、文件、视频或已解析的合并转发记录")
     name = None
+    members = ()
     if require_gui_identity:
         chats = [item for item in storage.list_chats(q=chat_id) if item["username"] == chat_id]
         if len(chats) != 1 or not chats[0].get("name"):
             raise ValueError("目标聊天身份不唯一")
         name = chats[0]["name"]
-        if len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
+        if name == chat_id and chat_id.endswith('@chatroom'):
+            members = unnamed_group_members(storage, account_id, chat_id)
+            name = '、'.join(members)
+        elif len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
             raise ValueError("目标聊天名称重复，不能安全进行 GUI 定位")
     entries = ([{"data_index": "0", "datatype": 4, "data_size": video["length"], "full_md5": video["md5"],
                  "play_length": video["play_length"], "thumb_size": video["thumb_size"]}] if video else
@@ -103,7 +139,7 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *
                                            "data_size", "full_md5", "file_name", "data_format") if key in entry}
                for entry in appmsg["forwarded_items"]])
     return {"account_id": account_id, "chat_id": chat_id, "local_id": local_id,
-            "chat_name": name, "message_time": message.get("create_time_text"), "entries": entries,
+            "chat_name": name, "chat_members": members, "message_time": message.get("create_time_text"), "entries": entries,
             "message_kind": "video" if video else "image" if image else "file" if file else "merged_forward",
             "forward_title": appmsg.get("title", "") if not image and not file and not video else "",
             "video_month": time.strftime("%Y-%m", time.localtime(int(message["create_time"]))) if video else None,
@@ -260,14 +296,16 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
         context = WeChatContext(windows)
         try:
             actions.reset(context)
-            actions.open_chat(context, plan["chat_name"])
+            members = plan.get('chat_members')
+            options = {'group_members': members} if members else {}
+            actions.open_chat(context, plan['chat_name'], **options)
             steps.append("opened chat")
             if plan["message_kind"] == "video":
                 entry = plan["entries"][0]
                 thumb = video_thumbnail(plan["account_root"], plan["video_month"], entry.get("thumb_size"))
                 original = thumb.with_name(thumb.name[:-len("_thumb.jpg")] + ".mp4")
                 result = actions.download_video(context, plan["chat_name"], thumb, original,
-                                                timeout=remaining())
+                                                timeout=remaining(), **options)
                 steps.append(f"video {'cached' if result['already_downloaded'] else 'downloaded'}")
                 steps.append(f"verified {verify_video(original, entry)}")
             elif plan["message_kind"] == "merged_forward":
@@ -321,6 +359,8 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                     if not thumbnails:
                         raise SceneNotFound("没有可用于定位的缩略图", context.frames)
                     thumbnail = cv2.imdecode(np.fromfile(thumbnails[0], dtype=np.uint8), cv2.IMREAD_COLOR)
+                    if thumbnail is None:
+                        raise SceneNotFound('图片定位用缩略图无法解码', context.frames)
                     frame, bubble = actions.find_image_bubble(context, thumbnail, done=complete)
                     if bubble is None:
                         return {"target_verified": True, "restored": True,
@@ -331,7 +371,7 @@ def _vision_download(plan: dict, stop: threading.Event, timeout: float) -> dict:
                     steps.append("opened viewer")
             elif plan['message_kind'] == 'file':
                 actions.download_file(context, plan['chat_name'], plan['entries'][0]['file_name'],
-                                      complete, timeout=remaining())
+                                      complete, timeout=remaining(), **options)
                 steps.append('file verified by archive')
             else:
                 raise SceneNotFound('不支持的附件类型', context.frames)

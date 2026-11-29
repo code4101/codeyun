@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from urllib.parse import urlsplit
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
@@ -44,9 +45,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate', action='store_true', help='run the registered cutover candidate on its own loopback port')
     options = parser.parse_args()
+    while True:
+        result, relaunch = launch_workspace(explicit_candidate=options.candidate)
+        if not relaunch:
+            raise SystemExit(result)
+        print('灵网二代进程正常退出，重新加载当前正式工作区', file=sys.stderr, flush=True)
+        time.sleep(1)
+
+
+def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
     root = get_settings().data_dir
-    selection = read_takeover_selection(root) if not options.candidate else None
-    candidate = options.candidate or (selection or {}).get('state') == 'live'
+    selection = read_takeover_selection(root) if not explicit_candidate else None
+    candidate = explicit_candidate or (selection or {}).get('state') == 'live'
     data = root / 'lingnet2'
     repository = Path(ROOT_DIR).parent / "lingnet2"
     values = json.loads((data / "runtime.json").read_text(encoding="utf-8"))
@@ -97,7 +107,7 @@ def main() -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     lock = candidate_service_lock(root) if candidate else data / 'service.lock'
     # After the switch, the normal scheduled startup can take over when the publisher's child exits.
-    wait_for_publisher = candidate and not options.candidate
+    wait_for_publisher = candidate and not explicit_candidate
     with FileLock(str(lock), timeout=-1 if wait_for_publisher else 0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import CodeYunHost
         from lingnet.terminals import CLAUDE_DIR
@@ -155,10 +165,13 @@ def main() -> None:
             settings['LINGNET2_ACL_REHEARSAL_ISSUER'] = PRODUCTION_BINDING['issuer']
             settings['LINGNET2_SHARED_AGENT_HOME'] = str(Path.home())
 
+        def same_live_candidate(current: dict | None) -> bool:
+            return bool(current and current['state'] == 'live' and candidate_workspace(root) == workspace)
+
         def verify_restart():
             current = read_takeover_selection(root)
             if candidate:
-                if not current or current['state'] != 'live' or candidate_workspace(root) != workspace:
+                if not same_live_candidate(current):
                     raise RuntimeError('接管入口已变化，不能按原工作区重启灵网二代')
             elif current and current['state'] in ('serving', 'live'):
                 raise RuntimeError('接管入口已换到候选工作区，原二代进程退出')
@@ -173,7 +186,10 @@ def main() -> None:
                 settings.update(device_auth)
                 result = supervise_workspace(node_script_command(repository / 'server' / 'main.ts'), cwd=repository,
                                              env=settings, output=output, before_restart=verify_restart)
-    raise SystemExit(result)
+        # A drained launcher reload also exits 0. The scheduled task stays responsible
+        # for an unchanged live workspace and reloads the host settings before spawning again.
+        relaunch = result == 0 and wait_for_publisher and same_live_candidate(read_takeover_selection(root))
+    return result, relaunch
 
 
 if __name__ == "__main__":

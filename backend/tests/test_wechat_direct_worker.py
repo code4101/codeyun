@@ -82,25 +82,74 @@ def summary_only(summarize, rewrite=None):
 
 
 @pytest.mark.parametrize('mode', ['mention', 'follow', 'all'])
-def test_mode_routing_does_not_run_until_incoming_material_is_settled(tmp_path, mode, monkeypatch):
-    prepared = False
-    def prepare(messages, *_):
-        return [{**event, 'attachments': {'kind': 'image', 'status': 'loaded' if prepared else 'loading'}}
+def test_attachment_preparation_waits_for_trigger_and_blocks_agent(tmp_path, mode):
+    prepared, acquired = False, []
+    material = tmp_path / 'received.png'
+    material.write_bytes(b'fixture')
+
+    def enrich(messages, *_, private):
+        acquired.extend(event['seq'] for event in messages if event['message_type'] == 3)
+        return [{**event, 'attachments': {'kind': 'image', 'status': 'loaded' if prepared else 'loading',
+                                          'files': [{'kind': 'image', 'path': str(material)}] if prepared else []}}
                 if event['message_type'] == 3 else event for event in messages]
 
-    relay = FakeRelay()
+    relay = FakeRelay({'status': 'ok', 'text': '收到。'})
     chat = make_chat(tmp_path, trigger_mode=mode, trigger_manual=True)
-    w, inbox, _, _, _, _, _ = build(tmp_path, relay, chat=chat, prepare_incoming=prepare)
-    routed = []
-    monkeypatch.setattr(w, '_judge_wake', lambda *args: routed.append(args[1]))
-    inbox.add('@管家 请看下面的截图', mention=True)
-    inbox.add('[图片]')
+    w, inbox, clock, _, _, _, _ = build(tmp_path, relay, chat=chat, enrich=enrich)
+    picture = inbox.add('[图片]')
     inbox.events[-1]['message_type'] = 3
-    assert w.step() == 'loading'
-    assert routed == relay.calls == []
-    prepared = True
+    if mode != 'all':
+        assert w.step() == 'idle'
+    inbox.add('@管家 请看上面的截图', mention=True)
     assert w.step() == 'debouncing'
-    assert routed[0][-1]['attachments']['status'] == 'loaded'
+    assert acquired == relay.calls == []
+    clock.now += 5
+    assert w.step() == 'loading'
+    assert acquired == [picture] and relay.calls == []
+    prepared = True
+    assert w.step() == 'replied'
+    assert relay.calls[0]['images'] == [str(material)]
+
+
+def test_activation_reads_last_twenty_across_cursor_before_agent(tmp_path):
+    original = tmp_path / 'ready.png'
+    scanned, acquired = [], []
+
+    def enrich(events, *_, private):
+        result = []
+        for event in events:
+            if event['message_type'] == 3 and not event.get('_material_background'):
+                acquired.append(event['seq'])
+                event = {**event, 'attachments': {'kind': 'image', 'status': 'loaded' if original.exists() else 'loading',
+                    'files': [{'kind': 'image', 'path': str(original)}] if original.exists() else []}}
+            result.append(event)
+        return result
+
+    relay = FakeRelay({'status': 'ok', 'text': '看到了。'})
+    chat = make_chat(tmp_path, trigger_mode='mention', trigger_manual=True, debounce_seconds=0)
+    worker, inbox, _, store, _, _, _ = build(tmp_path, relay, chat=chat, enrich=enrich)
+
+    def recent(account, room, after, *, through, limit):
+        scanned.append((room, through, limit))
+        return [e for e in inbox.events if after < e['seq'] <= through][-limit:], set(inbox.commands)
+
+    worker.read_recent = recent
+    inbox.add('[旧图片]')
+    inbox.events[-1]['message_type'] = 3
+    for n in range(19):
+        inbox.add(f'旧背景 {n}')
+    image = inbox.add('[新图片]', sender=OWNER)
+    inbox.events[-1]['message_type'] = 3
+    store.ensure_chat(chat['key'], image)
+    assert worker.step() == 'idle' and scanned == acquired == []
+    request = inbox.add('@管家 看下刚发的图', mention=True)
+    assert worker.step() == 'loading' and relay.calls == []
+    assert scanned == [(GROUP, request, 20)] and acquired == [image]
+    original.write_bytes(b'content')
+    assert worker.step() == 'replied'
+    assert relay.calls[0]['images'] == [str(original)]
+    turn = store.latest_turn(chat['key'])
+    assert turn['seqs'] == [image, request] and turn['request_seqs'] == [request]
 
 
 def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=None, **options):
@@ -387,7 +436,7 @@ def test_manual_file_wait_is_visible_and_bounded_then_explicit_retry_gets_new_bu
     turn = store.latest_turn(chat['key'])
     assert turn['status'] == 'failed' and relay.calls == []
     assert len(cancelled) == 1 and cancelled[0][0][0]['local_id'] == 1
-    assert len(sent) == 1 and '20 秒' in sent[0]
+    assert sent == [] and '20 秒' in turn['error']
     assert worker.runtime_status() is None
     assert worker.step() == 'idle'
     store.queue_manual_reply(chat['key'], inbox.events[0], retry_turn_id=turn['id'])
@@ -690,6 +739,8 @@ def test_missing_file_in_live_supplement_never_reaches_model(tmp_path):
     relay.during = supplement
     assert worker.step() == 'failed'
     assert len(relay.calls) == 1 and 'source.html' not in relay.calls[0]['text']
-    assert '工程下载未成功' in sent[0] and '尚未发出的候选' not in sent[0]
-    assert store.latest_turn(chat['key'])['seqs'] == [1, 2]
+    assert sent == []
+    turn = store.latest_turn(chat['key'])
+    assert turn['seqs'] == [1, 2] and turn['error'] == '附件材料尚未完成加载'
+    assert store.sends(turn['id']) == []
     assert worker.step() == 'idle'

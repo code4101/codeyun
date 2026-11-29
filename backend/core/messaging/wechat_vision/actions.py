@@ -115,6 +115,16 @@ def is_title(title: str, name: str) -> bool:
     return any(name in (title[:mark.start()], title[mark.end():]) for mark in COUNT_MARK.finditer(title))
 
 
+def is_member_title(title: str, members: tuple[str, ...]) -> bool:
+    """Match all members of a small unnamed group, tolerating OCR punctuation and emoji loss."""
+    def label(value):
+        return ''.join(ch for ch in unicodedata.normalize('NFKC', value).casefold() if ch.isalnum())
+
+    expected = tuple(label(member) for member in members)
+    shown = GROUP_COUNT.sub('', unicodedata.normalize('NFKC', title))
+    return bool(expected and all(expected)) and label(shown) == ''.join(expected)
+
+
 def title_count(title: str, name: str) -> int | None:
     """The member count of ``title`` next to ``name`` (see ``is_title``), else None."""
     title, name = fold_title(title), fold_title(name)
@@ -147,7 +157,8 @@ def read_panel_announcement(context: WeChatContext, chat_name: str, *, settle: f
             context.windows.click(panel.hwnd, *toggle)
             time.sleep(settle / 2)
 
-def search_rows(context: WeChatContext, popup, name: str, *, allow_corporate_suffix: bool = False) -> list[dict]:
+def search_rows(context: WeChatContext, popup, name: str, *, allow_corporate_suffix: bool = False,
+                group_members: tuple[str, ...] = ()) -> list[dict]:
     """Exact-name rows inside conversation sections of the search popup, top to bottom."""
     section = None
     rows = []
@@ -155,6 +166,9 @@ def search_rows(context: WeChatContext, popup, name: str, *, allow_corporate_suf
         text = re.sub(r'\s+', '', line['text'])
         if text in CHAT_SECTIONS or text in OTHER_SECTIONS:
             section = text
+        elif group_members:
+            if section in {'群聊', '最常使用'} and is_member_title(line['text'], group_members):
+                rows.append({**line, 'section': section})
         elif section in CHAT_SECTIONS and (text == re.sub(r'\s+', '', name) or
                 (allow_corporate_suffix and section == '联系人' and
                  text.startswith(re.sub(r'\s+', '', name) + '@'))):
@@ -163,7 +177,7 @@ def search_rows(context: WeChatContext, popup, name: str, *, allow_corporate_suf
 
 
 def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6,
-                      allow_corporate_suffix: bool = False):
+                      allow_corporate_suffix: bool = False, group_members: tuple[str, ...] = ()):
     """``(popup, row)`` when exactly one exact-name conversation row is shown and stays put.
 
     Two captures ``pause`` apart must agree on the popup size and the row box;
@@ -171,8 +185,9 @@ def stable_search_row(context: WeChatContext, name: str, *, pause: float = 0.6,
     """
     def unique_row(ctx):
         popup = ctx.is_visible('搜索结果', update=True)
-        found = (search_rows(ctx, popup, name, allow_corporate_suffix=True) if allow_corporate_suffix
-                 else search_rows(ctx, popup, name)) if popup is not None else []
+        opts = ({'group_members': group_members} if group_members else
+                {'allow_corporate_suffix': True} if allow_corporate_suffix else {})
+        found = search_rows(ctx, popup, name, **opts) if popup is not None else []
         if len(found) > 1:
             raise SceneNotFound(f'搜索结果中有 {len(found)} 个「{name}」，不猜测', ctx.frames)
         return (popup, found[0]) if found else None
@@ -232,7 +247,7 @@ def search_box_by_text(lines: list[dict]) -> tuple | None:
 
 @gui_entry
 def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
-              allow_corporate_suffix: bool = False) -> None:
+              allow_corporate_suffix: bool = False, group_members: tuple[str, ...] = ()) -> None:
     """Make ``name`` the open chat, verified by its title; raises without guessing.
 
     allow_corporate_suffix is only for an archived @openim recipient: match an
@@ -240,7 +255,28 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
     verify its complete displayed name including company in the opened title.
     """
     context.observe()
-    if is_title(chat_title(context), name):
+    if group_members:
+        matches_title = lambda title: is_member_title(title, group_members)
+        if matches_title(chat_title(context)):
+            return
+        close_popups(context)
+        # The session list also shows unnamed groups that have no searchable
+        # contact name. Only click a complete roster title seen twice.
+        _check_list_safe(context)
+        frame, lines = _session_list(context)
+        rows = [row for row in list_name_lines(lines) if matches_title(list_row_key(row['text']))]
+        if len(rows) > 1:
+            raise SceneNotFound('会话列表中有多个相同成员标题', context.frames)
+        if rows:
+            context.observe()
+            frame, lines = _session_list(context)
+            stable = [row for row in list_name_lines(lines) if matches_title(list_row_key(row['text']))]
+            if len(stable) == 1 and max(abs(a - b) for a, b in zip(_box(rows[0]), _box(stable[0]))) <= 2:
+                context.click_box(frame, _box(stable[0]))
+                context.wait_until(lambda ctx: matches_title(chat_title(ctx)), timeout=timeout,
+                                   message='打开的会话与归档成员标题不符')
+                return
+    elif is_title(chat_title(context), name):
         return
     close_popups(context)
     frame = context.main_frame
@@ -253,15 +289,16 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
     else:
         raise SceneNotFound('未能确认微信搜索框', context.frames)
     # Search results can be absent until the focused field receives a query.
-    context.windows.type_text(context.windows.main_hwnd, name)
+    context.windows.type_text(context.windows.main_hwnd, group_members[0] if group_members else name)
     # night10: the 搜一搜 keyword suggestions (e.g. 「文件传输助手并粘贴」, WeChat's own
     # completion, not our typing) load after the contact rows and push them down;
     # a click on coordinates OCR'd a moment earlier opened a 搜一搜 web window.
     # So only a unique exact row that sits at the same place in two consecutive
     # captures is clicked; anything else clears the box and fails. No Enter, ever.
     try:
-        popup, row = context.wait_until(lambda ctx: stable_search_row(ctx, name, allow_corporate_suffix=True)
-                                        if allow_corporate_suffix else stable_search_row(ctx, name), timeout=timeout,
+        opts = ({'group_members': group_members} if group_members else
+                {'allow_corporate_suffix': True} if allow_corporate_suffix else {})
+        popup, row = context.wait_until(lambda ctx: stable_search_row(ctx, name, **opts), timeout=timeout,
                                         message=f'搜索结果中没有唯一且稳定的会话「{name}」')
     except Exception:
         close_popups(context)
@@ -271,7 +308,8 @@ def open_chat(context: WeChatContext, name: str, *, timeout: float = 8.0,
     # The panel re-renders after the popup closes: the old title is still shown briefly.
     try:
         expected_title = row['text'] if allow_corporate_suffix else name
-        context.wait_until(lambda ctx: is_title(chat_title(ctx), expected_title), timeout=timeout)
+        context.wait_until(lambda ctx: is_member_title(chat_title(ctx), group_members) if group_members
+                           else is_title(chat_title(ctx), expected_title), timeout=timeout)
     except SceneNotFound as exc:
         raise SceneNotFound(f'打开的聊天是「{chat_title(context)}」，不是「{name}」', exc.frames) from None
 
@@ -1251,10 +1289,16 @@ RECORD_SEARCH_ENTRY = '查找聊天内容'
 RECORD_SEARCH_LOCATE = '定位到聊天位置'
 
 
-def _record_search_frame(context: WeChatContext, chat_name: str):
+def _record_search_frame(context: WeChatContext, chat_name: str, *, group_members: tuple[str, ...] = ()):
     """The chat's own 「"<name>"的聊天记录(N)」 history window, or None."""
     prefix = f'"{chat_name}"的聊天记录'
-    found = [frame for frame in context.observe() if not frame.main and frame.title.startswith(prefix)]
+    def matches(title):
+        if not group_members:
+            return title.startswith(prefix)
+        match = re.match(r'^"(.+)"的聊天记录', title)
+        return match is not None and is_member_title(match[1], group_members)
+
+    found = [frame for frame in context.observe() if not frame.main and matches(frame.title)]
     return found[0] if len(found) == 1 else None
 
 
@@ -1532,7 +1576,7 @@ def _visible_message(context: WeChatContext, keyword: str):
 
 @gui_entry
 def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, timeout: float = 8.0,
-                    pause: float = 0.8) -> dict:
+                    pause: float = 0.8, group_members: tuple[str, ...] = ()) -> dict:
     """Scroll the main chat to the one message containing ``keyword`` via WeChat's history search.
 
     d7 (WeChat 4.x): Ctrl+F is *not* in-chat search, it focuses the global
@@ -1545,7 +1589,12 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
     results, or no readback, raise ``MessageNotVisible`` after closing the
     history window (the typed keyword goes with it) and the side panel.
     """
-    open_chat(context, chat_name, timeout=timeout)
+    options = {'group_members': group_members} if group_members else {}
+    open_chat(context, chat_name, timeout=timeout, **options)
+
+    def history_frame(ctx):
+        return _record_search_frame(ctx, chat_name, **options)
+
     panel, toggle = _info_panel_toggle(context)
     record = None
 
@@ -1555,12 +1604,12 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
             time.sleep(pause)
 
     def stable_hit(ctx):
-        first = _record_search_frame(ctx, chat_name)
+        first = history_frame(ctx)
         hits = record_search_hits(ctx.ocr(first), keyword) if first is not None else []
         if len(hits) != 1:
             return None
         time.sleep(pause)
-        second = _record_search_frame(ctx, chat_name)
+        second = history_frame(ctx)
         again = record_search_hits(ctx.ocr(second), keyword) if second is not None else []
         return (second, again[0]) if len(again) == 1 and abs(again[0]['y'] - hits[0]['y']) <= 2 else None
 
@@ -1571,10 +1620,10 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
             entry = context.wait_until(_info_panel_entry, timeout=timeout,
                                        message=f'聊天信息面板中没有「{RECORD_SEARCH_ENTRY}」')
         context.click_box(context.main_frame, _box(entry))
-        record = context.wait_until(lambda ctx: _record_search_frame(ctx, chat_name), timeout=timeout,
+        record = context.wait_until(lambda ctx: history_frame(ctx), timeout=timeout,
                                     message=f'「{chat_name}」的聊天记录窗口未打开')
         def search_box(ctx):
-            frame = _record_search_frame(ctx, chat_name)
+            frame = history_frame(ctx)
             found = [line for line in ctx.ocr(frame) if line['y'] < 90
                      and compact(line['text']).lstrip('Qq') == '搜索'] if frame is not None else []
             return (frame, found[0]) if len(found) == 1 else None
@@ -1584,7 +1633,7 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
         try:
             record, hit = context.wait_until(stable_hit, timeout=timeout)
         except SceneNotFound:
-            shown = _record_search_frame(context, chat_name)
+            shown = history_frame(context)
             count = len(record_search_hits(context.ocr(shown), keyword)) if shown is not None else 0
             raise MessageNotVisible(f'聊天记录搜索「{keyword}」命中 {count} 条，须恰好 1 条', context.frames) from None
         context.windows.click(record.hwnd, hit['x'] + min(20, hit['w'] / 2), hit['y'] + hit['h'] / 2, button='right')
@@ -1600,7 +1649,7 @@ def jump_to_message(context: WeChatContext, chat_name: str, keyword: str, *, tim
         _close_frame(context, record)
         close_panel()
         raise
-    _close_frame(context, _record_search_frame(context, chat_name))
+    _close_frame(context, history_frame(context))
     close_panel()
     try:
         line = context.wait_until(lambda ctx: _visible_message(ctx, keyword), timeout=timeout)
@@ -1628,7 +1677,8 @@ def locate_latest(context: WeChatContext, locate, *, attempts: int = 5, wait: fl
 
 
 def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pages: int = 15,
-                   timeout: float = 180.0, jump: tuple[str, str] | None = None):
+                   timeout: float = 180.0, jump: tuple[str, str] | None = None,
+                   group_members: tuple[str, ...] = ()):
     """Like :func:`locate_latest`, but a message not on the bottom screen is searched upward.
 
     After the bottom attempts find 0 hits, the list is wheeled up one page at a
@@ -1670,7 +1720,7 @@ def locate_message(context: WeChatContext, locate, *, attempts: int = 5, max_pag
     if jump is not None:
         # d7: older than the page budget; WeChat's own history search scrolls the chat there.
         try:
-            jump_to_message(context, *jump)
+            jump_to_message(context, *jump, **({'group_members': group_members} if group_members else {}))
             panel = context.is_visible('聊天面板', update=True)
             box = context._shape_box(context.shape('聊天面板', '消息区'), panel.size)
             return panel, box, locate(_message_lines(context, panel, box))
@@ -1932,7 +1982,8 @@ def forward_image_similarity(image: np.ndarray, region: tuple, source: np.ndarra
 
 
 @gui_entry
-def download_file(context: WeChatContext, chat_name: str, file_name: str, complete, *, timeout: float = 60) -> dict:
+def download_file(context: WeChatContext, chat_name: str, file_name: str, complete, *, timeout: float = 60,
+                  group_members: tuple[str, ...] = ()) -> dict:
     """Download via the explicit 下载 menu, never by opening a file card.
 
     History search must identify one result for the full filename. Existing
@@ -1961,6 +2012,7 @@ def download_file(context: WeChatContext, chat_name: str, file_name: str, comple
             lambda lines: file_card_line(lines, file_name),
             timeout=min(8, remaining()),
             jump=(chat_name, file_name),
+            **({'group_members': group_members} if group_members else {}),
         )
         if complete():
             return {'already_downloaded': True}
@@ -2441,7 +2493,8 @@ def wait_file_stable(path: Path, *, timeout: float = 60.0, settle: float = 1.5, 
 
 @gui_entry
 def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, original: Path, *,
-                   reset_chat: str = '文件传输助手', timeout: float = 60.0) -> dict:
+                   reset_chat: str = '文件传输助手', timeout: float = 60.0,
+                   group_members: tuple[str, ...] = ()) -> dict:
     """Open the video bubble showing ``thumbnail`` so WeChat downloads ``original``; close the player again.
 
     WeChat 4 keeps ``<md5>_thumb.jpg`` next to the later ``<md5>.mp4`` under
@@ -2455,9 +2508,10 @@ def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, orig
         raise ValueError(f'缩略图不可读：{thumbnail}')
     if original.exists() and original.stat().st_size:
         return {'already_downloaded': True, 'size': original.stat().st_size, 'path': str(original)}
+    options = {'group_members': group_members} if group_members else {}
     before = set()
     try:
-        open_chat(context, chat_name)
+        open_chat(context, chat_name, **options)
         scroll_to_latest(context)
         frame, bubble = find_image_bubble(context, image, min_score=0.7,
                                           done=lambda: original.exists() and original.stat().st_size > 0)
@@ -2481,7 +2535,7 @@ def download_video(context: WeChatContext, chat_name: str, thumbnail: Path, orig
                     context.windows.close(item.hwnd)
             time.sleep(0.5)
             open_chat(context, reset_chat)
-            open_chat(context, chat_name)
+            open_chat(context, chat_name, **options)
         except Exception:
             logger.exception('download_video: 复原失败')
 

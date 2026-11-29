@@ -4,12 +4,11 @@ A bounded worker prepares voice/article content; polling or steering never
 waits for network/downloads, and unready input retains its original resource
 identity and an explicit handoff.
 
-Images, files and merged forwards are different: their originals only exist
-locally after WeChat's GUI fetched them, and reading them is a mandatory step
-before analysis. The account listener starts preparation as messages arrive;
-initial routing and live steering both wait on the same receipt. A single
-GUI worker downloads originals with the deterministic vision executor.
-The engineering gate reports failure if a required original is unavailable.
+The listener records messages without opening WeChat. After activation, the
+selected input and its referenced materials go through the same original-file
+check for initial, resumed and live task input. A single GUI worker fetches
+uncached originals through the deterministic vision executor. The direct
+worker waits for the receipt before sending the input to the task agent.
 """
 from __future__ import annotations
 
@@ -144,6 +143,8 @@ def required_material_error(messages: list[dict], requests: list[dict]) -> str |
                         import os
                         size = os.fstat(stream.fileno()).st_size
                         stream.read(1)
+                    if kind == 'image' and size == 0:
+                        return '图片原件为空：' + str(path)
                     if item.get('size') is not None and size != item['size']:
                         return '附件原件大小不符，须重新获取：' + str(path)
             except (OSError, ValueError):
@@ -315,16 +316,16 @@ def acquire_attachments(account: str, chat: str, local_id: int, *, executor: str
     readback = {'readback_errors': result['readback_errors']} if result.get('readback_errors') else {}
     if 'required_resources' in result:
         readback['required_resources'] = result['required_resources']
-    if result.get('pending'):
+    if not result.get('complete'):
         gui = result.get('gui') or {}
         vision = gui.get('vision') or {}
-        error = (gui.get('error') or gui.get('detail') or
-                 next((item.get('error') for item in result.get('readback_errors', []) if item.get('error')), None)
-                 or '附件未能下载')
+        error = (gui.get('error')
+                 or next((item['error'] for item in result.get('readback_errors', []) if item.get('error')), None)
+                 or '附件未能完成下载和归档校验')
         if vision.get('error'):
             error = f"{error}；vision: {vision['error']}"
         return {**attachment_failure(error, gui.get('diagnostics')), 'files': files,
-                'pending': result['pending'], 'executor': result.get('transport'), **readback}
+                'pending': result.get('pending') or [], 'executor': result.get('transport'), **readback}
     return {'status': 'loaded', 'files': files, 'executor': result.get('transport'), **readback}
 
 
@@ -391,20 +392,6 @@ class MessageContentResolver:
             return [{**message, 'attachments': attachments}
                     if (attachments := self._attachments(message, account, chat)) is not None else message
                     for message in messages]
-
-    def prepare_incoming(self, messages, account, chat):
-        """Start or read transport preparation, independent of model routing.
-
-        Task-specific discovery (e.g. a request for an earlier spreadsheet)
-        has a separate entry point. Incoming media and explicit quotes carry
-        their own identity and never need a question to start downloading.
-        """
-        with self.lock:
-            if time.monotonic() - self.last_cache_prune >= 60:
-                self.prune_completed()
-            prepared = [self._prepare_transport(message, account, chat) for message in messages]
-            return [{**message, '_transport_prepared': True} if not attachments_loading([message]) else message
-                    for message in prepared]
 
     def prune_completed(self, *, max_entries: int = 1024,
                         max_age_seconds: float = ATTACHMENT_MAX_AGE_SECONDS) -> int:
@@ -609,9 +596,6 @@ class MessageContentResolver:
         return {**source, 'attachments': state}
 
     def _prepare_transport(self, message, account, chat):
-        cached = message.get('_transport_prepared')
-        if cached:
-            return message
         attachments = self._attachments(message, account, chat)
         if attachments is not None:
             message = {**message, 'attachments': attachments}

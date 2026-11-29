@@ -125,10 +125,13 @@ export function QuotaPanels({ snapshots, now }: {
     const allowance = origin?.weekly_allowance
     const chart = balanceWindowToChart(window)
     if (!chart || !window || allowance == null || allowance <= 0) return null
+    const weeklyPace = { startAt: window.window_start, endAt: window.window_end,
+      startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }
     return {
-      ...chart, unit: '$', max: allowance,
-      paces: [{ startAt: window.window_start, endAt: window.window_end,
-        startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }],
+      ...chart, actualLabel: '理论预算剩余',
+      unit: '$', max: Math.max(allowance, ...chart.points.map(point => point.value ?? 0)),
+      resetAt: window.window_end,
+      paces: [weeklyPace],
     }
   }, [origin])
   const openaiBalance = openai?.balance == null ? '—' : `$${openai.balance.toFixed(2)}`
@@ -168,6 +171,7 @@ export function QuotaPanels({ snapshots, now }: {
       <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text}>
         {origin?.text && <span className="codex-quota-value">{origin.text}</span>}
       </QuotaHeader>
+      {origin?.weekly_allowance != null && <p>每周理论预算 ${origin.weekly_allowance.toFixed(2)} · 周一 00:00（北京时间）重置</p>}
       <p>每天 00:00（北京时间）自动检查{origin?.observed_at ? ` · 上次成功 ${beijingTime(origin.observed_at * 1000)}` : ''}</p>
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
       <Chart data={originGraph} label={titles.origin} />

@@ -16,7 +16,7 @@ from backend.core.agents import session_relay
 from backend.core.messaging.wechat_trigger import auto_trigger
 from backend.core.messaging.wechat_direct import attachments, commands, compose, output
 from backend.core.messaging.wechat_direct import config as direct_config
-from backend.core.messaging.wechat_content import MessageContentResolver, attachments_loading
+from backend.core.messaging.wechat_content import MessageContentResolver
 from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
 from backend.core.messaging.wechat_direct.worker import DirectWorker, select_relay
 
@@ -86,10 +86,10 @@ class DirectRuntime:
                 worker = self.worker_factory(
                     chat['key'], load_chat=self._load_chat, store=self.store,
                     read_events=partial(read_inbox, self.service.store.path),
+                    read_recent=partial(read_inbox, self.service.store.path, recent=True),
                     latest_seq=lambda account, chat_id: self.service.store.latest_sequence(account),
                     relay=self.relay, sender=self.sender, prompt_dir=self.prompt_dir, summarize=self.summarize,
                     enrich=self.content.enrich, stop_event=self.service.stop_event,
-                    prepare_incoming=getattr(self.content, 'prepare_incoming', None),
                     cancel_materials=getattr(self.content, 'cancel_attachments', None),
                     cancel_request=getattr(self.content, 'cancel_request', None),
                     read_turn_inputs=partial(self.store.turn_input_events, events_path=self.service.store.path),
@@ -104,43 +104,6 @@ class DirectRuntime:
                     self.service.workers.append(thread)
                 started.append(chat['key'])
         return started
-
-    def prepare_ingress(self, *, account_id: str | None = None) -> None:
-        """Start media reads for registered chats even when their agents are idle or busy.
-
-        The persisted cursor is independent of the model's delivery cursor.
-        It advances past settled inputs only, so a restart can resume an
-        interrupted download even if the message never addressed the robot.
-        """
-        archive = self.service.store
-        for chat in direct_config.load_config()['chats']:
-            account, chat_id = chat['account_id'], chat['chat_id']
-            if ((account_id is not None and account != account_id)
-                    or not chat.get('enabled', True) or account not in self.service.config['accounts']):
-                continue
-            key = 'incoming_materials:' + chat['key']
-            upper = archive.latest_sequence(account)
-            cursor = archive.get_meta(key)
-            if cursor is None:
-                cursor = min(upper, max(self.store.cursor(chat['key']),
-                    getattr(self.service, 'first_poll_sequence', {}).get(account, upper)))
-                archive.set_meta(key, cursor)
-            if cursor >= upper:
-                continue
-            events, commands = read_inbox(archive.path, account, chat_id, cursor, limit=50)
-            events = [event for event in events if event['seq'] <= upper]
-            prepared = self.content.prepare_incoming(
-                [event for event in events if event['seq'] not in commands], account, chat_id)
-            pending = {event['seq'] for event in prepared if attachments_loading([event])}
-            through = cursor
-            for event in events:
-                if event['seq'] in pending:
-                    break
-                through = event['seq']
-            if not pending and len(events) < 50:
-                through = upper
-            if through > cursor:
-                archive.set_meta(key, through)
 
     def control_state(self, chat: dict) -> dict:
         from backend.core.messaging.wechat_direct.control import state

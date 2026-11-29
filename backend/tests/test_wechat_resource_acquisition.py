@@ -29,6 +29,26 @@ def test_prepare_ordinary_image_uses_exact_message_identity(monkeypatch):
     assert api.pending_attachments(plan["entries"], resources) == []
 
 
+def test_unnamed_group_resolves_members_by_account_and_rejects_duplicate_rosters(monkeypatch):
+    storage = Mock()
+    chat_id, other = '100@chatroom', '200@chatroom'
+    storage.list_chats.return_value = [{'username': chat_id, 'name': chat_id}]
+    storage.list_sessions.return_value = storage.list_chats.return_value + [{'username': 'owner', 'name': '代号'}]
+    storage.group_members.return_value = [{'username': owner, 'display_name': ''}
+                                          for owner in ('bot', 'owner', 'peer')]
+    storage.list_messages.side_effect = lambda _, **q: {'items': (
+        [{'local_id': 5, 'local_type': 3}] if 'local_id' in q else
+        [{'sender_username': 'peer', 'sender_name': '群友🍭'}])}
+    monkeypatch.setattr(wechat_accounts, 'get_account_storage', lambda _: storage)
+
+    plan = api.prepare_resource_acquisition('bot', chat_id, 5)
+    assert plan['chat_id'] == chat_id
+    assert plan['chat_name'] == '代号、群友🍭' and plan['chat_members'] == ('代号', '群友🍭')
+    storage.list_sessions.return_value.append({'username': other, 'name': other})
+    with pytest.raises(ValueError, match='成员相同'):
+        api.prepare_resource_acquisition('bot', chat_id, 5)
+
+
 def test_verified_received_nested_image_does_not_require_sender_byte_identity():
     container = {'data_index': 2, 'datatype': 17}
     image = {'data_index': '2_1', 'record_path': [2], 'datatype': 2, 'data_size': 390298, 'full_md5': 'sender'}

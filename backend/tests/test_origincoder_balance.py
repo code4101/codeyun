@@ -26,3 +26,40 @@ def test_weekly_boundary_is_monday_midnight_beijing_and_does_not_reuse_old_balan
     assert after['points'] == []
     at_boundary = origin.build_origincoder_weekly_window([old, fresh], now=monday.astimezone(dt.timezone.utc))
     assert [p['value'] for p in at_boundary['points']] == [10000]
+
+
+def test_snapshot_exposes_chart_from_existing_cache_without_external_query(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
+    observed = dt.datetime.fromisoformat('2026-11-29T00:00:03+08:00')
+    entry = dict(text='$9929.58', observed_at=int(observed.timestamp()), error='')
+    monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
+    monkeypatch.setattr(origin, 'read_origincoder_balance', lambda key: (_ for _ in ()).throw(AssertionError('GET must use cache')))
+    data = origin.get_origincoder_balance_snapshot(now=observed)
+    assert data['weekly_allowance'] == 10000 / 52
+    assert data['weekly_window']['points'] == [
+        dict(at='2026-11-23T00:00:00+08:00', value=10000 / 52),
+        dict(at=observed.isoformat(), value=121.89),
+    ]
+    entry['text'] = '$9000.00'
+    overspent = origin.get_origincoder_balance_snapshot(now=observed)
+    assert overspent['weekly_allowance'] == 10000 / 52
+    assert overspent['weekly_window']['points'][-1]['value'] == -807.69
+    monday = dt.datetime.fromisoformat('2026-11-30T00:00:00+08:00')
+    assert origin.get_origincoder_balance_snapshot(now=monday)['weekly_window']['points'] == []
+
+
+def test_collection_returns_chart_and_keeps_previous_reading(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_provider_balance_snapshot_path', lambda: tmp_path / 'balance.json')
+    monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
+    now = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    entry = dict(text='$9929.58', observed_at=now - 60, error='')
+    monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
+    monkeypatch.setattr(origin, 'resolve_origincoder_key', lambda: 'test-key')
+    monkeypatch.setattr(origin, 'read_origincoder_balance', lambda key: 9829.46)
+    def save(provider, text, low=False):
+        entry.update(text=text, observed_at=now, error='')
+        return entry
+    monkeypatch.setattr(origin, 'record_balance', save)
+    data = origin.collect_origincoder_balance()
+    assert data['weekly_allowance'] == 10000 / 52
+    assert [row['balance'] for row in origin.read_origincoder_balance_history()] == [9929.58, 9829.46]

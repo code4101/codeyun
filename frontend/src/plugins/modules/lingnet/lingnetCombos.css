@@ -37,11 +37,12 @@
 .combo-supply tbody [data-provider=true] { background: #f4f7fa; }
 .combo-supply [data-disabled=true] { color: #66758b; }
 .combo-supply [data-low=true] { color: #9a600f; }
-.combo-chevron { width: 12px; height: 12px; vertical-align: middle; color: #637187; transition: transform .15s; }
+/* 折叠箭头悬在名称列左侧的间隙里，供应商名称与下面各行名称左对齐 */
+.combo-supply [data-provider=true] th > button { position: relative; }
+.combo-chevron { position: absolute; inset-inline-start: -14px; inset-block-start: 50%; margin-block-start: -6px;
+  width: 12px; height: 12px; color: #637187; transition: transform .15s; }
 .combo-phase { margin-inline-start: 5px; color: #3b7560; }
 .combo-phase[data-peak=true] { color: #9a600f; }
-.combo-family-tags button { margin: 2px 4px 2px 0; border: 0; background: none; padding: 2px 5px; border-radius: 4px; color: #3272b2; font-size: 12px; }
-.combo-family-tags button:hover:not(:disabled) { background: #eef3fb; }
 .combo-model-hover { z-index: 2000; width: max-content; max-width: calc(100vw - 32px); padding: 10px 12px;
   background: #fff; color: #303844; border: 1px solid #dce4ed; border-radius: 6px;
   box-shadow: 0 5px 16px #16293c22; font-size: 12px; }
@@ -59,6 +60,13 @@
   color: inherit; border: 1px solid #cfdbe8; border-radius: 4px; background: #fff; padding: 3px 7px; font: inherit;
 }
 .lingnet-combos button:not(:disabled), .lingnet-combo-dialog button:not(:disabled) { cursor: pointer; }
+/* 供应表对齐一代：名称、Key、模型家族都是纯文字，靠光标和悬停变色表达可点，不画方框 */
+.lingnet-combos .combo-supply button { border: 0; border-radius: 0; background: none; padding: 0; color: inherit; font: inherit; }
+.lingnet-combos .combo-supply button:not(:disabled):hover { color: #409eff; }
+.lingnet-combos .combo-supply button:focus-visible { outline: 1px solid #409eff; outline-offset: 2px; }
+.lingnet-combos .combo-supply button[data-key] { color: #909399; cursor: copy; user-select: none; }
+.combo-supply .combo-family-tags button { margin: 0 14px 0 0; }
+.combo-supply .combo-family-tags button[data-other] { color: #909399; }
 .lingnet-combos :disabled, .lingnet-combo-dialog :disabled { opacity: .6; }
 .lingnet-combos button.combo-remove, .lingnet-combo-dialog button.combo-remove { color: #a62824; margin-inline-start: 5px; }
 .lingnet-combos select[data-chosen=false] { color: #5b6b80; }

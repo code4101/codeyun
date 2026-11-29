@@ -26,13 +26,9 @@
   gap: 8px;
 }
 
-.codex-quota-busy { color: #2563eb; font-size: 13px; }
-.codex-quota-picker { margin-top: 20px; flex-wrap: wrap; }
 .codex-quota-observed { margin-top: 12px; }
 .codex-quota-observed small { min-width: 0; color: #a8b3c2; font-size: 11px; }
 
-.codex-quota-picker select,
-.codex-quota-apply,
 .codex-quota-refresh {
   max-width: 100%;
   border: 1px solid #e2e8f0;
@@ -41,58 +37,9 @@
   cursor: pointer;
 }
 
-.codex-quota-picker select {
-  box-sizing: border-box;
-  height: 37px;
-  padding: 8px 10px;
-  background: #fff;
-  color: #1f2937;
-  font-size: 14px;
-  line-height: 19px;
-}
-
-.codex-quota-apply {
-  box-sizing: border-box;
-  min-height: 37px;
-  padding: 8px 16px;
-  border-color: #22c55e;
-  background: #22c55e;
-  color: #fff;
-  font-size: 14px;
-  line-height: 19px;
-  font-weight: 500;
-}
-
-.codex-quota-apply:hover:not(:disabled) { background: #16a34a; }
-.codex-quota-apply:disabled { border-color: #e2e8f0; background: #f1f5f9; color: #94a3b8; }
 .codex-quota-refresh { flex: none; padding: 6px 14px; background: #fff; color: #475569; font-size: 13px; line-height: 17px; }
 .codex-quota-refresh:hover:not(:disabled) { border-color: #cbd5e1; color: #1e293b; }
 .codex-quota-refresh:disabled { opacity: .5; }
-
-.codex-quota-help {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid #cbd5e1;
-  border-radius: 50%;
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.codex-quota-hint {
-  box-sizing: border-box;
-  max-width: var(--quota-panel-width);
-  margin: 12px 0 0;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 13px;
-  line-height: 1.6;
-}
 
 .codex-quota-page p[role="alert"] { color: #a63339; }
 

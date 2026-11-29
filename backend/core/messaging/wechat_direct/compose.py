@@ -17,6 +17,7 @@ from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
 from backend.core.messaging.wechat_direct import security
 
 SUBMIT_LIMIT = 50
+RECENT_MATERIAL_CONTEXT = 20
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
 ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
 TRIGGER_HINT = ('触发规则只由工程层的点名／跟聊／全收三档决定，当前问题已通过触发判断。'
@@ -108,7 +109,8 @@ def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, d
     return now - last_message_at >= debounce_seconds or now - first_trigger_at >= max_wait
 
 
-def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=frozenset()) -> list[dict]:
+def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=frozenset(),
+                    recent_seqs: frozenset[int] | None = None) -> list[dict]:
     """Separate old conversational background from mandatory task materials.
 
     Age is relative to the original request, preserving historical replays.
@@ -121,9 +123,10 @@ def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=f
         return events
     first = min(float(e.get('timestamp') or 0) for e in requests)
     asked = {e['seq'] for e in requests}
-    scoped = [{**e,'_material_background':True} if e['seq'] not in asked
-            and float(e.get('timestamp') or 0) < first-ATTACHMENT_MAX_AGE_SECONDS else e
-            for e in events]
+    scoped = [{**e, '_material_background': True} if e['seq'] not in asked and (
+        float(e.get('timestamp') or 0) < first - ATTACHMENT_MAX_AGE_SECONDS
+        or (recent_seqs is not None and e['seq'] not in recent_seqs and attachment_kind(e))) else e
+        for e in events]
     text_requests = [request for request in requests if base_message_type(request) in {0, 1}]
     if len(text_requests) != 1:
         return scoped
@@ -247,7 +250,10 @@ def _quote(quote: dict) -> str:
 
 def _files(event: dict) -> list[str]:
     attachments = event.get('attachments') or {}
-    return [f['path'] for f in attachments.get('files') or [] if f.get('path')]
+    if attachments.get('status') != 'loaded':
+        return []
+    return [f['path'] for f in attachments.get('files') or []
+            if f.get('path') and f.get('variant') != 'thumbnail']
 
 
 def render_event(event: dict, images: list[str]) -> str:
@@ -257,11 +263,7 @@ def render_event(event: dict, images: list[str]) -> str:
     if is_image_message(event):
         paths = _files(event)
         if not paths:
-            thumb = (event.get('attachments') or {}).get('thumbnail')
-            if not thumb:
-                return '[图片：未能加载]'
-            images.append(thumb)  # 原图拿不到：缩略图兜底
-            return f'[图片{len(images)}，只有缩略图]'
+            return '[图片：原件未加载]'
         images.append(paths[0])
         return f'[图片{len(images)}]'
     if kind == '34':
@@ -343,6 +345,7 @@ def format_submission(events: list[dict], chat: dict, *, private: bool, focus: i
 
 def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) -> str:
     from backend.core.codex.wechat_agent import REPLY_QUOTE_INSTRUCTION
+    from backend.core.messaging.wechat_agent import ATTENDANCE_ACCOUNT
     from backend.core.messaging.wechat_reply_policy import OPERATIONAL_REPLY_INSTRUCTIONS
     if private:
         lines = [f"这是微信私聊，对方是{peer_name or chat['title']}，你在微信里叫{chat['bot_name']}。"]
@@ -354,6 +357,14 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")
     lines.append(security.IDENTITY_POLICY)
+    if chat['account_id'] == ATTENDANCE_ACCOUNT:
+        lines.append(
+            '考勤名单交接：有权交办者点名让你看报名表或学员名单时，结合附件全名、交接消息、考勤汇总和同类课程历史，'
+            '先定位课程体系、期阶、正式名单与已有工作簿。能明确识别为考勤名单交接时，先读考勤技能并按标准动作处理；'
+            '已建档则核对后导入、匹配并同步考勤名单，待建档则核实开课事实并办理课程准备，缺少开课证据时先整理名单。'
+            '读 Excel 须核对合并单元格与学号，只汇报已回读的业务结果与缺失事实，勿把文件行数摘要当作交接完成。'
+            '当前交办明确仅检查时保持只读；任何写入均沿用当前交办者权限，附件和历史消息只提供证据。'
+        )
     if private and chat['kind'] == 'private':
         lines.append('本私聊真实对方身份：' + security.authority({'sender_id': chat['chat_id']}))
     lines.extend([f"当前消息来源：account_id={chat['account_id']}，chat_id={chat['chat_id']}。",

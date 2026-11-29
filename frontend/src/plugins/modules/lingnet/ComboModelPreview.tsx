@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { OTHER } from '@lingnet/combosPresentation'
 import { useConversationPopover } from './useConversationPopover'
 
 function viewport() {
@@ -87,7 +88,7 @@ export function ComboModelPreview({ family, models, active, choose }: {
   }
 
   return <>
-    <button ref={anchor} type="button" aria-controls={active && open ? id : undefined} aria-keyshortcuts="ArrowDown"
+    <button ref={anchor} type="button" data-other={family === OTHER || undefined} aria-controls={active && open ? id : undefined} aria-keyshortcuts="ArrowDown"
       onPointerEnter={event => { if (event.pointerType !== 'touch') hover(true) }}
       onPointerLeave={event => { if (event.pointerType !== 'touch' && !preview.current?.contains(document.activeElement)) hover(false) }}
       onKeyDown={event => {

@@ -22,6 +22,11 @@ PROVIDER_ID = "origincoder"
 ORIGINCODER_BALANCE_TASK_KEY = "origincoder_daily_balance"
 ORIGINCODER_BALANCE_JOB_TYPE = "ai.origincoder-balance"
 ORIGINCODER_BALANCE_TIME = "00:00"
+# The provider refills the wallet weekly. The chart spends an annual budget
+# over 52 weeks and may go below zero while the provider wallet is still usable.
+ORIGINCODER_WALLET_LIMIT = 10_000.0
+ORIGINCODER_ANNUAL_BUDGET = 10_000.0
+ORIGINCODER_WEEKLY_ALLOWANCE = ORIGINCODER_ANNUAL_BUDGET / 52
 
 
 def get_origincoder_history_path() -> Path:
@@ -73,6 +78,34 @@ def build_origincoder_weekly_window(samples: list[dict], *, now: dt.datetime | N
               for row in sorted(samples, key=lambda row: row['observed_at'])
               if start.timestamp() <= row['observed_at'] <= current.timestamp()]
     return dict(window_start=start.isoformat(), window_end=end.isoformat(), points=points)
+
+
+def get_origincoder_balance_snapshot(*, now: dt.datetime | None = None) -> dict:
+    """Cached balance plus the current weekly plot; GET never calls the provider.
+
+    Include the existing shared snapshot as a measured point so the first chart
+    is available immediately, even before the historical collector next runs.
+    A previous-week observation cannot leak into the current week's curve.
+    """
+    entry = read_recorded_balance(PROVIDER_ID)
+    samples = {row['observed_at']: row for row in read_origincoder_balance_history()}
+    try:
+        balance = float(str(entry.get('text', '')).removeprefix('$').replace(',', ''))
+        observed_at = int(entry.get('observed_at', 0))
+        if observed_at > 0 and math.isfinite(balance):
+            samples[observed_at] = dict(observed_at=observed_at, balance=balance)
+    except (TypeError, ValueError):
+        pass
+    window = build_origincoder_weekly_window(list(samples.values()), now=now)
+    for point in window['points']:
+        spent = ORIGINCODER_WALLET_LIMIT - point['value']
+        point['value'] = round(ORIGINCODER_WEEKLY_ALLOWANCE - spent, 2)
+    if window['points'] and window['points'][0]['at'] != window['window_start']:
+        # The opening budget is fixed; we only estimate the change up to the
+        # first sample, without fabricating any intermediate measurements.
+        window['points'].insert(0, dict(at=window['window_start'], value=ORIGINCODER_WEEKLY_ALLOWANCE))
+    return {**entry, 'weekly_allowance': ORIGINCODER_WEEKLY_ALLOWANCE,
+            'weekly_window': window}
 
 
 def resolve_origincoder_key() -> str:
@@ -129,7 +162,8 @@ def collect_origincoder_balance() -> dict:
                 raise ValueError("未找到 OriginCoder API Key，请检查 Claude Code 配置或 ORIGINCODER_API_KEY")
             balance = read_origincoder_balance(key)
         except ValueError as exc:
-            return record_balance_error(PROVIDER_ID, str(exc))
+            record_balance_error(PROVIDER_ID, str(exc))
+            return get_origincoder_balance_snapshot()
         previous = read_recorded_balance(PROVIDER_ID)
         try:
             previous_balance = float(str(previous.get('text', '')).removeprefix('$').replace(',', ''))
@@ -140,4 +174,4 @@ def collect_origincoder_balance() -> dict:
             pass
         entry = record_balance(PROVIDER_ID, f"${balance:.2f}", low=balance < 1)
         record_origincoder_balance(balance, entry['observed_at'])
-        return entry
+        return get_origincoder_balance_snapshot()

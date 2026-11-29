@@ -10,12 +10,12 @@ from backend.models import SheetDocument, WorkbookDocument, WorkbookSheetLink
 
 
 def reconcile_monthly_course_registry() -> list[int]:
-    """Register attendance-created workbooks and inherit template access grants.
+    """Register attendance-created workbooks and inherit authenticated template grants.
 
     Covers monthly manifests and B-class ``ensure_zen_course`` manifests (grants
-    inherited from the structural seed workbook). This is a navigation/access
-    projection only. Creating courses and repairing
-    summary links remain atomic operations in the independent attendance API.
+    inherited from the structural seed workbook). Guest viewing is provisioned
+    for the attendance sheet itself. Creating courses and repairing summary
+    links remain atomic operations in the independent attendance API.
     """
     from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
     ensure_attendance_engine_importable()
@@ -23,6 +23,10 @@ def reconcile_monthly_course_registry() -> list[int]:
     from xlsln.kq5034.engine.monthly_courses import list_monthly_course_manifests
     from xlsln.kq5034.engine.zen_courses import list_zen_course_manifests
     from backend.models import ResourceAccessGrant
+    from backend.core.notes.sheet_access import (
+        RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
+        ensure_attendance_sheet_anonymous_viewer,
+    )
     from backend.core.resources.identity import ensure_resource_identity
     from backend.core.resources.sheet_refs import workbook_ref_aliases, sheet_ref_aliases
 
@@ -35,6 +39,7 @@ def reconcile_monthly_course_registry() -> list[int]:
             grants = session.exec(select(ResourceAccessGrant).where(
                 ResourceAccessGrant.resource_type == kind,
                 ResourceAccessGrant.resource_id == str(source_id),
+                ResourceAccessGrant.subject_key != RESOURCE_ACCESS_SUBJECT_ANONYMOUS,
             )).all()
             for grant in grants:
                 values = grant.model_dump(exclude={"id"})
@@ -73,22 +78,20 @@ def reconcile_monthly_course_registry() -> list[int]:
                             route_changes.setdefault(wid, {})[sid] = assigned
                             sid = assigned
                         sheet = session.exec(select(SheetDocument).where(SheetDocument.numeric_id == sid)).first()
-                        if sheet is not None:
-                            if (sheet.owner_key, sheet.sheet_key) != (item["owner_key"], item["sheet_key"]):
-                                raise ValueError(f"独立考勤工作表身份冲突：{sid}")
-                            continue
-                        sheet = SheetDocument(id=str(sid), numeric_id=sid, legacy_id=pk,
-                            scope=item["scope"], owner_type=item["owner_type"], owner_key=item["owner_key"],
-                            sheet_key=item["sheet_key"], title=item["title"], engine=item["engine"],
-                            document_json={}, owner_user_id=source.owner_user_id,
-                            created_by_user_id=source.created_by_user_id)
-                        session.add(sheet)
-                        source_bundle = client.get_workbook_document(course["source_workbook_id"])
-                        source_sheet = next(s for s in source_bundle["sheets"] if s["sheet_key"] == item["sheet_key"])
-                        copy_grants("sheet", source_sheet["id"], sid)
-                        session.flush()
-                    elif (sheet.owner_key, sheet.sheet_key) != (item["owner_key"], item["sheet_key"]):
+                        if sheet is None:
+                            sheet = SheetDocument(id=str(sid), numeric_id=sid, legacy_id=pk,
+                                scope=item["scope"], owner_type=item["owner_type"], owner_key=item["owner_key"],
+                                sheet_key=item["sheet_key"], title=item["title"], engine=item["engine"],
+                                document_json={}, owner_user_id=source.owner_user_id,
+                                created_by_user_id=source.created_by_user_id)
+                            session.add(sheet)
+                            source_bundle = client.get_workbook_document(course["source_workbook_id"])
+                            source_sheet = next(s for s in source_bundle["sheets"] if s["sheet_key"] == item["sheet_key"])
+                            copy_grants("sheet", source_sheet["id"], sid)
+                            session.flush()
+                    if (sheet.owner_key, sheet.sheet_key) != (item["owner_key"], item["sheet_key"]):
                         raise ValueError(f"独立考勤工作表身份冲突：{sid}")
+                    ensure_attendance_sheet_anonymous_viewer(session, sheet)
                     link = session.exec(select(WorkbookSheetLink).where(
                         WorkbookSheetLink.workbook_id.in_(workbook_ref_aliases(workbook)),
                         WorkbookSheetLink.sheet_id.in_(sheet_ref_aliases(sheet)),

@@ -19,10 +19,11 @@ SEND_STATUSES = {'sending', 'sent', 'uncertain', 'failed'}  # failed：附件发
 
 
 def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
-               limit: int = 1000, local_id: int | None = None, seqs: list[int] | None = None) -> tuple[list[dict], set[int]]:
+               limit: int = 1000, local_id: int | None = None, seqs: list[int] | None = None,
+               through: int | None = None, recent: bool = False) -> tuple[list[dict], set[int]]:
     """只读 inbox：返回 seq>after 的事件（含 seq）和其中属于工程命令的 seq。
 
-    已撤回的消息不返回：游标之后的都是尚未提交的，防抖期间撤回的不会再提交；已提交的轮次不受影响。
+    已撤回的消息不返回。recent 读取上界 through 内最新的 limit 条，返回顺序仍为从旧到新。
     """
     conn = sqlite3.connect(f'{Path(events_path).resolve().as_uri()}?mode=ro', uri=True, timeout=15)
     try:
@@ -33,9 +34,13 @@ def read_inbox(events_path: Path, account_id: str, chat_id: str, after: int, *,
                             + (' AND NOT EXISTS (SELECT 1 FROM recalled_messages rc WHERE rc.seq=i.seq)' if recalled else '')
                             + (" AND CAST(json_extract(i.data,'$.local_id') AS INTEGER)=?" if local_id is not None else '')
                             + (' AND i.seq IN (SELECT value FROM json_each(?))' if seqs is not None else '')
-                            + ' ORDER BY i.seq LIMIT ?',
+                            + (' AND i.seq<=?' if through is not None else '')
+                            + (' ORDER BY i.seq DESC LIMIT ?' if recent else ' ORDER BY i.seq LIMIT ?'),
                             (account_id, chat_id, after, *(() if local_id is None else (local_id,)),
-                             *(() if seqs is None else (json.dumps(seqs),)), limit)).fetchall()
+                             *(() if seqs is None else (json.dumps(seqs),)),
+                             *(() if through is None else (through,)), limit)).fetchall()
+        if recent:
+            rows.reverse()
     finally:
         conn.close()
     return [{**json.loads(r['data']), 'seq': r['seq']} for r in rows], {r['seq'] for r in rows if r['command']}

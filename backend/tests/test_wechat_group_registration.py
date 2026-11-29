@@ -132,6 +132,50 @@ def test_listener_registers_join_and_starts_worker_in_same_sweep(setup, monkeypa
     assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == []
 
 
+JOINT_JOIN_NOTICE = (
+    '12345@chatroom:\n<sysmsg type="sysmsgtemplate"><sysmsgtemplate><content_template>'
+    '<template><![CDATA["$username$"邀请你和"$names$"加入了群聊]]></template>'
+    '</content_template></sysmsgtemplate></sysmsg>'
+)
+
+
+def test_joint_invite_registers_and_admits_attendance_bot_mention():
+    from backend.core.messaging.wechat_direct import compose
+
+    assert is_self_join_notice(join_event(text=JOINT_JOIN_NOTICE))
+    assert not is_self_join_notice(join_event(text=JOINT_JOIN_NOTICE.replace('邀请你和', '邀请"甲"和')))
+    assert not is_self_join_notice(join_event(text=JOINT_JOIN_NOTICE, message_type=1))
+    assert compose.triggers([event(seq=2, text='@考勤机器人\u2005看一下文件')], {
+        'chat_id': '12345@chatroom', 'kind': 'group', 'account_id': ATTENDANCE_ACCOUNT,
+        'bot_name': '机器人', 'aliases': ['考勤机器人'], 'trigger_mode': 'follow',
+    })
+
+
+def test_recover_missed_join_uses_original_cursor_only_for_target_group(setup, monkeypatch):
+    from backend.core.messaging.wechat_direct import compose, config as direct
+    from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+    from backend.core.messaging.wechat_group_registration import recover_group_registration
+
+    store, config, source = setup
+    monkeypatch.setattr(agent, 'agent_root', lambda: store.path.parent)
+    store.ingest(ATTENDANCE_ACCOUNT, {'cursor': {}, 'events': [
+        join_event(text=JOINT_JOIN_NOTICE, local_id=7),
+        event('question', local_id=8, text='@考勤机器人\u2005看一下文件'),
+    ]})
+    service = WechatAgentService(config, store=store, source_factory=lambda account: source)
+    assert process_group_registrations(service, ATTENDANCE_ACCOUNT) == []
+    with pytest.raises(ValueError, match='唯一入群系统通知'):
+        recover_group_registration(service, ATTENDANCE_ACCOUNT, '12345@chatroom', 8)
+    assert direct.load_config()['chats'] == []
+    result = recover_group_registration(service, ATTENDANCE_ACCOUNT, '12345@chatroom', 7)
+    assert result['created']
+    chat = result['hook']
+    cursor = DirectStore(store.path.parent / 'direct.sqlite').cursor(chat['key'])
+    events, commands = read_inbox(store.path, ATTENDANCE_ACCOUNT, chat['chat_id'], cursor)
+    assert [m['local_id'] for m in compose.triggers(events, chat, commands)] == [8]
+    assert not recover_group_registration(service, ATTENDANCE_ACCOUNT, '12345@chatroom', 7)['created']
+
+
 def test_join_publication_failure_retries_without_consuming_notice(setup, monkeypatch):
     from backend.core.messaging.wechat_direct import runtime, config as direct
     store, _, source = setup

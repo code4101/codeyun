@@ -19,6 +19,10 @@ def main():
     doctor = sub.add_parser('doctor', help='Read-only checks of workers, accounts, routes and delivery')
     doctor.add_argument('--strict', action='store_true', help='Exit 1 when findings require attention')
     sub.add_parser('reload-when-idle', help='Drain direct workers and reload')
+    recover = sub.add_parser('recover-group', help='Register a missed group from its archived self-join notice')
+    recover.add_argument('--account-id', required=True)
+    recover.add_argument('--chat-id', required=True)
+    recover.add_argument('--join-local-id', required=True, type=int)
     poll = sub.add_parser("poll", help="Refresh without running agents; baseline does not replay history")
     poll.add_argument("--samples", type=int, default=1)
     args = parser.parse_args()
@@ -38,6 +42,11 @@ def main():
     elif args.command == 'reload-when-idle':
         result = reload_wechat_agent_service_when_idle()
         print(json.dumps({'reloaded': True, 'running': result['running']}, ensure_ascii=False))
+    elif args.command == 'recover-group':
+        from backend.core.messaging.wechat_group_registration import recover_group_registration
+        service = WechatAgentService(load_config())
+        result = recover_group_registration(service, args.account_id, args.chat_id, args.join_local_id)
+        print(json.dumps({'created': result['created'], 'key': result['hook']['key']}, ensure_ascii=False))
     elif args.command == "poll":
         service = WechatAgentService(load_config())
         for _ in range(args.samples):
