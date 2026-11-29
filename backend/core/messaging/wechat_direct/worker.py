@@ -17,7 +17,7 @@ import time
 from backend.core.agents import session_relay
 from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachments_loading,
                                                   material_messages, required_material_error)
-from backend.core.messaging.wechat_direct import attachments, compose, output, security, wake
+from backend.core.messaging.wechat_direct import attachments, compose, group_invites, output, security, wake
 from backend.core.messaging.wechat_direct.attempt import TaskAttempt
 from backend.core.runtime.resource_leases import LeaseError, hold_resource
 
@@ -532,6 +532,7 @@ class DirectWorker:
         if manual_local_id is not None and not asked:
             self.store.finish_turn(turn, status='failed', error='原消息不能作为机器人请求')
             return 'failed'
+        payload['text'] += group_invites.invitation_context(chat, asked)
         prompt_file = self.prompt_dir / f'{self.key}.md'
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=private), encoding='utf-8')
@@ -1199,6 +1200,7 @@ class ActiveTask:
         payload = compose.format_submission(selected, chat, private=self.private, focus=focus)
         if payload['images'] and not include_images:
             return None  # 文本 steer 不支持图片，保留到本任务的多模态续接。
+        payload['text'] += group_invites.invitation_context(chat, questions)
         text = ('（当前任务尚未交付；以下新内容作为引导合并处理，不逐条确认或分别交付。'
                 '无关闲聊仅作背景，不能因此丢弃待交付结果；按最新有效要求统一回复。）\n' + payload['text'])
         self.outstanding[text] = (selected, questions, through)

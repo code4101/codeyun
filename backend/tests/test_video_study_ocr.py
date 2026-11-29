@@ -262,16 +262,6 @@ def test_scan_checkpoint_resumes_after_bounded_batch(tmp_path,monkeypatch):
     assert final['ocr_frames']==10
 
 
-def test_ocr_is_registered_as_default_idle_background_job():
-    from backend.core.jobs import local_handlers, scheduler
-    from backend.core.jobs.local_runtime import get_local_job_spec
-    spec=get_local_job_spec('video_study_ocr')
-    assert spec.resource_key=='video-study-ocr' and spec.cancellable is False
-    assert 'video_study_ocr' in scheduler.DEFAULT_ENABLED_TASK_KEYS
-    task=next(item for item in scheduler.BACKGROUND_TASK_SPECS if item.key=='video_study_ocr')
-    assert task.category=='媒体' and task.schedule_label=='每两分钟检查资源'
-
-
 def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monkeypatch):
     from backend.core.video import ocr_jobs as jobs
     d=tmp_path/'study';d.mkdir()

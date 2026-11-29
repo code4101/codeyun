@@ -198,6 +198,7 @@ const storageMaintenance = 'src/standard/admin/images/StorageMaintenance.tsx'
 const accountsView = 'src/standard/admin/accounts/AccountsView.tsx'
 const permissionsView = 'src/standard/admin/accounts/PermissionsView.tsx'
 const codexQuotaChart = 'src/standard/ai/reset-codex/QuotaLineChart.tsx'
+const codexQuotaComparison = 'src/standard/ai/reset-codex/LegacyQuotaView.tsx'
 const wechatBots = 'src/standard/messaging/wechat-bots/route.tsx'
 const eastmoneyHistory = 'src/standard/stock/eastmoney/history/route.tsx'
 const eastmoneyCalculator = 'src/standard/stock/eastmoney/calculator/route.tsx'
@@ -207,7 +208,7 @@ const eastmoneyTrade = Object.keys(manifest).find(key => manifest[key].isDynamic
 const eastmoneyRedirect = 'src/standard/stock/eastmoney/redirect.tsx'
 const codexQuotas = Object.keys(manifest).find(key => {
   const entry = manifest[key]
-  return entry.isDynamicEntry && entry.dynamicImports?.includes(codexQuotaChart)
+  return entry.isDynamicEntry && entry.dynamicImports?.includes(codexQuotaComparison)
 }) ?? 'src/standard/ai/reset-codex/route.tsx'
 const accountsRoute = Object.keys(manifest).find(key => {
   const entry = manifest[key]
@@ -777,22 +778,26 @@ test('React sheet mount entries do not load Element Plus messages or loading dir
   }
 })
 
-test('production entries and dependencies exclude Vue, Vue Router and Pinia', async () => {
+test('production entries and dependencies exclude Vue Router and Pinia', async () => {
   const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
-  assert.ok(!Object.keys(lock.packages).some(key => /(?:^|\/)node_modules\/(?:vue|vue-router|pinia|@vue\/[^/]+)$/.test(key)))
+  assert.ok(!Object.keys(lock.packages).some(key => /(?:^|\/)node_modules\/(?:vue-router|pinia)$/.test(key)))
   for (const [key, chunk] of Object.entries(manifest)) {
     assert.doesNotMatch(key, /vue-router|vue-route-registry|pinia|^src\/router\/index\.ts$/i)
     assert.doesNotMatch(chunk.file, /vue-router|vue-route-registry|pinia/i)
   }
 })
 
-test('every production route and lazy tool loads without Vue', () => {
+test('only the opt-in quota comparison loads Vue', () => {
   const tools = new Set([lingnetPanels, paperReading])
   for (const [key, chunk] of Object.entries(manifest)) {
     assert.doesNotMatch(`${key} ${chunk.file}`, /VuePlateEditor(?:Host|Harness)/)
   }
   const visited = new Set()
   function visit(key, dynamic, from) {
+    if (key === codexQuotaComparison) {
+      assert.ok(dynamic && from === codexQuotas && manifest[key]?.isDynamicEntry, from)
+      return
+    }
     if (tools.has(key)) {
       assert.ok(dynamic && manifest[key]?.isDynamicEntry, `${from} must load ${key} on demand`)
     }
@@ -1074,10 +1079,12 @@ test('paper chat shares the Lingnet React conversation without Vue dependencies'
   assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
 })
 
-test('production has no Vue single-file component entries or standalone Lingnet views', () => {
+test('production limits Vue components to the quota comparison and excludes standalone Lingnet views', () => {
+  const quotaComparison = staticFiles([codexQuotaComparison])
   const archived = /\/(?:SessionTriggers|TurnStyleControl|PermissionCard|DirectoryPicker|ContextMeter|ModelConfiguration|ChannelPicker|SupplierQuota|ToolGroup|ToolCard|ThinkingBlock|ToolIcon|DraftImagePreview|PromptRail|StickyPrompt)(?:-[^/]+)?\.(?:vue|js)$/
   for (const [key, asset] of Object.entries(manifest)) {
-    assert.doesNotMatch(key, /\.vue(?:\?|$)|\/standalone\//)
+    assert.doesNotMatch(key, /\/standalone\//)
+    if (/\.vue(?:\?|$)/.test(key)) assert.ok(quotaComparison.has(asset.file), key)
     assert.doesNotMatch(key, /\/(?:mountChatWorkspace|chatSessionVue)[-.]/)
     assert.doesNotMatch(key, archived)
     assert.doesNotMatch(asset.file, archived)
@@ -1273,6 +1280,10 @@ test('the account editor and permission tree have separate lazy chunks', () => {
 
 test('the AI quota page keeps charts outside the entry chunk', () => {
   const shell = staticFiles([codexQuotas])
+  const comparison = manifest[codexQuotaComparison]
+  assert.ok(comparison?.isDynamicEntry)
+  assert.ok(!shell.has(comparison.file))
+  assert.ok(![...shell].some(file => /vue-runtime|element-plus/i.test(file)))
   assert.ok(manifest[codexQuotaChart]?.isDynamicEntry, codexQuotaChart)
   assert.ok(!shell.has(manifest[codexQuotaChart].file))
   assert.ok(![...shell].some(file => /echarts|zrender/.test(file)))

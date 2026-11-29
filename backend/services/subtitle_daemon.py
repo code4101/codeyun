@@ -1,0 +1,90 @@
+"""Each process owns its timer. A busy media slot skips the current slice."""
+from __future__ import annotations
+
+import argparse
+import logging
+import time
+from logging.handlers import RotatingFileHandler
+
+import psutil
+from filelock import FileLock, Timeout
+
+from backend.core.jobs.local_runtime import find_active_local_job_run
+from backend.core.video.bilibili_import import queue_readable_subtitles
+from backend.core.video.chan_transcription import run_chan_transcription_slice
+from backend.core.video.ocr_jobs import run_video_study_ocr_slice
+from backend.core.video.subtitle_services import (
+    CHAN_TRANSCRIPTION,
+    SUBTITLE_SERVICES,
+    SubtitleService,
+    subtitle_service_enabled,
+    subtitle_service_root,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def run_slice(service: SubtitleService, *, should_stop) -> dict:
+    media_lock = FileLock(str(subtitle_service_root() / 'idle-media.lock'))
+    try:
+        slot = media_lock.acquire(timeout=0)
+    except Timeout:
+        return {'status': 'deferred', 'reason': 'other-subtitle-service'}
+    with slot:
+        # An already launched Worker from before migration can finish its slice.
+        if find_active_local_job_run(*SUBTITLE_SERVICES) is not None:
+            return {'status': 'deferred', 'reason': 'previous-job-finishing'}
+        if service == CHAN_TRANSCRIPTION:
+            return run_chan_transcription_slice(should_stop=should_stop)
+        result = run_video_study_ocr_slice(should_stop=should_stop)
+    if result['status'] == 'corrected':
+        queue_readable_subtitles(result['video_id'])
+    return result
+
+
+def run_service(service: SubtitleService) -> None:
+    def should_stop() -> bool:
+        return not subtitle_service_enabled(service)
+
+    last_result = None
+    while not should_stop():
+        try:
+            result = run_slice(service, should_stop=should_stop)
+            if result != last_result:
+                logger.info('%s', result)
+                last_result = result
+        except Exception:
+            logger.exception('Subtitle slice failed')
+        next_slice = time.monotonic() + service.interval_seconds
+        while not should_stop():
+            remaining = next_slice - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(remaining, 5))
+    logger.info('Stopped')
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('service', choices=SUBTITLE_SERVICES)
+    service = SUBTITLE_SERVICES[parser.parse_args().service]
+    instance = FileLock(str(subtitle_service_root() / f'{service.key}.instance.lock'))
+    try:
+        instance.acquire(timeout=0)
+    except Timeout:
+        return
+    try:
+        handler = RotatingFileHandler(service.log_path, maxBytes=1024 * 1024, backupCount=2, encoding='utf-8')
+        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[handler])
+        try:
+            psutil.Process().nice(getattr(psutil, 'BELOW_NORMAL_PRIORITY_CLASS', 10))
+        except (OSError, psutil.Error):
+            logger.warning('Could not lower process priority')
+        logger.info('Started; interval=%s seconds', service.interval_seconds)
+        run_service(service)
+    finally:
+        instance.release()
+
+
+if __name__ == '__main__':
+    main()

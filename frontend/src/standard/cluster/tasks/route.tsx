@@ -23,7 +23,7 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
   const { user } = useSyncExternalStore(account.subscribe, account.getSnapshot)
   const [devices, setDevices] = useState<Device[]>()
   const [deviceError, setDeviceError] = useState('')
-  const [operations, setOperations] = useState(false)
+  const [operations, setOperations] = useState(true)
   const lifetime = useRef<AbortController | null>(null)
   const rosterRequest = useRef<AbortController | null>(null)
   const reorder = useRef(false)
@@ -101,7 +101,8 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
 
   return <main className={styles.page}>
     <h1>运行管理</h1>
-    {Boolean(devices?.length) && <div className={styles.devices} role="tablist" aria-label="设备">
+    {devices && <div className={styles.deviceBar}>
+    {Boolean(devices.length) && <div className={styles.devices} role="tablist" aria-label="设备">
       {devices?.map((entry, index) => <button key={entry.id} type="button" role="tab" aria-selected={device?.id === entry.id}
         className={styles.device} draggable={devices.length > 1} onClick={() => select(entry.id)} onDragStart={event => {
           dragging.current = entry.id
@@ -117,11 +118,12 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
           if (next instanceof HTMLButtonElement) { next.focus(); next.click() }
         }}><strong>{entry.name || entry.device_id}</strong><small>{deviceLabel(entry)}</small></button>)}
     </div>}
+      <button type="button" className={styles.operations}
+        onClick={() => setOperations(value => !value)}>{operations ? '运行概览' : '管理设备与任务'}</button>
+    </div>}
     {deviceError ? <p role="alert">{deviceError} <button type="button" onClick={() => void refreshDevices()}>重试</button></p>
       : !devices ? <p role="status">正在读取设备…</p> : !devices.length && <p>当前没有关联设备</p>}
     {devices && <>
-      <button type="button" className={styles.operations} aria-pressed={operations}
-        onClick={() => setOperations(value => !value)}>{operations ? '返回运行概览' : '管理设备与任务'}</button>
       <DeviceRuntime key={device?.id ?? 'empty'} device={device} devices={devices} account={account} accountId={user?.id}
         operations={operations} temperatureLink={route.hash === temperatureHash} refreshDevices={refreshDevices} selectDevice={select} navigate={navigation.push} />
     </>}

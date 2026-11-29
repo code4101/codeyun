@@ -78,8 +78,6 @@ from backend.core.plugins.extensions import plugin_values
 
 
 TaskAction = Callable[[], Any]
-from backend.core.video.chan_transcription import TASK_KEY as CHAN_TRANSCRIPTION_TASK_KEY, enqueue_chan_transcription
-from backend.core.video.ocr_jobs import TASK_KEY as VIDEO_STUDY_OCR_TASK_KEY, enqueue_video_study_ocr
 from backend.core.video.subscriptions import TASK_KEY as VIDEO_SUBSCRIPTIONS_TASK_KEY, enqueue_subscription_check
 CODEX_DIARY_RUN_TIME = "00:10"
 ATTENDANCE_SUMMARY_RUN_TIME = "00:00"
@@ -162,7 +160,6 @@ DEFAULT_ENABLED_TASK_KEYS: set[str] = {
     EXCHANGE_RATES_TASK_KEY,
     VIDEO_SUBSCRIPTIONS_TASK_KEY,
     WECHAT_UNREAD_TASK_KEY,
-    VIDEO_STUDY_OCR_TASK_KEY,
     NOTE_MAINTENANCE_TASK_KEY,
     AI_QUOTA_REFRESH_TASK_KEY,
     ORIGINCODER_BALANCE_TASK_KEY,
@@ -265,10 +262,6 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
         return _job_schedule_policy({'type': 'weekly', 'weekdays': [1], 'time': '06:00'}, retry_minutes=1440)
     if task_key == VIDEO_SUBSCRIPTIONS_TASK_KEY:
         return _job_schedule_policy({'type': 'daily', 'time': '00:00'}, retry_minutes=30)
-    if task_key == CHAN_TRANSCRIPTION_TASK_KEY:
-        return _job_schedule_policy({'type': 'interval', 'minutes': 1, 'anchor': 'last_finish'})
-    if task_key == VIDEO_STUDY_OCR_TASK_KEY:
-        return _job_schedule_policy({'type': 'interval', 'minutes': 2, 'anchor': 'last_finish'})
     for policies in plugin_values("background_task_schedule_policies"):
         if task_key in policies:
             return policies[task_key]
@@ -835,13 +828,6 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
     BackgroundTaskSpec(key=VIDEO_SUBSCRIPTIONS_TASK_KEY, title='视频工坊 UP 主更新', category='媒体',
         description='检查已订阅 UP 主的新投稿，增量导入视频工坊；保留当前观看位置和手工目录。',
         schedule_label='每天 00:00', retry_label='失败后 30 分钟重试', action=enqueue_subscription_check),
-    BackgroundTaskSpec(key=CHAN_TRANSCRIPTION_TASK_KEY, title='禅课闲时字幕补齐', category='媒体',
-        description='资源空闲时逐段识别禅课，120 秒音频一个检查点；保留人工修订，可禁用暂停。',
-        schedule_label='每分钟检查资源', retry_label='失败后按队列退避', action=enqueue_chan_transcription),
-    BackgroundTaskSpec(key=VIDEO_STUDY_OCR_TASK_KEY, title='闲时画面字幕校正', category='媒体',
-        description='资源空闲时检查视频工坊全部视频的画面字幕。已有底稿可自动校对，无底稿先保留画面证据。',
-        schedule_label='每两分钟检查资源', retry_label='单视频失败后一小时退避，最多三次',
-        action=enqueue_video_study_ocr),
     BackgroundTaskSpec(
         key=HAHAMODEL_BALANCE_TASK_KEY, title='hahamodel 每日余额检查', category='AI',
         description='每天 00:00 通过账户登录检查余额及停用后新增消耗；失败保留上次结果，次日再查，不连续重试。',

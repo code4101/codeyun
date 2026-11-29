@@ -21,7 +21,7 @@ import { freebillDashboardPath, freebillDashboardProgramPath, freebillDashboardP
 import { freebillBranchRecordsPath, freebillFiltersPath, freebillFiltersProjection,
   freebillRecordsPath, freebillRecordsProjection } from '../freebill/records.mts'
 import { calendarWorkloadPath, calendarWorkloadProjection } from '../notes/calendar-workload.mts'
-import { calendarMemosPath, calendarMemosProjection } from '../notes/calendar-memos.mts'
+import { calendarMemosPath, calendarMemosProjection, createCalendarMemoReader } from '../notes/calendar-memos.mts'
 import { preparationEvidencePath, preparationEvidenceProjection,
   preparationOverviewPath, preparationOverviewProjection } from '../notes/preparation.mts'
 import { calendarSummaryPath, calendarSummaryProjection } from '../notes/calendar-summary.mts'
@@ -135,6 +135,8 @@ const videoStudyRoot = process.env.CODEYUN_WEB_VIDEO_STUDY_ROOT
 const videoFiles = defaultApi && videoStudyRoot ? createVideoFileReader(videoStudyRoot, pythonPort, runtimeHeaders) : null
 const tcgImageRoot = process.env.CODEYUN_WEB_TCG_IMAGE_ROOT
 const tcgImages = defaultApi && tcgImageRoot ? createTcgImageReader(tcgImageRoot, pythonPort, runtimeHeaders) : null
+const notesDatabase = process.env.CODEYUN_WEB_NOTES_SQLITE
+const calendarMemoReader = defaultApi && gateway && notesDatabase ? createCalendarMemoReader(notesDatabase, pythonPort) : null
 const accessContext = '/api/access/context'
 const accessEvents = '/api/access/context/events'
 const accessRoutes = new Set([accessContext, `${accessContext}/revision`, accessEvents])
@@ -358,6 +360,13 @@ const server = createServer((request, response) => {
     return
   }
   const protectedCatalog = protectedRoute(path)
+  if (gateway && calendarMemoReader && path === calendarMemosPath && request.method === 'GET') {
+    const fallback = () => {
+      if (!response.destroyed && !response.headersSent) gateway.relayHttp(request, response, true, calendarMemosProjection)
+    }
+    void calendarMemoReader(request, response, sendJson).then(handled => { if (!handled) fallback() }).catch(fallback)
+    return
+  }
   if (gateway && isDefaultApiPath(path, protectedCatalog)) {
     let projection: JsonProjection | undefined
     if (request.method === 'GET') {

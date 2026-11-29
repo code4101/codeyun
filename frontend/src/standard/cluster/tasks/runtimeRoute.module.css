@@ -15,8 +15,18 @@
   font-size: 1rem;
 }
 
+.deviceBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
 .devices {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: 4px;
   overflow: auto;
   border-bottom: 1px solid var(--el-border-color-light, #e4e7ed);
@@ -51,7 +61,7 @@
 }
 
 .operations {
-  margin: 10px 0;
+  flex: none;
   padding: 4px 9px;
   color: var(--el-color-primary, #2563eb);
   background: none;
@@ -126,4 +136,8 @@
 .monitor {
   margin-top: 16px;
   scroll-margin-top: 12px;
+}
+
+@media (max-width: 600px) {
+  .page { padding: 12px; }
 }

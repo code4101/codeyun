@@ -25,6 +25,7 @@ interface Player {
 }
 
 interface DashPlayer {
+  on: (event: string, listener: () => void) => void
   updateSettings: (settings: object) => void
   initialize: (video: HTMLVideoElement, url: string, autoplay: boolean) => void
   reset: () => void
@@ -103,8 +104,11 @@ export function DirectVideo(props: PlayerProps) {
         container: doc.querySelector('#player'), lang: 'zh-cn', theme: '#00aeec', loop: preferences.read().loop,
         video: { url: src, type: manifest ? 'biliDash' : 'normal', customType: {
           biliDash(media: HTMLVideoElement) {
-            manifestUrl = win.URL.createObjectURL(new win.Blob([manifest ?? ''], { type: 'application/dash+xml' }))
+            // Relay paths are host-relative so the same manifest works in development and behind the public gateway.
+            const source = (manifest ?? '').replaceAll('<BaseURL>/api/', `<BaseURL>${location.origin}/api/`)
+            manifestUrl = win.URL.createObjectURL(new win.Blob([source], { type: 'application/dash+xml' }))
             dash = win.dashjs.MediaPlayer().create()
+            dash.on('error', () => { if (!signal.aborted) latest.current.onError() })
             dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false, audio: false } } } })
             dash.initialize(media, manifestUrl, false)
           },

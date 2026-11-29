@@ -92,12 +92,17 @@ def test_local_monitor_recovers_attendance_with_existing_monitor(monkeypatch):
         "backend.core.runtime.mystia_catalog_projection.ensure_mystia_catalog_projection",
         lambda: calls.append("mystia-catalog") or {"status": "running", "pid": 987},
     )
+    monkeypatch.setattr(
+        "backend.core.video.subtitle_services.ensure_subtitle_services",
+        lambda: calls.append("subtitles") or {"video_study_ocr": {"status": "already_running"}},
+    )
 
     result = service_monitor.ensure_local_monitored_services()
 
-    assert calls == ["critical", "attendance", "exchange-rates", "volcano-catalog", "mystia-catalog"]
+    assert calls == ["critical", "attendance", "exchange-rates", "volcano-catalog", "mystia-catalog", "subtitles"]
     assert result["attendance-behavior-tree"] == {"status": "already_running", "pid": 123}
     assert result["exchange-rates-projection"] == {"status": "running", "pid": 456}
     assert result["volcano-catalog-projection"] == {"status": "running", "pid": 789}
     assert result["mystia-catalog-projection"] == {"status": "running", "pid": 987}
+    assert result["video_study_ocr"] == {"status": "already_running"}
 

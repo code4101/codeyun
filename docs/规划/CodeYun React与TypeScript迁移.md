@@ -11,6 +11,8 @@
 
 ## 当前边界
 
+- 星图笔记以 Node.js 独立提供 Web API 为迁移目标。登录用户的日历备忘 GET 已在候选环境中由 Node.js 直接读 SQLite；当前仍调用共享账号服务核验身份。游客初始化、写入和旧数据兼容路径随笔记迁移继续清退。
+
 - `appPageCatalog.ts` 汇总标准、插件与公开资源页面。全站使用 React 主路由，业务组件在权限确认后挂载。公开分享链接的文档权限沿用各自资源 API。
 - 公网 `/api` 由 Node.js 网关接收，由 Node.js 执行已迁移模块，其余请求转给本机 FastAPI。Python `LocalApiReload` 切换准入的 HTTP 模块，候选失败保留旧代，在途请求继续完成。宿主变更按 staged 批次发布。
 - CodeYun 从灵网仓库构建共用的 TypeScript 模块。离线图书馆、考勤反馈页面和 PGraph 插件资产分别通过各自的入口交付。

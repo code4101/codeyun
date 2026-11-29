@@ -92,6 +92,16 @@ from backend.core.services.policy import (
     service_policy_payload,
 )
 from backend.core.settings import get_settings
+from backend.core.video.subtitle_services import (
+    DAEMON_MODULE as SUBTITLE_DAEMON_MODULE,
+    SUBTITLE_SERVICES,
+    SubtitleService,
+    ensure_subtitle_services,
+    start_subtitle_service,
+    stop_subtitle_service,
+    subtitle_service_log_lines,
+    subtitle_service_status,
+)
 from backend.models import Task as TaskModel, UserDevice
 
 BUILTIN_OCR_SERVICE_KEY = "ocr"
@@ -920,7 +930,7 @@ def _local_builtin_service_autostart_enabled(env_name: str, *, default: bool = T
 
 
 def ensure_local_builtin_services_on_startup() -> dict[str, Any]:
-    results: dict[str, Any] = {}
+    results: dict[str, Any] = ensure_subtitle_services()
     # codepc_mf is the sole attendance runtime host.  Its operating-system
     # watchdog keeps CodeYun alive; once CodeYun is available it must ensure
     # the single attendance scheduler is alive as well.  ``ensure`` reuses an
@@ -1259,7 +1269,31 @@ def _serialize_game_window_service_item(status: dict[str, Any] | None = None) ->
     }
 
 
+def _serialize_subtitle_service_item(service: SubtitleService) -> dict[str, Any]:
+    status = subtitle_service_status(service)
+    return {
+        "id": f"builtin:{service.key}",
+        "key": service.key,
+        "kind": "service",
+        "source": "builtin",
+        "group_id": "service:default",
+        "group_title": "默认服务",
+        "title": service.title,
+        "description": service.description,
+        "command": f"python -m {SUBTITLE_DAEMON_MODULE} {service.key}",
+        "schedule_label": "",
+        "next_run_at": None,
+        "enabled": status["enabled"],
+        "active": status["running"],
+        "status": status,
+        "actions": ["trigger", "stop", "logs"],
+        "schedule_kind": "manual",
+    }
+
+
 def _build_builtin_service_log_lines(item: dict[str, Any]) -> list[str]:
+    if service := SUBTITLE_SERVICES.get(item.get("key")):
+        return subtitle_service_log_lines(service)
     if item.get("key") == ATTENDANCE_BEHAVIOR_TREE_SERVICE_KEY:
         return build_attendance_behavior_tree_log_lines()
     if item.get("key") == FANXIU_KERNEL_SCHEDULER_SERVICE_KEY:
@@ -1519,6 +1553,7 @@ def _build_builtin_services_status(
         _serialize_codeyun_watchdog_service_item(),
         _serialize_proxy_traffic_audit_service_item(),
         _serialize_opencode_proxy_service_item(),
+        *(_serialize_subtitle_service_item(service) for service in SUBTITLE_SERVICES.values()),
     ]
     if enabled_signature[0]:
         items.append(_serialize_attendance_behavior_tree_service_item())
@@ -1824,6 +1859,11 @@ def add_builtin_runtime_job(task_key: str) -> dict[str, Any]:
 def trigger_builtin_runtime_item(task_key: str, session: Session) -> dict[str, Any]:
     normalized_key = str(task_key or "").strip()
     _invalidate_builtin_services_status_cache()
+    if service := SUBTITLE_SERVICES.get(normalized_key):
+        try:
+            return start_subtitle_service(service)
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
     if normalized_key == BUILTIN_OCR_SERVICE_KEY:
         try:
             return start_ocr_service(replace_existing=False)
@@ -1895,6 +1935,8 @@ def stop_command_runtime_item(task_key: str, session: Session) -> dict[str, Any]
 def stop_builtin_runtime_item(task_key: str) -> dict[str, Any]:
     normalized_key = str(task_key or "").strip()
     _invalidate_builtin_services_status_cache()
+    if service := SUBTITLE_SERVICES.get(normalized_key):
+        return stop_subtitle_service(service)
     if normalized_key == BUILTIN_OCR_SERVICE_KEY:
         return stop_ocr_service()
     if normalized_key == CODEYUN_WATCHDOG_SERVICE_KEY:

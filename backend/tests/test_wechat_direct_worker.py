@@ -122,6 +122,43 @@ def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=No
     return worker, inbox, clock, store, sent, sessions, chat
 
 
+def test_member_group_invite_gets_verified_status_without_giving_archive_access(tmp_path, monkeypatch):
+    relay = FakeRelay({'status': 'ok', 'text': '已经入群。'})
+    worker, inbox, clock, _, _, _, _ = build(tmp_path, relay)
+    worker.step()
+    inbox.add('我也有群邀请', sender='wxid_other', name='另一位')
+    inbox.add('@管家 您看咱俩聊天记录里加', mention=True)
+    requested_at = int(inbox.events[-1]['timestamp'])
+    invites = direct_worker.group_invites
+    calls = []
+
+    def archive_get(route, account_id, **params):
+        calls.append((route, account_id, params))
+        if route == 'db-chats':
+            return {'items': [{'username': '123@chatroom', 'name': '私聊目标群'}], 'total': 1}
+        if params['chat_username'] == MEMBER:
+            return {'items': [
+                {'sender_username': 'wxid_other', 'create_time': requested_at, 'message_text': '他人私聊'},
+                {'sender_username': MEMBER, 'create_time': requested_at + 20, 'appmsg': {
+                    'app_type': 5, 'title': '邀请你加入群聊', 'description': '邀请你加入群聊"私聊目标群"',
+                    'url': 'https://support.weixin.qq.com/cgi-bin/mmsupport-bin/addchatroombyinvite?ticket=test'}},
+            ]}
+        assert params['chat_username'] == '123@chatroom'
+        return {'items': [{'create_time': requested_at + 30, 'local_type_normalized': 10000,
+                           'message_text': '"影蕴"邀请你加入了群聊，群聊参与人还有：其他人'}]}
+
+    monkeypatch.setattr(invites, '_archive_get', archive_get)
+    assert worker.step() == 'debouncing'
+    clock.now += 4
+    assert worker.step() == 'replied'
+    assert [params.get('chat_username') for _, _, params in calls] == [MEMBER, None, '123@chatroom']
+    assert all(account_id == BOT for _, account_id, _ in calls)
+    call = relay.calls[0]
+    assert call['allowed_tools'] == ['READ']
+    assert '微信系统消息已确认机器人加入受邀群聊' in call['text']
+    assert all(secret not in call['text'] for secret in ('ticket=test', '私聊目标群', '他人私聊', '其他人'))
+
+
 def test_expired_delivery_keeps_one_send_and_successor_marks_uncertain(tmp_path, monkeypatch):
     from backend.core.runtime.resource_leases import ResourceLeaseStore, hold_resource
 

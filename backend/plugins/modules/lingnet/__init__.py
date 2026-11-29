@@ -10,9 +10,9 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from lingnet import Host, Lingnet
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from backend.core.ai import resource_service
 from backend.core.ai.resource_service import provider_api_key  # legacy public export
@@ -92,8 +92,6 @@ class CodeYunHost(Host):
                 "superuser": bool(admin.is_superuser)}
 
     def list_users(self) -> list[dict[str, Any]]:
-        from sqlmodel import select
-
         from backend.db import engine
 
         with Session(engine) as session:
@@ -177,9 +175,13 @@ def register(app: FastAPI) -> None:
     app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)],
                       include_in_schema=False)
+    app.add_api_route(PREVIEW_IDENTITY_PATH + "/folder-owners", folder_owner_names, methods=["GET"],
+                      dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH, preview_identity, methods=["GET"],
                       dependencies=[Depends(lingnet2_service.require_identity)], include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
+                      dependencies=[Depends(lingnet2_service.require_identity)], include_in_schema=False)
+    app.add_api_route(PRODUCTION_IDENTITY_PATH + "/folder-owners", folder_owner_names, methods=["GET"],
                       dependencies=[Depends(lingnet2_service.require_identity)], include_in_schema=False)
     lingnet2_service.register(app)
     register_runtime_proxy(app)
@@ -202,3 +204,15 @@ def preview_account_access(account_id: int, response: Response, session: Session
     allowed = user.is_active and is_feature_access_allowed(session, feature_key="cluster.lingnet", current_user=user)
     return {"issuer": "codeyun", "id": str(user.id), "exists": True, "active": bool(user.is_active),
             "preview": bool(allowed), "canonical": bool(allowed), "superuser": bool(user.is_superuser)}
+
+
+def folder_owner_names(response: Response, ids: str = Query(min_length=1, max_length=1280),
+                       session: Session = Depends(get_session), _user: User = Depends(require_lingnet_admin)):
+    """Look up public display names for the IDs in the caller's LingNet folder view."""
+    keys = ids.split(',')
+    if (len(keys) > 64 or any(not key.isascii() or not key.isdecimal() or not 0 < int(key) < 2**63 for key in keys)):
+        raise HTTPException(422, "分组拥有者编号无效")
+    account_ids = {int(key) for key in keys}
+    accounts = session.exec(select(User).where(User.id.in_(account_ids), User.is_active == True)).all()  # noqa: E712
+    response.headers['Cache-Control'] = 'no-store'
+    return {'issuer': 'codeyun', 'names': {str(account.id): account.nickname or account.username for account in accounts}}

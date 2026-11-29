@@ -201,6 +201,8 @@ def ensure_local_monitored_services() -> dict[str, Any]:
     results['exchange-rates-projection'] = ensure_exchange_rate_projection()
     results['volcano-catalog-projection'] = ensure_volcano_catalog_projection()
     results['mystia-catalog-projection'] = ensure_mystia_catalog_projection()
+    from backend.core.video.subtitle_services import ensure_subtitle_services
+    results.update(ensure_subtitle_services())
     return results
 
 

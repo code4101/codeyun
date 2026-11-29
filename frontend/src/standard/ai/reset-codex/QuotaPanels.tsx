@@ -120,6 +120,17 @@ export function QuotaPanels({ snapshots, now }: {
   }).chart : null, [openai])
   const opencodeGraph = useMemo(() => openCodeChart(opencode), [opencode])
   const deepseekGraph = useMemo(() => balanceWindowToChart(deepseek?.total_window), [deepseek])
+  const originGraph = useMemo<LineChartData | null>(() => {
+    const window = origin?.weekly_window
+    const allowance = origin?.weekly_allowance
+    const chart = balanceWindowToChart(window)
+    if (!chart || !window || allowance == null || allowance <= 0) return null
+    return {
+      ...chart, unit: '$', max: allowance,
+      paces: [{ startAt: window.window_start, endAt: window.window_end,
+        startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }],
+    }
+  }, [origin])
   const openaiBalance = openai?.balance == null ? '—' : `$${openai.balance.toFixed(2)}`
   const openaiCreditDetails = openai ? [
     `月度参考额度 $${openai.monthly_allowance}；余额以官方账单实测为准`,
@@ -159,6 +170,7 @@ export function QuotaPanels({ snapshots, now }: {
       </QuotaHeader>
       <p>每天 00:00（北京时间）自动检查{origin?.observed_at ? ` · 上次成功 ${beijingTime(origin.observed_at * 1000)}` : ''}</p>
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
+      <Chart data={originGraph} label={titles.origin} />
     </section>
     <section className="codex-quota-panel" id="quota-opencode">
       <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" error={opencodeError} hasData={!!opencode?.windows.length} />

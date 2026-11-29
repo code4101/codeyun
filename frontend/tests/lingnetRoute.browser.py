@@ -1721,12 +1721,14 @@ async def check_device_messages(browser, capture=None):
     await page.close()
 
 
-async def check_combos(browser):
-    page = await browser.new_page(viewport={'width': 1280, 'height': 900})
+async def check_combos(browser, width=1280):
+    page = await browser.new_page(viewport={'width': width, 'height': 900}, has_touch=width < 500)
+    discoverable = [f'gpt-test-{index:03d}' for index in range(1, 188)]
     channel = {'id': 'fixture-api', 'provider': 'fixture-provider', 'provider_label': '测试供应',
                'label': '测试供应', 'kind': 'openai_compatible', 'protocols': ['openai'],
                'models': ['gpt-5', 'gpt-4'], 'default_model': 'gpt-5', 'key_hint': '•••',
-               'base_url': 'https://example.invalid/v1', 'model_catalog': {'available': ['gpt-5', 'gpt-4'], 'updated_at': 9999999999}}
+               'base_url': 'https://example.invalid/v1', 'model_catalog': {'available': discoverable, 'updated_at': 9999999999},
+               'model_families': [{'family': 'GPT', 'enabled': True, 'models': discoverable}]}
     app = {'id': 'fixture-app', 'label': '应用甲', 'harness': 'codex', 'family': 'GPT', 'model': 'gpt-5',
            'resource': 'fixture-api', 'error': '', 'chosen': {'model': 'gpt-5', 'resource': 'fixture-api'},
            'options': {'harness': ['codex'], 'family': ['GPT'], 'model': ['gpt-5', 'gpt-4'], 'resource': ['fixture-api']}}
@@ -1792,6 +1794,31 @@ async def check_combos(browser):
       const tail = parseFloat(table.style.getPropertyValue('--combo-tail'));
       return overflow === (window.innerWidth <= 640) && Math.abs(tail - (overflow ? table.clientWidth * .2 : 0)) < 1;
     }""")
+    supply = panel.get_by_role('region', name='供应', exact=True)
+    tag = supply.get_by_role('button', name='GPT 187', exact=True)
+    preview = page.get_by_role('region', name='GPT 供应型号')
+    if width >= 500:
+        await tag.hover()
+    else:
+        await tag.focus()
+        await tag.press('ArrowDown')
+    await expect(preview.get_by_text('gpt-test-001', exact=True)).to_be_visible()
+    assert await preview.evaluate("el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }")
+    await preview.get_by_role('button', name='下一页').click()
+    await expect(preview.get_by_text('gpt-test-001', exact=True)).to_have_count(0)
+    search = preview.get_by_role('searchbox', name='搜索模型')
+    await search.fill('TEST-187')
+    await expect(preview.get_by_role('listitem')).to_have_text(['gpt-test-187'])
+    await search.fill('无匹配')
+    await expect(preview.get_by_text('没有匹配的模型')).to_be_visible()
+    await search.press('Escape')
+    await expect(preview).to_have_count(0)
+    await expect(tag).to_be_focused()
+    await (tag.tap() if width < 500 else tag.click())
+    family_settings = page.get_by_role('dialog', name='测试供应 · 模型家族')
+    await expect(family_settings).to_be_visible()
+    await family_settings.get_by_role('button', name='关闭').click()
+    await expect(family_settings).to_have_count(0)
     await app_model.select_option('gpt-4')
     await expect(app_model.locator('option:checked')).to_have_text('gpt-4')
     assert ('combos/apps/fixture-app', {'model': 'gpt-4'}) in writes

@@ -331,9 +331,11 @@ async def verify_video(browser, context):
     await page.get_by_label("视频清晰度").select_option("80")
     await expect(video).to_have_attribute("data-fixture-src", f"/fixture/{FIRST}/online-80.mp4")
     assert await video.evaluate("(video) => video.currentTime") == 12
-    await page.get_by_role("button", name="重新连接", exact=True).click()
+    await expect(page.get_by_role("button", name="重新连接", exact=True)).to_have_count(0)
+    await page.get_by_text("播放", exact=True).hover()
+    await page.get_by_text("重新连接 B 站", exact=True).click()
     await asyncio.wait_for(fixture.waiting_refresh.wait(), timeout=5)
-    await page.get_by_label("视频来源", exact=True).select_option("local")
+    await page.get_by_label("来源", exact=True).select_option("local")
     fixture.release_refresh.set()
     await expect(video).to_have_attribute("data-fixture-src", f"/fixture/{FIRST}/local.mp4")
     await expect(page.get_by_text("过期请求")).to_have_count(0)

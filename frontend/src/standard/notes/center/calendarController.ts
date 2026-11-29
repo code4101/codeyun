@@ -110,6 +110,7 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
   const NOTE_RENDER_META_CACHE_LIMIT = 40000;
   const CALENDAR_REFRESH_DEBOUNCE_MS = 120;
   const MONTH_WEEK_ROW_MIN_HEIGHT = 44;
+  const MONTH_FUTURE_WEEK_MIN_HEIGHT = 150; // 日期栏、内边距和五行普通日记卡片。
   const MONTH_WEEK_ROW_UNIT_HEIGHT = 16;
   const MONTH_WEEK_ROW_MAX_HEIGHT = 200;
   const LINGNET_WORKLOAD_AUTO_REFRESH_COOLDOWN_MS = 60_000;
@@ -578,7 +579,7 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
     return list;
   });
 
-  // 空周只保留日期所需空间，把高度优先留给有内容的周。
+  // 历史空周保持紧凑，未来周预留书写位置。
   const WEEK_BASE_WEIGHT = 2;
 
   const getWeekLevelFromCount = (count: number) => {
@@ -594,9 +595,16 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
     if (!days.length) return '';
 
     const rowsCount = days.length / 7;
-    if (calendarLayout() === 'expanded') return `repeat(${rowsCount}, max-content)`;
-    if (calendarLayout() === 'uniform') return `repeat(${rowsCount}, 108px)`;
     const weekRows = Array.from({ length: rowsCount }, (_, i) => days.slice(i * 7, i * 7 + 7));
+    const todayStart = new Date().setHours(0, 0, 0, 0);
+    const futureRows = weekRows.map(week => week[0]!.date.getTime() > todayStart);
+    if (calendarLayout() === 'expanded') {
+      return futureRows.map(future => future ? `minmax(${MONTH_FUTURE_WEEK_MIN_HEIGHT}px, max-content)` : 'max-content').join(' ');
+    }
+    if (calendarLayout() === 'uniform') {
+      const height = futureRows.includes(true) ? MONTH_FUTURE_WEEK_MIN_HEIGHT : 108;
+      return `repeat(${rowsCount}, ${height}px)`;
+    }
     const weekNoteCounts = weekRows.map(week => week.reduce((sum, day) => sum + getNotesForDay(day.date).length, 0));
     const maxWeekNoteCount = Math.max(...weekNoteCounts, 0);
 
@@ -605,9 +613,10 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
       const effectiveCount = isCurrentWeekRow(week) ? Math.max(weekNoteCount, maxWeekNoteCount) : weekNoteCount;
       const level = getWeekLevelFromCount(effectiveCount);
       const weight = Number((WEEK_BASE_WEIGHT + level).toFixed(3));
+      const minimum = futureRows[index] ? MONTH_FUTURE_WEEK_MIN_HEIGHT : MONTH_WEEK_ROW_MIN_HEIGHT;
       const height = Math.min(
         MONTH_WEEK_ROW_MAX_HEIGHT,
-        Math.max(MONTH_WEEK_ROW_MIN_HEIGHT, Math.round(weight * MONTH_WEEK_ROW_UNIT_HEIGHT))
+        Math.max(minimum, Math.round(weight * MONTH_WEEK_ROW_UNIT_HEIGHT))
       );
       return `${height}px`;
     }).join(' ');

@@ -109,6 +109,7 @@ function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { ki
             const commandRow = item.source === 'command'
             const running = controller.isRuntimeItemRunning(item)
             const pending = view.busyRows.has(item.id) || !!item.actionLoading
+            const disabled = pending || (!service && controller.isJobStatusButtonDisabled(item))
             const statusType = pending ? 'warning' : service ? (running ? 'success' : 'info') : controller.jobRuntimeStatusType(item)
             const title = service ? controller.getServiceStatusButtonTitle(item) : controller.getJobStatusButtonTitle(item)
             const message = commandRow ? item.command : service
@@ -122,8 +123,8 @@ function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { ki
               <td><div className="task-name">{item.title}</div></td>
               <td><div className={`command-cell${commandRow ? '' : ' muted'}`} title={message}>{message}</div></td>
               <td><div className="status-action">
-                <button type="button" className={`runtime-button runtime-round runtime-state-${statusType}`} title={title} aria-label={title}
-                  disabled={pending || (!service && controller.isJobStatusButtonDisabled(item))} aria-busy={pending || undefined}
+                <button type="button" className={`runtime-button runtime-round runtime-state-${statusType}${!running && !disabled && statusType === 'info' ? ' runtime-ready-action' : ''}`}
+                  title={title} aria-label={title} disabled={disabled} aria-busy={pending || undefined}
                   onClick={() => { void (service ? controller.handleServiceStatusClick(item) : controller.handleJobStatusClick(item)) }}>
                   <span aria-hidden="true" className={`runtime-state-icon ${pending ? 'loading' : running ? 'pause' : 'play'}`} />
                 </button>

@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { defineConfig, normalizePath } from 'vite'
+import vue from '@vitejs/plugin-vue'
 import { fileViewerRenderers } from '@file-viewer/vite-plugin'
 import path from 'path'
 import { offlineLibraryPlugin } from './tooling/offlineLibraryPlugin'
@@ -65,6 +66,8 @@ export default defineConfig(({ command, mode }) => ({
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
+    // Compile only the archived quota view and its shared Vue charts/status.
+    vue({ include: /\/(?:reset-codex|web\/quota)\/[^/]+\.vue$/ }),
     lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true, excludeStandalone: true, reactHost: true }),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
@@ -87,7 +90,7 @@ export default defineConfig(({ command, mode }) => ({
       '@lingnet': lingnetWeb,
     },
     // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
-    dedupe: ['mermaid', 'echarts', 'zrender'],
+    dedupe: ['mermaid', 'echarts', 'zrender', 'vue'],
   },
   build: {
     manifest: true,

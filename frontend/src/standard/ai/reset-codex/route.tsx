@@ -1,4 +1,4 @@
-import React, { useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useState, useSyncExternalStore } from 'react'
 import { fetchCodexSetupStatus, switchCodexSetup, type CodexSetupStatus } from '@/api/codexSetup'
 import { useCatalogAction } from '@/components/catalog/useCatalogAction'
 import { useCatalogResource } from '@/components/catalog/useCatalogResource'
@@ -7,6 +7,8 @@ import { formatClock, QuotaPanels } from './QuotaPanels'
 import { useQuotaSnapshots } from './useQuotaSnapshots'
 import './quota.css'
 
+const LegacyQuotaView = lazy(() => import('./LegacyQuotaView'))
+
 const fallbackProviders = [
   { id: 'openai', label: 'OpenAI' }, { id: 'deepseek', label: 'DeepSeek' },
 ]
@@ -14,10 +16,27 @@ const quotaSection: Record<string, string> = {
   openai: 'quota-codex', opencode: 'quota-opencode', deepseek: 'quota-deepseek',
 }
 
-export default function ResetCodex({ account }: ReactRouteServices) {
+export default function ResetCodex({ account, route, navigation }: ReactRouteServices) {
   const session = useSyncExternalStore(account.subscribe, account.getSnapshot)
   if (!session.token || !session.user?.is_superuser) return null
-  return <QuotaWorkspace key={account.getGeneration()} />
+  const legacy = route.query.quotaView === 'vue'
+  const next = new URL(route.fullPath, window.location.origin)
+  if (legacy) next.searchParams.delete('quotaView')
+  else next.searchParams.set('quotaView', 'vue')
+  const destination = next.pathname + next.search + next.hash
+
+  return <>
+    <div className="codex-quota-version">
+      <a href={navigation.resolve(destination)} onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+        event.preventDefault()
+        navigation.push(destination)
+      }}>{legacy ? '切换到新版 React' : '切换到旧版 Vue'}</a>
+    </div>
+    {legacy ? <Suspense fallback={<p role="status">正在加载旧版…</p>}>
+      <LegacyQuotaView key={account.getGeneration()} />
+    </Suspense> : <QuotaWorkspace key={account.getGeneration()} />}
+  </>
 }
 
 function QuotaWorkspace() {

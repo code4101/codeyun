@@ -322,6 +322,18 @@
   .runtime-table :is(th,td):last-child { text-align: right; }
   .runtime-table tbody tr:hover { background: #f5f7fa; }
   .runtime-order-badge { border: 0; box-sizing: border-box; }
+
+  @media (max-width: 600px) {
+    .runtime-table { width: 100%; }
+    .runtime-table table { width: 100% !important; }
+    .runtime-table col:nth-child(1) { width: 38px !important; }
+    .runtime-table col:nth-child(2) { width: 24% !important; }
+    .runtime-table col:nth-child(3) { width: auto !important; }
+    .runtime-table col:nth-child(4) { width: 45px !important; }
+    .runtime-table col:nth-child(5) { width: 76px !important; }
+    .runtime-table :is(th, td) { padding: 5px 4px; }
+    .runtime-next-trigger { overflow-wrap: anywhere; }
+  }
   .runtime-order-badge.sortable-order-handle { cursor: grab; }
   .runtime-order-badge.sortable-order-handle:active { cursor: grabbing; }
 
@@ -332,6 +344,7 @@
   .runtime-state-icon.loading { border-right-color: transparent; animation: runtime-operations-spin .7s linear infinite; }
   .status-action .runtime-state-success { color: #fff; background: #67c23a; border-color: #67c23a; }
   .status-action .runtime-state-info { color: #fff; background: #909399; border-color: #909399; }
+  .status-action .runtime-ready-action { color: #2563eb; background: #eff6ff; border-color: #93c5fd; }
   .status-action .runtime-state-warning { color: #fff; background: #e6a23c; border-color: #e6a23c; }
   .status-action .runtime-button:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
   .runtime-loading-mask { position: absolute; inset: 0; display: grid; place-items: center; background: #fff9; }

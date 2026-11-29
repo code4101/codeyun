@@ -216,7 +216,12 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const requestedTab = lingnetTabFromHash(route.hash)
   const hostTab = hosted && (requestedTab === 'skills' || requestedTab === 'memory' || requestedTab === 'combos' ||
     requestedTab === 'node' && !nativeDevice) ? requestedTab : undefined
-  const useLingnet2 = hosted && !hostTab && !legacyDraft && (secondary || (!target || sessionAvailable) &&
+  // 会话由已挂载的二代自己上报（hash 即其 onSessionRoute 写回的值）时，它必然认识这个会话，不必再等一次校验而闪屏；
+  // 只有从外部链接直达的会话才需要先确认二代里存在。
+  const embeddedSwitch = waitingForSession && sessionStatus === undefined &&
+    nativeRoute.current?.generation === generation && nativeRoute.current.route.path === route.path &&
+    route.hash === lastSession?.hash && lastSession.generation === generation && /^#sessions\/(?:codex|claude-code|dsh)\//.test(route.hash)
+  const useLingnet2 = hosted && !hostTab && !legacyDraft && (secondary || (!target || sessionAvailable || embeddedSwitch) &&
     (!route.hash || collectionRoute || (nativeDevice && route.hash === '#node') || /^#sessions(?:\/|$)/.test(route.hash)))
   const showHeader = useLingnet2 || !!hostTab
   const currentHash = embeddedRoute?.source === route.fullPath ? embeddedRoute.hash : route.hash
@@ -421,7 +426,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
       {importStatus?.error && <span role="alert">{importStatus.error}</span>}
     </div>}
     <div className="lingnet-route-surface lingnet-route-content">
-      {waitingForSession && <p role="status">{sessionStatus === 'retrying' ? '灵网暂时无法连接，正在重试' : '正在连接灵网'}</p>}
+      {waitingForSession && !embeddedSwitch && <p role="status">{sessionStatus === 'retrying' ? '灵网暂时无法连接，正在重试' : '正在连接灵网'}</p>}
       {preview && <div className="lingnet-route-surface lingnet-route-slot" inert={!useLingnet2}>
         <Suspense fallback={<p role="status">正在加载灵网</p>}>
           <Lingnet2 key={`${generation}/${draftReload}`} {...services} route={preview.route} production active={useLingnet2}

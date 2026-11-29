@@ -94,16 +94,15 @@ export function StudyVideo({ id, owner, updateDock, surfaces, positions, savePos
           title={subtitleStageLabels[study.subtitle_stage]}>{study.title}</h1>
         <div className="study-source-picker">
           {!local && <>
-            <label>视频来源 <select value={source} aria-label="视频来源"
+            <label>来源 <select value={source} aria-label="来源"
               onChange={event => session.changeSource(event.target.value === 'local' ? 'local' : 'online')}>
-              <option value="online">B 站直连</option>
+              <option value="online">{online?.direct === false ? 'B 站流式' : 'B 站直连'}</option>
               {study.media_url && <option value="local">本地视频</option>}
             </select></label>
             {source === 'online' && qualities.length > 0 && <label>清晰度 <select value={online?.quality}
               aria-label="视频清晰度" disabled={connecting} onChange={event => session.changeQuality(Number(event.target.value))}>
               {qualities.map(quality => <option key={quality.id} value={quality.id}>{quality.label}</option>)}
             </select></label>}
-            {source === 'online' && <button type="button" disabled={connecting} onClick={() => void session.connectOnline(true)}>重新连接</button>}
           </>}
           <button type="button" aria-label="保存图片" disabled={frames.busy || !frames.canCapture}
             onClick={() => void frames.save()}>{frames.busy ? '保存中…' : frames.saved ? '已保存' : '保存图片'}</button>

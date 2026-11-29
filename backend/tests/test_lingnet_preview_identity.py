@@ -35,11 +35,14 @@ def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch, tm
         with Session(engine) as isolated:
             regular = User(username="member", nickname="选定名称", hashed_password="fixture")
             denied = User(username="denied", hashed_password="fixture")
-            isolated.add_all([regular, denied])
+            inactive = User(username="inactive-owner", hashed_password="fixture", is_active=False)
+            isolated.add_all([regular, denied, inactive])
             isolated.commit()
             identity = {"id": str(regular.id), "name": regular.nickname, "superuser": False}
             token = auth.create_user_access_token(regular)
             denied_token = auth.create_user_access_token(denied)
+            owners = f"{regular.id},{denied.id},{inactive.id}"
+            names = {str(regular.id): "选定名称", str(denied.id): "denied"}
         with TestClient(app) as browser:
             headers = {"Authorization": f"Bearer {token}", "X-User-Id": "spoofed"}
             route = lingnet.PREVIEW_IDENTITY_PATH
@@ -60,6 +63,13 @@ def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch, tm
             assert browser.get(production).status_code == 401
             assert browser.get(production, headers=headers).json() == {**identity, "issuer": "codeyun"}
             assert browser.get(production, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
+            owner_route = production + "/folder-owners"
+            assert browser.get(owner_route, params={"ids": owners}).status_code == 401
+            assert browser.get(owner_route, params={"ids": "1,invalid"}, headers=headers).status_code == 422
+            assert browser.get(owner_route, params={"ids": owners}, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
+            found = browser.get(owner_route, params={"ids": owners}, headers=headers)
+            assert found.json() == {"issuer": "codeyun", "names": names}
+            assert found.headers["Cache-Control"] == "no-store"
             switch.write_text("primary", encoding="utf-8")
             release = browser.get("/api/lingnet-host/release")
             assert release.json() == {"mode": "primary"}

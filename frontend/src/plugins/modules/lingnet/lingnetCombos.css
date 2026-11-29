@@ -37,9 +37,22 @@
 .combo-supply tbody [data-provider=true] { background: #f4f7fa; }
 .combo-supply [data-disabled=true] { color: #66758b; }
 .combo-supply [data-low=true] { color: #9a600f; }
+.combo-chevron { width: 12px; height: 12px; vertical-align: middle; color: #637187; transition: transform .15s; }
 .combo-phase { margin-inline-start: 5px; color: #3b7560; }
 .combo-phase[data-peak=true] { color: #9a600f; }
-.combo-family-tags button { margin: 2px 4px 2px 0; }
+.combo-family-tags button { margin: 2px 4px 2px 0; border: 0; background: none; padding: 2px 5px; border-radius: 4px; color: #3272b2; font-size: 12px; }
+.combo-family-tags button:hover:not(:disabled) { background: #eef3fb; }
+.combo-model-hover { z-index: 2000; width: max-content; max-width: calc(100vw - 32px); padding: 10px 12px;
+  background: #fff; color: #303844; border: 1px solid #dce4ed; border-radius: 6px;
+  box-shadow: 0 5px 16px #16293c22; font-size: 12px; }
+.combo-model-hover[data-popper-reference-hidden] { visibility: hidden; pointer-events: none; }
+.combo-model-hover input { box-sizing: border-box; width: 100%; min-width: min(200px, calc(100vw - 66px)); margin-bottom: 8px; }
+.combo-model-hover ul { display: grid; grid-auto-flow: column; column-gap: 20px; list-style: none; margin: 0; padding: 0; }
+.combo-model-hover li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.combo-model-hover p { margin: 0; color: #66758b; }
+.combo-model-hover footer { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 8px; }
+.combo-model-hover footer button { background: none; border: 0; padding: 2px 6px; color: #3272b2; font-size: 16px; }
+.combo-model-hover footer button:disabled { color: #8e9dad; }
 .lingnet-combos [draggable=true], .lingnet-combo-dialog [draggable=true] { cursor: grab; }
 .lingnet-combos [data-drag-over=true], .lingnet-combo-dialog [data-drag-over=true] { outline: 1px dashed #3686df; outline-offset: -1px; }
 .lingnet-combos :is(button, select), .lingnet-combo-dialog :is(button, select, input:not([type=checkbox]), textarea) {

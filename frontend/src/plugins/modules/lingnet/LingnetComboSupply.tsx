@@ -9,6 +9,7 @@ import { useComboReorder } from './useComboReorder'
 import { ComboScroll } from './ComboScroll'
 import { LingnetFamilyChoice } from './LingnetComboFamilies'
 import { LingnetChannelEditor } from './LingnetChannelEditor'
+import { ComboModelPreview } from './ComboModelPreview'
 
 type Editor = { id?: string; sibling?: string }
 
@@ -102,7 +103,9 @@ export function LingnetComboSupply(props: ComboViewProps & {
           {many && <tr data-provider="true" data-disabled={group.disabled} {...providerDrag}>
             <td>{toggle}</td><th scope="row" colSpan={2}>
               <button type="button" aria-expanded={!collapsed.has(group.id)} onClick={() => collapse(group.id)}>
-                {collapsed.has(group.id) ? '›' : '⌄'} {group.label} <span className="combo-label">{group.items.length}</span>
+                <svg className="combo-chevron" viewBox="0 0 12 12" aria-hidden="true" style={{ transform: collapsed.has(group.id) ? 'rotate(-90deg)' : undefined }}>
+                  <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg> {group.label} <span className="combo-label">{group.items.length}</span>
               </button><Phase value={group.availability} />
             </th><td><Balance balance={group.balance} /></td><td /></tr>}
           {(!many || !collapsed.has(group.id)) && group.items.map(item => {
@@ -122,9 +125,9 @@ export function LingnetComboSupply(props: ComboViewProps & {
                 }}>•••</button>}</td>
               <td><Balance balance={group.balance ? undefined : item.balance} /></td>
               <td className="combo-family-tags">{families.length ? families.map(([family, models]) =>
-                <button type="button" key={family} title={models.join('\n')} onClick={() => setFamilyResource(item.id)}>
-                  {family}{models.length > 1 ? ` ${models.length}` : ''}
-                </button>) : <button type="button" onClick={() => setFamilyResource(item.id)}>{item.model_catalog?.error ? '目录待核实' : '选择家族'}</button>}</td>
+                <ComboModelPreview key={family} family={family} models={models} active={active && !familyResource && !editor}
+                  choose={() => setFamilyResource(item.id)} />)
+                : <button type="button" onClick={() => setFamilyResource(item.id)}>{item.model_catalog?.error ? '目录待核实' : '选择家族'}</button>}</td>
             </tr>
           })}
         </React.Fragment>

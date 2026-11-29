@@ -24,7 +24,10 @@ def snapshot(entry):
         'status': {'running': True}, 'raw': {}, 'actions': ['stop', 'logs'],
     }
     return {
-        'device_id': f'host-{entry}', 'device': {}, 'items': [item], 'groups': [], 'runner_running': True,
+        'device_id': f'host-{entry}', 'device': {}, 'items': [item, {
+            'id': 'builtin:manual', 'key': 'manual', 'kind': 'job', 'source': 'builtin',
+            'title': '手动作业', 'enabled': True, 'status': {}, 'raw': {}, 'actions': ['trigger'],
+        }], 'groups': [], 'runner_running': True,
         'next_wake_at': None, 'queue': {'running': None, 'pending': [{'id': 'queued', 'name': f'测试队列 {entry}'}], 'recent': []},
     }
 
@@ -94,6 +97,11 @@ class Fleet:
             assert route.request.headers['authorization'] == 'Bearer runtime-route-fixture'
             self.mutations.append(path)
             return await route.fulfill(status=403, json={'detail': '模拟操作权限不足'})
+        if path == '/api/device-entries/beta/runtime/jobs/manual/trigger':
+            assert route.request.method == 'POST'
+            assert route.request.headers['authorization'] == 'Bearer runtime-route-fixture'
+            self.mutations.append(path)
+            return await route.fulfill(json={'ok': True})
         if path == '/api/devices/alpha/token':
             assert route.request.method == 'GET'
             assert route.request.headers['authorization'] == 'Bearer runtime-route-fixture'
@@ -187,7 +195,6 @@ async def check_service_order(browser, context):
     await fleet.install(page)
     await page.goto(BASE + '/cluster/runtime?entry_id=alpha', wait_until='domcontentloaded')
     table = page.get_by_role('table', name='服务', exact=True)
-    await page.get_by_role('button', name='管理设备与任务').click()
     first = table.get_by_role('row', name=re.compile('排序服务 first'))
     second = table.get_by_role('row', name=re.compile('排序服务 second'))
     await expect(first).to_be_visible()
@@ -213,9 +220,19 @@ async def main():
             await fleet.install(page)
             await page.goto(BASE + '/cluster/runtime?device_id=host-beta&keep=1', wait_until='domcontentloaded')
             await expect(page.get_by_role('tab', name=re.compile('测试设备 beta'))).to_have_attribute('aria-selected', 'true')
+            await page.set_viewport_size({'width': 390, 'height': 844})
+            execute = page.get_by_role('row', name=re.compile('手动作业')).get_by_role('button', name='点击执行')
+            await expect(execute).to_be_in_viewport()
+            async with page.expect_response('**/runtime/jobs/manual/trigger') as triggered:
+                await execute.click()
+            assert (await triggered.value).ok
+            assert fleet.mutations == ['/api/device-entries/beta/runtime/jobs/manual/trigger']
+            fleet.mutations.clear()
+            await page.set_viewport_size({'width': 1280, 'height': 900})
+            await page.get_by_role('button', name='运行概览', exact=True).click()
             await expect(page.get_by_role('link', name='测试服务 beta')).to_be_visible()
             await expect(page.get_by_text('测试队列 beta')).to_be_visible()
-            assert not fleet.operations
+            assert fleet.operations
             assert not fleet.mutations
 
             alpha = page.get_by_role('tab', name=re.compile('测试设备 alpha'))
@@ -243,7 +260,7 @@ async def main():
             await expect(page.get_by_text('模拟操作权限不足')).to_be_visible()
             assert len(fleet.mutations) == 1
             await check_management(page, fleet)
-            await page.get_by_role('button', name='返回运行概览').click()
+            await page.get_by_role('button', name='运行概览', exact=True).click()
             await page.go_back()
             await expect(page.get_by_role('link', name='测试服务 beta')).to_be_visible()
             await check_service_order(browser, context)

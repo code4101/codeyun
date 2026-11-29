@@ -13,6 +13,7 @@ import json
 import math
 import re
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,7 +31,6 @@ from backend.core.video.ocr import (
     subtitle_track,
 )
 
-TASK_KEY = 'video_study_ocr'
 ALGORITHM = 'burned-cue-reconcile-v1'
 CHECKED_STATUSES = frozenset({'corrected', 'no-burned-subtitles', 'review-required',
                               'reviewed-preserved', 'user-revision-preserved', 'awaiting-transcript'})
@@ -131,7 +131,7 @@ def _legacy_service_failure(stored: dict) -> bool:
 
 @lru_cache(maxsize=4096)
 def _checkpoint_counts(path: Path, modified_ns: int, size: int) -> tuple[int, int, int]:
-    # Cache only counters. Reading every full frame track on each scheduler tick
+    # Cache only counters. Reading every full frame track on each service pass
     # would eventually cost as much I/O as resuming the active video.
     state = _read_json(path, {}) or {}
     return len(state.get('observations', [])), int(state.get('total_frames', 0)), int(state.get('ocr_frames', 0))
@@ -338,27 +338,23 @@ def reaudit_completed_video(video_id: str) -> dict:
         return audit_completed_ocr(video_id, row['source_signature'], scan, previous_reading=reading)
 
 
-def run_video_study_ocr_slice(*, budget_seconds: float = 90, video_id: str | None = None) -> dict:
+def run_video_study_ocr_slice(
+    *, budget_seconds: float = 90, video_id: str | None = None, should_stop: Callable[[], bool] = lambda: False,
+) -> dict:
     """Scan a pending video for one bounded idle slice, resuming its checkpoint."""
     from backend.core.jobs.local_runtime import find_active_local_job_run
-    if not idle_resources() or find_active_local_job_run(
-            'video_study_subtitles', 'video_study_import', 'video_study_timing',
-            'chan_transcription') is not None:
+
+    def resources_busy() -> bool:
+        return not idle_resources() or find_active_local_job_run(
+            'video_study_subtitles', 'video_study_import', 'video_study_timing') is not None
+
+    if should_stop() or resources_busy():
         return {'status': 'deferred', 'reason': 'resources-busy'}
     rows = ocr_candidate_rows()
     current = _next_pending(rows, video_id)
     if current is None:
         return {'status': 'idle', 'remaining': 0}
     remaining = sum(row['lifecycle'] == 'pending' for row in rows)
-    try:
-        import psutil
-    except ImportError:
-        psutil = None
-    if psutil is not None:
-        try:
-            psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-        except (AttributeError, OSError, psutil.Error):
-            pass
     video_id = current['id']
     directory = study_directory(video_id)
     signature = current['source_signature']
@@ -376,10 +372,12 @@ def run_video_study_ocr_slice(*, budget_seconds: float = 90, video_id: str | Non
 
         def resources_became_busy() -> bool:
             nonlocal next_resource_check
+            if should_stop():
+                return True
             if time.monotonic() < next_resource_check:
                 return False
             next_resource_check = time.monotonic() + 8
-            return not idle_resources()
+            return resources_busy()
 
         try:
             observations = scan_burned_subtitles(
@@ -415,14 +413,3 @@ def run_video_study_ocr_slice(*, budget_seconds: float = 90, video_id: str | Non
             )
             return {'status': 'failed', 'video_id': video_id, 'error': str(exc),
                     'attempts': attempts, 'remaining': remaining}
-
-
-def enqueue_video_study_ocr() -> str:
-    """Submit at most one OCR worker while visual audit work remains."""
-    progress = ocr_progress()
-    if progress['pending'] == 0:
-        return ''
-    from backend.core.jobs.local_runtime import submit_local_job_once
-    run, _ = submit_local_job_once(job_type=TASK_KEY, payload={},
-                                   dedup_key='video-study-ocr:automatic')
-    return run.id

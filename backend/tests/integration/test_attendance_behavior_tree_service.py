@@ -338,6 +338,7 @@ def test_log_lines_show_last_error_prompt(monkeypatch):
 
 def test_codeyun_startup_ensures_attendance_service_on_mf(monkeypatch):
     called = []
+    monkeypatch.setattr(runtime_management, "ensure_subtitle_services", lambda: {})
     monkeypatch.setattr(runtime_management, "is_attendance_behavior_tree_service_enabled", lambda: True)
     monkeypatch.setattr(
         runtime_management,

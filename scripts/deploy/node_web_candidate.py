@@ -44,7 +44,7 @@ from scripts.deploy.node_web_release import (  # noqa: E402
 
 PORTS = (18081, 18082)
 TASK_NS = 'http://schemas.microsoft.com/windows/2004/02/mit/task'
-RUNNER_PROTOCOL = 19  # Includes the video study root.
+RUNNER_PROTOCOL = 20  # Includes the notes SQLite database path.
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,7 @@ class SlotRelease:
     tcg_image_root: str | None = None
     ebook_resource_root: str | None = None
     video_study_root: str | None = None
+    notes_sqlite: str | None = None
 
     @property
     def identity(self) -> str:
@@ -226,6 +227,7 @@ def start_worker(release: SlotRelease, directory: Path, port: int, *, preflight:
            'CODEYUN_WEB_TCG_IMAGE_ROOT': release.tcg_image_root or '',
            'CODEYUN_WEB_EBOOK_RESOURCE_ROOT': release.ebook_resource_root or '',
            'CODEYUN_WEB_VIDEO_STUDY_ROOT': release.video_study_root or '',
+           'CODEYUN_WEB_NOTES_SQLITE': release.notes_sqlite or '',
            'CODEYUN_WEB_PYTHON_PORT': str(release.python_port or ''),
            'CODEYUN_WEB_DEFAULT_API': '1' if release.default_api else ''}
     with tempfile.TemporaryFile(dir=codeyun_temp_root('node-web')) as errors:
@@ -420,7 +422,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
           music_media: dict[str, str] | None = None, common_site_logo_cache: str | None = None,
           codex_weekly_quota_history: str | None = None, paper_discovery_root: str | None = None,
           hosted_pdf_root: str | None = None, tcg_image_root: str | None = None,
-          ebook_resource_root: str | None = None, video_study_root: str | None = None) -> dict:
+          ebook_resource_root: str | None = None, video_study_root: str | None = None,
+          notes_sqlite: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / 'stage.lock'), timeout=45):
         target = root / f'slot-{port}.json'
@@ -434,7 +437,8 @@ def stage(root: Path, port: int, cors: dict[str, Any], *, mystia: dict[str, Any]
                               common_site_logo_cache=common_site_logo_cache,
                               codex_weekly_quota_history=codex_weekly_quota_history, paper_discovery_root=paper_discovery_root,
                               hosted_pdf_root=hosted_pdf_root, tcg_image_root=tcg_image_root,
-                              ebook_resource_root=ebook_resource_root, video_study_root=video_study_root)
+                              ebook_resource_root=ebook_resource_root, video_study_root=video_study_root,
+                              notes_sqlite=notes_sqlite)
         if previous == release:
             status = slot_status(root, port)
             if status['ok']:
@@ -499,6 +503,7 @@ def preflight(**options: Any) -> dict:
 
 
 def release_options(settings, *, python_gateway: bool, default_api: bool) -> dict[str, Any]:
+    from sqlalchemy.engine import make_url
     from backend.core.codex.weekly_quota import get_codex_weekly_quota_history_path
     from backend.core.music.service import INSTRUMENT_REGISTRY_PATH, TRANSCRIPTION_ROOT, music_storage_path
     from backend.core.mystia.catalog import CATALOG_VERSION, DEFAULT_ANALYSIS_ROOT, get_mystia_catalog_path
@@ -537,6 +542,9 @@ def release_options(settings, *, python_gateway: bool, default_api: bool) -> dic
         'latex': str(latex_archive_root().resolve()),
         'images': str(resume_images_root().resolve()),
     } if default_api else None
+    database = make_url(settings.database_url)
+    sqlite = Path(database.database).resolve() if (default_api and database.get_backend_name() == 'sqlite'
+                                                    and database.database and not database.query) else None
     return dict(
         cors=cors, mystia=mystia, theater=theater, audio=audio, exchange=exchange,
         music_instruments=music_instruments, zaohua_furnaces=furnaces, open_score_cache=score_cache,
@@ -551,6 +559,7 @@ def release_options(settings, *, python_gateway: bool, default_api: bool) -> dic
         tcg_image_root=str(pokemon_tcg_image_root().absolute()) if default_api else None,
         ebook_resource_root=str(library_books_root().absolute()) if default_api else None,
         video_study_root=str((settings.data_dir / 'video-study').absolute()) if default_api else None,
+        notes_sqlite=str(sqlite) if sqlite is not None and sqlite.is_file() else None,
         python_port=PYTHON_PORT if python_gateway or default_api else None,
         default_api=True if default_api else None,
     )

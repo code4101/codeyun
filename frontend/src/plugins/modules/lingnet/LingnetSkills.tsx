@@ -1,7 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import type { SkillFile, SkillItem } from '@lingnet/skillApi'
+import type { createSkillApi, SkillFile, SkillItem } from '@lingnet/skillApi'
 import { errorMessage } from '@/api/httpErrors'
-import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetMarkdownFile, type LingnetMarkdownFileHandle } from './LingnetMarkdownFile'
 import { LingnetSkillFiles } from './LingnetSkillFiles'
 import { pathContains, SessionDocumentDetail, type SessionDocumentContext } from './LingnetSessionDocument'
@@ -37,7 +36,7 @@ function groupSkills(skills: SkillItem[], words: string[]) {
 }
 
 export default function LingnetSkills({ api, signal, context }: {
-  api: LingnetHostApi; signal: AbortSignal; context?: SessionDocumentContext
+  api: ReturnType<typeof createSkillApi>; signal: AbortSignal; context?: SessionDocumentContext
 }) {
   const { cwd, agent } = context ?? {}
   const [skills, setSkills] = useState<SkillItem[]>()

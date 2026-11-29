@@ -1,3 +1,8 @@
+.codex-quota-version {
+  padding: 12px 28px 0;
+  font-size: 13px;
+}
+
 .codex-quota-page {
   --quota-panel-width: 420px;
   min-height: 100%;

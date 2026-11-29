@@ -1,12 +1,15 @@
 """Authenticated study metadata and bounded, video-scoped streaming tickets."""
 from datetime import timedelta
 from hashlib import sha256
+import time
 from typing import Literal
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from backend.core.access.auth import (
     ALGORITHM, SECRET_KEY, create_access_token, get_current_user_from_token,
@@ -365,17 +368,57 @@ def save_my_subtitles(video_id: str, body: SubtitleEdits, user=Depends(get_curre
 
 
 @router.get("/{video_id}/online")
-def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, le=127), user=Depends(get_current_user_from_token)):
+def online(video_id: str, refresh: bool = False, quality: int = Query(64, ge=1, le=127),
+           relay: bool = False, user=Depends(get_current_user_from_token)):
     if is_local_study(video_id):
         raise HTTPException(422, '本地课程使用本地视频源')
-    from backend.core.video.bilibili_stream import resolve_bilibili_stream
+    from backend.core.video.bilibili_stream import relay_dash_manifest, resolve_bilibili_stream
     try:
-        return resolve_bilibili_stream(video_id, refresh=refresh, quality=quality)
+        result = resolve_bilibili_stream(video_id, refresh=refresh, quality=quality)
+        if not result.get('manifest') or (not relay and result.get('direct') is not False):
+            return result
+
+        def track_path(relay_id, kind):
+            token = create_access_token({'scope': 'video-study-dash', 'video_id': video_id,
+                                         'relay_id': relay_id, 'track': kind},
+                                        timedelta(seconds=min(3600, int(result['expires_at'] - time.time()))))
+            return f'/api/video-study/{video_id}/online-track/{kind}?ticket={token}'
+
+        return {**result, 'direct': False, 'manifest': relay_dash_manifest(result, track_path)}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except Exception:
         # Browser exceptions can contain signed URLs; never echo them to clients.
         raise HTTPException(503, "连接 B 站失败，请重新连接或切换本地视频")
+
+
+@router.get('/{video_id}/online-track/{kind}')
+def online_track(video_id: str, kind: Literal['audio', 'video'], ticket: str, request: Request):
+    from backend.core.video.bilibili_stream import open_dash_range
+
+    try:
+        claims = jwt.decode(ticket, SECRET_KEY, algorithms=[ALGORITHM])
+        if (claims.get('scope'), claims.get('video_id'), claims.get('track')) != ('video-study-dash', video_id, kind):
+            raise ValueError('Invalid track ticket')
+    except (JWTError, ValueError):
+        raise HTTPException(401, '视频分段授权无效或已过期') from None
+    try:
+        upstream, headers = open_dash_range(claims['relay_id'], kind, request.headers.get('Range', ''))
+    except ValueError as exc:
+        raise HTTPException(416, str(exc)) from None
+    except LookupError as exc:
+        raise HTTPException(410, str(exc)) from None
+    except (requests.RequestException, OSError):
+        raise HTTPException(502, 'B 站暂未返回该视频分段') from None
+
+    def body():
+        try:
+            yield from upstream.iter_content(64 * 1024)
+        finally:
+            upstream.close()
+
+    return StreamingResponse(body(), status_code=206, headers=headers, media_type=f'{kind}/mp4',
+                             background=BackgroundTask(upstream.close))
 
 
 @router.get("/{video_id}")

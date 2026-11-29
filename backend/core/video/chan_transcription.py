@@ -2,8 +2,9 @@
 
 Original files are references. Each 120-second audio window commits a checkpoint;
 restart repeats at most the current window. User corrections are never rewritten.
-The scheduler may be disabled to pause. A busy machine leaves the checkpoint alone.
+A busy machine leaves the checkpoint alone.
 """
+from collections.abc import Callable
 import hashlib
 import json
 import time
@@ -13,7 +14,6 @@ from backend.core.settings import get_settings
 from backend.core.video.study import study_directory, list_studies, study_media_path
 from backend.core.video.imports import probe_video, transcribe_local_video
 
-TASK_KEY = 'chan_transcription'
 CHAN_ROOT = Path('D:/data/m2311禅课合辑/视频')
 
 
@@ -144,7 +144,7 @@ def idle_resources() -> bool:
     """Conservative admission: sampled CPU <35%, >=4 GiB RAM and >=5 GiB temp disk.
 
     A non-idle input session alone does not forbid work; resource pressure does.
-    Check again before every window, and use low process priority on Windows.
+    Check again before every window.
     """
     import psutil
     import shutil
@@ -153,26 +153,30 @@ def idle_resources() -> bool:
             and shutil.disk_usage(tempfile.gettempdir()).free >= 5 * 2**30)
 
 
-def run_chan_transcription_slice(*, budget_seconds: float = 30) -> dict:
-    """One serial, low-priority slice; complete assets are atomically published.
+def run_chan_transcription_slice(
+    *, budget_seconds: float = 30, should_stop: Callable[[], bool] = lambda: False,
+) -> dict:
+    """Run a slice with a checkpoint after each audio window.
 
     Retry individual failures at most three times, with one-hour backoff, allowing
-    the rest of the queue to proceed. A disabled scheduler stops new slices.
+    the rest of the queue to proceed.
     """
-    import psutil
     from backend.core.jobs.local_runtime import find_active_local_job_run
-    if (find_active_local_job_run('video_study_subtitles', 'video_study_ocr') is not None
-            or find_active_local_job_run('video_study_import') is not None or not idle_resources()):
+
+    def resources_busy() -> bool:
+        return should_stop() or not idle_resources() or find_active_local_job_run(
+            'video_study_subtitles', 'video_study_import', 'video_study_timing') is not None
+
+    if resources_busy():
         return {'status': 'deferred', 'reason': 'resources-busy'}
-    try:
-        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-    except (AttributeError, psutil.Error):
-        pass
     started = time.monotonic()
     windows, completed = 0, 0
+    queue = chan_transcription_progress()['queue']
+    if not queue:
+        return {'status': 'idle', 'windows': windows, 'completed': completed}
     model = get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717'
     model_hash = json.loads((model / 'manifest.json').read_text(encoding='utf-8'))['files']['model.int8.onnx']
-    for item in chan_transcription_progress()['queue']:
+    for item in queue:
         directory = study_directory(item['id'])
         if (directory / 'subtitles.json').exists():
             continue
@@ -187,7 +191,7 @@ def run_chan_transcription_slice(*, budget_seconds: float = 30) -> dict:
             try:
                 path = study_media_path(item['id'])
                 while state['offset'] < item['duration']:
-                    if time.monotonic() - started >= budget_seconds or not idle_resources():
+                    if time.monotonic() - started >= budget_seconds or resources_busy():
                         return {'status': 'yielded', 'windows': windows, 'completed': completed}
                     length = min(120, item['duration'] - state['offset'])
                     result = transcribe_local_video(path, model, start_seconds=state['offset'], duration_seconds=length)
@@ -206,9 +210,3 @@ def run_chan_transcription_slice(*, budget_seconds: float = 30) -> dict:
                 state.update(attempts=state.get('attempts', 0) + 1, retry_at=time.time() + 3600, error=str(exc))
                 save_json(checkpoint, state)
     return {'status': 'idle', 'windows': windows, 'completed': completed}
-
-
-def enqueue_chan_transcription():
-    from backend.core.jobs.local_runtime import submit_local_job_once
-    run, _ = submit_local_job_once(job_type=TASK_KEY, payload={})
-    return run.id

@@ -1,7 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import type { MemoryFile, MemoryItem, MemoryView } from '@lingnet/memoryApi'
+import type { createMemoryApi, MemoryFile, MemoryItem, MemoryView } from '@lingnet/memoryApi'
 import { errorMessage } from '@/api/httpErrors'
-import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetMarkdownFile, type LingnetMarkdownFileHandle } from './LingnetMarkdownFile'
 import { pathContains, SessionDocumentDetail, type SessionDocumentContext } from './LingnetSessionDocument'
 import './lingnetMemory.css'
@@ -13,7 +12,7 @@ function initialSelection() {
 }
 
 export default function LingnetMemory({ api, signal, context }: {
-  api: LingnetHostApi; signal: AbortSignal; context?: SessionDocumentContext
+  api: ReturnType<typeof createMemoryApi>; signal: AbortSignal; context?: SessionDocumentContext
 }) {
   const { cwd, agent, mode } = context ?? {}
   const [view, setView] = useState<MemoryView>()

@@ -57,6 +57,8 @@ export interface OriginCoderBalance {
   text?: string
   observed_at?: number
   error?: string
+  weekly_allowance?: number
+  weekly_window?: BalanceWindow | null
 }
 
 export async function fetchOriginCoderBalance(refresh = false, signal?: AbortSignal) {

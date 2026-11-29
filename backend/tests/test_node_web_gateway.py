@@ -252,23 +252,30 @@ def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypa
     app.add_api_route(CALENDAR_MEMOS_URL, notes_api.update_calendar_year_month_memos, methods=['PUT'],
                       response_model=notes_api.CalendarYearMonthMemosRead)
     app.dependency_overrides[auth.get_session] = sessions
+
+    @app.get('/api/auth/me')
+    def current_user(user=Depends(auth.get_current_active_user)):
+        return {'id': user.id, 'username': user.username}
+
     native = 'X-CodeYun-Calendar-Memos'
     path = CALENDAR_MEMOS_URL
     revision, _ = release_content(candidate.ROOT)
     node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
     with serve(app) as upstream:
-        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True)
+        release = candidate.SlotRelease(revision, node, {}, python_port=upstream, default_api=True,
+                                        notes_sqlite=str(tmp_path / 'notes.sqlite'))
         with socket.socket() as address:
             address.bind(('127.0.0.1', 0))
             port = address.getsockname()[1]
         worker = candidate.start_worker(release, candidate.ROOT, port)
         try:
-            def compare(headers, status=200, projected=True):
+            def compare(headers, status=200, projected=True, sqlite=False):
                 original = http(upstream, 'GET', path, headers=headers)
                 actual = http(port, 'GET', path, headers=headers)
                 assert actual[0] == original[0] == status
                 assert json.loads(actual[2]) == json.loads(original[2])
                 assert actual[1].get(native) == ('typescript' if projected else None)
+                assert actual[1].get('X-CodeYun-Calendar-Memos-Storage') == ('sqlite' if sqlite else None)
                 assert actual[1].get_all('Content-Type') == ['application/json']
                 return json.loads(actual[2])
 
@@ -280,7 +287,7 @@ def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypa
             assert compare({}) == {
                 'memos': {'2023-12': '游客备忘'}, 'year_titles': {'2023': '游客年标题'}, 'updated_at': 4,
             }
-            assert compare(other_credentials) == {'memos': {}, 'year_titles': {}, 'updated_at': None}
+            assert compare(other_credentials, sqlite=True) == {'memos': {}, 'year_titles': {}, 'updated_at': None}
             compare({'Authorization': 'Bearer invalid'}, status=401, projected=False)
             snapshot_headers = {**credentials, 'Accept': notes_api.CALENDAR_MEMOS_MEDIA_TYPE}
             assert http(upstream, 'GET', path, headers=snapshot_headers)[1]['Content-Type'] == notes_api.CALENDAR_MEMOS_MEDIA_TYPE
@@ -290,7 +297,7 @@ def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypa
             response = http(port, 'PUT', path, headers={**credentials, 'Content-Type': 'application/json'},
                             body=json.dumps({'memos': {'2026-11': ' revised '}}))
             assert response[0] == 200 and native not in response[1]
-            saved = compare(credentials)
+            saved = compare(credentials, sqlite=True)
             assert saved == json.loads(response[2])
             assert saved['memos'] == {'2026-11': 'revised'}
             assert saved['year_titles'] == expected['year_titles']
@@ -299,6 +306,10 @@ def test_calendar_memos_node_reads_match_python_guest_legacy_and_writes(monkeypa
                 session.get(AppSetting, key).value = {'２０２６-１２': '旧日期', '2026-10': True}
                 session.commit()
             assert compare(credentials, projected=False)['memos'] == {'２０２６-１２': '旧日期', '2026-10': 'True'}
+            with Session(engine) as session:
+                session.get(User, member_id).is_active = False
+                session.commit()
+            compare(credentials, status=400, projected=False)
         finally:
             candidate.stop_worker(worker)
 

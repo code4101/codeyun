@@ -123,6 +123,53 @@ def test_dash_manifest_preserves_ranges_and_only_lists_playable_codecs():
     assert root.find('.//d:BaseURL', ns).text == stream['baseUrl']
 
 
+def test_dash_relay_is_track_scoped_and_forwards_only_explicit_ranges(monkeypatch):
+    import time
+    from xml.etree.ElementTree import fromstring
+
+    import requests
+
+    from backend.core.video import bilibili_stream
+
+    video_id = 'BV17C4P6CE5f'
+    cdn = 'https://cdn.bilivideo.com/media.m4s'
+    stream = {'baseUrl': cdn, 'bandwidth': 1000, 'codecs': 'avc1.640028', 'id': 64,
+              'width': 1280, 'height': 720, 'SegmentBase': {'Initialization': '0-3', 'indexRange': '4-6'}}
+    result = bilibili_stream.validate_dash({'code': 0, 'direct': False, 'data': {
+        'quality': 64, 'timelength': 10000,
+        'dash': {'video': [stream], 'audio': [{**stream, 'codecs': 'mp4a.40.2'}]},
+    }})
+    result['expires_at'] = time.time() + 300
+    monkeypatch.setattr(bilibili_stream, 'resolve_bilibili_stream', lambda *args, **kwargs: result)
+    upstream_status = 206
+
+    def get(url, *, headers, stream, allow_redirects, timeout):
+        assert url == cdn and headers['Range'] == 'bytes=4-6'
+        assert stream and not allow_redirects
+        response = requests.Response()
+        response.status_code = upstream_status
+        response.headers.update({'Content-Range': 'bytes 4-6/10', 'Content-Length': '3'})
+        response._content = b'456'
+        response._content_consumed = True
+        return response
+
+    monkeypatch.setattr(bilibili_stream.requests, 'get', get)
+    app = FastAPI()
+    app.include_router(router, prefix='/api/video-study')
+    app.dependency_overrides[get_current_user_from_token] = lambda: object()
+    client = TestClient(app)
+    manifest = client.get(f'/api/video-study/{video_id}/online').json()['manifest']
+    assert cdn not in manifest
+    track = fromstring(manifest).find('.//{*}BaseURL').text
+    assert client.get(track.replace('/video?', '/audio?'), headers={'Range': 'bytes=4-6'}).status_code == 401
+    assert client.get(track).status_code == 416
+    response = client.get(track, headers={'Range': 'bytes=4-6'})
+    assert response.status_code == 206 and response.content == b'456'
+    assert response.headers['content-range'] == 'bytes 4-6/10'
+    upstream_status = 200
+    assert client.get(track, headers={'Range': 'bytes=4-6'}).status_code == 502
+
+
 def test_dash_accepts_solseed_media_and_validates_each_backup():
     import time
     from xml.etree.ElementTree import fromstring

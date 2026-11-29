@@ -1,17 +1,27 @@
-"""Resolve short-lived Bilibili CDN URLs; video bytes go directly to the client.
+"""Resolve short-lived Bilibili CDN URLs for direct or relayed DASH playback.
 
 Use the existing logged-in browser for metadata only. Never export cookies or
 persist signed URLs. A DASH manifest lets the client stream and seek both tracks.
 """
 import threading
 import time
+import re
+from collections import OrderedDict
+from uuid import uuid4
 from urllib.parse import parse_qs, urlparse
-from xml.etree.ElementTree import Element, SubElement, tostring
+from xml.etree.ElementTree import Element, SubElement, fromstring, register_namespace, tostring
+
+import requests
 
 from backend.core.video.study import study_directory
 
 _lock = threading.Lock()
 _cache: dict[tuple[str, int], dict] = {}
+_relay_lock = threading.Lock()
+_relay_tracks: OrderedDict[str, tuple[float, dict[str, str]]] = OrderedDict()
+_DASH_NS = 'urn:mpeg:dash:schema:mpd:2011'
+_MAX_RANGE_BYTES = 32 * 1024 * 1024
+register_namespace('', _DASH_NS)
 
 # Known Bilibili video CDN hostname suffixes.  Extend here when B站 adds new CDN domains.
 _BILI_CDN_HOSTS = ('.bilivideo.com', '.bilivideo.cn', '.bilivideo.net', '.hdslb.com', '.solseed.cn')
@@ -81,7 +91,8 @@ def validate_dash(payload: dict) -> dict:
     labels = dict(zip(data.get('accept_quality', []), data.get('accept_description', [])))
     return {'manifest': tostring(root, encoding='unicode'), 'quality': selected['id'],
             'qualities': [{'id': q, 'label': labels.get(q, str(q))} for q in sorted({v['id'] for v in videos}, reverse=True)],
-            'expires_at': min(deadlines), 'duration': duration, 'provider': 'bilibili'}
+            'expires_at': min(deadlines), 'duration': duration, 'provider': 'bilibili',
+            'direct': payload.get('direct', True)}
 
 
 def validate_stream(payload: dict) -> dict:
@@ -93,6 +104,51 @@ def validate_stream(payload: dict) -> dict:
     deadline = _media_expiry(url)
     return {'url': url, 'quality': data.get('quality'), 'expires_at': deadline,
             'provider': 'bilibili', 'duration': float(data.get('timelength') or 0) / 1000}
+
+
+def relay_dash_manifest(result: dict, track_path) -> str:
+    """Pin the exact upstream tracks and publish ticketed paths in the MPD."""
+    root = fromstring(result['manifest'])
+    relay_id = uuid4().hex
+    tracks = {}
+    for adaptation in root.findall(f'.//{{{_DASH_NS}}}AdaptationSet'):
+        kind = adaptation.attrib['contentType']
+        url = adaptation.find(f'./{{{_DASH_NS}}}Representation/{{{_DASH_NS}}}BaseURL')
+        _media_expiry(url.text)
+        tracks[kind] = url.text
+        url.text = track_path(relay_id, kind)
+    with _relay_lock:
+        _relay_tracks[relay_id] = (result['expires_at'], tracks)
+        if len(_relay_tracks) > 512:
+            _relay_tracks.popitem(last=False)
+    return tostring(root, encoding='unicode')
+
+
+def open_dash_range(relay_id: str, kind: str, range_header: str) -> tuple[requests.Response, dict]:
+    """Open one explicit byte range. Reject redirects and full-object responses."""
+    match = re.fullmatch(r'bytes=([0-9]{1,15})-([0-9]{1,15})', range_header)
+    if not match:
+        raise ValueError('需要指定视频分段范围')
+    start, end = map(int, match.groups())
+    if not 0 < end - start + 1 <= _MAX_RANGE_BYTES:
+        raise ValueError('视频分段范围无效')
+    with _relay_lock:
+        expires, tracks = _relay_tracks.get(relay_id, (0, {}))
+        if expires <= time.time() or kind not in tracks:
+            raise LookupError('播放会话已过期，请重新连接')
+        _relay_tracks.move_to_end(relay_id)
+        url = tracks[kind]
+    response = requests.get(url, headers={'Range': range_header, 'Referer': 'https://www.bilibili.com/',
+                                          'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity'},
+                            stream=True, allow_redirects=False, timeout=(5, 15))
+    content_range = response.headers.get('Content-Range', '')
+    length = end - start + 1
+    if (response.status_code != 206 or not re.fullmatch(fr'bytes {start}-{end}/[0-9]+', content_range)
+            or response.headers.get('Content-Length', str(length)) != str(length)):
+        response.close()
+        raise OSError('B 站未返回请求的视频分段')
+    return response, {'Content-Range': content_range, 'Content-Length': str(length),
+                      'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store'}
 
 
 def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: int = 64) -> dict:
@@ -115,23 +171,25 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
                 // The HTML5 variant may expose only a regional endpoint. The standard DASH
                 // response includes CDN alternatives, but their audio and video availability differs.
                 const request='https://api.bilibili.com/x/player/playurl?bvid='+id+'&cid='+view.data.cid+'&qn='+qn+'&fnval=4048&fourk=1&high_quality=1';
-                async function probe(track, url) {
+                async function probe(track, url, direct) {
                     const parsed=new URL(url);
                     if (parsed.protocol!=='https:' || parsed.username || parsed.password ||
                         !allowedHosts.some(suffix=>parsed.hostname.endsWith(suffix))) throw Error('CDN');
+                    if (!direct && parsed.port && parsed.port!=='443') throw Error('CDN port');
                     const ranges=track.SegmentBase || track.segment_base;
-                    const end=Number((ranges?.indexRange || ranges?.index_range || '').split('-')[1]);
-                    if (!Number.isInteger(end) || end<1 || end>65535) throw Error('range');
-                    const response=await fetch(url,{headers:{Range:'bytes=0-'+end},referrerPolicy:'no-referrer',
+                    const index=ranges?.indexRange || ranges?.index_range || '';
+                    const [start,end]=index.split('-').map(Number);
+                    if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || end<start || end>65535) throw Error('range');
+                    const response=await fetch(url,{headers:{Range:'bytes='+index},referrerPolicy:direct?'no-referrer':'origin',
                         credentials:'omit', signal:AbortSignal.timeout(3800)});
                     if (response.status!==206) { void response.body?.cancel(); throw Error('range'); }
-                    if ((await response.arrayBuffer()).byteLength!==end+1) throw Error('range');
+                    if ((await response.arrayBuffer()).byteLength!==end-start+1) throw Error('range');
                     return {...track,baseUrl:url};
                 }
-                function firstReachable(tracks) {
+                function firstReachable(tracks, direct) {
                     return Promise.any(tracks.flatMap(track=>[
                         track.baseUrl || track.base_url, ...(track.backupUrl || track.backup_url || [])
-                    ].filter(Boolean).map(url=>probe(track,url)))).catch(()=>null);
+                    ].filter(Boolean).map(url=>probe(track,url,direct)))).catch(()=>null);
                 }
                 let result;
                 for(let attempt=0;attempt<2;attempt++){
@@ -141,13 +199,18 @@ def resolve_bilibili_stream(video_id: str, *, refresh: bool = False, quality: in
                     const video=(dash.video||[]).filter(v=>v.id===data.quality && v.codecs?.startsWith('avc'));
                     const audio=(dash.audio||[]).filter(a=>a.codecs?.startsWith('mp4a'));
                     if(!video.length || !audio.length) return result;
-                    const [videoTrack,audioTrack]=await Promise.all([firstReachable(video),firstReachable(audio)]);
-                    if(videoTrack) dash.video=[videoTrack,...dash.video];
-                    if(audioTrack) dash.audio=[audioTrack,...dash.audio];
-                    if(videoTrack && audioTrack) return result;
+                    for(const direct of [true,false]) {
+                        const [videoTrack,audioTrack]=await Promise.all([firstReachable(video,direct),firstReachable(audio,direct)]);
+                        if(!videoTrack || !audioTrack) continue;
+                        dash.video=[videoTrack,...dash.video];
+                        dash.audio=[audioTrack,...dash.audio];
+                        return {...result,direct};
+                    }
                 }
-                return result;
+                return {...result,streamUnavailable:true};
             })()''', video_id, quality, ','.join(_BILI_CDN_HOSTS), timeout=27)
+            if payload.get('streamUnavailable'):
+                raise ValueError('B 站暂未返回可读取的音视频分段')
             result = validate_dash(payload)
             _cache[(video_id, quality)] = result
             return dict(result)

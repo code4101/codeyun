@@ -4,7 +4,7 @@ import { createVideoPlayerPreferences, type VideoPlayerSettings } from './videoP
 import { isLocalStudy, studyEndpoint, videoStudyError, type VideoStudy } from './studyVideoTypes'
 
 type Source = VideoPlayerSettings['source']
-type OnlineVideo = { url?: string; manifest?: string; quality: number; qualities?: { id: number; label: string }[] }
+type OnlineVideo = { url?: string; manifest?: string; direct?: boolean; quality: number; qualities?: { id: number; label: string }[] }
 type Resume = { time: number; playing: boolean }
 const initialResume: Resume = { time: 0, playing: false }
 
@@ -73,7 +73,7 @@ export function createStudyVideoSession(id: string, owner: string, savePosition:
     else element.addEventListener('loadedmetadata', restore, { once: true })
   }
 
-  async function connectOnline(refresh = false) {
+  async function connectOnline(refresh = false, relay = false) {
     if (localOnly || !lifetime || lifetime.signal.aborted) return
     connection?.abort()
     const request = new AbortController()
@@ -82,7 +82,7 @@ export function createStudyVideoSession(id: string, owner: string, savePosition:
     update({ connecting: true, online: undefined, media: undefined, error: '' })
     try {
       const { data } = await api.get<OnlineVideo>(`${endpoint}/online`, {
-        params: { refresh, quality: preferences.read().quality },
+        params: { refresh, relay, quality: preferences.read().quality },
         timeout: 60_000, signal: request.signal,
       })
       if (!request.signal.aborted) update({ online: data, connecting: false })
@@ -278,7 +278,15 @@ export function createStudyVideoSession(id: string, owner: string, savePosition:
       return () => { subscribers.delete(listener) }
     },
     seek, sync, setMedia, changeSource, changeQuality, connectOnline, downloadLocalVideo, exportCaptions,
-    mediaError: () => update({ error: '视频加载失败，请重新连接或切换视频来源' }),
+    mediaError() {
+      if (snapshot.connecting) return
+      if (snapshot.source === 'online' && snapshot.online?.direct === true) {
+        resume = { time: snapshot.media?.currentTime ?? snapshot.current, playing: Boolean(snapshot.media && !snapshot.media.paused) }
+        void connectOnline(false, true)
+        return
+      }
+      update({ error: '视频加载失败，可在「播放」菜单重新连接或切换来源' })
+    },
     togglePlay() {
       const media = snapshot.media
       if (!media) return
