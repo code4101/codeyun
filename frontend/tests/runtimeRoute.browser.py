@@ -135,6 +135,22 @@ class Fleet:
 
 async def check_management(page, fleet):
     operations = page.get_by_role('region', name='设备与任务操作')
+    for button, size in (
+        (page.get_by_role('button', name='添加设备', exact=True), 14),
+        (operations.get_by_role('button', name='移除设备', exact=True), 12),
+        (operations.get_by_role('button', name='配置', exact=True), 12),
+        (operations.get_by_role('button', name='新建服务', exact=True), 12),
+    ):
+        await expect(button).to_be_visible()
+        icon = button.locator('svg')
+        assert await icon.evaluate('e => e.getBoundingClientRect().width') == size
+    status_icon = page.get_by_title('点击停止').locator('svg')
+    assert await status_icon.evaluate('e => e.getBoundingClientRect().width') == 14
+    await page.get_by_role('button', name='添加设备', exact=True).click()
+    device_dialog = page.get_by_role('dialog', name='设备管理', exact=True)
+    await expect(device_dialog).to_be_visible()
+    await device_dialog.get_by_role('button', name='关闭', exact=True).click()
+    await expect(device_dialog).to_have_count(0)
     await operations.get_by_role('button', name='配置', exact=True).click()
     token_field = operations.get_by_role('textbox', name='Token', exact=True)
     await expect(token_field).to_have_value('••••••••••••••••')
@@ -229,9 +245,7 @@ async def main():
             assert fleet.mutations == ['/api/device-entries/beta/runtime/jobs/manual/trigger']
             fleet.mutations.clear()
             await page.set_viewport_size({'width': 1280, 'height': 900})
-            await page.get_by_role('button', name='运行概览', exact=True).click()
-            await expect(page.get_by_role('link', name='测试服务 beta')).to_be_visible()
-            await expect(page.get_by_text('测试队列 beta')).to_be_visible()
+            await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 beta')).to_be_visible()
             assert fleet.operations
             assert not fleet.mutations
 
@@ -243,16 +257,15 @@ async def main():
                 await asyncio.wait_for(fleet.status_started.wait(), 10)
                 async with page.expect_event('requestfailed', predicate=lambda request: '/alpha/runtime/status' in request.url):
                     await beta.click()
-                await expect(page.get_by_role('link', name='测试服务 beta')).to_be_visible()
+                await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 beta')).to_be_visible()
             finally:
                 fleet.delayed_entry = ''
                 fleet.resume_status.set()
 
             await alpha.click()
-            await expect(page.get_by_role('link', name='测试服务 alpha')).to_be_visible()
-            await expect(page.get_by_role('link', name='测试服务 beta')).to_have_count(0)
+            await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 alpha')).to_be_visible()
+            await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 beta')).to_have_count(0)
             await expect(page).to_have_url(re.compile('keep=1&entry_id=alpha$'))
-            await page.get_by_role('button', name='管理设备与任务').click()
             await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 alpha')).to_be_visible()
             assert fleet.operations
             assert not fleet.mutations
@@ -260,9 +273,8 @@ async def main():
             await expect(page.get_by_text('模拟操作权限不足')).to_be_visible()
             assert len(fleet.mutations) == 1
             await check_management(page, fleet)
-            await page.get_by_role('button', name='运行概览', exact=True).click()
             await page.go_back()
-            await expect(page.get_by_role('link', name='测试服务 beta')).to_be_visible()
+            await expect(page.get_by_role('region', name='设备与任务操作').get_by_text('测试服务 beta')).to_be_visible()
             await check_service_order(browser, context)
 
             denied = await browser.new_page()

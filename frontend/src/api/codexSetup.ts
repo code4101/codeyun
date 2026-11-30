@@ -58,7 +58,8 @@ export interface OriginCoderBalance {
   observed_at?: number
   error?: string
   weekly_allowance?: number
-  weekly_window?: BalanceWindow | null
+  total_budget?: number
+  weekly_window?: (BalanceWindow & { previous_points?: BalancePoint[] }) | null
 }
 
 export async function fetchOriginCoderBalance(refresh = false, signal?: AbortSignal) {
@@ -68,15 +69,20 @@ export async function fetchOriginCoderBalance(refresh = false, signal?: AbortSig
     : readSetup<OriginCoderBalance>(path, undefined, signal)
 }
 
-export async function fetchQuotaCardOrder(signal?: AbortSignal): Promise<string[]> {
-  const response = await api.get<{ order: string[] }>('/codex-setup/quota-card-order', { timeout: 15_000, signal })
-  return response.data.order
+export interface QuotaCardLayout {
+  order: string[]
+  hidden: string[]
 }
 
-export async function saveQuotaCardOrder(order: string[], signal?: AbortSignal): Promise<string[]> {
-  const response = await api.put<{ order: string[] }>('/codex-setup/quota-card-order', { order },
+export async function fetchQuotaCardLayout(signal?: AbortSignal): Promise<QuotaCardLayout> {
+  const response = await api.get<QuotaCardLayout>('/codex-setup/quota-card-order', { timeout: 15_000, signal })
+  return response.data
+}
+
+export async function saveQuotaCardLayout(layout: QuotaCardLayout, signal?: AbortSignal): Promise<QuotaCardLayout> {
+  const response = await api.put<QuotaCardLayout>('/codex-setup/quota-card-order', layout,
     { timeout: 15_000, signal })
-  return response.data.order
+  return response.data
 }
 
 function waitForSetupRetry(delay: number, signal?: AbortSignal) {
@@ -147,8 +153,8 @@ export async function refreshOpenCodeUsage(signal?: AbortSignal) {
   return response.data
 }
 
-export async function fetchHahaModelUsage() {
-  return readSetup<HahaModelUsageResponse>('/codex-setup/hahamodel-usage', CODEX_QUOTA_TIMEOUT_MS)
+export async function fetchHahaModelUsage(signal?: AbortSignal) {
+  return readSetup<HahaModelUsageResponse>('/codex-setup/hahamodel-usage', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
 export async function refreshHahaModelUsage() {

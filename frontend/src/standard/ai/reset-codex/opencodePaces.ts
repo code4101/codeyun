@@ -98,11 +98,11 @@ export function opencodePaces(value?: OpenCodeUsageResponse | null): LineChartPa
     const capacity = OPENCODE_WINDOW_CAPACITY[id]
     paces.push({ startAt: cycle.startAt, endAt: cycle.endAt,
       startValue: round(anchor), endValue: round(anchor - capacity),
-      label: `${labels.get(id) ?? id}（占月 ${capacity}%）`, group: id, color: OPENCODE_PACE_COLORS[id] })
+      label: `${labels.get(id) ?? id}匀速消耗基准（占月 ${capacity}%）`, group: id, color: OPENCODE_PACE_COLORS[id] })
   }
   paces.push({ startAt: monthCycle.startAt, endAt: monthCycle.endAt,
     startValue: OPENCODE_MONTHLY_CAPACITY, endValue: 0,
-    label: `${labels.get('monthly') ?? '每月'}（占月 ${OPENCODE_MONTHLY_CAPACITY}%）`,
+    label: `${labels.get('monthly') ?? '每月'}匀速消耗基准（占月 ${OPENCODE_MONTHLY_CAPACITY}%）`,
     group: 'monthly', color: OPENCODE_PACE_COLORS.monthly })
   return paces
 }
@@ -113,6 +113,6 @@ export function opencodeMonthlyChart(value?: OpenCodeUsageResponse | null): Line
   const history = value.window_histories?.monthly ?? value.monthly_window
   const chart = percentWindowToChart(history)
   if (!chart) return null
-  return { ...chart, points: monthlyPoints(value), actualLabel: '每月实际',
+  return { ...chart, points: monthlyPoints(value), actualLabel: '实际额度',
     unit: '%', max: OPENCODE_MONTHLY_CAPACITY, paces: opencodePaces(value) }
 }

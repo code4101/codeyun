@@ -21,4 +21,5 @@ export interface RuntimeOperationsBinding {
 export interface MountedRuntimeOperations {
   update: (state: RuntimeOperationsState) => void
   unmount: () => void
+  openDeviceDialog: () => void
 }

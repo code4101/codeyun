@@ -26,6 +26,11 @@ def normalize_report_labels(content: str) -> str:
 
 
 def collect_source(date: str, *, user_id: int) -> dict[str, Any]:
+    if lingnet2_active():
+        source = _lingnet2_get('/api/diary/daily-activity', {'date': date, 'owner': str(user_id)})
+        from zoneinfo import ZoneInfo
+        source['timezone'] = ZoneInfo(source.get('timezone') or 'Asia/Shanghai')
+        return source
     from lingnet.diary import export_daily_activity
     from backend.core.settings import get_settings
     source = export_daily_activity(get_settings().data_dir / 'lingnet', date, owner_id=str(user_id))
@@ -33,6 +38,57 @@ def collect_source(date: str, *, user_id: int) -> dict[str, Any]:
     from zoneinfo import ZoneInfo
     source['timezone'] = ZoneInfo(source['timezone'])
     return source
+
+
+def collect_owners(date: str) -> set[str]:
+    """Owners with registered work that day, from the store that actually serves it."""
+    if lingnet2_active():
+        return {str(owner) for owner in _lingnet2_get('/api/diary/owners', {'date': date}).get('owners') or []
+                if str(owner).isdigit()}
+    from lingnet.diary import diary_owners
+    from backend.core.settings import get_settings
+    return diary_owners(get_settings().data_dir / 'lingnet', date=date)
+
+
+def lingnet2_active() -> bool:
+    """LingNet2 owns new sessions once it is enabled; the legacy store is read-only history."""
+    from backend.core.runtime.lingnet2_service import release_mode
+    return release_mode() in ('enabled', 'primary')
+
+
+def _lingnet2_get(path: str, params: dict[str, str]) -> dict[str, Any]:
+    import httpx
+    from backend.core.runtime.lingnet2_service import MOUNT, serving_origin
+    url = f'{serving_origin()}{MOUNT}{path}'
+    response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + _system_token()},
+                         trust_env=False, timeout=120)
+    if response.status_code == 401:
+        response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + _system_token()},
+                             trust_env=False, timeout=120)
+    if response.status_code >= 400:
+        raise RuntimeError(f'灵网二代日记来源读取失败（{response.status_code}）：{response.text[:300]}')
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise RuntimeError('灵网二代日记来源返回格式无效')
+    return payload
+
+
+def _system_token() -> str:
+    """A local owner session lets the provider read the shared daily census."""
+    from sqlmodel import Session, select
+    from backend.core.access.auth import create_local_owner_session
+    from backend.db import engine
+    from backend.models import User
+    with Session(engine) as session:
+        user = session.exec(
+            select(User)
+            .where(User.is_active == True)  # noqa: E712
+            .where(User.is_superuser == True)  # noqa: E712
+            .order_by(User.id)
+        ).first()
+    if user is None:
+        raise RuntimeError('没有可用的超级管理员账号读取灵网日记来源')
+    return create_local_owner_session(username=user.username, expires_minutes=10)['access_token']
 
 
 def build_blocks(source: dict) -> list[dict]:

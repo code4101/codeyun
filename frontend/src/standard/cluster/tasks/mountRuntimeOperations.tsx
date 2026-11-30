@@ -22,5 +22,5 @@ export function mountRuntimeOperations(host: HTMLElement, binding: RuntimeOperat
     unmount()
     throw error
   }
-  return { update: controller.update, unmount }
+  return { update: controller.update, unmount, openDeviceDialog: controller.openDeviceDialog }
 }

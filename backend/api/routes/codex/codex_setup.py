@@ -99,24 +99,47 @@ def refresh_origincoder_balance(current_user: Optional[User] = Depends(get_optio
 
 
 QUOTA_CARD_ORDER_KEY = "quota.card_order"
-QUOTA_CARD_IDS = ("codex", "openai", "origin", "opencode", "deepseek")
+QUOTA_CARD_HIDDEN_KEY = "quota.card_hidden"
+QUOTA_CARD_IDS = ("openai", "origin", "opencode", "deepseek", "hahamodel")
+QUOTA_CARD_ALIASES = {"codex": "openai"}
 
 
 class QuotaCardOrder(BaseModel):
     order: list[str] = Field(default_factory=list)
+    hidden: Optional[list[str]] = None
 
 
 def _normalize_quota_card_order(order: list[str], *, strict: bool) -> list[str]:
-    """Keep one copy of every known card and append cards introduced later."""
+    """Keep one copy of every provider subject and append subjects introduced later.
+
+    Codex account quota and OpenAI API balance are two views of the same OpenAI
+    subject, so the legacy ``codex`` id maps to ``openai`` instead of creating a
+    second ordering dimension.
+    """
     known: list[str] = []
     for item in order:
-        if item not in QUOTA_CARD_IDS:
+        subject = QUOTA_CARD_ALIASES.get(item, item)
+        if subject not in QUOTA_CARD_IDS:
             if strict:
                 raise ValueError(f"未知的额度卡片：{item}")
             continue
-        if item not in known:
-            known.append(item)
+        if subject not in known:
+            known.append(subject)
     return known + [item for item in QUOTA_CARD_IDS if item not in known]
+
+
+def _normalize_quota_card_hidden(hidden: list[str], *, strict: bool) -> list[str]:
+    """Store one copy of each hidden provider subject."""
+    known: list[str] = []
+    for item in hidden:
+        subject = QUOTA_CARD_ALIASES.get(item, item)
+        if subject not in QUOTA_CARD_IDS:
+            if strict:
+                raise ValueError(f"未知的额度卡片：{item}")
+            continue
+        if subject not in known:
+            known.append(subject)
+    return [item for item in QUOTA_CARD_IDS if item in known]
 
 
 @router.get('/quota-card-order')
@@ -125,7 +148,11 @@ def get_quota_card_order(response: Response,
     _ensure_codex_setup_access(current_user)
     response.headers['Cache-Control'] = 'private, no-store'
     stored = read_layout_preference(current_user.id, QUOTA_CARD_ORDER_KEY, [])
-    return {'order': _normalize_quota_card_order(stored if isinstance(stored, list) else [], strict=False)}
+    hidden = read_layout_preference(current_user.id, QUOTA_CARD_HIDDEN_KEY, [])
+    return {
+        'order': _normalize_quota_card_order(stored if isinstance(stored, list) else [], strict=False),
+        'hidden': _normalize_quota_card_hidden(hidden if isinstance(hidden, list) else [], strict=False),
+    }
 
 
 @router.put('/quota-card-order')
@@ -135,10 +162,17 @@ def update_quota_card_order(change: QuotaCardOrder, response: Response,
     response.headers['Cache-Control'] = 'private, no-store'
     try:
         order = _normalize_quota_card_order(change.order, strict=True)
-        write_layout_preference(current_user.id, QUOTA_CARD_ORDER_KEY, order)
+        if change.hidden is not None:
+            hidden = _normalize_quota_card_hidden(change.hidden, strict=True)
+        else:
+            stored = read_layout_preference(current_user.id, QUOTA_CARD_HIDDEN_KEY, [])
+            hidden = _normalize_quota_card_hidden(stored if isinstance(stored, list) else [], strict=False)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return {'order': order}
+    write_layout_preference(current_user.id, QUOTA_CARD_ORDER_KEY, order)
+    if change.hidden is not None:
+        write_layout_preference(current_user.id, QUOTA_CARD_HIDDEN_KEY, hidden)
+    return {'order': order, 'hidden': hidden}
 
 DEEPSEEK_PROVIDER = "deepseek"
 

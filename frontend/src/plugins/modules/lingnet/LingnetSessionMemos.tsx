@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
+import MarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import type { SessionMemo } from '@lingnet/sessionNotesApi'
 import type { LingnetHostApi } from './lingnetHostApi'
 import { LingnetSessionNoteEditor } from './LingnetSessionNoteEditor'
@@ -82,8 +83,13 @@ export default function LingnetSessionMemos({ api, signal, ai, sessionId, active
               {rows.map(row => <li key={row.id}>
                 {editing?.id === row.id ? <LingnetSessionNoteEditor label="编辑备忘" text={row.text} signal={signal} memo active={active}
                   close={close} save={save} remove={remove} />
-                  : <button type="button" className="lingnet-memo-card" disabled={editing !== undefined}
-                    onClick={() => open(row)}><span>{row.text}</span></button>}
+                  : <div className="lingnet-memo-card" role="button" tabIndex={editing === undefined ? 0 : -1}
+                    aria-disabled={editing !== undefined} onClick={event => {
+                      if (editing === undefined && event.target instanceof Element && !event.target.closest('a,button')) open(row)
+                    }} onKeyDown={event => {
+                      if (editing !== undefined || event.nativeEvent.isComposing) return
+                      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(row) }
+                    }}><MarkdownContent text={row.text} /></div>}
               </li>)}
             </ul>
           </>}

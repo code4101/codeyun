@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { registerContextMenuSurface } from '@/utils/contextMenu'
 import { CalendarCards, type CalendarCardEntry, type OpenCalendarNote } from './CalendarNoteCard'
 import './calendarMonthGrid.css'
@@ -36,9 +36,40 @@ export interface CalendarMonthGridProps {
 export function CalendarMonthGrid({ weekdays, days, gridTemplateRows, allowCreate, onOpenNote,
   onCreateNote, onContext, onCompactExpand }: CalendarMonthGridProps) {
   const surface = useRef<HTMLDivElement>(null)
+  const todayCell = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (surface.current) return registerContextMenuSurface(surface.current)
   }, [])
+  const currentToday = days.find(day => day.isToday && day.isCurrentMonth)
+  useLayoutEffect(() => {
+    const cell = todayCell.current
+    const scroller = cell?.closest('.calendar-workspace') as HTMLElement | null
+    if (!cell || !scroller) return
+    let cancelled = false
+    const scrollToToday = () => {
+      if (cancelled) return
+      const cellRect = cell.getBoundingClientRect()
+      const scrollerRect = scroller.getBoundingClientRect()
+      if (cellRect.top >= scrollerRect.top && cellRect.bottom <= scrollerRect.bottom) return
+      scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + cellRect.top - scrollerRect.top
+        - Math.max(0, (scroller.clientHeight - cellRect.height) / 2)) })
+    }
+    const cancel = () => { cancelled = true }
+    window.addEventListener('wheel', cancel, { capture: true, passive: true, once: true })
+    window.addEventListener('pointerdown', cancel, { capture: true, once: true })
+    window.addEventListener('keydown', cancel, { capture: true, once: true })
+    const raf = requestAnimationFrame(scrollToToday)
+    const timers = [120, 400, 1000, 1800].map(delay => setTimeout(scrollToToday, delay))
+    scrollToToday()
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf)
+      for (const timer of timers) clearTimeout(timer)
+      window.removeEventListener('wheel', cancel, { capture: true })
+      window.removeEventListener('pointerdown', cancel, { capture: true })
+      window.removeEventListener('keydown', cancel, { capture: true })
+    }
+  }, [currentToday?.key, days.reduce((sum, day) => sum + day.cards.length + day.hiddenCount, 0)])
 
   return <div ref={surface} className="calendar-container calendar-month-grid" onContextMenu={event => {
     event.preventDefault(); event.stopPropagation(); onContext(event.nativeEvent)
@@ -47,7 +78,8 @@ export function CalendarMonthGrid({ weekdays, days, gridTemplateRows, allowCreat
       {weekdays.map(day => <div key={day} className="weekday-cell">{day}</div>)}
     </div>
     <div className="days-grid" style={{ gridTemplateRows }}>
-      {days.map(day => <div key={day.key} className={`day-cell${day.isCurrentMonth ? '' : ' is-outside'}`}
+      {days.map(day => <div key={day.key} ref={day.isToday && day.isCurrentMonth ? todayCell : undefined}
+        className={`day-cell${day.isCurrentMonth ? '' : ' is-outside'}`}
         onContextMenu={event => {
           event.preventDefault(); event.stopPropagation(); onContext(event.nativeEvent, day.date)
         }}>

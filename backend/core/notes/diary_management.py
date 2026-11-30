@@ -5900,9 +5900,8 @@ def run_codex_diary_auto_import_job(
     results: list[dict[str, Any]] = []
 
     with Session(db_bind) as session:
-        from lingnet.diary import diary_owners
-        from backend.core.settings import get_settings
-        owners = diary_owners(get_settings().data_dir / 'lingnet', date=target_date)
+        from backend.core.notes.lingnet_diary import collect_owners
+        owners = collect_owners(target_date)
         users = session.exec(
             select(User)
             .where(User.is_active == True)  # noqa: E712

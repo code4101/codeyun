@@ -38,18 +38,56 @@ def test_snapshot_measures_this_weeks_spend_not_cumulative_wallet_drop(monkeypat
     monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
     monkeypatch.setattr(origin, 'read_origincoder_balance', lambda key: (_ for _ in ()).throw(AssertionError('GET must use cache')))
     data = origin.get_origincoder_balance_snapshot(now=observed)
-    assert data['weekly_allowance'] == 10000 / 52
+    assert data['weekly_allowance'] == 200
+    assert data['total_budget'] == 10_000
     assert data['weekly_window']['points'] == [
-        dict(at='2026-11-23T00:00:00+08:00', value=round(10000 / 52, 2)),
-        dict(at='2026-11-24T00:00:00+08:00', value=142.31),
-        dict(at=observed.isoformat(), value=121.89),
+        dict(at='2026-11-23T00:00:00+08:00', value=200),
+        dict(at='2026-11-24T00:00:00+08:00', value=150),
+        dict(at=observed.isoformat(), value=129.58),
     ]
     entry['text'] = '$9000.00'
     overspent = origin.get_origincoder_balance_snapshot(now=observed)
-    assert overspent['weekly_allowance'] == 10000 / 52
-    assert overspent['weekly_window']['points'][-1]['value'] == -807.69
+    assert overspent['weekly_allowance'] == 200
+    assert overspent['weekly_window']['points'][-1]['value'] == -800
     monday = dt.datetime.fromisoformat('2026-11-30T00:00:00+08:00')
-    assert origin.get_origincoder_balance_snapshot(now=monday)['weekly_window']['points'] == []
+    second_week = origin.get_origincoder_balance_snapshot(now=monday)
+    assert second_week['weekly_window']['points'] == []
+    assert second_week['total_budget'] == 9_800
+
+
+def test_total_budget_steps_down_by_one_weekly_allowance():
+    def budget(at):
+        return origin.weekly_total_budget(dt.datetime.fromisoformat(at))
+
+    assert budget('2026-11-23T00:00:00+08:00') == 10_000
+    assert budget('2026-11-29T23:59:59+08:00') == 10_000
+    assert budget('2026-11-30T00:00:00+08:00') == 9_800
+    assert budget('2026-12-07T00:00:00+08:00') == 9_600
+    assert budget('2028-01-01T00:00:00+08:00') == 0
+
+
+def test_previous_week_is_estimated_from_grant_and_boundary_samples(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
+    samples = [
+        ('2026-11-23T00:00:00+08:00', 10_000),
+        ('2026-11-29T00:00:03+08:00', 9_929.58),
+        ('2026-11-29T17:48:45+08:00', 9_719.76),
+        ('2026-11-30T00:00:11+08:00', 9_671.5376905),
+    ]
+    for at, balance in samples:
+        origin.record_origincoder_balance(balance, int(dt.datetime.fromisoformat(at).timestamp()))
+    observed = dt.datetime.fromisoformat('2026-11-30T00:00:11+08:00')
+    entry = dict(text='$9671.54', observed_at=int(observed.timestamp()), error='')
+    monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
+    monkeypatch.setattr(origin, 'read_origincoder_balance', lambda key: (_ for _ in ()).throw(AssertionError('GET must use cache')))
+    data = origin.get_origincoder_balance_snapshot(now=observed)
+    assert data['total_budget'] == 9_800
+    assert data['weekly_window']['previous_points'] == [
+        dict(at='2026-11-23T00:00:00+08:00', value=200.0),
+        dict(at='2026-11-29T00:00:03+08:00', value=129.58),
+        dict(at='2026-11-29T17:48:45+08:00', value=-80.24),
+        dict(at='2026-11-30T00:00:00+08:00', value=-128.44),
+    ]
 
 
 def test_collection_returns_chart_and_keeps_previous_reading(monkeypatch, tmp_path):
@@ -65,5 +103,5 @@ def test_collection_returns_chart_and_keeps_previous_reading(monkeypatch, tmp_pa
         return entry
     monkeypatch.setattr(origin, 'record_balance', save)
     data = origin.collect_origincoder_balance()
-    assert data['weekly_allowance'] == 10000 / 52
+    assert data['weekly_allowance'] == 200
     assert [row['balance'] for row in origin.read_origincoder_balance_history()] == [9929.58, 9829.46]

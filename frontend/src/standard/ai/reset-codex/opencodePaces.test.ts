@@ -46,7 +46,10 @@ function fixture() {
 test('the monthly green line opens at 100 on its reset', () => {
   const chart = opencodeMonthlyChart(fixture())
   assert.ok(chart)
-  assert.equal(chart.actualLabel, '每月实际')
+  assert.equal(chart.actualLabel, '实际额度')
+  assert.deepEqual((chart.paces ?? []).map(pace => pace.label), [
+    '5 小时匀速消耗基准（占月 20%）', '每周匀速消耗基准（占月 50%）', '每月匀速消耗基准（占月 100%）',
+  ])
   assert.equal(chart.max, 100)
   assert.deepEqual(chart.points[0], { at: MONTH_START, value: 100 })
 })

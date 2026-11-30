@@ -2,7 +2,7 @@ import type { LineChartData } from './chartTypes'
 import { buildPaceSegmentItems } from './chartPaces.ts'
 
 // Build the same history and cycle references as the Lingnet quota chart from its shared data contract.
-function formatClock(value: string | number) {
+export function formatClock(value: string | number) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
     return value
@@ -144,19 +144,16 @@ export function quotaChartOptions(data: LineChartData | null) {
         symbol: 'none',
         silent: true,
         lineStyle: { color: '#cbd5e1', type: 'dashed', width: 1 },
-        label: {
-          formatter: `重置 ${formatClock(data.resetAt as string)}`,
-          color: '#94a3b8',
-          fontSize: 9,
-          align: 'right',
-        },
+        label: { show: false },
         data: [{ xAxis: resetTime }],
       }
     : undefined
 
   return {
     animation: false,
-    grid: { left: 40, right: 8, top: 24, bottom: 22 },
+    // The reset time lives below the plot, so the top no longer reserves a
+    // label band; only the y-axis edge needs a little breathing room.
+    grid: { left: 40, right: 8, top: 12, bottom: 22 },
     tooltip: {
       trigger: 'axis',
       axisPointer: {

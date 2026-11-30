@@ -1211,6 +1211,7 @@ export function createRuntimeOperationsController(binding: RuntimeOperationsBind
     return {
       devices: devices.value, device: currentDevice.value, connectionError: deviceError.value, loading: loading.value,
       services: serviceItems.value, jobs: sortedJobItems.value, busyRows: busyRows.value, reordering: reordering.value,
+      queue: currentRuntimeStatus.value?.queue ?? null,
       columnWidths: { name: runtimeNameColumnWidth.value, command: runtimeCommandColumnMinWidth.value, next: runtimeNextColumnWidth.value },
       menu: runtimeContextMenu.value, confirmation: confirmation.value, feedback: feedback.value,
       editingDevice: isEditingDevice.value, deviceConfig: currentDeviceConfig.value,

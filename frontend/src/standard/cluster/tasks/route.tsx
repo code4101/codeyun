@@ -5,7 +5,7 @@ import { errorMessage } from '@/api/httpErrors'
 import { useCatalogPolling } from '@/components/catalog/useCatalogPolling'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import { RuntimeOverview } from './RuntimeOverview'
+import { RuntimeIcon } from './runtimeIcons'
 import type { MountedRuntimeOperations, RuntimeOperationsBinding } from './runtimeOperationsContract'
 import { loadRuntime, readRuntimeCache, readSelectedDevice, runtimeErrorStatus, storeRuntimeCache, storeSelectedDevice, type RuntimeReading } from './runtimeState'
 import styles from './runtimeRoute.module.css'
@@ -23,7 +23,7 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
   const { user } = useSyncExternalStore(account.subscribe, account.getSnapshot)
   const [devices, setDevices] = useState<Device[]>()
   const [deviceError, setDeviceError] = useState('')
-  const [operations, setOperations] = useState(true)
+  const openDeviceDialog = useRef<(() => void) | null>(null)
   const lifetime = useRef<AbortController | null>(null)
   const rosterRequest = useRef<AbortController | null>(null)
   const reorder = useRef(false)
@@ -101,8 +101,10 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
 
   return <main className={styles.page}>
     <h1>运行管理</h1>
+    <div className={styles.headerDivider} role="separator" />
+    <div className={styles.content}>
     {devices && <div className={styles.deviceBar}>
-    {Boolean(devices.length) && <div className={styles.devices} role="tablist" aria-label="设备">
+    <div className={styles.devices} role="tablist" aria-label="设备">
       {devices?.map((entry, index) => <button key={entry.id} type="button" role="tab" aria-selected={device?.id === entry.id}
         className={styles.device} draggable={devices.length > 1} onClick={() => select(entry.id)} onDragStart={event => {
           dragging.current = entry.id
@@ -117,16 +119,19 @@ function RuntimePage({ account, navigation, route }: ReactRouteServices) {
           const next = event.currentTarget.parentElement?.children[(index + offset + devices.length) % devices.length]
           if (next instanceof HTMLButtonElement) { next.focus(); next.click() }
         }}><strong>{entry.name || entry.device_id}</strong><small>{deviceLabel(entry)}</small></button>)}
-    </div>}
-      <button type="button" className={styles.operations}
-        onClick={() => setOperations(value => !value)}>{operations ? '运行概览' : '管理设备与任务'}</button>
+      <button type="button" className={styles.addDevice} onClick={() => openDeviceDialog.current?.()}>
+        <RuntimeIcon name="plus" /> 添加设备
+      </button>
+    </div>
     </div>}
     {deviceError ? <p role="alert">{deviceError} <button type="button" onClick={() => void refreshDevices()}>重试</button></p>
       : !devices ? <p role="status">正在读取设备…</p> : !devices.length && <p>当前没有关联设备</p>}
     {devices && <>
       <DeviceRuntime key={device?.id ?? 'empty'} device={device} devices={devices} account={account} accountId={user?.id}
-        operations={operations} temperatureLink={route.hash === temperatureHash} refreshDevices={refreshDevices} selectDevice={select} navigate={navigation.push} />
+        openDeviceDialog={openDeviceDialog} temperatureLink={route.hash === temperatureHash} refreshDevices={refreshDevices}
+        selectDevice={select} navigate={navigation.push} />
     </>}
+    </div>
   </main>
 }
 
@@ -137,12 +142,12 @@ function deviceLabel(device: Device) {
   catch { return `远程 · ${device.server_url.replace(/^https?:\/\//, '')}` }
 }
 
-function DeviceRuntime({ device, devices, account, accountId, operations, temperatureLink, refreshDevices, selectDevice, navigate }: {
+function DeviceRuntime({ device, devices, account, accountId, openDeviceDialog, temperatureLink, refreshDevices, selectDevice, navigate }: {
   device?: Device
   devices: Device[]
   account: ReactRouteServices['account']
   accountId?: number
-  operations: boolean
+  openDeviceDialog: React.MutableRefObject<(() => void) | null>
   temperatureLink: boolean
   refreshDevices: (preferred?: string) => Promise<void>
   selectDevice: (entryId: string) => void
@@ -196,7 +201,7 @@ function DeviceRuntime({ device, devices, account, accountId, operations, temper
     }, { rootMargin: '240px 0px' })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [monitorVisible, device, operations])
+  }, [monitorVisible, device])
   useEffect(() => {
     if (temperatureLink) temperature.current?.scrollIntoView({ block: 'start' })
   }, [temperatureLink, device?.mode])
@@ -204,14 +209,15 @@ function DeviceRuntime({ device, devices, account, accountId, operations, temper
   return <div className={styles.runtime} role="tabpanel" aria-label={device?.name || '运行状态'}>
     {statusError && <p role="alert">{statusError} <button type="button" onClick={() => void refresh()}>重试</button></p>}
     {legacy && <p role="status">当前设备通过旧任务接口提供服务列表</p>}
-    {operations ? <OperationsHost account={account} state={{ device, devices, runtime, connectionError, loading: loading && !runtime }}
-      refreshStatus={refresh} refreshDevices={refreshDevices} selectDevice={selectDevice} navigate={navigate} />
-      : runtime ? <RuntimeOverview runtime={runtime} entryId={device?.id || ''} navigate={navigate} />
-        : device && !statusError && <p role="status">正在读取运行状态…</p>}
+    <OperationsHost account={account} state={{ device, devices, runtime, connectionError, loading: loading && !runtime }}
+      openDeviceDialog={openDeviceDialog} refreshStatus={refresh} refreshDevices={refreshDevices} selectDevice={selectDevice} navigate={navigate} />
     {device && <section ref={monitor} aria-label="资源监控" className={styles.monitor}>
       {monitorVisible ? <Suspense fallback={<p role="status">正在加载资源监控…</p>}>
         <RuntimeMetrics entryId={device.id} account={account} />
-      </Suspense> : <h2>资源监控</h2>}
+      </Suspense> : <>
+        <h2 className={styles.monitorTitle}>资源监控</h2>
+        <div className={styles.monitorPlaceholder}>滚动到此区域后加载</div>
+      </>}
     </section>}
     {device?.mode === 'local' && <section ref={temperature} id="hardware-temperature" aria-label="设备温度" className={styles.monitor}>
       <Suspense fallback={<p role="status">正在加载设备温度…</p>}><HardwareTemperatures account={account} /></Suspense>
@@ -219,8 +225,8 @@ function DeviceRuntime({ device, devices, account, accountId, operations, temper
   </div>
 }
 
-function OperationsHost({ account, state, refreshStatus, refreshDevices, selectDevice, navigate }:
-  Omit<RuntimeOperationsBinding, 'signal'> & { account: ReactRouteServices['account'] }) {
+function OperationsHost({ account, state, openDeviceDialog, refreshStatus, refreshDevices, selectDevice, navigate }:
+  Omit<RuntimeOperationsBinding, 'signal'> & { account: ReactRouteServices['account']; openDeviceDialog: React.MutableRefObject<(() => void) | null> }) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<MountedRuntimeOperations | null>(null)
   const latest = useRef({ state, refreshStatus, refreshDevices, selectDevice, navigate })
@@ -238,6 +244,7 @@ function OperationsHost({ account, state, refreshStatus, refreshDevices, selectD
       lifetime.abort()
       mounted.current?.unmount()
       mounted.current = null
+      openDeviceDialog.current = null
     }
     const unsubscribe = account.subscribe(() => { if (account.getGeneration() !== generation) destroy() })
     setReady(false)
@@ -252,10 +259,11 @@ function OperationsHost({ account, state, refreshStatus, refreshDevices, selectD
         selectDevice: entryId => { if (!lifetime.signal.aborted) latest.current.selectDevice(entryId) },
         navigate: target => { if (!lifetime.signal.aborted) latest.current.navigate(target) },
       })
+      openDeviceDialog.current = mounted.current.openDeviceDialog
       setReady(true)
     }).catch(reason => { if (!lifetime.signal.aborted) setError(errorMessage(reason)) })
     return () => { unsubscribe(); destroy() }
-  }, [account, attempt])
+  }, [account, attempt, openDeviceDialog])
   useLayoutEffect(() => { mounted.current?.update(state) }, [state])
 
   return <section aria-label="设备与任务操作">

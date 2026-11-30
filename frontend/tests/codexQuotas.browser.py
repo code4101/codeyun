@@ -58,7 +58,8 @@ class QuotaMock:
         self.hold_poll = False
         self.poll_waiting = asyncio.Event()
         self.poll_release = asyncio.Event()
-        self.order = ['codex', 'openai', 'origin', 'opencode', 'deepseek']
+        self.order = self.order_default()
+        self.hidden = []
 
     def status(self):
         return {'provider': self.provider, 'opencode_proxy_running': False,
@@ -80,8 +81,10 @@ class QuotaMock:
         if path == 'quota-card-order':
             if req.method == 'PUT':
                 self.order = req.post_data_json['order']
+                self.hidden = req.post_data_json.get('hidden', self.hidden)
                 assert sorted(self.order) == sorted(self.order_default()), self.order
-            return await route.fulfill(json={'order': self.order})
+                assert set(self.hidden) <= set(self.order_default()), self.hidden
+            return await route.fulfill(json={'order': self.order, 'hidden': self.hidden})
         poll_hold = path == 'quota' and self.hold_poll
         if poll_hold:
             self.poll_waiting.set()
@@ -98,11 +101,14 @@ class QuotaMock:
                                   'grant_amount': 46, 'grant_start': WEEK_START.isoformat(), 'observed_at': NOW.isoformat(),
                                   'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(), 'points': amounts},
             'origincoder-balance': {'text': '$15.00', 'observed_at': int(NOW.timestamp()),
-                                      'weekly_allowance': 10000 / 52,
+                                      'weekly_allowance': 200, 'total_budget': 9800,
                                       'weekly_window': {'window_start': WEEK_START.isoformat(),
                                                          'window_end': WEEK_END.isoformat(),
+                                                         'previous_points': [
+                                                             {'at': (WEEK_START - timedelta(days=7)).isoformat(), 'value': 200},
+                                                             {'at': WEEK_START.isoformat(), 'value': -50}],
                                                          'points': [{'at': WEEK_START.isoformat(),
-                                                                     'value': 10000 / 52},
+                                                                     'value': 200},
                                                                     {'at': NOW.isoformat(), 'value': 150},]}},
             'opencode-usage': {'available': True, 'observed_at': NOW.isoformat(),
                                'last_success_at': (NOW - timedelta(hours=3)).isoformat(),
@@ -119,6 +125,14 @@ class QuotaMock:
                                  'balances': [{'currency': 'CNY', 'total_balance': '68.90'}],
                                  'total_window': {'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(),
                                                   'points': amounts}},
+            'hahamodel-usage': {'configured': True, 'available': True, 'balance': 5307.17, 'used_total': 14692.83,
+                                'request_count': 172957, 'source': 'account', 'stale': True, 'observed_at': NOW.isoformat(),
+                                'weekly_window': None, 'error': '',
+                                'daily_usage': [{'date': '2026-11-05',
+                                                 'values': {'claude': 3.5, 'gpt': 1.2, 'gemini': 0, 'qwen': 0}}],
+                                'codehub_errors': [{'date': '2026-11-05',
+                                                    'final_errors': 2, 'retries': 0, 'by_status': {}, 'by_kind': {},
+                                                    'error_total': 2, 'error_categories': {'connection': 2}}]},
         }
         try:
             await route.fulfill(json=items[name])
@@ -128,7 +142,7 @@ class QuotaMock:
 
     @staticmethod
     def order_default():
-        return ['codex', 'openai', 'origin', 'opencode', 'deepseek']
+        return ['openai', 'origin', 'opencode', 'deepseek', 'hahamodel']
 
 
 async def drag_card(page, source, target):
@@ -157,16 +171,40 @@ async def verify_admin(page, mock):
     await expect(page.locator('.codex-quota-page')).to_be_visible(timeout=25000)
     await expect(page.locator('#quota-codex .codex-quota-row').first).to_contain_text('68%')
     await expect(page.get_by_text('剩余')).to_have_count(0)
-    balance = page.get_by_role('button', name='API 余额 $22.00')
+    await expect(page.get_by_role('button', name='自定义', exact=True)).to_be_visible()
+    await expect(page.locator('.codex-quota-grip')).to_have_count(0)
+    await expect(page.locator('.codex-quota-visible')).to_have_count(0)
+    tip = page.get_by_role('tooltip')
+    codex_value = page.get_by_role('button', name='每周 68%')
+    await codex_value.hover()
+    await expect(tip).to_contain_text('重置')
+    await expect(tip).to_contain_text('实际额度')
+    await expect(tip).to_contain_text('每周匀速消耗基准')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='实际额度')).to_have_css('color', 'rgb(34, 197, 94)')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='每周匀速消耗基准')).to_have_css('color', 'rgb(148, 163, 184)')
+    await page.mouse.move(1, 1)
+    await expect(tip).to_have_count(0)
+    balance = page.get_by_role('button', name='余额 $22.00')
     await expect(balance).to_be_visible()
     await balance.click()
-    await expect(page.get_by_role('tooltip')).to_contain_text('本期发放 $46.00（按天折算）')
+    await expect(tip).to_contain_text('本月发放 $46.00（按天折算）')
+    await expect(tip).to_contain_text('实际额度')
+    await expect(tip).to_contain_text('每月匀速消耗基准')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='实际额度')).to_have_css('color', 'rgb(34, 197, 94)')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='每月匀速消耗基准')).to_have_css('color', 'rgb(148, 163, 184)')
     await balance.press('Escape')
     await expect(page.get_by_role('tooltip')).to_have_count(0)
     origin_panel = page.locator('.codex-quota-panel').filter(has=page.get_by_role('link', name='OriginCoder 余额'))
-    await expect(origin_panel.get_by_text('总余额（USD）', exact=True)).to_be_visible()
-    await expect(origin_panel.get_by_text('$15.00', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('余额', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('$15.00 / $9,800.00', exact=True)).to_be_visible()
     await expect(origin_panel.get_by_text('每周理论预算', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('$200.00', exact=True)).to_be_visible()
+    origin_value = page.get_by_role('button', name='余额 $15.00 / $9,800.00')
+    await origin_value.hover()
+    await expect(tip).to_contain_text('每周匀速消耗基准')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='每周匀速消耗基准')).to_have_css('color', 'rgb(148, 163, 184)')
+    await page.mouse.move(1, 1)
+    await expect(tip).to_have_count(0)
     await expect(page.get_by_text('每天 00:00（北京时间）自动检查', exact=False)).to_have_count(0)
     right_gap = await origin_panel.locator('.codex-quota-row').first.evaluate("""row => {
         const value = row.lastElementChild.getBoundingClientRect();
@@ -178,37 +216,83 @@ async def verify_admin(page, mock):
     for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek 余额']:
         graph = page.get_by_role('img', name=f'{name}走势图')
         await expect(graph.locator('canvas')).to_be_visible()
+    haha_panel = page.locator('[data-quota-card=hahamodel]')
+    await expect(haha_panel.get_by_text('余额', exact=True)).to_be_visible()
+    await expect(haha_panel.get_by_text('累计已用', exact=True)).to_be_visible()
+    await expect(page.get_by_role('img', name='HahaModel 余额消耗图').locator('canvas')).to_be_visible()
+    openai_subject = page.locator('[data-quota-card=openai]')
+    await expect(openai_subject.locator('#quota-codex')).to_be_visible()
+    await expect(openai_subject.locator('#quota-openai-api')).to_be_visible()
+    codex_box = await openai_subject.locator('#quota-codex').bounding_box()
+    api_box = await openai_subject.locator('#quota-openai-api').bounding_box()
+    assert codex_box and api_box and abs(codex_box['y'] - api_box['y']) < 2, (codex_box, api_box)
+    assert api_box['x'] > codex_box['x'] + codex_box['width'] / 2, (codex_box, api_box)
     cards = page.locator('.codex-quota-grid > [data-quota-card]')
-    assert await cards.evaluate_all('els => els.map(el => el.dataset.quotaCard)') == mock.order
+    dom_order = await cards.evaluate_all('els => els.map(el => el.dataset.quotaCard)')
+    assert dom_order == mock.order, (dom_order, mock.order)
     desktop = await cards.evaluate_all("""panels => panels.map(panel => {
         const { x, y, width } = panel.getBoundingClientRect();
         const style = getComputedStyle(panel);
-        return { x, y, width, radius: style.borderRadius };
+        return { x, y, width, radius: style.borderRadius, border: style.borderTopColor };
     })""")
-    assert len(desktop) == 5 and all(0 < panel['width'] <= 421 for panel in desktop), desktop
-    assert abs(desktop[0]['y'] - desktop[1]['y']) < 1 and desktop[0]['x'] < desktop[1]['x'], desktop
-    assert abs(desktop[2]['y'] - desktop[3]['y']) < 1 and desktop[2]['y'] > desktop[0]['y'], desktop
-    assert abs(desktop[2]['x'] - desktop[0]['x']) < 1 and abs(desktop[3]['x'] - desktop[1]['x']) < 1, desktop
-    assert desktop[4]['y'] > desktop[2]['y'] and abs(desktop[4]['x'] - desktop[0]['x']) < 1, desktop
+    assert len(desktop) == 5, desktop
+    assert desktop[0]['width'] > 700, desktop
+    assert all(0 < panel['width'] <= 421 for panel in desktop[1:]), desktop
+    assert all(abs(panel['x'] - desktop[0]['x']) < 1 for panel in desktop), desktop
+    assert all(desktop[index]['y'] < desktop[index + 1]['y'] for index in range(len(desktop) - 1)), desktop
     assert all(panel['radius'] == '12px' for panel in desktop), desktop
+    assert all(panel['border'] == 'rgba(0, 0, 0, 0)' for panel in desktop), desktop
     assert all(method == 'GET' for method, _ in mock.calls)
     cards_js = 'els => els.map(el => el.dataset.quotaCard)'
+    await page.get_by_role('button', name='自定义', exact=True).click()
+    await expect(page.locator('.codex-quota-grip')).to_have_count(5)
+    await expect(page.locator('.codex-quota-visible')).to_have_count(5)
+    configured_borders = await cards.evaluate_all('els => els.map(el => getComputedStyle(el).borderTopColor)')
+    assert all(color != 'rgba(0, 0, 0, 0)' for color in configured_borders), configured_borders
     async with page.expect_request(lambda request: request.method == 'PUT'
                                    and request.url.endswith('/quota-card-order')):
-        await drag_card(page, 'codex', 'origin')
+        await drag_card(page, 'openai', 'origin')
     await page.wait_for_timeout(300)
     assert mock.order != mock.order_default(), mock.order
     assert await cards.evaluate_all(cards_js) == mock.order, mock.order
+    async with page.expect_request(lambda request: request.method == 'PUT'
+                                   and request.url.endswith('/quota-card-order')):
+        await page.get_by_role('checkbox', name='显示 DeepSeek 余额').uncheck()
+    assert mock.hidden == ['deepseek'], mock.hidden
+    assert await cards.evaluate_all(cards_js) == mock.order, mock.order
+    await page.get_by_role('button', name='完成', exact=True).click()
+    await expect(page.locator('.codex-quota-grip')).to_have_count(0)
+    await expect(page.locator('.codex-quota-visible')).to_have_count(0)
+    await expect(page.locator('[data-quota-card=deepseek]')).to_have_count(0)
     await page.reload(wait_until='commit')
     await expect(page.locator('.codex-quota-grid')).to_be_visible(timeout=25000)
-    assert await cards.evaluate_all(cards_js) == mock.order, mock.order
-    await expect(page.get_by_text('绿线为每月额度', exact=False)).to_be_visible()
-    await expect(page.get_by_text('5 小时 20%、每周 50%、每月 100%', exact=False)).to_be_visible()
-    opencode_legend = page.locator('#quota-opencode .codex-quota-legend')
-    await expect(opencode_legend).to_contain_text('每月实际')
-    await expect(opencode_legend).to_contain_text('5 小时（占月 20%）')
-    await expect(opencode_legend).to_contain_text('每周（占月 50%）')
-    await expect(opencode_legend).to_contain_text('每月（占月 100%）')
+    assert await cards.evaluate_all(cards_js) == [item for item in mock.order if item not in mock.hidden]
+    await page.get_by_role('button', name='自定义', exact=True).click()
+    async with page.expect_request(lambda request: request.method == 'PUT'
+                                   and request.url.endswith('/quota-card-order')):
+        await page.get_by_role('checkbox', name='显示 DeepSeek 余额').check()
+    assert mock.hidden == [], mock.hidden
+    await page.get_by_role('button', name='完成', exact=True).click()
+    await expect(page.locator('[data-quota-card=deepseek]')).to_be_visible()
+    assert await page.locator('.codex-quota-legend').count() == 0
+    opencode_value = page.get_by_role('button', name='5 小时 84%')
+    await opencode_value.hover()
+    await expect(tip).to_contain_text('实际额度')
+    await expect(tip).to_contain_text('5 小时匀速消耗基准（占月 20%）')
+    await expect(tip).to_contain_text('每周匀速消耗基准（占月 50%）')
+    await expect(tip).to_contain_text('每月匀速消耗基准（占月 100%）')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='实际额度')).to_have_css('color', 'rgb(34, 197, 94)')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='5 小时匀速消耗基准')).to_have_css('color', 'rgb(245, 158, 11)')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='每周匀速消耗基准')).to_have_css('color', 'rgb(59, 130, 246)')
+    await expect(tip.locator('.codex-quota-tooltip-line').filter(has_text='每月匀速消耗基准')).to_have_css('color', 'rgb(148, 163, 184)')
+    line_texts = await tip.locator('.codex-quota-tooltip-line').all_inner_texts()
+    assert line_texts[0].startswith('重置 ')
+    assert line_texts[1:] == ['实际额度', '每月匀速消耗基准（占月 100%）',
+                              '每周匀速消耗基准（占月 50%）', '5 小时匀速消耗基准（占月 20%）']
+    tip_text = await tip.inner_text()
+    assert '绿线' not in tip_text and '虚线' not in tip_text, tip_text
+    await page.mouse.move(1, 1)
+    await expect(tip).to_have_count(0)
     assert all(method == 'GET' for method, path in mock.calls if path != 'quota-card-order')
 
     async with page.expect_request(lambda request: request.method == 'GET' and request.url.endswith('/codex-setup/quota')):
