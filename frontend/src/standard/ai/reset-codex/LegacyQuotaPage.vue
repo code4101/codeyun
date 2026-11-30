@@ -112,7 +112,7 @@
       </div>
       <p v-else class="quota-empty">{{ opencode.error || '未找到 OpenCode Go 凭证' }}</p>
 
-      <p v-if="opencodeChartData" class="quota-empty">虚线为整周期匀速基准：每月 100%、每周 50%、5 小时 20%，与当前剩余无关。</p>
+      <p v-if="opencodeChartData" class="quota-empty">{{ opencodeHint }}</p>
       <QuotaLineChart v-if="opencodeChartData" :data="opencodeChartData" />
     </section>
 
@@ -144,7 +144,6 @@ import { ElMessage } from 'element-plus'
 import QuotaLineChart from './QuotaLineChart.vue'
 import QuotaStatusDot from '@lingnet/quota/QuotaStatusDot.vue'
 import type { LineChartData } from './chartTypes'
-import { opencodeBaselinePace } from './opencodePaces'
 import { percentWindowToChart, balanceWindowToChart, quotaView } from '@lingnet/quota/view'
 
 import {
@@ -241,27 +240,13 @@ function formatUsd(value: number | undefined) {
 }
 
 const chartData = computed(() => percentWindowToChart(generalWindow.value))
-const opencodeChartData = computed<LineChartData | null>(() => {
-  const histories = opencode.value.window_histories
-  const monthly = histories?.monthly ?? opencode.value.monthly_window
-  const chart = percentWindowToChart(monthly)
-  if (!chart?.points.length) return null
-
-  const monthlyPaces = (chart.paces ?? []).map(pace => ({
-    ...pace, label: '每月', color: '#94a3b8', group: 'monthly',
-  }))
-  const currentPaces = Object.entries(histories ?? {}).flatMap(([id, history]) => {
-    if (id === 'monthly') return []
-    const pace = opencodeBaselinePace(id, history)
-    return pace ? [pace] : []
-  })
-
-  return {
-    ...chart,
-    actualLabel: '每月实际',
-    paces: [...monthlyPaces, ...currentPaces],
-  }
-})
+const opencodeView = computed(() => quotaView({
+  resource: 'opencode', provider: 'opencode', label: 'OpenCode Go', data: opencode.value,
+}))
+const opencodeChartData = computed<LineChartData | null>(() => opencodeView.value.chart
+  ? { ...opencodeView.value.chart, actualLabel: '实际剩余' } : null)
+const opencodeHint = computed(() => `走势图取当前最紧的限额${opencodeView.value.periodLabel
+  ? `（${opencodeView.value.periodLabel}）` : ''}；虚线为该周期匀速消耗基准。`)
 const deepseekChartData = computed(() => balanceWindowToChart(deepseek.value.total_window))
 
 // Collection runs hourly; a snapshot older than two hours (or older than the latest

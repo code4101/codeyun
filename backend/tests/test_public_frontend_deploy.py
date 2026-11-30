@@ -1,15 +1,31 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import threading
 import time
+from datetime import datetime
 
 import pytest
 from pathlib import Path
 
 from backend.core.runtime import public_frontend_deploy
 from backend.core.services import _subprocess as subprocess_utils
+
+
+def test_release_ids_keep_timestamp_order_and_avoid_same_second_collisions(monkeypatch):
+    values = iter(["000001", "000002"])
+    monkeypatch.setattr(public_frontend_deploy.secrets, "token_hex", lambda _: next(values))
+
+    now = datetime(2026, 11, 30, 9, 30, 15)
+    first = public_frontend_deploy._new_release_id(now)
+    second = public_frontend_deploy._new_release_id(now)
+
+    assert re.fullmatch(r"20261130093015000000-[0-9a-f]{6}", first)
+    assert first == "20261130093015000000-000001"
+    assert second == "20261130093015000000-000002"
+    assert first < second
 
 
 def test_node_npm_command_avoids_npm_cmd_on_windows(monkeypatch, tmp_path):

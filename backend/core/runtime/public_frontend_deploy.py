@@ -8,6 +8,7 @@ import json
 import os
 import posixpath
 import re
+import secrets
 import shlex
 import socket
 import subprocess
@@ -185,6 +186,11 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 def _now_text() -> str:
     return dt.datetime.now().replace(microsecond=0).isoformat(sep=" ")
+
+
+def _new_release_id(now: dt.datetime | None = None) -> str:
+    """Microsecond prefix keeps releases sortable; the suffix breaks exact ties."""
+    return (now or dt.datetime.now()).strftime("%Y%m%d%H%M%S%f") + "-" + secrets.token_hex(3)
 
 
 def _lingnet_web_dir() -> Path:
@@ -979,7 +985,7 @@ def _run_public_frontend_deploy_check(*, force: bool = False) -> dict[str, Any]:
         print(message)
         return {"status": "skipped", "message": message, "fingerprint": current}
 
-    release_id = dt.datetime.now().strftime("%Y%m%d%H%M%S")
+    release_id = _new_release_id()
     state.update({
         "last_checked_at": _now_text(),
         "last_result": "building",

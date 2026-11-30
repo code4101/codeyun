@@ -94,6 +94,40 @@ def unnamed_group_members(storage, account_id: str, chat_id: str) -> tuple[str, 
     return labels
 
 
+def gui_chat_target(storage, account_id: str, chat_id: str) -> tuple[str, tuple[str, ...]]:
+    """Resolve the title a GUI can search for, plus the roster of a small unnamed group.
+
+    WeChat shows an unnamed group's title as its members (e.g. 「甲、乙」), and
+    the archive may record that same member label as the session "name". Searching
+    it finds a contact row instead of the group, so any archived name that is the
+    chat id or one of the member labels resolves through the verified roster and
+    :func:`open_chat` matches the complete member title. Named groups keep their
+    unique searchable name.
+    """
+    found = [row for row in storage.list_chats(q=chat_id) if row["username"] == chat_id]
+    if len(found) != 1 or not found[0].get("name"):
+        raise ValueError("聊天身份不唯一")
+    name = found[0]["name"]
+    members: tuple[str, ...] = ()
+    if chat_id.endswith("@chatroom"):
+        try:
+            labels = unnamed_group_members(storage, account_id, chat_id)
+        except ValueError:
+            if name == chat_id:
+                raise
+            labels = ()
+        if name == chat_id or name in labels:
+            if not labels:
+                raise ValueError("未命名群缺少可核验的完整成员标题")
+            members = labels
+            name = "、".join(labels)
+    if not members:
+        same = [row for row in storage.list_chats(q=name) if row["name"] == name]
+        if len(same) != 1 or same[0]["username"] != chat_id:
+            raise ValueError("聊天名称重复，不能安全进行 GUI 定位")
+    return name, members
+
+
 def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *,
                                  require_gui_identity: bool = True) -> dict:
     """Resolve an exact archived message; validate visible chat identity only for GUI.
@@ -121,15 +155,7 @@ def prepare_resource_acquisition(account_id: str, chat_id: str, local_id: int, *
     name = None
     members = ()
     if require_gui_identity:
-        chats = [item for item in storage.list_chats(q=chat_id) if item["username"] == chat_id]
-        if len(chats) != 1 or not chats[0].get("name"):
-            raise ValueError("目标聊天身份不唯一")
-        name = chats[0]["name"]
-        if name == chat_id and chat_id.endswith('@chatroom'):
-            members = unnamed_group_members(storage, account_id, chat_id)
-            name = '、'.join(members)
-        elif len([item for item in storage.list_chats(q=name) if item["name"] == name]) != 1:
-            raise ValueError("目标聊天名称重复，不能安全进行 GUI 定位")
+        name, members = gui_chat_target(storage, account_id, chat_id)
     entries = ([{"data_index": "0", "datatype": 4, "data_size": video["length"], "full_md5": video["md5"],
                  "play_length": video["play_length"], "thumb_size": video["thumb_size"]}] if video else
                [{"data_index": "0", "datatype": 2}] if image else

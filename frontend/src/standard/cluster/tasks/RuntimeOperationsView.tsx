@@ -123,10 +123,15 @@ function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { ki
               <td><div className="task-name">{item.title}</div></td>
               <td><div className={`command-cell${commandRow ? '' : ' muted'}`} title={message}>{message}</div></td>
               <td><div className="status-action">
-                <button type="button" className={`runtime-button runtime-round runtime-state-${statusType}${!running && !disabled && statusType === 'info' ? ' runtime-ready-action' : ''}`}
+                <button type="button" className={`runtime-button runtime-round runtime-state-${statusType}`}
                   title={title} aria-label={title} disabled={disabled} aria-busy={pending || undefined}
                   onClick={() => { void (service ? controller.handleServiceStatusClick(item) : controller.handleJobStatusClick(item)) }}>
-                  <span aria-hidden="true" className={`runtime-state-icon ${pending ? 'loading' : running ? 'pause' : 'play'}`} />
+                  {pending ? <span aria-hidden="true" className="runtime-state-icon loading" /> :
+                    <svg aria-hidden="true" className="runtime-state-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                      <circle cx="8" cy="8" r="6.5" />
+                      {running ? <path d="M6.5 6v4m3-4v4" strokeLinecap="round" /> :
+                        <path d="M6.75 5.4 10.65 8l-3.9 2.6Z" strokeLinejoin="round" />}
+                    </svg>}
                 </button>
               </div></td>
               <td><div className="runtime-next-cell">

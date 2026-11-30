@@ -93,6 +93,42 @@ def test_steer_failure_returns_supplement(monkeypatch, tmp_path):
     assert result.ok and sup.ok == [] and sup.released == 1
 
 
+def test_missing_rollout_starts_new_thread_and_announces_lost_context(monkeypatch, tmp_path):
+    class LostClient(FakeClient):
+        def put(self, method, **params):
+            self.events.put({'method': method, 'params': {'threadId': params.pop('threadId', 't1'), **params}})
+
+        def rpc(self, method, params, timeout=45):
+            if method == 'thread/resume':
+                self.calls.append((method, params))
+                raise RuntimeError("Codex thread/resume: {'code': -32600, "
+                                   "'message': 'no rollout found for thread id t1'}")
+            if method == 'thread/start':
+                self.calls.append((method, params))
+                return {'thread': {'id': 'new1'}}
+            if method == 'turn/start':
+                self.calls.append((method, params))
+                self.put('turn/started', threadId=params['threadId'],
+                         turn={'id': 'u1', 'status': 'inProgress'})
+                return {'turn': {'id': 'u1'}}
+            if method == 'turn/steer':
+                self.calls.append((method, params))
+                self.put('item/completed', threadId=params['threadId'], turnId='u1',
+                         item={'id': 'm', 'type': 'agentMessage', 'text': '完成 42'})
+                self.put('turn/completed', threadId=params['threadId'],
+                         turn={'id': 'u1', 'status': 'completed'})
+                return {}
+            return super().rpc(method, params, timeout)
+
+    client = LostClient()
+    result, _, events = run(monkeypatch, tmp_path, client)
+    assert result.ok and result.session_id == 'new1'
+    assert [call[0] for call in client.calls[:2]] == ['thread/resume', 'thread/start']
+    turn = next(call[1] for call in client.calls if call[0] == 'turn/start')
+    assert turn['input'][0]['text'].startswith(cx_runner.SESSION_LOST.strip())
+    assert {'type': 'thread.started', 'thread_id': 'new1'} in events
+
+
 def test_archived_group_restored_before_turn_submission(monkeypatch, tmp_path):
     class ArchivedClient(FakeClient):
         archived = True

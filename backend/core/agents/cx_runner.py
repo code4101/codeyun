@@ -24,6 +24,8 @@ import uuid
 from backend.core.agents.session_relay import (CONTINUE_TEXT, FATAL_PATTERN, IDLE_TIMEOUT_SECONDS, RETRYABLE_PATTERN,
                                           TOOL_IDLE_TIMEOUT_SECONDS, TurnResult, default_kill)
 
+SESSION_LOST = ('（工程提示：原会话记录已丢失，已开新会话。不要假设记得旧对话，'
+                '仍按本群职责预设与当前消息处理。）\n\n')
 BACKGROUND_UPDATE = '（背景更新：以下设定取代此前的系统背景）\n{instructions}\n\n'
 WRITE_TOOLS = {'Bash', 'Edit', 'Write', 'NotebookEdit'}
 RECONNECT_LIMIT_SECONDS = 300  # codex 断网时无限「Reconnecting...」，持续这么久只有重连错误就判为可续流失败
@@ -190,14 +192,25 @@ class CxRunner:
             client.start()
             sandbox = 'workspace-write' if workspace_write else self.sandbox(allowed_tools)
             params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': sandbox}
+            config = {'config': {'developer_instructions': instructions}} if instructions else {}
+            resumed = False
             if resume:
                 from backend.core.codex.wechat_agent import resume_codex_thread
-                thread = resume_codex_thread(client, session_id, params)['thread']
+                try:
+                    thread = resume_codex_thread(client, session_id, params)['thread']
+                    resumed = True
+                except RuntimeError as exc:
+                    if 'no rollout found' not in str(exc):
+                        raise
+                    # The stored rollout was purged (e.g. by Codex cleanup). A
+                    # bot chat must keep serving instead of failing every turn;
+                    # start a fresh thread and tell the model its memory is gone.
+                    thread = client.rpc('thread/start', {**params, **config})['thread']
+                    text = SESSION_LOST + text
             else:
-                config = {'config': {'developer_instructions': instructions}} if instructions else {}
                 thread = client.rpc('thread/start', {**params, **config})['thread']
             current = thread['id']
-            if resume and current != session_id:
+            if resumed and current != session_id:
                 raise RuntimeError('Codex resumed a different group session; refusing to continue')
             if on_event:
                 on_event({'type': 'thread.started', 'thread_id': current})

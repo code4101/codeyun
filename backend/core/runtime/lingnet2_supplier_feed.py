@@ -1,11 +1,13 @@
 """Resolve an allowlisted LingNet resource directly from CodeYun for each native turn."""
 from __future__ import annotations
 
+import datetime as dt
 import hmac
 import json
 import re
 import secrets
 import threading
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,19 +24,28 @@ _PRICE_COUNTS = {'input', 'output', 'cached_input', 'cache_write_input', 'cache_
 
 def _message_prices(rows):
     from lingnet.chat.pricing import estimate_token_cost
+    from backend.core.ai.providers.deepseek_pricing import deepseek_phase
+    from backend.core.reference_data.china_calendar import CHINA_TZ
 
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError('会话估价批次无效')
     prices = []
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {'model', 'tokens'}:
+        if not isinstance(row, dict) or set(row) not in ({'model', 'tokens'}, {'model', 'tokens', 'at'}):
             raise ValueError('会话估价参数无效')
         model, tokens = row['model'], row['tokens']
+        at = row.get('at')
+        if 'at' in row and (type(at) is not int or not 0 <= at < 2**53):
+            raise ValueError('会话估价时间无效')
         if (not isinstance(model, str) or not _MODEL.fullmatch(model) or not isinstance(tokens, dict) or
                 not set(tokens) <= _PRICE_COUNTS | {'scope'} or tokens.get('scope') not in (None, 'main-loop') or
                 any(type(count) is not int or not 0 <= count < 2**53 for key, count in tokens.items() if key != 'scope')):
             raise ValueError('会话估价参数无效')
-        prices.append(estimate_token_cost(model, tokens, research=False))
+        phase = None
+        if model.startswith('deepseek'):
+            moment = dt.datetime.fromtimestamp((at if at is not None else time.time() * 1000) / 1000, tz=CHINA_TZ)
+            phase = deepseek_phase(moment).phase
+        prices.append(estimate_token_cost(model, tokens, research=False, phase=phase, at=at))
     return prices
 
 

@@ -91,6 +91,10 @@ def supplier_profile_settings(plan: dict, runtime: dict[str, str], directory: Pa
                 current = ','.join(runtime.get(prefix + suffix, '') for suffix in ('_MODEL', '_MODELS'))
                 models = list(dict.fromkeys([*(model.strip() for model in current.split(',') if model.strip()), *models]))
                 efforts = {**efforts, **json.loads(runtime.get(prefix + '_MODEL_EFFORTS') or '{}')}
+                # Keep the original resource label (e.g. "ChatGPT 账号") so the native picker
+                # shows the same name as the first-generation channel list instead of an
+                # invented "runner default" row.
+                additions[prefix + '_LABEL'] = label.strip()
             else:
                 definitions.append({'id': supplier, 'label': label})
                 settings_prefix = prefix + '_SUPPLIER_' + supplier.upper()

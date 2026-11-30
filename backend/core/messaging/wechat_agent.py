@@ -478,6 +478,25 @@ _service: WechatAgentService | None = None
 _service_lock = threading.Lock()
 
 
+def _agent_codex_env() -> dict[str, str]:
+    """Run model turns under an authenticated Codex home.
+
+    A caller may inherit CODEX_HOME from a prepared supplier/cutover session
+    that intentionally carries no login material; spawning the worker with it
+    makes every model turn fail 401. Prefer an authenticated runtime home and
+    keep the caller's value only when it can actually authenticate.
+    """
+    from backend.core.settings import get_settings
+    current = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    if (current / 'auth.json').is_file() or os.environ.get('OPENAI_API_KEY'):
+        return {}
+    candidates = (get_settings().data_dir / 'lingnet2' / 'runtime' / 'codex', Path.home() / '.codex')
+    for home in candidates:
+        if (home / 'auth.json').is_file():
+            return {'CODEX_HOME': str(home)}
+    return {}
+
+
 def start_wechat_agent_service() -> dict:
     """Ensure an independent worker; backend reloads do not own its lifetime."""
     global _service
@@ -498,7 +517,8 @@ def start_wechat_agent_service() -> dict:
             with log_path.open('ab') as log_file:
                 process = popen_service(python_script_service_command(ROOT_DIR / 'scripts/messaging/wechat_agent.py', 'run',
                                         preferred_root=ROOT_DIR), cwd=str(ROOT_DIR), stdin=subprocess.DEVNULL,
-                                        stdout=log_file, stderr=log_file)
+                                        stdout=log_file, stderr=log_file,
+                                        env={**os.environ, **_agent_codex_env()})
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 status = wechat_agent_status()

@@ -2,6 +2,7 @@ import json
 from urllib.parse import urljoin
 
 import httpx
+import pytest
 
 from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_supplier_profiles import legacy_supplier_id
@@ -207,3 +208,31 @@ def test_message_price_feed_uses_the_original_turn_pricing(tmp_path, monkeypatch
         assert prices[2] is None
         rows[0]['tokens'] = {**tokens, 'input': -1}
         assert client.post(url, json=rows).status_code == 400
+
+
+def test_message_price_feed_prices_deepseek_by_message_time(tmp_path, monkeypatch):
+    from backend.core.ai.providers import deepseek_pricing
+
+    seen = {}
+
+    class Phase:
+        def __init__(self, phase):
+            self.phase = phase
+
+    def phase(moment):
+        seen['moment'] = moment
+        return Phase('peak')
+
+    monkeypatch.setattr(deepseek_pricing, 'deepseek_phase', phase)
+    row = {'model': 'deepseek-v4.1-flash', 'at': 1796003097062,
+           'tokens': {'input': 1_000_000, 'output': 100_000, 'cached_input': 200_000, 'scope': 'main-loop'}}
+    with shared_legacy_suppliers({'LINGNET2_SHARED_AGENT_HOME': str(tmp_path)}) as feed, \
+            httpx.Client(trust_env=False) as client:
+        client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
+        url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/message-prices')
+        price = client.post(url, json=[row]).raise_for_status().json()[0]
+        assert price['usd'] == pytest.approx(0.3612)  # .24 未命中 + .0012 命中 + .12 输出
+        assert (seen['moment'].hour, seen['moment'].minute) == (9, 44)
+        assert any('忙时' in item for item in price['assumptions'])
+        row['at'] = -1
+        assert client.post(url, json=[row]).status_code == 400

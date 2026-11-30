@@ -24,7 +24,7 @@ test('measured start dots draw above close reference dots at their real value an
   assert.ok(Number(measured?.z) > Number(reference?.z))
 })
 
-test('the first recorded point after a reset gap is marked even on the same local day', () => {
+test('the first point after a reset gap and the latest reading are both marked', () => {
   const at = (hour: number) => new Date(2026, 8, 20, hour).toISOString()
   const options = quotaChartOptions({
     windowStart: day(19), windowEnd: day(27), max: 100,
@@ -34,7 +34,7 @@ test('the first recorded point after a reset gap is marked even on the same loca
     ],
   })!
   assert.deepEqual(options.series.find(series => series.type === 'scatter')?.data, [
-    [Date.parse(at(10)), 7], [Date.parse(at(13)), 99],
+    [Date.parse(at(10)), 7], [Date.parse(at(13)), 99], [Date.parse(at(14)), 98],
   ])
 })
 

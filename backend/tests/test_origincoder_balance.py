@@ -28,16 +28,20 @@ def test_weekly_boundary_is_monday_midnight_beijing_and_does_not_reuse_old_balan
     assert [p['value'] for p in at_boundary['points']] == [10000]
 
 
-def test_snapshot_exposes_chart_from_existing_cache_without_external_query(monkeypatch, tmp_path):
+def test_snapshot_measures_this_weeks_spend_not_cumulative_wallet_drop(monkeypatch, tmp_path):
     monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
+    monday = dt.datetime.fromisoformat('2026-11-23T00:00:00+08:00')
     observed = dt.datetime.fromisoformat('2026-11-29T00:00:03+08:00')
+    for at, balance in [(monday, 10_000), (monday + dt.timedelta(days=1), 9_950), (observed, 9_929.58)]:
+        origin.record_origincoder_balance(balance, int(at.timestamp()))
     entry = dict(text='$9929.58', observed_at=int(observed.timestamp()), error='')
     monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
     monkeypatch.setattr(origin, 'read_origincoder_balance', lambda key: (_ for _ in ()).throw(AssertionError('GET must use cache')))
     data = origin.get_origincoder_balance_snapshot(now=observed)
     assert data['weekly_allowance'] == 10000 / 52
     assert data['weekly_window']['points'] == [
-        dict(at='2026-11-23T00:00:00+08:00', value=10000 / 52),
+        dict(at='2026-11-23T00:00:00+08:00', value=round(10000 / 52, 2)),
+        dict(at='2026-11-24T00:00:00+08:00', value=142.31),
         dict(at=observed.isoformat(), value=121.89),
     ]
     entry['text'] = '$9000.00'

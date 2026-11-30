@@ -4,7 +4,7 @@ import json
 import pytest
 
 from backend.core.runtime.lingnet2_supplier_profiles import (
-    FILENAME, supplier_profile_settings, supplier_profiles,
+    FILENAME, FORMAT, supplier_profile_settings, supplier_profiles,
 )
 from backend.core.runtime.lingnet_cutover import candidate_launch_settings, hold_marker
 
@@ -66,3 +66,20 @@ def test_registered_candidate_reloads_the_same_supplier_homes_and_model_catalog(
     profile_file.write_bytes(profile_bytes + b'\n')
     with pytest.raises(ValueError, match='供应候选与已验封'):
         candidate_launch_settings(tmp_path, runtime)
+
+
+def test_primary_supplier_keeps_the_first_generation_label(monkeypatch, tmp_path):
+    codex_home = tmp_path / 'native-codex'
+    codex_home.mkdir()
+    executable = tmp_path / 'codex.js'
+    executable.touch()
+    runtime = {'LINGNET2_CODEX_HOME': str(codex_home), 'LINGNET2_CODEX_EXECUTABLE': str(executable),
+               'LINGNET2_CODEX_MODEL': 'gpt-6.2-astra'}
+    monkeypatch.setattr('backend.core.runtime.lingnet2_supplier_profiles.same_codex_account', lambda *_: True)
+    plan = {'format': FORMAT, 'sourceDigest': 'a' * 64, 'harnesses': {'codex': {
+        'home': str(codex_home), 'executable': str(executable), 'profiles': [{
+            'id': 'default', 'resource': 'account:codex', 'label': 'ChatGPT 账号',
+            'models': ['gpt-6.2-astra'], 'efforts': {}}]}}}
+    additions, mapping = supplier_profile_settings(plan, runtime, tmp_path / 'prepared', create=True)
+    assert mapping['codex'] == {'account:codex': 'default'}
+    assert additions['LINGNET2_CODEX_LABEL'] == 'ChatGPT 账号'

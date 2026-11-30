@@ -236,10 +236,15 @@ def reset(context: WeChatContext) -> None:
     close_popups(context)
 
 
+def search_box_label(text: str) -> str:
+    """The placeholder word after OCR decoration: the 🔍 may read as Q, Q., Q·."""
+    return re.sub(r'^[^\u4e00-\u9fff]+', '', re.sub(r'\s+', '', text or ''))
+
+
 def search_box_by_text(lines: list[dict]) -> tuple | None:
     """The main-window search box from its 「搜索」 placeholder (optionally OCR'd with the 🔍 as 'Q');
     exactly one such line near the top-left, else None."""
-    found = [line for line in lines if re.sub(r'\s+', '', line['text']).lstrip('Qq') == '搜索']
+    found = [line for line in lines if search_box_label(line['text']) == '搜索']
     if len(found) != 1:
         return None
     return found[0]['x'], found[0]['y'], found[0]['w'], found[0]['h']
@@ -445,7 +450,8 @@ def _name_key(text: str) -> str:
 
 @gui_entry
 def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: str, *,
-                    copy_to_clipboard, timeout: float = 8.0) -> dict:
+                    copy_to_clipboard, timeout: float = 8.0,
+                    group_members: tuple[str, ...] = ()) -> dict:
     """Paste ``path`` into the empty draft of ``chat_name`` and click 发送 exactly once.
 
     ``copy_to_clipboard([path])`` is supplied by the caller (CF_HDROP payload).
@@ -455,7 +461,8 @@ def send_attachment(context: WeChatContext, chat_name: str, path: Path, kind: st
     if kind not in {'image', 'file'}:
         raise ValueError('附件类型须为 image 或 file')
     try:  # 点发送之前：任何异常都确定没发出（只附加 committed 信息，不改控制流）
-        similarity = _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout)
+        similarity = _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout,
+                                               group_members=group_members)
     except Exception as exc:
         exc.committed = False
         raise
@@ -474,7 +481,8 @@ IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'}
 
 @gui_entry
 def send_files(context: WeChatContext, chat_name: str, paths: list[Path], *,
-               copy_to_clipboard, timeout: float = 8.0) -> dict:
+               copy_to_clipboard, timeout: float = 8.0,
+               group_members: tuple[str, ...] = ()) -> dict:
     """Paste all ``paths`` at once (one CF_HDROP list) into the empty draft and click 发送 exactly once.
 
     WeChat sends each path as its own message in paste order (images type 3,
@@ -488,7 +496,7 @@ def send_files(context: WeChatContext, chat_name: str, paths: list[Path], *,
     if not paths or len(set(paths)) != len(paths):
         raise ValueError('paths 须为非空且互不相同的文件')
     try:
-        _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout)
+        _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout, group_members=group_members)
         similarity, cards = [], []
         for path in paths:
             image = path.suffix.lower() in IMAGE_SUFFIXES
@@ -515,15 +523,17 @@ def send_files(context: WeChatContext, chat_name: str, paths: list[Path], *,
 
 
 def send_images(context: WeChatContext, chat_name: str, paths: list[Path], *,
-                copy_to_clipboard, timeout: float = 8.0) -> dict:
+                copy_to_clipboard, timeout: float = 8.0,
+                group_members: tuple[str, ...] = ()) -> dict:
     """:func:`send_files` for images only (each arrives as a type 3 message)."""
-    return {**send_files(context, chat_name, paths, copy_to_clipboard=copy_to_clipboard, timeout=timeout),
-            'kind': 'image'}
+    return {**send_files(context, chat_name, paths, copy_to_clipboard=copy_to_clipboard, timeout=timeout,
+                         group_members=group_members), 'kind': 'image'}
 
 
-def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout):
+def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout, *, group_members=()):
     """Empty draft of ``chat_name`` -> paste ``paths`` -> a draft shows and the title is unchanged."""
-    open_chat(context, chat_name, timeout=timeout)
+    options = {'group_members': group_members} if group_members else {}
+    open_chat(context, chat_name, timeout=timeout, **options)
     context.observe()
     if not draft_is_empty(context):
         raise RuntimeError(f'「{chat_name}」输入框已有草稿，未粘贴、未发送')
@@ -532,12 +542,14 @@ def _paste_draft(context, chat_name, paths, copy_to_clipboard, timeout):
     context.windows.key(context.windows.main_hwnd, ord('V'), ctrl=True)
     # Required: our paste produced a draft, and the chat is still the target.
     context.wait_for('草稿待发送', timeout=timeout)
-    if not is_title(chat_title(context), chat_name):
+    unchanged = (is_member_title(chat_title(context), group_members) if group_members
+                 else is_title(chat_title(context), chat_name))
+    if not unchanged:
         raise SceneNotFound('粘贴后当前聊天已改变，未发送', context.frames)
 
 
-def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout):
-    _paste_draft(context, chat_name, [path], copy_to_clipboard, timeout)
+def _prepare_attachment_draft(context, chat_name, path, kind, copy_to_clipboard, timeout, *, group_members=()):
+    _paste_draft(context, chat_name, [path], copy_to_clipboard, timeout, group_members=group_members)
     # Preview / file-card checks are evidence only: OCR of long names and
     # near-white previews misfire, and the archive readback decides delivery.
     try:
@@ -2299,7 +2311,8 @@ def type_lines(context: WeChatContext, text: str) -> None:
 
 
 @gui_entry
-def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: float = 6.0) -> dict:
+def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: float = 6.0,
+              group_members: tuple[str, ...] = ()) -> dict:
     """Type ``text`` into the empty draft of ``chat_name`` and press Enter once.
 
     Line breaks are typed as Shift+Enter (WeChat's send key is Enter, so a bare
@@ -2315,7 +2328,7 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
     try:
         if not text.strip():
             raise ValueError('正文须为非空文本')
-        open_chat(context, chat_name, timeout=timeout)
+        open_chat(context, chat_name, timeout=timeout, **({'group_members': group_members} if group_members else {}))
         context.observe()
         if not draft_is_empty(context):
             raise RuntimeError(f'「{chat_name}」输入框已有草稿，未发送')
@@ -2324,7 +2337,9 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
         type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='打字后输入框仍为空（输入未进入微信），拒绝发送')
-        if not is_title(chat_title(context), chat_name):
+        unchanged = (is_member_title(chat_title(context), group_members) if group_members
+                     else is_title(chat_title(context), chat_name))
+        if not unchanged:
             raise SceneNotFound('打字后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -2338,7 +2353,8 @@ def send_text(context: WeChatContext, chat_name: str, text: str, *, timeout: flo
 
 @gui_entry
 def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: str, *, timeout: float = 6.0,
-                exact: bool = False, forward_first: dict | None = None) -> dict:
+                exact: bool = False, forward_first: dict | None = None,
+                group_members: tuple[str, ...] = ()) -> dict:
     """Right-click the one visible bubble starting with ``quote_key``, choose 引用, type ``text``, Enter once.
 
     Bubble starts only (:func:`bubble_starts`): a request or quote preview that
@@ -2354,7 +2370,7 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
     try:
         if not text.strip():
             raise ValueError('引用回复正文须为非空文本')
-        open_chat(context, chat_name, timeout=timeout)
+        open_chat(context, chat_name, timeout=timeout, **({'group_members': group_members} if group_members else {}))
         scroll_to_latest(context)
         context.observe()
         if not draft_is_empty(context):
@@ -2367,7 +2383,8 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
             pick = lambda lines: [line for line in bubble_starts(lines, quote_key)
                                   if not exact or compact(line['text']) == compact(quote_key)]
             panel, _, hit = locate_message(context, lambda lines: unique_message_line(pick(lines), quote_key),
-                                            attempts=2, max_pages=3, timeout=12, jump=(chat_name, quote_key))
+                                            attempts=2, max_pages=3, timeout=12, jump=(chat_name, quote_key),
+                                            group_members=group_members)
         context.windows.click(panel.hwnd, hit['x'] + hit['w'] / 2, hit['y'] + hit['h'] / 2, button='right')
         is_quote = lambda line: compact(line['text']) == '引用'
         menu = _wait_popup(context, lambda f: any(is_quote(l) for l in context.ocr(f)), timeout)
@@ -2385,7 +2402,9 @@ def quote_reply(context: WeChatContext, chat_name: str, quote_key: str, text: st
         type_lines(context, text)
         context.wait_until(lambda ctx: not draft_is_empty(ctx), timeout=timeout,
                            message='引用后正文未进入输入框，未发送')
-        if not is_title(chat_title(context), chat_name):
+        unchanged = (is_member_title(chat_title(context), group_members) if group_members
+                     else is_title(chat_title(context), chat_name))
+        if not unchanged:
             raise SceneNotFound('引用后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -2420,7 +2439,7 @@ def mention_rows(lines: list[dict], nickname: str) -> list[dict]:
 
 @gui_entry
 def mention_send(context: WeChatContext, chat_name: str, nickname: str | list[str], text: str, *,
-                 timeout: float = 6.0) -> dict:
+                 timeout: float = 6.0, group_members: tuple[str, ...] = ()) -> dict:
     """In group ``chat_name`` @ each of ``nickname`` (one name or a list), type ``text``, Enter once.
 
     For every name: type @, pick its unique row from the member popup and wait
@@ -2455,7 +2474,9 @@ def mention_send(context: WeChatContext, chat_name: str, nickname: str | list[st
                                timeout=timeout, message='选中成员后列表未关闭，未发送')
         context.windows.type_text(context.windows.main_hwnd, text)
         time.sleep(0.4)
-        if not is_title(chat_title(context), chat_name):
+        unchanged = (is_member_title(chat_title(context), group_members) if group_members
+                     else is_title(chat_title(context), chat_name))
+        if not unchanged:
             raise SceneNotFound('@ 后当前聊天已改变，未发送', context.frames)
         send(lambda: context.windows.key(context.windows.main_hwnd, win32con.VK_RETURN))
         context.wait_until(draft_is_empty, timeout=timeout, message='回车后输入框未清空')
@@ -3100,7 +3121,7 @@ def _check_list_safe(context: WeChatContext) -> None:
     if prompt:
         raise SceneNotFound(f'出现疑似安全提示「{prompt}」，已停止', context.frames)
     frame = context.main_frame
-    if not any(list_row_key(line['text']).lstrip('Qq') == '搜索' for line in context.ocr(frame, (LIST_X[0], 0, LIST_X[1] - LIST_X[0], 90))):
+    if not any(search_box_label(line['text']) == '搜索' for line in context.ocr(frame, (LIST_X[0], 0, LIST_X[1] - LIST_X[0], 90))):
         prompt = unsafe_prompt([line['text'] for line in context.ocr(frame)])
         raise SceneNotFound(f'会话列表不可见{f"，疑似安全提示「{prompt}」" if prompt else ""}，已停止', context.frames)
 

@@ -338,15 +338,34 @@
   .runtime-order-badge.sortable-order-handle:active { cursor: grabbing; }
 
   .runtime-empty { margin: 0; min-height: 60px; display: grid; place-items: center; color: #909399; font-size: 14px; }
-  .runtime-state-icon { width: 12px; height: 12px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; position: relative; }
-  .runtime-state-icon.pause::after { content: ''; position: absolute; inset: 2px 3px; border-inline: 1px solid currentColor; }
-  .runtime-state-icon.play::after { content: ''; position: absolute; top: 2px; left: 3px; border: 3px solid transparent; border-left: 5px solid currentColor; }
-  .runtime-state-icon.loading { border-right-color: transparent; animation: runtime-operations-spin .7s linear infinite; }
-  .status-action .runtime-state-success { color: #fff; background: #67c23a; border-color: #67c23a; }
-  .status-action .runtime-state-info { color: #fff; background: #909399; border-color: #909399; }
-  .status-action .runtime-ready-action { color: #2563eb; background: #eff6ff; border-color: #93c5fd; }
-  .status-action .runtime-state-warning { color: #fff; background: #e6a23c; border-color: #e6a23c; }
-  .status-action .runtime-button:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+  .status-action { vertical-align: middle; }
+  .runtime-state-icon { width: 14px; height: 14px; }
+  .runtime-state-icon.loading {
+    box-sizing: border-box;
+    border: 1px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: runtime-operations-spin .7s linear infinite;
+  }
+  .status-action .runtime-state-success { --state-color: #67c23a; }
+  .status-action .runtime-state-info { --state-color: #909399; }
+  .status-action .runtime-state-warning { --state-color: #e6a23c; }
+  .status-action .runtime-button {
+    color: #fff;
+    background: var(--state-color);
+    border-color: var(--state-color);
+  }
+  .status-action .runtime-button:hover:not(:disabled) {
+    color: #fff;
+    background: color-mix(in srgb, var(--state-color) 70%, white);
+    border-color: color-mix(in srgb, var(--state-color) 70%, white);
+  }
+  .status-action .runtime-button:disabled:not([aria-busy]) {
+    opacity: 1;
+    background: color-mix(in srgb, var(--state-color) 50%, white);
+    border-color: color-mix(in srgb, var(--state-color) 50%, white);
+  }
+  .status-action .runtime-button[aria-busy] { opacity: 1; }
   .runtime-loading-mask { position: absolute; inset: 0; display: grid; place-items: center; background: #fff9; }
   .runtime-loading-mask::after { content: ''; width: 22px; height: 22px; border: 2px solid #dbeafd; border-top-color: #409eff; border-radius: 50%; animation: runtime-operations-spin .7s linear infinite; }
   .runtime-context-menu .context-menu-item { white-space: nowrap; }

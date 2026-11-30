@@ -12,6 +12,15 @@ from backend.core.messaging.wechat_vision.match import foreground_mask, locate, 
 from backend.core.messaging.wechat_vision.window import WindowFrame
 
 
+def test_search_box_placeholder_tolerates_ocr_decoration():
+    from backend.core.messaging.wechat_vision import actions
+    for text in ('搜索', 'Q搜索', 'Q 搜索', 'Q.搜索', 'Q·搜索', '🔍搜索'):
+        assert actions.search_box_label(text) == '搜索'
+    assert actions.search_box_label('搜索群') == '搜索群'
+    box = actions.search_box_by_text([{'text': 'Q.搜索', 'x': 1, 'y': 2, 'w': 3, 'h': 4}])
+    assert box == (1, 2, 3, 4)
+
+
 @pytest.fixture(autouse=True)
 def desktop_lease(tmp_path, monkeypatch):
     """Window inputs require the desktop lease (night15); hold one in a private store."""

@@ -1,4 +1,4 @@
-"""Test quota history, refresh and provider switches with synthetic responses."""
+"""Test quota history, refresh and access with synthetic responses."""
 
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -14,8 +14,15 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5173').rstrip('/
 PATH = '/tools/reset-codex?ui=2'
 API = '/api/codex-setup/'
 NOW = datetime.now(timezone.utc)
-WEEK_START = NOW - timedelta(days=4)
-WEEK_END = NOW + timedelta(days=3)
+BEIJING = timezone(timedelta(hours=8))
+NOW_BEIJING = NOW.astimezone(BEIJING)
+WEEK_START = (NOW_BEIJING - timedelta(days=NOW_BEIJING.weekday())).replace(
+    hour=0, minute=0, second=0, microsecond=0)
+WEEK_END = WEEK_START + timedelta(days=7)
+ROLL_END = NOW.replace(second=0, microsecond=0) + timedelta(hours=3)
+ROLL_START = ROLL_END - timedelta(hours=5)
+MONTH_START = (NOW_BEIJING - timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+MONTH_END = MONTH_START + timedelta(days=30)
 LEGACY = re.compile(r'/(?:startMainApp|mountLegacyApp|app-shared|vue-route-registry|vue(?:-router)?|pinia)[-./]')
 
 
@@ -33,13 +40,14 @@ async def install_policy(page, context, admin, allowed=True):
     await page.route('**/api/auth/me/navigation-preferences', lambda route: route.fulfill(json={}))
 
 
-def period(minutes=10080):
-    return {'name': '样例周期', 'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(),
-            'reset_at': WEEK_END.isoformat(), 'period_minutes': minutes,
-            'periods': [{'start_at': WEEK_START.isoformat(), 'reset_at': WEEK_END.isoformat()}],
-            'remaining_percent': 68, 'points': [
-                {'at': WEEK_START.isoformat(), 'remaining_percent': 100},
-                {'at': NOW.isoformat(), 'remaining_percent': 68},
+def period(minutes=10080, *, start=WEEK_START, end=WEEK_END, remaining=68):
+    """Fixture windows mirror provider shapes: Monday weeks, 5h rolling, 30d month."""
+    return {'name': '样例周期', 'window_start': start.isoformat(), 'window_end': end.isoformat(),
+            'reset_at': end.isoformat(), 'period_minutes': minutes,
+            'periods': [{'start_at': start.isoformat(), 'reset_at': end.isoformat()}],
+            'remaining_percent': remaining, 'points': [
+                {'at': start.isoformat(), 'remaining_percent': 100},
+                {'at': NOW.isoformat(), 'remaining_percent': remaining},
             ]}
 
 
@@ -92,11 +100,24 @@ class QuotaMock:
             'openai-api-credits': {'available': True, 'balance': 22.0, 'monthly_allowance': 60,
                                   'grant_amount': 46, 'grant_start': WEEK_START.isoformat(), 'observed_at': NOW.isoformat(),
                                   'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(), 'points': amounts},
-            'origincoder-balance': {'text': '$15.00', 'observed_at': int(NOW.timestamp())},
+            'origincoder-balance': {'text': '$15.00', 'observed_at': int(NOW.timestamp()),
+                                      'weekly_allowance': 10000 / 52,
+                                      'weekly_window': {'window_start': WEEK_START.isoformat(),
+                                                         'window_end': WEEK_END.isoformat(),
+                                                         'points': [{'at': WEEK_START.isoformat(),
+                                                                     'value': 10000 / 52},
+                                                                    {'at': NOW.isoformat(), 'value': 150},]}},
             'opencode-usage': {'available': True, 'observed_at': NOW.isoformat(),
                                'last_success_at': (NOW - timedelta(hours=3)).isoformat(),
-                               'windows': [{'label': '每月', 'remaining_percent': 35, 'reset_at': WEEK_END.isoformat()}],
-                               'window_histories': {'monthly': period(43200), 'weekly': period(), 'rolling': period(300)}},
+                               'windows': [
+                                   {'id': 'rolling', 'label': '5 小时', 'remaining_percent': 84, 'reset_at': ROLL_END.isoformat()},
+                                   {'id': 'weekly', 'label': '每周', 'remaining_percent': 94, 'reset_at': WEEK_END.isoformat()},
+                                   {'id': 'monthly', 'label': '每月', 'remaining_percent': 97, 'reset_at': MONTH_END.isoformat()},
+                               ],
+                               'window_histories': {
+                                   'monthly': period(43200, start=MONTH_START, end=MONTH_END, remaining=97),
+                                   'weekly': period(remaining=94),
+                                   'rolling': period(300, start=ROLL_START, end=ROLL_END, remaining=84)}},
             'deepseek-balance': {'available': True, 'observed_at': NOW.isoformat(),
                                  'balances': [{'currency': 'CNY', 'total_balance': '68.90'}],
                                  'total_window': {'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(),
@@ -144,7 +165,7 @@ async def verify_admin(page, mock):
     assert abs(desktop[0]['y'] - desktop[1]['y']) < 1 and desktop[0]['x'] < desktop[1]['x'], desktop
     assert all(abs(panel['x'] - desktop[0]['x']) < 1 for panel in desktop[2:]), desktop
     assert all(panel['marginTop'] == '22px' and panel['paddingTop'] == '14px' for panel in desktop), desktop
-    await expect(page.get_by_text('与当前剩余无关', exact=False)).to_be_visible()
+    await expect(page.get_by_text('虚线为该周期匀速消耗基准', exact=False)).to_be_visible()
     assert all(method == 'GET' for method, _ in mock.calls)
 
     async with page.expect_request(lambda request: request.method == 'GET' and request.url.endswith('/codex-setup/quota')):
@@ -161,20 +182,6 @@ async def verify_admin(page, mock):
     mock.release.set()
     await expect(refresh).to_be_enabled()
     assert len([1 for method, path in mock.calls if method == 'POST' and path.endswith('/refresh')]) == 5
-
-    provider = page.get_by_label('模型供应商')
-    await provider.select_option('opencode')
-    await expect(page.get_by_text('OpenCode 代理未运行', exact=False)).to_be_visible()
-    await provider.select_option('deepseek')
-    await expect(page.get_by_role('link', name='DeepSeek 配置文档')).to_be_visible()
-    apply = page.get_by_role('button', name='切换 Codex 模型供应商')
-    await apply.click()
-    assert ('POST', 'switch') not in mock.calls
-    confirm_switch = True
-    await apply.click()
-    await expect(page.get_by_text('已切换模拟配置')).to_be_visible()
-    await expect(page.get_by_role('button', name='重新应用当前供应商')).to_be_enabled()
-    assert mock.calls.count(('POST', 'switch')) == 1
 
     await page.set_viewport_size({'width': 390, 'height': 850})
     await page.wait_for_function("""() => {
@@ -244,7 +251,7 @@ async def main():
             mock.release.set()
             mock.poll_release.set()
             await browser.close()
-    print('Quota charts, periodic reads, refresh errors, provider confirmation, cancellation and access passed')
+    print('Quota charts, periodic reads, refresh errors, cancellation and access passed')
 
 
 if __name__ == '__main__':

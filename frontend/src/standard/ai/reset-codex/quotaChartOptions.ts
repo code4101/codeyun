@@ -95,6 +95,12 @@ export function quotaChartOptions(data: LineChartData | null) {
     .filter((point) => Number.isFinite(point.time))
     .sort((a, b) => a.time - b.time)
   const dotData = dailyDots(points)
+  // The latest reading is the number shown above the chart; keep it visible
+  // even when an earlier reading on the same local day already owns the dot.
+  const latest = [...points].reverse().find((point) => point.value !== null)
+  if (latest && !dotData.some(([time]) => time === latest.time)) {
+    dotData.push([latest.time, latest.value as number])
+  }
 
   const yMax = typeof data.max === 'number' ? data.max : undefined
   const resetTime = data.resetAt ? new Date(data.resetAt).getTime() : NaN

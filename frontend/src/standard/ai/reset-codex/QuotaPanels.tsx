@@ -1,8 +1,7 @@
 import React, { lazy, Suspense, useId, useMemo, useState } from 'react'
 import { balanceWindowToChart, percentWindowToChart, quotaView } from '@lingnet/quota/view'
-import type { CodexQuotaWindow, OpenCodeUsageResponse } from '@/api/codexSetup'
+import type { CodexQuotaWindow } from '@/api/codexSetup'
 import type { LineChartData } from './chartTypes'
-import { opencodeBaselinePace } from './opencodePaces'
 import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
@@ -32,20 +31,6 @@ function formatStamp(value: string) {
   if (!Number.isFinite(date.getTime())) return value
   const pad = (input: number) => String(input).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function openCodeChart(value?: OpenCodeUsageResponse): LineChartData | null {
-  const histories = value?.window_histories
-  const chart = percentWindowToChart(histories?.monthly ?? value?.monthly_window)
-  if (!chart?.points.length) return null
-  const monthly = (chart.paces ?? []).map(pace => ({
-    ...pace, label: '每月', color: '#94a3b8', group: 'monthly',
-  }))
-  const current = Object.entries(histories ?? {}).flatMap(([id, history]) => {
-    const pace = id !== 'monthly' ? opencodeBaselinePace(id, history) : null
-    return pace ? [pace] : []
-  })
-  return { ...chart, actualLabel: '每月实际', paces: [...monthly, ...current] }
 }
 
 function Chart({ data, label }: { data: LineChartData | null; label: string }) {
@@ -118,7 +103,11 @@ export function QuotaPanels({ snapshots, now }: {
   const openaiGraph = useMemo(() => openai ? quotaView({
     resource: 'openai', provider: 'openai', label: titles.openai, data: openai,
   }).chart : null, [openai])
-  const opencodeGraph = useMemo(() => openCodeChart(opencode), [opencode])
+  const opencodeView = useMemo(() => opencode ? quotaView({
+    resource: 'opencode', provider: 'opencode', label: titles.opencode, data: opencode,
+  }) : null, [opencode])
+  const opencodeGraph = useMemo<LineChartData | null>(() => opencodeView?.chart
+    ? { ...opencodeView.chart, actualLabel: '实际剩余' } : null, [opencodeView])
   const deepseekGraph = useMemo(() => balanceWindowToChart(deepseek?.total_window), [deepseek])
   const originGraph = useMemo<LineChartData | null>(() => {
     const window = origin?.weekly_window
@@ -181,7 +170,7 @@ export function QuotaPanels({ snapshots, now }: {
       {opencode?.windows.length ? <div className="codex-quota-rows"><div className="codex-quota-row">
         <span>套餐余额</span><Windows windows={opencode.windows} stale={stale} lastSuccess={lastOpenCodeAt} />
       </div></div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取套餐余额')}</p>}
-      {opencodeGraph && <p>虚线为整周期匀速基准：每月 100%、每周 50%、5 小时 20%，与当前剩余无关。</p>}
+      {opencodeGraph && <p>走势图取当前最紧的限额{opencodeView?.periodLabel ? `（${opencodeView.periodLabel}）` : ''}；虚线为该周期匀速消耗基准。</p>}
       <Chart data={opencodeGraph} label={titles.opencode} />
     </section>
     <section className="codex-quota-panel" id="quota-deepseek">

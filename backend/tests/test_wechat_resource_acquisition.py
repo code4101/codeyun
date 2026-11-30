@@ -49,6 +49,24 @@ def test_unnamed_group_resolves_members_by_account_and_rejects_duplicate_rosters
         api.prepare_resource_acquisition('bot', chat_id, 5)
 
 
+def test_gui_target_uses_roster_when_session_name_is_a_member_label():
+    storage = Mock()
+    chat_id = '100@chatroom'
+    storage.list_chats.return_value = [{'username': chat_id, 'name': '群友🍭'}]
+    storage.list_sessions.return_value = [{'username': 'owner', 'name': '代号'},
+                                          {'username': 'peer', 'name': 'peer'}]
+    storage.group_members.return_value = [{'username': owner, 'display_name': ''}
+                                          for owner in ('bot', 'owner', 'peer')]
+    storage.list_messages.return_value = {'items': [{'sender_username': 'peer', 'sender_name': '群友🍭'}]}
+
+    assert api.gui_chat_target(storage, 'bot', chat_id) == ('代号、群友🍭', ('代号', '群友🍭'))
+
+    storage.list_chats.return_value = [{'username': chat_id, 'name': '真实群名'}]
+    storage.group_members.return_value = [{'username': owner, 'display_name': ''}
+                                          for owner in ('bot', 'owner', 'peer', 'third', 'fourth')]
+    assert api.gui_chat_target(storage, 'bot', chat_id) == ('真实群名', ())
+
+
 def test_verified_received_nested_image_does_not_require_sender_byte_identity():
     container = {'data_index': 2, 'datatype': 17}
     image = {'data_index': '2_1', 'record_path': [2], 'datatype': 2, 'data_size': 390298, 'full_md5': 'sender'}
