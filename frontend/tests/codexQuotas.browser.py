@@ -1,4 +1,4 @@
-"""Test quota history, refresh and access with synthetic responses."""
+"""Test quota history and access with synthetic responses."""
 
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -55,12 +55,10 @@ class QuotaMock:
     def __init__(self):
         self.calls = []
         self.provider = 'openai'
-        self.slow_refresh = True
-        self.waiting = asyncio.Event()
-        self.release = asyncio.Event()
         self.hold_poll = False
         self.poll_waiting = asyncio.Event()
         self.poll_release = asyncio.Event()
+        self.order = ['codex', 'openai', 'origin', 'opencode', 'deepseek']
 
     def status(self):
         return {'provider': self.provider, 'opencode_proxy_running': False,
@@ -79,13 +77,12 @@ class QuotaMock:
             assert req.post_data_json == {'provider': 'deepseek', 'model': None, 'api_key': None}
             self.provider = 'deepseek'
             return await route.fulfill(json={'ok': True, 'status': self.status(), 'message': '已切换模拟配置', 'notice': ''})
-        if path == 'deepseek-balance/refresh':
-            return await route.fulfill(status=500, json={'detail': '模拟余额采集失败'})
-        refresh_hold = path == 'opencode-usage/refresh' and self.slow_refresh
+        if path == 'quota-card-order':
+            if req.method == 'PUT':
+                self.order = req.post_data_json['order']
+                assert sorted(self.order) == sorted(self.order_default()), self.order
+            return await route.fulfill(json={'order': self.order})
         poll_hold = path == 'quota' and self.hold_poll
-        if refresh_hold:
-            self.waiting.set()
-            await self.release.wait()
         if poll_hold:
             self.poll_waiting.set()
             await self.poll_release.wait()
@@ -126,8 +123,24 @@ class QuotaMock:
         try:
             await route.fulfill(json=items[name])
         except Error:
-            if not (refresh_hold or poll_hold):
+            if not poll_hold:
                 raise
+
+    @staticmethod
+    def order_default():
+        return ['codex', 'openai', 'origin', 'opencode', 'deepseek']
+
+
+async def drag_card(page, source, target):
+    grip = page.locator(f'[data-quota-card={source}] .codex-quota-grip')
+    drop = page.locator(f'[data-quota-card={target}]')
+    start, end = await grip.bounding_box(), await drop.bounding_box()
+    assert start and end, (start, end)
+    await page.mouse.move(start['x'] + start['width'] / 2, start['y'] + start['height'] / 2)
+    await page.mouse.down()
+    await page.mouse.move(start['x'] + start['width'] / 2, start['y'] + start['height'] / 2 + 12, steps=3)
+    await page.mouse.move(end['x'] + end['width'] / 2, end['y'] + end['height'] * 0.7, steps=12)
+    await page.mouse.up()
 
 
 async def verify_admin(page, mock):
@@ -141,58 +154,76 @@ async def verify_admin(page, mock):
     page.on('dialog', confirm)
     await page.clock.install()
     await page.goto(BASE + PATH, wait_until='commit')
-    await expect(page.get_by_role('heading', name='本机 AI 模型与额度')).to_be_visible(timeout=25000)
-    await expect(page.get_by_text('剩余 68%')).to_be_visible()
+    await expect(page.locator('.codex-quota-page')).to_be_visible(timeout=25000)
+    await expect(page.locator('#quota-codex .codex-quota-row').first).to_contain_text('68%')
+    await expect(page.get_by_text('剩余')).to_have_count(0)
     balance = page.get_by_role('button', name='API 余额 $22.00')
     await expect(balance).to_be_visible()
     await balance.click()
     await expect(page.get_by_role('tooltip')).to_contain_text('本期发放 $46.00（按天折算）')
     await balance.press('Escape')
     await expect(page.get_by_role('tooltip')).to_have_count(0)
-    origin_header = page.locator('.codex-quota-heading').filter(has=page.get_by_role('link', name='OriginCoder 余额'))
-    await expect(origin_header.get_by_text('$15.00', exact=True)).to_be_visible()
+    origin_panel = page.locator('.codex-quota-panel').filter(has=page.get_by_role('link', name='OriginCoder 余额'))
+    await expect(origin_panel.get_by_text('总余额（USD）', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('$15.00', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('每周理论预算', exact=True)).to_be_visible()
+    await expect(page.get_by_text('每天 00:00（北京时间）自动检查', exact=False)).to_have_count(0)
+    right_gap = await origin_panel.locator('.codex-quota-row').first.evaluate("""row => {
+        const value = row.lastElementChild.getBoundingClientRect();
+        return row.getBoundingClientRect().right - value.right;
+    }""")
+    assert right_gap < 1, right_gap
     await expect(page.get_by_text('美元钱包', exact=True)).to_have_count(0)
     await expect(page.get_by_text('数据停在', exact=False)).to_be_visible()
     for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek 余额']:
         graph = page.get_by_role('img', name=f'{name}走势图')
         await expect(graph.locator('canvas')).to_be_visible()
-    desktop = await page.locator('.codex-quota-panel').evaluate_all("""panels => panels.map(panel => {
+    cards = page.locator('.codex-quota-grid > [data-quota-card]')
+    assert await cards.evaluate_all('els => els.map(el => el.dataset.quotaCard)') == mock.order
+    desktop = await cards.evaluate_all("""panels => panels.map(panel => {
         const { x, y, width } = panel.getBoundingClientRect();
         const style = getComputedStyle(panel);
-        return { x, y, width, marginTop: style.marginTop, paddingTop: style.paddingTop };
+        return { x, y, width, radius: style.borderRadius };
     })""")
     assert len(desktop) == 5 and all(0 < panel['width'] <= 421 for panel in desktop), desktop
     assert abs(desktop[0]['y'] - desktop[1]['y']) < 1 and desktop[0]['x'] < desktop[1]['x'], desktop
-    assert all(abs(panel['x'] - desktop[0]['x']) < 1 for panel in desktop[2:]), desktop
-    assert all(panel['marginTop'] == '22px' and panel['paddingTop'] == '14px' for panel in desktop), desktop
-    await expect(page.get_by_text('虚线为该周期匀速消耗基准', exact=False)).to_be_visible()
+    assert abs(desktop[2]['y'] - desktop[3]['y']) < 1 and desktop[2]['y'] > desktop[0]['y'], desktop
+    assert abs(desktop[2]['x'] - desktop[0]['x']) < 1 and abs(desktop[3]['x'] - desktop[1]['x']) < 1, desktop
+    assert desktop[4]['y'] > desktop[2]['y'] and abs(desktop[4]['x'] - desktop[0]['x']) < 1, desktop
+    assert all(panel['radius'] == '12px' for panel in desktop), desktop
     assert all(method == 'GET' for method, _ in mock.calls)
+    cards_js = 'els => els.map(el => el.dataset.quotaCard)'
+    async with page.expect_request(lambda request: request.method == 'PUT'
+                                   and request.url.endswith('/quota-card-order')):
+        await drag_card(page, 'codex', 'origin')
+    await page.wait_for_timeout(300)
+    assert mock.order != mock.order_default(), mock.order
+    assert await cards.evaluate_all(cards_js) == mock.order, mock.order
+    await page.reload(wait_until='commit')
+    await expect(page.locator('.codex-quota-grid')).to_be_visible(timeout=25000)
+    assert await cards.evaluate_all(cards_js) == mock.order, mock.order
+    await expect(page.get_by_text('绿线为每月额度', exact=False)).to_be_visible()
+    await expect(page.get_by_text('5 小时 20%、每周 50%、每月 100%', exact=False)).to_be_visible()
+    opencode_legend = page.locator('#quota-opencode .codex-quota-legend')
+    await expect(opencode_legend).to_contain_text('每月实际')
+    await expect(opencode_legend).to_contain_text('5 小时（占月 20%）')
+    await expect(opencode_legend).to_contain_text('每周（占月 50%）')
+    await expect(opencode_legend).to_contain_text('每月（占月 100%）')
+    assert all(method == 'GET' for method, path in mock.calls if path != 'quota-card-order')
 
     async with page.expect_request(lambda request: request.method == 'GET' and request.url.endswith('/codex-setup/quota')):
         await page.clock.fast_forward(60000)
-    assert all(method == 'GET' for method, _ in mock.calls)
-    refresh = page.get_by_role('button', name='刷新', exact=True)
-    await refresh.click()
-    await asyncio.wait_for(mock.waiting.wait(), timeout=8)
-    await expect(page.get_by_role('button', name='采集中…')).to_be_disabled()
-    deepseek = page.locator('#quota-deepseek')
-    await expect(deepseek.get_by_text('¥68.90')).to_be_visible()
-    await deepseek.get_by_role('button', name='模拟余额采集失败').click()
-    await expect(deepseek.get_by_role('tooltip')).to_have_text('模拟余额采集失败')
-    mock.release.set()
-    await expect(refresh).to_be_enabled()
-    assert len([1 for method, path in mock.calls if method == 'POST' and path.endswith('/refresh')]) == 5
-
+    assert all(method == 'GET' for method, path in mock.calls if path != 'quota-card-order')
     await page.set_viewport_size({'width': 390, 'height': 850})
     await page.wait_for_function("""() => {
         const el = document.querySelector('.codex-quota-page');
         return el && el.scrollWidth <= el.clientWidth + 1;
     }""", timeout=6000)
-    compact = await page.locator('.codex-quota-pair > .codex-quota-panel').evaluate_all(
+    compact = await cards.evaluate_all(
         'panels => panels.map(panel => panel.getBoundingClientRect().toJSON())')
-    assert abs(compact[0]['x'] - compact[1]['x']) < 1 and compact[0]['bottom'] <= compact[1]['top'], compact
-    refresh_row = page.locator('.codex-quota-observed')
-    assert await refresh_row.evaluate("row => getComputedStyle(row).flexWrap") == 'nowrap'
+    assert all(abs(panel['x'] - compact[0]['x']) < 1 for panel in compact), compact
+    assert all(compact[index]['bottom'] <= compact[index + 1]['top']
+               for index in range(len(compact) - 1)), compact
     await page.set_viewport_size({'width': 1280, 'height': 850})
     mock.hold_poll = True
     await page.clock.fast_forward(60000)
@@ -227,14 +258,7 @@ async def main():
             await comparison.attach(compare)
             await compare.goto(BASE + PATH, wait_until='commit')
             await expect(compare.locator('.codex-quota-page').get_by_text('$15.00')).to_be_visible()
-            await compare.get_by_role('link', name='切换到旧版 Vue').click()
-            await expect(compare).to_have_url(re.compile(r'quotaView=vue'))
-            await expect(compare.get_by_text('美元钱包', exact=True)).to_be_visible()
-            await expect(compare.get_by_text('$15.00', exact=True)).to_be_visible()
-            await compare.reload(wait_until='commit')
-            await expect(compare.get_by_text('美元钱包', exact=True)).to_be_visible()
-            await compare.get_by_role('link', name='切换到新版 React').click()
-            await expect(compare.locator('.codex-quota-page').get_by_text('$15.00')).to_be_visible()
+            await expect(compare.get_by_role('link', name='切换到旧版 Vue')).to_have_count(0)
             await expect(compare.get_by_text('美元钱包', exact=True)).to_have_count(0)
             assert all(method == 'GET' for method, _ in comparison.calls)
             await compare.close()
@@ -248,10 +272,9 @@ async def main():
                 assert not denied.calls
                 await page.close()
         finally:
-            mock.release.set()
             mock.poll_release.set()
             await browser.close()
-    print('Quota charts, periodic reads, refresh errors, cancellation and access passed')
+    print('Quota charts, periodic reads, cancellation and access passed')
 
 
 if __name__ == '__main__':

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import {
   fetchCodexQuota, fetchDeepSeekBalance, fetchOpenAiApiCredits, fetchOpenCodeUsage, fetchOriginCoderBalance,
-  refreshCodexQuota, refreshDeepSeekBalance, refreshOpenCodeUsage,
   type CodexQuotaResponse, type DeepSeekBalanceResponse, type OpenAiApiCredits,
   type OpenCodeUsageResponse, type OriginCoderBalance,
 } from '@/api/codexSetup'
@@ -20,16 +19,13 @@ const pollMs = 60_000
 
 export function useQuotaSnapshots() {
   const [snapshots, setSnapshots] = useState<Snapshots>({})
-  const [refreshing, setRefreshing] = useState(false)
-  const active = useRef<{ controller: AbortController; manual: boolean } | null>(null)
+  const active = useRef<AbortController | null>(null)
 
-  const collect = useCallback(async (manual: boolean) => {
-    if (active.current && (!manual || active.current.manual)) return
-    active.current?.controller.abort()
+  const collect = useCallback(async () => {
+    active.current?.abort()
     const controller = new AbortController()
     const { signal } = controller
-    active.current = { controller, manual }
-    if (manual) setRefreshing(true)
+    active.current = controller
 
     async function read<K extends keyof Quotas>(key: K, request: () => Promise<Quotas[K]>) {
       try {
@@ -44,30 +40,27 @@ export function useQuotaSnapshots() {
 
     try {
       await Promise.all([
-        read('codex', () => (manual ? refreshCodexQuota : fetchCodexQuota)(signal)),
-        read('openai', () => fetchOpenAiApiCredits(manual, signal)),
-        read('origin', () => fetchOriginCoderBalance(manual, signal)),
-        read('opencode', () => (manual ? refreshOpenCodeUsage : fetchOpenCodeUsage)(signal)),
-        read('deepseek', () => (manual ? refreshDeepSeekBalance : fetchDeepSeekBalance)(signal)),
+        read('codex', () => fetchCodexQuota(signal)),
+        read('openai', () => fetchOpenAiApiCredits(false, signal)),
+        read('origin', () => fetchOriginCoderBalance(false, signal)),
+        read('opencode', () => fetchOpenCodeUsage(signal)),
+        read('deepseek', () => fetchDeepSeekBalance(signal)),
       ])
     } finally {
-      if (active.current?.controller === controller) {
-        active.current = null
-        if (manual) setRefreshing(false)
-      }
+      if (active.current === controller) active.current = null
     }
   }, [])
 
   useEffect(() => {
-    void collect(false)
-    // An open page re-reads cached snapshots. Only a manual refresh gathers live balances.
-    const timer = window.setInterval(() => void collect(false), pollMs)
+    void collect()
+    // An open page re-reads cached snapshots; background jobs gather live balances.
+    const timer = window.setInterval(() => void collect(), pollMs)
     return () => {
       window.clearInterval(timer)
-      active.current?.controller.abort()
+      active.current?.abort()
       active.current = null
     }
   }, [collect])
 
-  return { snapshots, refreshing, refresh: () => void collect(true) }
+  return { snapshots }
 }

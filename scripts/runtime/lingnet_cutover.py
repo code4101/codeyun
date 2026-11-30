@@ -89,7 +89,7 @@ def main() -> None:
     folder_output.add_argument('--proof', type=Path)
     folder_output.add_argument('--stage', action='store_true', help='stage verified defaults for the next candidate start')
     commands.add_parser('stage-node-transport', help='seal original node credentials and task history for the selected workspace')
-    commands.add_parser('stage-web', help='stage the built LingNet2 frontend for the current production workspace')
+    commands.add_parser('stage-web', help='publish the LingNet2 browser bundle without restarting its backend')
     commands.add_parser('open-node-transport', help='admit verified native node receivers on the original protocol URLs')
     commands.add_parser('reload-node-launcher', help='drain the selected node and release its host launcher')
     bind_threads = commands.add_parser('bind-node-threads', help='verify native thread ownership for migrated node tasks')

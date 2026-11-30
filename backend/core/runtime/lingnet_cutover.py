@@ -390,7 +390,7 @@ def candidate_web_directory(directory: Path, selection: dict | None) -> Path | N
 
 
 def stage_live_web() -> dict:
-    """Make the verified build available to the next launcher without changing the takeover seal."""
+    """Publish a verified browser bundle for live requests; leave the launcher and takeover seal in place."""
     from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT
     from backend.core.settings import ROOT_DIR
 
@@ -412,7 +412,7 @@ def stage_live_web() -> dict:
                 for name, endpoint in (('index.html', './'), ('host-preview.js', 'host-preview.js')):
                     result = client.get(endpoint).raise_for_status()
                     if result.content != _read_bounded(current / name, 16 * 1024**2):
-                        raise RuntimeError('候选启动器尚未加载上次发布的前端')
+                        raise RuntimeError('在线入口尚未加载上次发布的前端')
         releases = directory / LIVE_WEB_DIR
         releases.mkdir(mode=0o700, exist_ok=True)
         if releases.resolve(strict=True) != releases:

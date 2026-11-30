@@ -1384,6 +1384,36 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
   const clearCalendarQueryCache = query.invalidate;
   const loadMoreCalendarBucket = query.loadMore;
 
+  // Notes can be written by backend workers while this workspace stays open.
+  // Refresh when the user returns to the tab; otherwise stale in-memory query
+  // results make a completed diary write look like it never happened.
+  let returnRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  const refreshWhenVisible = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    if (!isActive()) {
+      inactiveCalendarRefreshPending = true;
+      return;
+    }
+    if (returnRefreshTimer !== null) clearTimeout(returnRefreshTimer);
+    returnRefreshTimer = setTimeout(() => {
+      returnRefreshTimer = null;
+      clearCalendarQueryCache();
+      void refreshData({ skipCache: true, silent: true });
+    }, CALENDAR_REFRESH_DEBOUNCE_MS);
+  };
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    collect(() => {
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      if (returnRefreshTimer !== null) {
+        clearTimeout(returnRefreshTimer);
+        returnRefreshTimer = null;
+      }
+    });
+  }
+
   function summaryCards(key: string, notes: NoteNode[], hiddenCount: number, showDays = false) {
     return { key, cards: getSummaryCards(notes, showDays), hiddenCount, loadingMore: querySnapshot().loadingMore.has(key) };
   }

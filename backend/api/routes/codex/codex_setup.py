@@ -3,11 +3,12 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from backend.core.access.auth import get_optional_current_user_from_token
+from backend.core.access.layout_preferences import read_layout_preference, write_layout_preference
 from backend.core.codex.app_processes import start_codex_app, stop_codex_processes
 from backend.core.codex.app_server import CodexAppServerError
 from backend.core.codex.app_state import set_current_model
@@ -95,6 +96,49 @@ def refresh_origincoder_balance(current_user: Optional[User] = Depends(get_optio
     _ensure_codex_setup_access(current_user)
     from backend.core.ai.providers.origincoder_balance import collect_origincoder_balance
     return collect_origincoder_balance()
+
+
+QUOTA_CARD_ORDER_KEY = "quota.card_order"
+QUOTA_CARD_IDS = ("codex", "openai", "origin", "opencode", "deepseek")
+
+
+class QuotaCardOrder(BaseModel):
+    order: list[str] = Field(default_factory=list)
+
+
+def _normalize_quota_card_order(order: list[str], *, strict: bool) -> list[str]:
+    """Keep one copy of every known card and append cards introduced later."""
+    known: list[str] = []
+    for item in order:
+        if item not in QUOTA_CARD_IDS:
+            if strict:
+                raise ValueError(f"未知的额度卡片：{item}")
+            continue
+        if item not in known:
+            known.append(item)
+    return known + [item for item in QUOTA_CARD_IDS if item not in known]
+
+
+@router.get('/quota-card-order')
+def get_quota_card_order(response: Response,
+                         current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    _ensure_codex_setup_access(current_user)
+    response.headers['Cache-Control'] = 'private, no-store'
+    stored = read_layout_preference(current_user.id, QUOTA_CARD_ORDER_KEY, [])
+    return {'order': _normalize_quota_card_order(stored if isinstance(stored, list) else [], strict=False)}
+
+
+@router.put('/quota-card-order')
+def update_quota_card_order(change: QuotaCardOrder, response: Response,
+                            current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    _ensure_codex_setup_access(current_user)
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        order = _normalize_quota_card_order(change.order, strict=True)
+        write_layout_preference(current_user.id, QUOTA_CARD_ORDER_KEY, order)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'order': order}
 
 DEEPSEEK_PROVIDER = "deepseek"
 

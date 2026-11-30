@@ -1,7 +1,9 @@
-import React, { lazy, Suspense, useId, useMemo, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { balanceWindowToChart, percentWindowToChart, quotaView } from '@lingnet/quota/view'
-import type { CodexQuotaWindow } from '@/api/codexSetup'
+import { fetchQuotaCardOrder, saveQuotaCardOrder, type CodexQuotaWindow } from '@/api/codexSetup'
+import { useControlledSortable } from '@/utils/useControlledSortable'
 import type { LineChartData } from './chartTypes'
+import { opencodeMonthlyChart } from './opencodePaces'
 import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
@@ -12,6 +14,17 @@ const beijingClock = new Intl.DateTimeFormat('zh-CN', {
 const titles = {
   codex: 'Codex 账号额度', openai: 'OpenAI API', origin: 'OriginCoder 余额',
   opencode: 'OpenCode Go', deepseek: 'DeepSeek 余额',
+}
+const QUOTA_CARDS = ['codex', 'openai', 'origin', 'opencode', 'deepseek'] as const
+type QuotaCardId = typeof QUOTA_CARDS[number]
+
+function normalizeCardOrder(value: unknown): QuotaCardId[] {
+  const order: QuotaCardId[] = []
+  for (const item of Array.isArray(value) ? value : []) {
+    if (typeof item === 'string' && (QUOTA_CARDS as readonly string[]).includes(item)
+      && !order.includes(item as QuotaCardId)) order.push(item as QuotaCardId)
+  }
+  return [...order, ...QUOTA_CARDS.filter(item => !order.includes(item))]
 }
 
 export function formatClock(value: string) {
@@ -62,6 +75,7 @@ function QuotaHeader({ title, href, error, hasData, children }: {
   title: string; href: string; error?: string; hasData?: boolean; children?: React.ReactNode
 }) {
   return <header className="codex-quota-heading">
+    <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>
     <h2><External href={href}>{title}</External></h2>
     {error && <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
       <span aria-hidden="true" />
@@ -76,7 +90,7 @@ function Windows({ windows, stale = false, lastSuccess }: { windows: CodexQuotaW
       data-level={stale ? 'stale' : window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined}
       title={window.reset_at ? `重置 ${formatClock(window.reset_at)}` : undefined}>
       {window.label && <span className="codex-quota-window">{window.label}</span>}
-      剩余 {window.remaining_percent}%
+      {window.remaining_percent}%
     </span>)}
     {stale && lastSuccess && <span className="codex-quota-value" data-level="stale">数据停在 {formatStamp(lastSuccess)}</span>}
   </div>
@@ -103,26 +117,61 @@ export function QuotaPanels({ snapshots, now }: {
   const openaiGraph = useMemo(() => openai ? quotaView({
     resource: 'openai', provider: 'openai', label: titles.openai, data: openai,
   }).chart : null, [openai])
-  const opencodeView = useMemo(() => opencode ? quotaView({
-    resource: 'opencode', provider: 'opencode', label: titles.opencode, data: opencode,
-  }) : null, [opencode])
-  const opencodeGraph = useMemo<LineChartData | null>(() => opencodeView?.chart
-    ? { ...opencodeView.chart, actualLabel: '实际剩余' } : null, [opencodeView])
+  const opencodeGraph = useMemo(() => opencodeMonthlyChart(opencode), [opencode])
+  const opencodePaceSummary = useMemo(() => (opencodeGraph?.paces ?? [])
+    .map(pace => `${pace.label.replace(/（.*$/, '')} ${Math.round(pace.startValue - pace.endValue)}%`)
+    .join('、'), [opencodeGraph])
   const deepseekGraph = useMemo(() => balanceWindowToChart(deepseek?.total_window), [deepseek])
   const originGraph = useMemo<LineChartData | null>(() => {
     const window = origin?.weekly_window
     const allowance = origin?.weekly_allowance
     const chart = balanceWindowToChart(window)
     if (!chart || !window || allowance == null || allowance <= 0) return null
-    const weeklyPace = { startAt: window.window_start, endAt: window.window_end,
-      startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }
+    const start = Date.parse(window.window_start)
+    const end = Date.parse(window.window_end)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+    // Match the Codex general chart: two weekly cycles plus one day of padding
+    // on the right, with the axis rounded outward like the Codex window.
+    const week = 7 * 24 * 60 * 60 * 1000
+    const day = 24 * 60 * 60 * 1000
+    const weeklyPaces = [0, 1].map(index => {
+      const paceStart = start - week + index * week
+      return { startAt: new Date(paceStart).toISOString(),
+        endAt: new Date(paceStart + week).toISOString(),
+        startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }
+    })
     return {
-      ...chart, actualLabel: '理论预算剩余',
+      ...chart, windowStart: new Date(start - week).toISOString(),
+      windowEnd: new Date(end + day).toISOString(), actualLabel: '理论预算',
       unit: '$', max: Math.max(allowance, ...chart.points.map(point => point.value ?? 0)),
       resetAt: window.window_end,
-      paces: [weeklyPace],
+      paces: weeklyPaces,
     }
   }, [origin])
+  const [order, setOrder] = useState<QuotaCardId[]>(() => [...QUOTA_CARDS])
+  const [orderError, setOrderError] = useState('')
+  const gridRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchQuotaCardOrder(controller.signal)
+      .then(value => { if (!controller.signal.aborted) setOrder(normalizeCardOrder(value)) })
+      .catch(() => { /* The default order keeps the page usable without the preference service. */ })
+    return () => controller.abort()
+  }, [])
+
+  const moveCard = (from: number, to: number) => setOrder(current => {
+    if (from === to || from < 0 || to < 0 || from >= current.length || to >= current.length) return current
+    const next = [...current]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    void saveQuotaCardOrder(next)
+      .then(() => setOrderError(''))
+      .catch(() => setOrderError('卡片顺序保存失败，刷新后会恢复上次保存的顺序'))
+    return next
+  })
+  useControlledSortable(gridRef, order.length > 1, '[data-quota-card]', moveCard, 'is-dragging', '.codex-quota-grip')
+
   const openaiBalance = openai?.balance == null ? '—' : `$${openai.balance.toFixed(2)}`
   const openaiCreditDetails = openai ? [
     `月度参考额度 $${openai.monthly_allowance}；余额以官方账单实测为准`,
@@ -132,19 +181,18 @@ export function QuotaPanels({ snapshots, now }: {
     openai.observed_at ? `采集于 ${beijingTime(openai.observed_at)}` : '',
   ].filter(Boolean).join('；') : ''
 
-  return <>
-    <div className="codex-quota-pair">
-      <section className="codex-quota-panel" id="quota-codex">
+  const cards: Record<QuotaCardId, React.ReactNode> = {
+    codex: <section className="codex-quota-panel" data-quota-card="codex" id="quota-codex">
         <QuotaHeader title={titles.codex} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
           error={codexError} hasData={!!codex?.groups.length}>
           <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
         </QuotaHeader>
         {codex?.groups.length ? <div className="codex-quota-rows">{codex.groups.map(group => <div key={group.id} className="codex-quota-row">
           <span>{group.name}</span><Windows windows={group.windows} />
-        </div>)}</div> : <p>{codexError || (snapshots.codex ? '点击「刷新」读取实时额度' : '正在读取额度')}</p>}
+        </div>)}</div> : <p>{codexError || (snapshots.codex ? '暂无额度数据' : '正在读取额度')}</p>}
         <Chart data={codexGraph} label={titles.codex} />
-      </section>
-      <section className="codex-quota-panel">
+      </section>,
+    openai: <section className="codex-quota-panel" data-quota-card="openai">
         <QuotaHeader title={titles.openai} href="https://platform.openai.com/settings/organization/billing/overview"
           error={openaiError} hasData={openai?.available} />
         {openai?.available ? <div className="codex-quota-rows"><div className="codex-quota-row">
@@ -154,31 +202,42 @@ export function QuotaPanels({ snapshots, now }: {
           </QuotaHint>
         </div></div> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
         <Chart data={openaiGraph} label={titles.openai} />
-      </section>
-    </div>
-    <section className="codex-quota-panel">
-      <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text}>
-        {origin?.text && <span className="codex-quota-value">{origin.text}</span>}
-      </QuotaHeader>
-      {origin?.weekly_allowance != null && <p>每周理论预算 ${origin.weekly_allowance.toFixed(2)} · 周一 00:00（北京时间）重置</p>}
-      <p>每天 00:00（北京时间）自动检查{origin?.observed_at ? ` · 上次成功 ${beijingTime(origin.observed_at * 1000)}` : ''}</p>
+      </section>,
+    origin: <section className="codex-quota-panel" data-quota-card="origin">
+      <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text} />
+      {(origin?.text || origin?.weekly_allowance != null) && <div className="codex-quota-rows">
+        {origin?.text && <div className="codex-quota-row">
+          <span>总余额（USD）</span><span className="codex-quota-value">{origin.text}</span>
+        </div>}
+        {origin?.weekly_allowance != null && <div className="codex-quota-row">
+          <span>每周理论预算</span><span className="codex-quota-value">${origin.weekly_allowance.toFixed(2)}</span>
+        </div>}
+      </div>}
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
       <Chart data={originGraph} label={titles.origin} />
-    </section>
-    <section className="codex-quota-panel" id="quota-opencode">
+    </section>,
+    opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
       <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" error={opencodeError} hasData={!!opencode?.windows.length} />
       {opencode?.windows.length ? <div className="codex-quota-rows"><div className="codex-quota-row">
         <span>套餐余额</span><Windows windows={opencode.windows} stale={stale} lastSuccess={lastOpenCodeAt} />
       </div></div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取套餐余额')}</p>}
-      {opencodeGraph && <p>走势图取当前最紧的限额{opencodeView?.periodLabel ? `（${opencodeView.periodLabel}）` : ''}；虚线为该周期匀速消耗基准。</p>}
+      {opencodeGraph && <p>绿线为每月额度；虚线从各自周期开始时的绿线高度起，向下走 {
+        opencodePaceSummary || '各周期额度'} 的匀速消耗基准。</p>}
       <Chart data={opencodeGraph} label={titles.opencode} />
-    </section>
-    <section className="codex-quota-panel" id="quota-deepseek">
+    </section>,
+    deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length} />
       {deepseek?.balances.length ? <div className="codex-quota-rows">{deepseek.balances.map(item => <div className="codex-quota-row" key={item.currency}>
         <span>总余额{item.currency ? `（${item.currency}）` : ''}</span><span className="codex-quota-value">¥{item.total_balance}</span>
       </div>)}</div> : <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取余额')}</p>}
       <Chart data={deepseekGraph} label={titles.deepseek} />
-    </section>
+    </section>,
+  }
+
+  return <>
+    {orderError && <p className="codex-quota-order-error" role="status">{orderError}</p>}
+    <div className="codex-quota-grid" ref={gridRef}>
+      {order.map(id => <React.Fragment key={id}>{cards[id]}</React.Fragment>)}
+    </div>
   </>
 }

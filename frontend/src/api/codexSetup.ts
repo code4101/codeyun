@@ -68,6 +68,17 @@ export async function fetchOriginCoderBalance(refresh = false, signal?: AbortSig
     : readSetup<OriginCoderBalance>(path, undefined, signal)
 }
 
+export async function fetchQuotaCardOrder(signal?: AbortSignal): Promise<string[]> {
+  const response = await api.get<{ order: string[] }>('/codex-setup/quota-card-order', { timeout: 15_000, signal })
+  return response.data.order
+}
+
+export async function saveQuotaCardOrder(order: string[], signal?: AbortSignal): Promise<string[]> {
+  const response = await api.put<{ order: string[] }>('/codex-setup/quota-card-order', { order },
+    { timeout: 15_000, signal })
+  return response.data.order
+}
+
 function waitForSetupRetry(delay: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal?.throwIfAborted()

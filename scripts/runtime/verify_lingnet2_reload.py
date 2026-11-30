@@ -1,8 +1,8 @@
-"""Verify the staged LingNet2 bundle and supplier menu after an idle launcher reload.
+"""Verify the staged LingNet2 bundle and supplier menu after a launcher reload.
 
-The production launcher serves this session, so it can only be replaced after the
-current turn drains. Start this script before ending the turn; it waits for the new
-process, then checks the public mount instead of trusting the staged files alone.
+The production launcher serves this session. Start this script before ending the
+turn; it waits for the replacement process, then checks the public mount instead
+of trusting the staged files alone. It does not gate on execution work.
 """
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ def main() -> int:
             log(f'FAIL asset={web} menu={menu} price={price}')
             return 1
         # A node-only replacement keeps the launcher's old environment and web mount.
-        # Ask the same launcher to drain and reload the host settings once more.
+        # Ask the same launcher to reload the host settings once more.
         try:
             from backend.core.runtime.lingnet_cutover import request_live_node_launcher_reload
             request_live_node_launcher_reload()

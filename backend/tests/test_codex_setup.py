@@ -43,6 +43,34 @@ def test_http_quota_and_provider_switch_require_active_admin(monkeypatch, actor,
         assert client.post("/switch", json={"provider": "openai"}).status_code == expected
 
 
+def test_quota_card_order_is_saved_per_admin(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.core.access import layout_preferences
+
+    monkeypatch.setattr(layout_preferences, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    app = FastAPI()
+    app.include_router(codex_setup_api.router)
+    actor = User(id=11, username="quota-order-admin", hashed_password="", is_active=True, is_superuser=True)
+    app.dependency_overrides[codex_setup_api.get_optional_current_user_from_token] = lambda: actor
+    url = "/quota-card-order"
+    default = ["codex", "openai", "origin", "opencode", "deepseek"]
+
+    with TestClient(app) as client:
+        assert client.get(url).json() == {"order": default}
+        wanted = ["deepseek", "codex", "opencode", "openai", "origin"]
+        assert client.put(url, json={"order": wanted}).json() == {"order": wanted}
+        assert client.get(url).json() == {"order": wanted}
+        assert client.put(url, json={"order": ["codex", "bogus"]}).status_code == 422
+        merged = ["origin", "codex", "openai", "opencode", "deepseek"]
+        assert client.put(url, json={"order": ["origin", "origin", "codex"]}).json() == {"order": merged}
+        actor.id = 12
+        assert client.get(url).json() == {"order": default}
+        actor.id = 11
+        assert client.get(url).json() == {"order": merged}
+
+
 _SAMPLE_RATE_LIMITS = {
     "ordinaryUsageAllowed": True,
     "rateLimits": {
