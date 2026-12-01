@@ -46,6 +46,19 @@ def require_lingnet_admin(
 class CodeYunHost(Host):
     name = "CodeYun"
     legacy_default_folder_audience = "codeyun"
+    _quota_resources_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+    def quota_resources(self) -> list[dict[str, Any]]:
+        """额度只按 base_url 匹配供应；同一轮汇总的多次读取共享 2 秒资源列表。"""
+        import time
+
+        now = time.monotonic()
+        cached = self._quota_resources_cache
+        if cached and now - cached[0] < 2.0:
+            return cached[1]
+        items = self.list_resources() or []
+        self._quota_resources_cache = (now, items)
+        return items
 
     def maintenance_defaults(self, name: str) -> dict[str, Any]:
         if name != '凡修':
@@ -128,11 +141,11 @@ class CodeYunHost(Host):
     def resource_quota(self, resource_id: str) -> dict[str, Any] | None:
         from backend.core.ai.providers.quota import resource_quota
 
-        return resource_quota(resource_id, self.list_resources() or [])
+        return resource_quota(resource_id, self.quota_resources())
 
     def refresh_resource_quota(self, resource_id: str, *, force: bool = False) -> dict[str, Any] | None:
         from backend.core.ai.providers.quota import refresh_resource_quota
-        return refresh_resource_quota(resource_id, self.list_resources() or [], force=force)
+        return refresh_resource_quota(resource_id, self.quota_resources(), force=force)
 
     def save_resource(self, resource_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
         return resource_service.save_model_resource(resource_id, fields)

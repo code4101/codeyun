@@ -1,6 +1,6 @@
 {
-  "version": 252,
-  "updated_at": "2026-11-16T04:32:50+08:00",
+  "version": 276,
+  "updated_at": "2026-12-02T01:59:16+08:00",
   "authors": [
     {
       "canonical_name_zh": null,
@@ -17,7 +17,7 @@
       ],
       "identity_confidence": "verified",
       "zh_name_status": "not_found",
-      "notes": "已用个人主页、XLANG 团队成员页、邮箱和 OSWorld 2.0 论文闭合身份；未找到本人汉字署名。CityUHK 管理学同名者“袁梦琪”机构与研究方向均不吻合，已排除。",
+      "notes": "2026-12-02审计修正旧证据：OSWorld2官网第一作者直链yuanmengqi.github.io，故保留该项目采用的主页及原始第1位共同第一署名；但本人站点显示last updated 2024-11-11，仅有USTC/UIUC/UChicago等旧经历，未显示旧证据声称的HKU XLANG经历或Gmail地址。已纠正来源描述，不以旧站推定当前学籍或岗位，不把其他来源的邮箱说成本人主页所列。中文仍缺可靠原始署名，不猜袁梦琪等汉字，不合并CityUHK管理学同名者。",
       "verified_at": "2026-11-14",
       "paper_patterns": [],
       "papers": [
@@ -34,8 +34,8 @@
           "source_type": "homepage",
           "title": "Mengqi Yuan 个人主页",
           "url": "https://yuanmengqi.github.io/",
-          "quote": "主页显示 USTC 与 HKU XLANG 经历及 yuanmengqi@mail.ustc.edu.cn / yuanmengqi732@gmail.com。",
-          "checked_at": "2026-11-14"
+          "quote": "2026-12-02实际GET本人主页200：显示中科大计算机本科、Secure Learning Lab(UIUC/UChicago)实习、Bo Li指导、此前Fuli Feng/Xiangnan He合作，公开邮箱yuanmengqi@mail.ustc.edu.cn，自列EMNLP2024 Direct Multi-Turn Preference Optimization for Language Agents。页脚last updated 2024-11-11；当前页未展示HKU XLANG经历或yuanmengqi732@gmail.com，纠正旧证据对页面内容的过度描述。OSWorld2官网作者直接链接此URL，但旧页面不用于推定当前学籍、岗位或额外中文姓名。",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -43,6 +43,13 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Mengqi Yuan 位于共同第一作者，右上角标 *（equal contribution）。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "official_author_link",
+          "title": "OSWorld2官方作者直链复核：旧主页不替代论文时点机构",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "2026-12-02实际GET官方项目页200，第一作者Mengqi Yuan超链接精确指向https://yuanmengqi.github.io/，共同第一标记及XLANG Lab, University of Hong Kong机构仍在。原始作者链接证明项目采用此个人站；个人站内容停留在2024年，未显示2026当前任职，不将站内旧实习等同当前机构。保留原始第1位lead_contributor关系及中文待核状态。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "mengqi-yuan",
@@ -2615,7 +2622,9 @@
         "xianyi cheng",
         "cheng xianyi"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "XianyiCheng"
+      },
       "homepage": "https://xianyicheng.github.io/",
       "affiliations": [
         "Carnegie Mellon University",
@@ -2650,6 +2659,20 @@
           "url": "https://xianyicheng.github.io/files/Xianyi_CV.pdf",
           "quote": "同一简历列机器人博士、导师Matthew Mason及WebArena作者名单；确认主页身份，尚无汉字署名。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "university_profile",
+          "title": "杜克大学官方人员页闭合任职、教育和本人主页",
+          "url": "https://scholars.duke.edu/person/xianyi.cheng",
+          "quote": "2026-12-02读取Duke Scholars原站：Xianyi Cheng，机械工程与材料科学系Assistant Professor（2024起），机构邮箱xianyi.cheng@duke.edu；列CMU博士2024、硕士2019与Harbin Institute of Technology本科2017，直接链接本人网站。作为已确认WebArena作者的原始学校资料补充，不从英文姓名反推汉字。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "author_profile",
+          "title": "本人GitHub账号明确反链已核实个人主页",
+          "url": "https://github.com/XianyiCheng",
+          "quote": "GitHub公开原始页面显示实名Xianyi Cheng，个人网站为https://xianyicheng.github.io/，置顶CMGMP、HiDex、Dexterous-Manipulation-Planning-2D等机器人操作研究项目，与学校、本人网站及旧CV机器人研究轨迹对应，正式补入GitHub标识XianyiCheng。2026-12-02旧CV链接/files/Xianyi_CV.pdf本机请求404，搜索索引仍保存其第11项WebArena完整作者列表；保留2026-11-15的历史读取证据，不声称当前直接取得CV全文。中文名仍无可靠原始署名。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "xianyi-cheng",
@@ -4147,7 +4170,9 @@
         "wenfeng liang",
         "liang wenfeng"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0009-2177-6864"
+      },
       "papers": [
         {
           "paper_id": "deepseek-llm",
@@ -4378,6 +4403,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "论文署名 Wenfeng Liang；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Wenfeng Liang作者条目明确列ORCID 0009-0009-2177-6864。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -4386,7 +4418,7 @@
       "identity_confidence": "verified",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "以DeepSeek创始人身份与系列论文Wenfeng Liang署名闭合；保留论文实际署名顺序，不将末位署名等同于自动确认通讯作者。",
+      "notes": "以DeepSeek创始人身份与系列论文Wenfeng Liang署名闭合；保留论文实际署名顺序，不将末位署名等同于自动确认通讯作者。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0009-2177-6864，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "DeepSeek-AI",
         "浙江大学",
@@ -7766,7 +7798,9 @@
         "damai dai",
         "dai damai"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0004-9714-7902"
+      },
       "papers": [
         {
           "paper_id": "deepseek-math-shepherd",
@@ -8024,6 +8058,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Damai Dai；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者元数据与ORCID论文记录双向闭合",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Damai Dai作者条目明确列ORCID 0009-0004-9714-7902及DeepSeek-AI, Beijing, China。authenticated-orcid为false，不能称为登录认证过的ORCID；其价值是出版社论文作者条目的明确关联。实际读取该ORCID person及activities均200，姓名Damai Dai、自报DeepSeek-AI，且works由Crossref客户端导入相同DOI；与本库已有代达劢的北大中文报道及双机构论文邮箱证据共同闭合，正式绑定该外部ID，不改变中文名或论文署名顺序。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -8032,7 +8073,7 @@
       "identity_confidence": "verified",
       "homepage": "https://github.com/Hunter-DDM",
       "verified_at": "2026-11-15",
-      "notes": "汉字取自北大本人报道及官方学籍奖励记录，英文身份由双机构论文联系邮箱闭合；不使用机器翻译中的戴大麦、戴大迈等写法。",
+      "notes": "汉字取自北大本人报道及官方学籍奖励记录，英文身份由双机构论文联系邮箱闭合；不使用机器翻译中的戴大麦、戴大迈等写法。 2026-12-02通过ACM/Crossref明确作者ORCID及该ORCID的Crossref导入同篇论文，正式绑定0009-0004-9714-7902；Crossref标志authenticated-orcid=false，不宣称为认证登录标识。",
       "affiliations": [
         "北京大学",
         "DeepSeek-AI"
@@ -8230,10 +8271,10 @@
         },
         {
           "source_type": "self_profile",
-          "title": "Yixuan Wei本人HF作者页",
+          "title": "Yixuan Wei公开HF账号互链及平台分配的论文作者关联",
           "url": "https://huggingface.co/EasonWei",
-          "quote": "本人作者页Yixuan Wei链接weiyx16，并认领mHC论文2512.24880，与DeepSeek署名对应。",
-          "checked_at": "2026-11-15"
+          "quote": "2026-12-02重新读取HF原始个人页200：fullname Yixuan Wei，个人链接指向github.com/weiyx16。进一步读取官方/api/papers/2512.24880接口200：mHC论文Yixuan Wei作者项关联EasonWei账户（ID 640efe54a92fedb0e84ee598），status为admin_assigned，2026-01-02分配。因此此处证据为公开账号互链加平台管理员的具体论文作者关联，不能表述为本人主动认领或已登录认证。中文名韦毅轩仍依据本人双语主页与清华博士论文原始资料；这些证据的来源与强度分别保留。",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -8277,7 +8318,7 @@
       "identity_confidence": "verified",
       "homepage": "https://weiyx16.github.io/",
       "verified_at": "2026-11-15",
-      "notes": "本人双语主页和同一weiyx16身份标识、HF本人论文认领闭合；首页为本科旧页面，不将旧年级误记为当前学籍。",
+      "notes": "本人双语主页和清华博士论文支持中文名韦毅轩，HF EasonWei公开链接weiyx16，平台将mHC作者Yixuan Wei关联该账户。2026-12-02核查原始API纠正旧记录：该论文关联为admin_assigned，不能称为本人认领或认证；英文论文归属由上述多来源共同支持。首页为本科旧页面，不将旧年级误记为当前学籍。",
       "affiliations": [
         "清华大学",
         "Microsoft Research Asia",
@@ -9161,7 +9202,9 @@
         "chong ruan",
         "ruan chong"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0000-7896-2558"
+      },
       "papers": [
         {
           "paper_id": "deepseek-llm",
@@ -9439,6 +9482,13 @@
           "url": "https://arxiv.org/abs/2606.19348",
           "quote": "论文署名 Chong Ruan；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Chong Ruan作者条目明确列ORCID 0009-0000-7896-2558。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -9447,7 +9497,7 @@
       "identity_confidence": "verified",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "中文名采用署名媒体明确并列Chong Ruan和阮翀，英文身份由公司原发新闻稿及会议讲者记录交叉确认；不采用同音阮冲/阮崇。论文署名属于当时贡献，保留历史DeepSeek身份，不将当前任职继续标作DeepSeek。",
+      "notes": "中文名采用署名媒体明确并列Chong Ruan和阮翀，英文身份由公司原发新闻稿及会议讲者记录交叉确认；不采用同音阮冲/阮崇。论文署名属于当时贡献，保留历史DeepSeek身份，不将当前任职继续标作DeepSeek。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0000-7896-2558，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "北京大学",
         "DeepSeek-AI（历史任职）",
@@ -10269,7 +10319,8 @@
         "gao huazuo"
       ],
       "external_ids": {
-        "huggingface": "gaohuazuo"
+        "huggingface": "gaohuazuo",
+        "orcid": "0009-0009-8238-440X"
       },
       "papers": [
         {
@@ -10483,6 +10534,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Huazuo Gao；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Huazuo Gao作者条目明确列ORCID 0009-0009-8238-440X。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -10491,7 +10549,7 @@
       "identity_confidence": "verified",
       "homepage": "https://huggingface.co/gaohuazuo",
       "verified_at": "2026-11-15",
-      "notes": "中文名以北大同篇NSA原始成果报道及正式英文作者表确认，为高华佐而非高华祚。本人HF的NSA和DeepSeek论文归属形成补充证据；专利属于旁证，不将专利申请人直接视为本人任职单位。",
+      "notes": "中文名以北大同篇NSA原始成果报道及正式英文作者表确认，为高华佐而非高华祚。本人HF的NSA和DeepSeek论文归属形成补充证据；专利属于旁证，不将专利申请人直接视为本人任职单位。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0009-8238-440X，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "北京大学",
         "DeepSeek-AI"
@@ -11383,7 +11441,8 @@
       ],
       "external_ids": {
         "github": "LyricZhao",
-        "huggingface": "LyricZ"
+        "huggingface": "LyricZ",
+        "orcid": "0009-0005-2297-0790"
       },
       "papers": [
         {
@@ -11597,6 +11656,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Chenggang Zhao；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Chenggang Zhao作者条目明确列ORCID 0009-0005-2297-0790。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -11605,7 +11671,7 @@
       "identity_confidence": "verified",
       "homepage": "https://github.com/LyricZhao",
       "verified_at": "2026-11-15",
-      "notes": "中文为赵成钢，非赵成刚；依据清华官方双语成员记录、学校及竞赛经历与DeepSeek基础架构工作闭合。本人GitHub和论文账号互链提供英文作者桥梁；NVIDIA仅为历史实习，不推定当前受雇。",
+      "notes": "中文为赵成钢，非赵成刚；依据清华官方双语成员记录、学校及竞赛经历与DeepSeek基础架构工作闭合。本人GitHub和论文账号互链提供英文作者桥梁；NVIDIA仅为历史实习，不推定当前受雇。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0005-2297-0790，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "清华大学",
         "DeepSeek-AI",
@@ -12792,7 +12858,8 @@
         "deng chengqi"
       ],
       "external_ids": {
-        "github": "KinglittleQ"
+        "github": "KinglittleQ",
+        "orcid": "0009-0006-4777-2448"
       },
       "homepage": "https://github.com/KinglittleQ",
       "affiliations": [
@@ -13037,9 +13104,16 @@
           "url": "https://edu.people.com.cn/n1/2017/0829/c1053-29500940.html",
           "quote": "2017年原始报道浙大启梦支教团带队老师邓成杞，用于本人浙大经历补强；不从支教称谓推断高校教职。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Chengqi Deng作者条目明确列ORCID 0009-0006-4777-2448。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
-      "notes": "升级中文核验：原始CN118246542A与CN117669701A均明确邓成杞，申请机构深度求索/幻方，多位共同发明人对应DeepSeek论文作者；本人Chengqi Deng GitHub机构及浙大经历交叉吻合。旧媒体候选邓乘奇不采纳，保留其证据仅作审计。ORCID仍缺直接核验，不自动赋值；不与环保、土木或其他同名者合并。"
+      "notes": "升级中文核验：原始CN118246542A与CN117669701A均明确邓成杞，申请机构深度求索/幻方，多位共同发明人对应DeepSeek论文作者；本人Chengqi Deng GitHub机构及浙大经历交叉吻合。旧媒体候选邓乘奇不采纳，保留其证据仅作审计。ORCID仍缺直接核验，不自动赋值；不与环保、土木或其他同名者合并。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0006-4777-2448，原始ORCID英文姓名已核对；中文姓名状态独立保留。"
     },
     {
       "id": "fei-huang-alibaba",
@@ -16203,7 +16277,8 @@
       ],
       "external_ids": {
         "github": "sphish",
-        "huggingface": "syzhou"
+        "huggingface": "syzhou",
+        "orcid": "0009-0002-9696-1801"
       },
       "homepage": "https://github.com/sphish",
       "affiliations": [
@@ -16407,9 +16482,16 @@
           "url": "https://huggingface.co/syzhou",
           "quote": "本人Shangyan Zhou直接链接sphish，认领DualPath、mHC和Insights into DeepSeek-V3；与部署专利机构、系统主题及多人合作者交叉对应。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Shangyan Zhou作者条目明确列ORCID 0009-0002-9696-1801。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
-      "notes": "中文周尚彦依据深度求索CN120315864A中文登记、已确认的多位共同发明人与系统研究合作链，结合本人英文HF论文认领和GitHub机构核实；该登记本轮未读到原始PDF，证据类型明确保留为patent_record。旧备注中周尚彦仅为机翻候选的状态由新登记证据取代，周尚岩不采用。北京大学网络流讲义镜像虽同名但缺本人直链，未据此添加北大学历；也不与中学生游泳同名记录合并。"
+      "notes": "中文周尚彦依据深度求索CN120315864A中文登记、已确认的多位共同发明人与系统研究合作链，结合本人英文HF论文认领和GitHub机构核实；该登记本轮未读到原始PDF，证据类型明确保留为patent_record。旧备注中周尚彦仅为机翻候选的状态由新登记证据取代，周尚岩不采用。北京大学网络流讲义镜像虽同名但缺本人直链，未据此添加北大学历；也不与中学生游泳同名记录合并。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0002-9696-1801，原始ORCID英文姓名已核对；中文姓名状态独立保留。"
     },
     {
       "id": "panpan-huang-deepseek",
@@ -16423,7 +16505,8 @@
         "huang panpan"
       ],
       "external_ids": {
-        "github": "mowentian"
+        "github": "mowentian",
+        "orcid": "0009-0008-2875-0184"
       },
       "homepage": "https://github.com/mowentian",
       "affiliations": [
@@ -16642,9 +16725,16 @@
           "url": "https://cn.linkedin.com/in/%E7%9B%BC%E7%9B%BC-%E9%BB%84-35853b159",
           "quote": "搜索索引中的本人资料列黄盼盼、杭州及浙江九章资产管理有限公司（幻方量化）；本次浏览器直达为登录墙，未声称读取完整页面。仅作原始专利之外的自述佐证。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Panpan Huang作者条目明确列ORCID 0009-0008-2875-0184。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
-      "notes": "中文名由原始幻方AI专利的汉字署名、相同机构及已核实系统研发合作者群，与本人GitHub和NVIDIA会议英文身份交叉确认；这是跨来源身份判定，并非专利直接中英并列。旧记录中文待核状态已由新增原始专利证据解决。只关联逐篇明确署名，保持原始顺序；不合并浙大乳腺癌研究、演员、金融分析师等同名黄盼盼，不从历史会议头衔推断当前职务。"
+      "notes": "中文名由原始幻方AI专利的汉字署名、相同机构及已核实系统研发合作者群，与本人GitHub和NVIDIA会议英文身份交叉确认；这是跨来源身份判定，并非专利直接中英并列。旧记录中文待核状态已由新增原始专利证据解决。只关联逐篇明确署名，保持原始顺序；不合并浙大乳腺癌研究、演员、金融分析师等同名黄盼盼，不从历史会议头衔推断当前职务。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0008-2875-0184，原始ORCID英文姓名已核对；中文姓名状态独立保留。"
     },
     {
       "id": "gaole-dai-ntu",
@@ -17760,7 +17850,8 @@
         "ma shirong"
       ],
       "external_ids": {
-        "huggingface": "msr2000"
+        "huggingface": "msr2000",
+        "orcid": "0009-0008-1686-407X"
       },
       "papers": [
         {
@@ -17988,6 +18079,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "论文署名 Shirong Ma；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Shirong Ma作者条目明确列ORCID 0009-0008-1686-407X。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -17996,7 +18094,7 @@
       "identity_confidence": "verified",
       "homepage": "https://huggingface.co/msr2000",
       "verified_at": "2026-11-15",
-      "notes": "中文马仕镕通过DeepSeek官方中文提交、清华中文名录及同题研究合作链、广西日报学校通讯员报道共同核实。HF账户以本人英文署名及论文认领确认；未把无账号映射的中文Git提交当作账户所有权单证。排除机器翻译常见马世荣、马士荣等猜写；不合并山东大学土木教师、医学病理及其他同拼音作者，不采集招生编号等无关资料。",
+      "notes": "中文马仕镕通过DeepSeek官方中文提交、清华中文名录及同题研究合作链、广西日报学校通讯员报道共同核实。HF账户以本人英文署名及论文认领确认；未把无账号映射的中文Git提交当作账户所有权单证。排除机器翻译常见马世荣、马士荣等猜写；不合并山东大学土木教师、医学病理及其他同拼音作者，不采集招生编号等无关资料。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0008-1686-407X，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "DeepSeek-AI",
         "清华大学深圳国际研究生院"
@@ -18282,7 +18380,8 @@
         "zhang liyue"
       ],
       "external_ids": {
-        "github": "haswelliris"
+        "github": "haswelliris",
+        "orcid": "0009-0002-8250-1249"
       },
       "homepage": "https://github.com/haswelliris",
       "affiliations": [
@@ -18533,9 +18632,16 @@
           "url": "https://arxiv.org/abs/2408.14158",
           "quote": "论文Liyue Zhang为DeepSeek-AI作者，介绍Fire-Flyer、HFReduce和HaiScale，与CCF官方中文嘉宾报告按题目、机构和技术内容闭合。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Liyue Zhang作者条目明确列ORCID 0009-0002-8250-1249。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
-      "notes": "中文张力越通过CCF HPC China 2024官方嘉宾手册（PDF第129页/印刷122页）的DeepSeek机构与Fire-Flyer报告，结合中山大学ASC中英文多人团队记录核实；非机器翻译张丽月、张力月。GitHub haswelliris已由本人英文署名和DeepSeek官方维护交叉关联。仅确认中山大学教育，不从聚合器或同名2017级新闻推断入学/毕业年份。排除南京大学天文张蠡岳、哈工大建筑张力月、Buffalo地理和西南交大光子通信等同拼音者。"
+      "notes": "中文张力越通过CCF HPC China 2024官方嘉宾手册（PDF第129页/印刷122页）的DeepSeek机构与Fire-Flyer报告，结合中山大学ASC中英文多人团队记录核实；非机器翻译张丽月、张力月。GitHub haswelliris已由本人英文署名和DeepSeek官方维护交叉关联。仅确认中山大学教育，不从聚合器或同名2017级新闻推断入学/毕业年份。排除南京大学天文张蠡岳、哈工大建筑张力月、Buffalo地理和西南交大光子通信等同拼音者。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0002-8250-1249，原始ORCID英文姓名已核对；中文姓名状态独立保留。"
     },
     {
       "id": "jiashi-li-deepseek",
@@ -18546,7 +18652,9 @@
         "jiashi li",
         "li jiashi"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0007-0709-7692"
+      },
       "homepage": "https://cn.linkedin.com/in/jiashi-li-b95936301",
       "affiliations": [
         "DeepSeek-AI",
@@ -18748,9 +18856,16 @@
           "url": "https://news.cnjiwang.com/jwyc/202502/3922740.html",
           "quote": "2025-02-13记者原创报道李佳实（东师附中2018届，NOI2017、北大）与邹雨恒（2016届，NOI2015、北大）为DeepSeek团队成员；图文注明学校原始校友材料来源。与公开专利汉字、本人英文机构/教育及论文合作网络交叉对应，不把报道中的团队称谓自动当作创始人职位。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Jiashi Li作者条目明确列ORCID 0009-0007-0709-7692。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
-      "notes": "中文升级为李佳实：深度求索公开专利中文登记与谭亦轩、邓成杞、张文韬、黄盼盼多人合作链，结合吉林网原创校友报道的北大/2018届/NOI2017身份，与本人英文北大2018—2022、DeepSeek经历闭合。旧媒体李嘉实属于未采纳候选，保留原审计记录；不能因多个转载重复就当作多源确认。不与新加坡中学生李嘉实、北邮或金融同名者合并。"
+      "notes": "中文升级为李佳实：深度求索公开专利中文登记与谭亦轩、邓成杞、张文韬、黄盼盼多人合作链，结合吉林网原创校友报道的北大/2018届/NOI2017身份，与本人英文北大2018—2022、DeepSeek经历闭合。旧媒体李嘉实属于未采纳候选，保留原审计记录；不能因多个转载重复就当作多源确认。不与新加坡中学生李嘉实、北邮或金融同名者合并。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0007-0709-7692，原始ORCID英文姓名已核对；中文姓名状态独立保留。"
     },
     {
       "id": "jixuan-chen-ucsd",
@@ -20984,6 +21099,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Xiaotao Nie；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_identifier",
+          "title": "ORCID中文自报聂小涛及DeepSeek-AI任职佐证",
+          "url": "https://orcid.org/0009-0003-4309-8204",
+          "quote": "2026-12-02实际读取ORCID公开v3.0 person及activities接口均200：family-name聂、given-names小涛，公开任职含Deepseek-AI（杭州）及Zhejiang University（杭州），来源均为账户本人自报。中文与既有DeepSeek专利发明人聂小涛相符，可作独立佐证；记录无论文、主页、邮箱或外部标识，暂不正式绑定ORCID。浙江大学被填入employment而非education，缺少起止时间及岗位，不能据此补写学历或任职履历。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -20992,7 +21114,7 @@
       "identity_confidence": "verified",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "中文主证为CN119739917A原始专利首页；身份对应是同一DeepSeek机构、数据采集/系统方向及13名共同发明人与三篇系列论文的多人署名群组交叉匹配，并非本人双语自报。仅关联明确DeepSeek论文，paper_patterns保持空；未核实个人主页、外部ID和学历时不补写。采用聂小涛，不猜聂晓涛；不从高校或其他企业同拼音者推断学历与外部ID。",
+      "notes": "中文主证为CN119739917A原始专利首页；身份对应是同一DeepSeek机构、数据采集/系统方向及13名共同发明人与三篇系列论文的多人署名群组交叉匹配，并非本人双语自报。仅关联明确DeepSeek论文，paper_patterns保持空；未核实个人主页、外部ID和学历时不补写。采用聂小涛，不猜聂晓涛；不从高校或其他企业同拼音者推断学历与外部ID。 2026-12-02补充ORCID中文同名、同公司自报候选佐证；因缺少论文或唯一账户桥接，外部ID继续留空，也不从浙江大学employment条目推断学历。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -28247,7 +28369,9 @@
     {
       "id": "ruilin-geng-deepseek",
       "canonical_name_en": "Ruilin Geng",
-      "aliases": [],
+      "aliases": [
+        "gengruilin"
+      ],
       "pinyin_variants": [
         "ruilin geng",
         "geng ruilin"
@@ -28291,6 +28415,13 @@
           "url": "https://github.com/grllll/relaxweb/blob/main/LICENSE",
           "quote": "实际读取grllll名下RelaxWeb原始LICENSE，版权署名LuHongYi，并非Ruilin Geng。仓库所有权与版权作者不必相同；没有身份桥梁，不能把LuHongYi认作该研究者别名或据此推断中文姓名。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "project_contribution",
+          "title": "官方提交补齐gengruilin署名与既有公司邮箱连接",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/commit/2ceacb8ad6156a52f43b930665644a9c84928258",
+          "quote": "2026-12-02实际读取GitHub原始commit.patch200，完整提交2ceacb8ad6156a52f43b930665644a9c84928258，From为gengruilin <grllll@deepseek.com>，日期2026-11-25。与已核实Ruilin Geng/grllll官方提交中的同一完整公司邮箱精确一致，因此增加gengruilin为可检索署名别名；这不是新的GitHub账号，不把邮箱用户名反推中文，也不据同校同拼音直接确认汉字。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -29935,6 +30066,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库DeepSeek系列实际完整英文署名Ruihang Xia，保留各篇原始顺序；候选中文身份尚未闭合，不将同名学校、账号或ORCID自动合并。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_author_blog",
+          "title": "waynexia本人博客原始资料复核：仍缺DeepSeek连接",
+          "url": "https://blog.waynest.com/2026/06/rethink-greptimedb-partition/",
+          "quote": "2026-12-02实际通过Chrome读取本人GitHub所链接博客，并核读原文重新思考GreptimeDB的数据分区机制(2026-06-25)。署名Wayne，讨论其参与GreptimeDB分区设计的技术经验；博客About仅还没想好/Not ready yet，未列中文姓名、DeepSeek任职或V4.1报告。2025年度记录页为阅读影视清单，不能拿其中其他人的中文名字当作者实名。该原始资料补强Greptime候选轨迹，但不把仅同英文名的博客账号正式绑定DeepSeek作者；中文、主页及外部ID继续留空。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -29943,7 +30081,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "仅本库V4.1-Flash完整实际署名Ruihang Xia。找到Greptime/Apache DataFusion候选及本人GitHub、两个官方会议页互链，但未找到汉字署名和DeepSeek桥梁；中文、机构候选和账号不导入规范字段。不能把使用DeepSeek产品或社区贡献自行解释为该公司雇佣。",
+      "notes": "仅本库V4.1-Flash完整实际署名Ruihang Xia。找到Greptime/Apache DataFusion候选及本人GitHub、两个官方会议页互链，但未找到汉字署名和DeepSeek桥梁；中文、机构候选和账号不导入规范字段。不能把使用DeepSeek产品或社区贡献自行解释为该公司雇佣。 2026-12-02补查本人博客2026年GreptimeDB技术原文和About页，仍无中文实名或DeepSeek桥梁；不从中文博文语言、年度书单他人姓名或数据库工作方向推定身份。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -30069,6 +30207,27 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库DeepSeek系列实际英文署名Tongrui Xiong，逐篇保留原始顺序；中文及同名候选的学校、账号和ORCID尚未闭合。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_university_page",
+          "title": "中科大LUG中文候选熊桐睿与kermanx明确对应",
+          "url": "https://lug.ustc.edu.cn/wiki/lug/person-in-charge/",
+          "quote": "实际读取学校LUG原始负责人页面：主要负责人社长/执行会长熊桐睿，邮箱kermanx AT ustclug.org；2025-2026届条目亦有同名同邮箱。每周小聚原始页列熊桐睿的2026-03-28静态站点构建、2025-10-19 VSCode讲座，直接链接kermanx.com讲义。直接确认中文人物与该账号标识，不单凭拼音认定DeepSeek论文Tongrui Xiong。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_author_source",
+          "title": "本人原始讲义直接署熊桐睿、_Kerman和GitHub账号",
+          "url": "https://github.com/kermanx/10-25-opensource/blob/main/slides.md",
+          "quote": "实际GET raw原始slides.md200，关于我页写23级 熊桐睿 _Kerman，并列github.com/kermanx。本人讲义与校方社团负责人、个人域名讲义共同闭合该中文人物；英文Tongrui Xiong尚缺本人直署或唯一论文连接。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_employment_profile",
+          "title": "kermanx本人明确DeepSeek实习及Harness工作",
+          "url": "https://github.com/kermanx",
+          "quote": "实际GET GitHub原始页200：显示名_Kerman，bio为USTCLUG、Intern @deepseek-ai、prev. @MoonshotAI；README自述USTC-SGY本科并列本人参与DeepSeek Harness、Kimi Code等项目，链接kermanx.com。中文本人和公司实习线索较强，但未发现完整英文Tongrui Xiong或对本库DSec/V4.1的直接认领，因此暂不将GitHub、中文或中科学籍导入规范字段；实习不等同全职雇佣。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -30077,7 +30236,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "本库DSec及V4.1-Flash实际署名Tongrui Xiong，中文尚待核实。聚合站给出ORCID0009-0008-4198-8250，但原始公开记录只有英文姓名，机构、论文和中文均空，不能只凭同名绑定；主页、学校及外部ID保留空，不猜汉字。",
+      "notes": "本库DSec及V4.1-Flash实际署名Tongrui Xiong，中文尚待核实。聚合站给出ORCID0009-0008-4198-8250，但原始公开记录只有英文姓名，机构、论文和中文均空，不能只凭同名绑定；主页、学校及外部ID保留空，不猜汉字。 2026-12-02找到强中文候选熊桐睿：中科大LUG原始负责人页、本人讲义直接对应kermanx/_Kerman，GitHub自述DeepSeek实习并参与Harness。但仍缺完整英文Tongrui Xiong或DSec/V4.1认领的唯一桥梁，故中文和正式账号暂留空；不得把实习改为全职。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -30289,6 +30448,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库DeepSeek论文实际完整英文署名Bryan Lee Teng，保留原始署名顺序；学术或开发者候选尚未与DeepSeek身份闭合，不自动导入候选中文、机构及账号。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_commit_signature",
+          "title": "Candidate account original commit signatures provide a further email anchor",
+          "url": "https://github.com/LeeTeng2001/rust-docker-overlay/commit/d88d5793319edb08e078cc1d87870b87c8f5c337.patch",
+          "quote": "Read original GitHub patches (200): d88d5793319edb08e078cc1d87870b87c8f5c337 dated 2025-09-08 uses author luna and leeteng2001@gmail.com; 67c2b451230334d1d7cfc1566c94603c31786e64 dated 2025-09-07 uses author lt with the identical email. This is an additional public signature anchor within the existing LeeTeng2001 candidate chain, not an independently verified legal name or DeepSeek identity. Do not import luna/lt into canonical author aliases or bind the GitHub account. The old LinkedIn portfolio URL https://leeteng.netlify.app/ now returns 404; https://leeteng.com remains linked by the GitHub profile but direct requests failed TLS validation, so no fresh full-site read is claimed.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -32235,6 +32401,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库DeepSeek论文实际英文署名Xuanyu Wang，逐篇保留原始作者顺序；中文、候选学校与账号仍待直接身份核实。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_chinese_code_authorship",
+          "title": "公开编译课程代码原始提交确认中文候选王煊宇",
+          "url": "https://gitlab.eduxiji.net/pku1900012941/lab/-/commit/63516c0fb9e88b9e811924484ace51f5aebd221b",
+          "quote": "2026-12-02实际读取公开GitLab项目页和官方v4 repository/commits接口200：项目显示王煊宇/lab，2022-05创建；11次提交的作者均为王煊宇，使用同一pku.edu.cn学术邮箱。该资料支持北大编译课程开发者的汉字署名。进一步核对tarccy个人站点源码：英文Xuanyu Wang、北大/崔斌/2023本科及硕士轨迹，但配置联系邮箱为另一QQ邮箱，所查3条原始提交均GitHub noreply，未得到与GitLab学术邮箱的精确连接。因此仅补齐原先王煊宇候选的真实来源，不能将其正式合并为Hetu或DeepSeek作者，不补正式中文及GitLab账号。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -34743,6 +34916,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Yizai Cai，第120位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "新增英文同名GitHub候选ritualOne及量子计算项目",
+          "url": "https://github.com/ritualOne",
+          "quote": "2026-12-02实际读取GitHub原始个人页200：显示名Cai Yizai、bio researcher，公开项目含Tx_Group1、tensorcircuit_test、quantum-variation-method-replication-tensorcircuit及CS61C课程仓库。Tx_Group1官方提交Atom及be65c04c23a630fd0800f6fedf4705cc1a34bb74.patch均200，显示2022-07-28由ritualOne提交，但邮箱为GitHub noreply，未提供学校或公司邮箱。该账号有明确同英文姓名及物理/计算研究项目，作为下一步核查候选；未见汉字或DeepSeek直接连接，不绑定正式GitHub，也不把它与另一个Yizai30账号或中文蔡一在自动合并。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -37068,6 +37248,13 @@
           "url": "https://scholar.google.com/citations?user=VgNDYeYAAAAJ",
           "quote": "通过已连接Chrome实际读取该候选本人Scholar：Tongzheng Ren，Google DeepMind，Verified email at utexas.edu，论文涉及MaxUp、reward shaping等。没有本人汉字署名或DeepSeek论文直接认领；只补充候选核查记录，不将该ID、Google任职或中文候选任桐正导入DeepSeek正式身份字段。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_platform_author",
+          "title": "HF账号tongzheng的两篇平台作者关联，明确为管理员分配",
+          "url": "https://huggingface.co/tongzheng",
+          "quote": "2026-12-02实际读取HF个人页200，fullname Tongzheng Ren，Papers列DeepSeek-VL 2403.05525与DeepSeek LLM 2401.02954。进一步读取官方/api/papers/2403.05525及/api/papers/2401.02954均200：两篇Tongzheng Ren作者项关联同一用户tongzheng（user ID 64f6b67db6365b4e44e5716c），status均为admin_assigned，分别记录于2024-03-11和2024-01-08。因此可确认平台明确将此账号关联两篇作者项，不能声称本人认领、身份认证或与UT Austin候选已闭合。账号无公开个人网站互链及中文署名，暂存候选，不正式绑定HF、中文或大学履历。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -37076,7 +37263,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "",
-      "notes": "仅绑定本库DeepSeek LLM第47位、DeepSeek-VL第8位完整英文署名Tongzheng Ren。UT Austin机器学习候选及清华2014级中文任桐正线索已保存，但中英文之间及到DeepSeek的直接桥梁未齐，不认定同人。当前简历原URL无法读取，仅保留搜索索引事实；不猜作任桐征，也不使用领英目录中人力资源行业同名者、社团人力资源职务或聚合ORCID自动补档。规范中文、主页、机构和外部ID均空。",
+      "notes": "仅绑定本库DeepSeek LLM第47位、DeepSeek-VL第8位完整英文署名Tongzheng Ren。UT Austin机器学习候选及清华2014级中文任桐正线索已保存，但中英文之间及到DeepSeek的直接桥梁未齐，不认定同人。当前简历原URL无法读取，仅保留搜索索引事实；不猜作任桐征，也不使用领英目录中人力资源行业同名者、社团人力资源职务或聚合ORCID自动补档。规范中文、主页、机构和外部ID均空。 2026-12-02补查HF账号tongzheng：两篇DeepSeek论文的官方作者接口均为admin_assigned，并非可证明的本人认领；保留候选，不以平台分配替代自然人身份及中文姓名证据。",
       "affiliations": []
     },
     {
@@ -37276,10 +37463,10 @@
         },
         {
           "source_type": "candidate_university_report",
-          "title": "京都大学项目原始学生报告中的同英文北大学生",
+          "title": "京都大学原始学生报告已实际读取：北大俄语专业候选",
           "url": "https://www.kuasu.cpier.kyoto-u.ac.jp/wp-content/uploads/2026/04/935901919be4026b10ceb7a3e1c72571.pdf",
-          "quote": "京都大学原始项目报告检索可见Wenqin Yu、Peking University，作者自述主修Russian language and literature；没有汉字或DeepSeek同人桥梁。即使英文和学校相同，也不能直接接入该教育经历；也不因专业不同就宣称已证实排除。",
-          "checked_at": "2026-11-15"
+          "quote": "2026-12-02实际GET京都大学原始PDF200（1,011,926字节、35页），提取原始文本核对开头Wenqin Yu / KSP101 / Peking University学生报告。本人明确自述主修Russian language and literature，并描述因COVID疫情项目改为线上十天活动；该段未给中文署名、学术邮箱或DeepSeek身份连接。URL中的2026/04是文件路径，不能据此认定交流活动发生于2026年。此前只有索引，本轮已读取原文；仍不足以将俄语专业或京都交流经历赋给Nature R1同名作者，亦不以专业差异判定必为异人。",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -37294,6 +37481,13 @@
           "url": "https://arxiv.org/abs/2501.12948",
           "quote": "本库原始论文署名 Wenqin Yu，第113位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "identifier_conflict",
+          "title": "Nature R1的Crossref作者ORCID与原始档案姓名冲突",
+          "url": "https://doi.org/10.1038/s41586-025-09422-z",
+          "quote": "2026-12-02实际读取Crossref原始works接口200，DeepSeek-R1 incentivizes reasoning in LLMs through reinforcement learning中Wenqin Yu作者项列ORCID https://orcid.org/0000-0002-5715-3011，authenticated-orcid=false。但实际读取该ORCID公开person接口200：given-names Yu、family-name Wu，other-names及credit-name均空，没有Wenqin Yu别名或解释。两处原始来源存在明显姓名不一致，无法判断是哪一侧填写或关联有误，不能据出版社字段把该ID绑定Wenqin Yu，也不能反向自动绑定本库吴俣/Yu Wu。Nature站点本轮受身份跳转限制，Europe PMC全文XML接口503，尚未取得出版方JATS交叉核对；记录冲突而非宣称确认错绑原因。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -37302,7 +37496,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "",
-      "notes": "本库V3第106位、R1第113位完整英文署名Wenqin Yu。Nature版R1现地址北京大学提供原始机构锚点；京都大学交流项目存在同英文北大俄语专业候选，但缺邮箱、账号或论文桥梁，候选与DeepSeek作者仍分开。规范中文、主页、外部ID留空，不借用商业名录余文钦或GitHub同名古DNA学生身份。",
+      "notes": "本库V3第106位、R1第113位完整英文署名Wenqin Yu。Nature版R1现地址北京大学提供原始机构锚点；京都大学交流项目存在同英文北大俄语专业候选，但缺邮箱、账号或论文桥梁，候选与DeepSeek作者仍分开。规范中文、主页、外部ID留空，不借用商业名录余文钦或GitHub同名古DNA学生身份。 2026-12-02发现Nature R1/Crossref分配ORCID0000-0002-5715-3011与原始ORCID姓名Yu Wu冲突；不采纳该外部ID，不合并两人，等待出版方JATS或本人唯一来源澄清。",
       "affiliations": [
         "DeepSeek-AI",
         "北京大学"
@@ -37993,7 +38187,9 @@
         "yuqing wang",
         "wang yuqing"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0004-9282-0408"
+      },
       "papers": [
         {
           "paper_id": "deepseek-nsa",
@@ -38070,6 +38266,13 @@
           "url": "https://scholar.google.com/citations?user=QC7nNe0AAAAJ&hl=en&pagesize=100",
           "quote": "本轮通过已连接Chrome实际读取原始Scholar资料区及可见作品。Yuqing Wang，The University of Hong Kong，验证邮箱connect.hku.hk；13条可见作品为Twins、CenterMask、视频实例分割、Loong和自回归视觉生成，未见本库NSA/Insights/mHC。规范中文与账号继续待核，不因同英文名称导入视觉候选资料。 未列出论文不能证明异人；本记录只保存已核查范围和当前缺失的桥梁，不将候选确认为不同人或正式绑定。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Yuqing Wang作者条目明确列ORCID 0009-0004-9282-0408。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -38078,7 +38281,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "",
-      "notes": "规范中文待核，机构邮箱由ISCA原始PDF确认，Insights角色明确共同通讯作者。本库仅绑定完整英文NSA第11位、Insights第13位、mHC第17位，保留各篇源数据顺序；原文版本间作者表差异不覆盖本库版本。V3/R1/V3.2的Y. Q. Wang仅作后续候选线索，尚不加入全局别名。Stanford医疗AI、JHU数学及其他同名主页未见DeepSeek桥梁，不采用其学校、外部ID或中文名；也不据机翻填写王玉清。",
+      "notes": "规范中文待核，机构邮箱由ISCA原始PDF确认，Insights角色明确共同通讯作者。本库仅绑定完整英文NSA第11位、Insights第13位、mHC第17位，保留各篇源数据顺序；原文版本间作者表差异不覆盖本库版本。V3/R1/V3.2的Y. Q. Wang仅作后续候选线索，尚不加入全局别名。Stanford医疗AI、JHU数学及其他同名主页未见DeepSeek桥梁，不采用其学校、外部ID或中文名；也不据机翻填写王玉清。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0004-9282-0408，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -38848,7 +39051,9 @@
         "ying he",
         "he ying"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "orcid": "0009-0003-2906-7751"
+      },
       "papers": [
         {
           "paper_id": "deepseek-llm",
@@ -39002,6 +39207,13 @@
           "url": "https://scholar.google.com/citations?user=ISNmBxwAAAAJ&hl=en&pagesize=100",
           "quote": "本轮经已连接Chrome实际读取原始Scholar资料区与可见作品。Ying He，南洋理工计算机教授，验证邮箱ntu.edu.sg，100条可见作品主要为几何处理、样条、三维点云、网格和图形，未见本库DeepSeek报告。保留已知公司学术邮箱锚点，不将该教授履历导入。 未列出论文不能证明异人；仅记录核验范围，不确认候选为不同人，规范身份保持待核。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "publisher_identifier",
+          "title": "ACM论文Crossref作者条目明确ORCID关联",
+          "url": "https://doi.org/10.1145/3695053.3731412",
+          "quote": "2026-12-02实际读取Crossref原始works接口200：Insights into DeepSeek-V3: Scaling Challenges and Reflections on Hardware for AI Architectures的Ying He作者条目明确列ORCID 0009-0003-2906-7751。逐一实际读取对应ORCID公开person及activities接口200，person英文姓名与该出版社作者条目一致；此为具体论文作者到外部ID的直接关联，不由同名或仅自报公司推导。Crossref标志authenticated-orcid=false，不宣称ORCID已通过登录认证。保留本库已有中文判定、机构及论文顺序，不把缩写Y.X. Wei推定为Yixuan Wei。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -39010,7 +39222,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "",
-      "notes": "DeepSeek系列完整英文Ying He共10篇，ISCA原始作者PDF直接给出ying.he@deepseek.com身份锚点；中文仍待本人双语或直接学校/论文证据，规范中文、主页、外部ID空。期刊中英候选何颖尚无DeepSeek邮箱/账号桥梁；不把机翻何颖、何英当证据，也不从聚合器混入其他学校、医学、规划或图形学同名履历。",
+      "notes": "DeepSeek系列完整英文Ying He共10篇，ISCA原始作者PDF直接给出ying.he@deepseek.com身份锚点；中文仍待本人双语或直接学校/论文证据，规范中文、主页、外部ID空。期刊中英候选何颖尚无DeepSeek邮箱/账号桥梁；不把机翻何颖、何英当证据，也不从聚合器混入其他学校、医学、规划或图形学同名履历。 2026-12-02依据ACM/Crossref同篇论文作者条目的明确关联绑定ORCID 0009-0003-2906-7751，原始ORCID英文姓名已核对；中文姓名状态独立保留。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -41337,6 +41549,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 BingCheng Xian，第7位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_publisher_affiliation",
+          "title": "TGRop publisher explicitly assigns CAS/UCAS affiliations to Bingcheng Xian",
+          "url": "https://link.springer.com/chapter/10.1007/978-3-031-70896-1_7",
+          "quote": "Read the original Springer chapter author information (DOI 10.1007/978-3-031-70896-1_7, first online 2024-09-06). Bingcheng Xian is explicitly listed under Institute of Information Engineering, CAS; School of Cyber Security, UCAS; Key Laboratory of Network Assessment Technology, CAS; and Beijing Key Laboratory of Network Security and Protection Technology. Northwestern belongs to Xinyu Xing; Colorado Boulder belongs to Yueqi Chen. The original project https://github.com/ZoEplA/TGRop cites the same author list; its 30-page TGROP_slides_ESORICS24.pdf was read in memory (2668449 bytes) and gives contact zhongnanyu@iie.ac.cn, which belongs to presenter Nanyu Zhong and is not attributed to Xian. These are candidate affiliations only: neither Chinese characters nor a DeepSeek identity bridge was found. Keep canonical Chinese name, homepage and external IDs unassigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41520,6 +41739,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Yexinrui Wu，第343位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_paper",
+          "title": "CVPR原文提供Yexinrui Wu候选精确邮箱",
+          "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Xiang_UI-Lens_Assessing_General_MLLMs_Potential_to_Automate_UI_Display_Quality_CVPR_2026_paper.pdf",
+          "quote": "读取CVF原始论文UI-Lens首页：Wei Xiang、Yexinrui Wu、Xinli Chen、Xinran Li、Shi Chen，机构Zhejiang University，联系邮箱含yexinruiwu@zju.edu.cn。项目公开数据卡https://huggingface.co/datasets/wuhuohua/UI_lens给出相同论文作者及联系邮箱，可作为后续精确邮箱匹配锚点。数据发布账户显示AI4UI，不能由团队上传者推定Yexinrui Wu本人账号；也未找到该候选与DeepSeek署名的唯一连接，学校、中文名及账户暂不正式绑定。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41564,6 +41790,20 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Haichuan Zhang，第48位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_homepage",
+          "title": "成像研究候选本人主页与精确专利编号",
+          "url": "https://cv.zhanghaichuan.com/",
+          "quote": "2026-12-02实际GET本人原站200：Haichuan Zhang，Penn State电气工程博士，西安交通大学计算机本科；链接Scholar 8E27xKUAAAAJ、GitHub 6zhc及病理图像标注项目。本人明确列共同发明专利US11392634B2与CN109949907B，可据精确专利编号核查候选汉字，而非仅凭同名；所查页面未见DeepSeek身份桥梁，不导入其履历或账号为DeepSeek正式身份。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_patent_publication",
+          "title": "候选本人所列中文专利原始首页明确张海川",
+          "url": "https://patentimages.storage.googleapis.com/b6/16/c5/13bfd8d7afe049/CN109949907B.pdf",
+          "quote": "实际读取原始授权专利PDF首页：CN109949907B，2021-07-13，名称基于云端的大型病理学图像协作注释方法及系统，专利权人西安交通大学，发明人李辰、帕戈姆·普塔皮拉特、张海川。与Haichuan Zhang本人主页明确列出的相同中美专利编号、学校和项目交叉对应，支持成像研究候选的中文张海川；尚无候选到DeepSeek论文或公司账号连接，不能把该中文赋给DeepSeek同英文署名。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41724,6 +41964,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Shiyuan Feng，第240位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_author_source",
+          "title": "冯施源旧主页失效，原始站点源码保留双语身份",
+          "url": "https://github.com/FSYo/fsyo.github.io/blob/main/_config.yml",
+          "quote": "2026-12-02实际GET旧主页https://fsyo.github.io/返回404；GitHub本人站点源码_config.yml与_pages/about.md均200。配置标题为Shiyuan Feng（冯施源），about明确北大图灵班、CMU与David P. Woodruff交流、47届ICPC世界决赛第二名，并给出fsyo@stu.pku.edu.cn及fsyo0223@gmail.com。候选双语身份仍有原始来源可审计，不能因网页404否定；源码所查内容仍无DeepSeek任职或V4.1认领，不绑定规范中文及账户。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42011,6 +42258,27 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Junqi Liu，第128位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_account",
+          "title": "新增形式化数学方向同名候选ahhwuhu及本人ORCID直链",
+          "url": "https://github.com/ahhwuhu",
+          "quote": "2026-12-02实际读取GitHub原始页200：bio为PhD student at AMSS, CAS，地点北京，直链ORCID0009-0009-2408-9365；项目含zeta_3_irrational与kimina-prover-rl。HF原始页https://huggingface.co/ahhwuhu显示实名Junqi Liu并直链该GitHub，列本人Kimina-Prover两篇文章。ORCID person及activities原始API均200，姓名Junqi Liu、自报AMSS 2023-09起，但employment类型、无中文与作品，不据此写学历。此为新增候选，与旧UCSC/Kuma候选分别保存，未见DeepSeek任职或V4.1认领，不绑定正式账号。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_university_index",
+          "title": "中科院官网原始报道索引明确中文刘俊杞与Junqi Liu",
+          "url": "https://www.amss.ac.cn/kyjz1/202606/t20260601_8211463.html",
+          "quote": "2026-12-02读取该机构原站搜索索引，标题基于Wilf–Zeilberger方法与大语言模型的组合恒等式自动形式化证明（刘俊杞、王艺森、陈绍示、支丽红与合作者）；正文索引列研究生刘俊杞及英文Junqi Liu、WZ-LLM、ICML2026 spotlight。直接网页工具超时，本机HTTPS证书校验失败，未取得完整正文，不宣称已核对全文作者顺序或精确邮箱。该中文是AMSS形式化数学候选的机构线索，不能替代候选与DeepSeek论文的身份连接；不采用第三方翻译页的刘俊奇。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_collaborator_statement",
+          "title": "Lihong Zhi directly identifies student Junqi Liu as ahhwuhu",
+          "url": "https://leanprover-community.github.io/archive/stream/287929-mathlib4/topic/pi.20is.20irrational.3F.html",
+          "quote": "Read the original Lean community archive. On 2024-09-18 Lihong Zhi explicitly identifies her student Junqi Liu with account ahhwuhu and collaborator Jujian Zhang, working on formalizing irrationality of zeta(3). Junqi Liu posts progress on 2024-10-24 and 2024-11-12; Jujian Zhang quotes ahhwuhu in the same thread. This independently connects the AMSS candidate English name, stable account, supervisor and research project. It strengthens the candidate chain already recorded with the AMSS bilingual report, but does not connect this candidate to the DeepSeek contributor. No canonical Chinese name or external identifier is assigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42181,8 +42449,8 @@
           "source_type": "candidate_homepage",
           "title": "Kexin Zhang候选本人主页交叉核查",
           "url": "https://kexin-kxzhang.github.io/",
-          "quote": "实际GET200，本人USC计算机博士生、导师Yan Liu、Melady Lab，研究可靠和自演化agents；未见DeepSeek公司经历或报告认领。 该URL由原始Scholar Homepage直接链接；只确认候选账号之间的联系，不将候选履历或账户导入DeepSeek。",
-          "checked_at": "2026-11-16"
+          "quote": "Re-read original personal homepage (HTTP 200). Candidate explicitly gives kzhang70@usc.edu and studies a CS PhD at USC with Yan Liu, Melady Lab. Education lists Tsinghua Institute of Data and Information MEng in Artificial Intelligence with Xiu Li, and Xidian BEng in Information Countermeasure Technology. Experience lists USC, Northwestern REAL Lab, Tencent, Alibaba and Megvii internships. These exact email and education anchors improve future bilingual identity matching, but the page provides no Chinese name or explicit DeepSeek paper/company connection. Keep candidate separate; no canonical Chinese, institutional history or external ID is imported into the DeepSeek record.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -42921,6 +43189,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Songyang Chen，第253位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_paper",
+          "title": "CombAlign original author email and affiliation",
+          "url": "https://arxiv.org/html/2406.13216v2",
+          "quote": "Read arXiv original HTML v2 dated 2025-05-01. The author footnote explicitly assigns Songyang Chen to School of Computer and Information Technology, Beijing Jiaotong University, and Beijing Key Laboratory of Traffic Data Analysis and Mining. His listed email is songyangchen@bjtu.edu.cn. This provides an exact email for checking bilingual sources and account ownership, but no Chinese name or DeepSeek bridge. ORCID 0009-0007-8385-3912, discovered via DBLP, was separately checked through the original ORCID person API (200): name Songyang Chen, no other names or researcher URLs. Do not formally bind that candidate ID or these affiliations to the DeepSeek record.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -43784,6 +44059,27 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Tian Pei，第258位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_bilingual_report",
+          "title": "尽调机构文章明确Tian Pei与裴湉对应，原始连接待核",
+          "url": "https://adata.pro/blog/risk-hotspots-3-ways-enhanced-due-diligence-protects-your-business/",
+          "quote": "2026-12-02实际读取A Data Pro原站文章，DeepSeek小节明确写Pei Tian（裴湉 or in English, Tian Pei），并称其为R1贡献作者与公司法定代表人。该文章的对应依据仅笼统称third-party Chinese company registry sources，未展示可复核注册原件或论文账号桥梁。作为明确中英姓名候选保存，不能把商业尽调文章的CEO称谓直接写成当前正式岗位，也不将其等同本人双语自报。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_company_news",
+          "title": "证券时报独立报道DeepSeek公司裴湉的法定代表人及职务",
+          "url": "https://www.stcn.com/article/detail/1529475.html",
+          "quote": "实际读取证券时报原站2025-02-17报道：引用企查查，杭州深度求索人工智能基础技术研究有限公司法定代表人裴湉，原执行董事兼总经理变更为经理、董事。可独立佐证同公司中文人物及当时职务，报道本身没有英文Tian Pei、论文贡献或唯一账号，不将其与英文署名自动合并。暂不导入职位、学历或正式中文，也不把2025职务当2026实时任职。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_bilingual_company_report",
+          "title": "独立Exovera原始报告提供PEI Tian（裴湉）公司身份",
+          "url": "https://exovera.com/wp-content/uploads/2025/02/DeekSeek_Profile_2025_01_31-Final.pdf",
+          "quote": "2026-12-02实际读取Exovera原站18页PDF，报告日期2025-01-31：PDF第1页将杭州深度求索公司法定代表人写为PEI Tian（裴湉），第3至4页核心团队与个人段落重复该双语姓名及当时执行董事兼总经理，第14页北京公司亦列同名法定代表人。此为独立双语公司人物佐证，不是注册机关原件，也未直接给出论文作者账号或与R1署名的唯一连接。中文候选强度增加，仍不把当时职务当实时职位，不由同名把候选浙大经历并入。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],

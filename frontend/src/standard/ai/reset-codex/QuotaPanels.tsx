@@ -1,9 +1,12 @@
-import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { balanceWindowToChart, percentWindowToChart, quotaView } from '@lingnet/quota/view'
-import { fetchQuotaCardLayout, saveQuotaCardLayout, type CodexQuotaWindow } from '@/api/codexSetup'
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { fetchQuotaCardLayout, saveQuotaCardLayout } from '@/api/codexSetup'
 import { useControlledSortable } from '@/utils/useControlledSortable'
 import type { LineChartData } from './chartTypes'
-import { opencodeMonthlyChart } from './opencodePaces'
+import {
+  buildCodexGraph, buildDeepSeekGraph, buildOpenAiGraph, buildOpenCodeGraph, buildOriginGraph,
+  chartNotes, notesLines, type TooltipLine,
+} from './quotaGraphs'
+import { QuotaHint, Windows, formatStamp, tooltipLines } from './QuotaWindows'
 import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
@@ -33,23 +36,9 @@ function normalizeHidden(value: unknown): QuotaCardId[] {
   return QUOTA_CARDS.filter(item => items.includes(item))
 }
 
-export function formatClock(value: string) {
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return value
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 function beijingTime(value: string | number) {
   const date = new Date(value)
   return Number.isFinite(date.getTime()) ? beijingClock.format(date) : String(value)
-}
-
-function formatStamp(value: string) {
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return value
-  const pad = (input: number) => String(input).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 function wholeNumber(value: number) {
@@ -70,53 +59,6 @@ function formatCny(value: string) {
   return amount == null ? `¥${value}` : `¥${wholeNumber(amount)}`
 }
 
-const ACTUAL_LINE_COLOR = '#22c55e'
-const DEFAULT_PACE_COLOR = '#94a3b8'
-type ChartPaceNote = { label: string; color: string; durationMs: number }
-type ChartNotes = { actual?: string; paces: ChartPaceNote[]; resetAt?: string }
-type TooltipLine = { text: string; color?: string }
-
-function pacePeriod(minutes?: number) {
-  if (!minutes || minutes === 10080) return '每周'
-  if (minutes === 43200) return '每月'
-  if (minutes === 300) return '5 小时'
-  if (minutes % 1440 === 0) return `${minutes / 1440} 天`
-  if (minutes % 60 === 0) return `${minutes / 60} 小时`
-  return `${minutes} 分钟`
-}
-
-function chartNotes(chart: LineChartData | null): ChartNotes {
-  const paces = new Map<string, ChartPaceNote>()
-  for (const pace of chart?.paces ?? []) {
-    if (!paces.has(pace.label)) paces.set(pace.label, {
-      label: pace.label,
-      color: pace.color || DEFAULT_PACE_COLOR,
-      durationMs: Date.parse(pace.endAt) - Date.parse(pace.startAt),
-    })
-  }
-  return { actual: chart?.actualLabel,
-    paces: [...paces.values()].sort((left, right) => right.durationMs - left.durationMs),
-    resetAt: chart?.resetAt }
-}
-
-function tooltipLines(lines: TooltipLine[]) {
-  return <>{lines.map((line, index) => <span key={index} className="codex-quota-tooltip-line"
-    style={line.color ? { color: line.color } : undefined}>{line.text}</span>)}</>
-}
-
-function notesLines(notes: ChartNotes, resetAt?: string): TooltipLine[] {
-  const lines: TooltipLine[] = []
-  const reset = resetAt || notes.resetAt
-  if (reset) lines.push({ text: `重置 ${formatClock(reset)}` })
-  if (notes.actual) lines.push({ text: notes.actual, color: ACTUAL_LINE_COLOR })
-  for (const pace of notes.paces) lines.push({ text: pace.label, color: pace.color })
-  return lines
-}
-
-function notesTooltip(notes: ChartNotes, resetAt?: string) {
-  return tooltipLines(notesLines(notes, resetAt))
-}
-
 function Chart({ data, label }: { data: LineChartData | null; label: string }) {
   return data && <Suspense fallback={<p role="status">正在加载走势图</p>}>
     <QuotaLineChart data={data} label={`${label}走势图`} />
@@ -125,21 +67,6 @@ function Chart({ data, label }: { data: LineChartData | null; label: string }) {
 
 function External({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
   return <a href={href} className={className} target="_blank" rel="noopener noreferrer">{children}</a>
-}
-
-function QuotaHint({ text, label, className, dataLevel, children }: {
-  text: React.ReactNode; label: string; className: string; dataLevel?: string; children: React.ReactNode
-}) {
-  const id = useId()
-  const [visible, setVisible] = useState(false)
-  return <span className="codex-quota-tooltip" onMouseLeave={() => setVisible(false)}>
-    <button type="button" className={className} data-level={dataLevel} aria-label={label} aria-describedby={visible ? id : undefined}
-      onMouseEnter={() => setVisible(true)} onFocus={() => setVisible(true)} onClick={() => setVisible(true)}
-      onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
-      {children}
-    </button>
-    {visible && <span id={id} role="tooltip" className="codex-quota-tooltip-text">{text}</span>}
-  </span>
 }
 
 function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisibleChange, children }: {
@@ -161,23 +88,6 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
       </label>}
     </div>
   </header>
-}
-
-function Windows({ windows, stale = false, lastSuccess, notes }: {
-  windows: CodexQuotaWindow[]; stale?: boolean; lastSuccess?: string; notes: ChartNotes
-}) {
-  return <div className="codex-quota-values">
-    {windows.map(window => {
-      const level = stale ? 'stale' : window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined
-      const valueLabel = [window.label, `${window.remaining_percent}%`].filter(Boolean).join(' ')
-      return <QuotaHint key={window.label} text={notesTooltip(notes, window.reset_at)}
-        label={valueLabel} className="codex-quota-value" dataLevel={level}>
-        {window.label && <span className="codex-quota-window">{window.label}</span>}
-        {window.remaining_percent}%
-      </QuotaHint>
-    })}
-    {stale && lastSuccess && <span className="codex-quota-value" data-level="stale">数据停在 {formatStamp(lastSuccess)}</span>}
-  </div>
 }
 
 export function QuotaPanels({ snapshots, now }: {
@@ -203,54 +113,11 @@ export function QuotaPanels({ snapshots, now }: {
   const stale = Number.isFinite(successAt) && (Date.parse(opencode?.last_error_at ?? '') > successAt || now - successAt > 2 * 60 * 60 * 1000)
   const opencodeError = snapshots.opencode?.error || opencode?.error
     || (stale ? opencode?.last_error || '最近两小时没有采集成功' : '')
-  const codexGraph = useMemo(() => {
-    const chart = percentWindowToChart(codex?.general_window)
-    if (!chart) return null
-    const label = `${pacePeriod(codex?.general_window?.period_minutes)}匀速消耗基准`
-    return { ...chart, actualLabel: '实际额度', paces: chart.paces?.map(pace => ({ ...pace, label })) }
-  }, [codex])
-  const openaiGraph = useMemo(() => {
-    if (!openai) return null
-    const chart = quotaView({ resource: 'openai', provider: 'openai', label: titles.openaiApi, data: openai }).chart
-    if (!chart) return null
-    return { ...chart, actualLabel: '实际额度',
-      paces: chart.paces?.map(pace => ({ ...pace, label: '每月匀速消耗基准' })) }
-  }, [openai])
-  const opencodeGraph = useMemo(() => opencodeMonthlyChart(opencode), [opencode])
-  const deepseekGraph = useMemo(() => balanceWindowToChart(deepseek?.total_window), [deepseek])
-  const originGraph = useMemo<LineChartData | null>(() => {
-    const window = origin?.weekly_window
-    const allowance = origin?.weekly_allowance
-    const chart = balanceWindowToChart(window)
-    if (!chart || !window || allowance == null || allowance <= 0) return null
-    const start = Date.parse(window.window_start)
-    const end = Date.parse(window.window_end)
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
-    // Match the Codex general chart: two weekly cycles plus one day of padding
-    // on the right, with the axis rounded outward like the Codex window.
-    const week = 7 * 24 * 60 * 60 * 1000
-    const day = 24 * 60 * 60 * 1000
-    const weeklyPaces = [0, 1].map(index => {
-      const paceStart = start - week + index * week
-      return { startAt: new Date(paceStart).toISOString(),
-        endAt: new Date(paceStart + week).toISOString(),
-        startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }
-    })
-    const previous = window.previous_points ?? []
-    const points = [
-      ...previous,
-      ...(previous.length && window.points.length ? [{ at: window.window_start, value: null }] : []),
-      ...window.points,
-    ]
-    return {
-      ...chart, windowStart: new Date(start - week).toISOString(),
-      points,
-      windowEnd: new Date(end + day).toISOString(), actualLabel: '理论预算',
-      unit: '$', max: Math.max(allowance, ...points.map(point => point.value ?? 0)),
-      resetAt: window.window_end,
-      paces: weeklyPaces,
-    }
-  }, [origin])
+  const codexGraph = useMemo(() => buildCodexGraph(codex), [codex])
+  const openaiGraph = useMemo(() => buildOpenAiGraph(openai), [openai])
+  const opencodeGraph = useMemo(() => buildOpenCodeGraph(opencode), [opencode])
+  const deepseekGraph = useMemo(() => buildDeepSeekGraph(deepseek), [deepseek])
+  const originGraph = useMemo(() => buildOriginGraph(origin), [origin])
   const codexNotes = chartNotes(codexGraph)
   const openaiNotes = chartNotes(openaiGraph)
   const originNotes = chartNotes(originGraph)
@@ -357,7 +224,7 @@ export function QuotaPanels({ snapshots, now }: {
       {(origin?.text || origin?.weekly_allowance != null) && <div className="codex-quota-rows">
         {origin?.text && <div className="codex-quota-row">
           <span>余额</span>
-          <QuotaHint text={notesTooltip(originNotes)} label={`余额 ${originBalance}`} className="codex-quota-value">
+          <QuotaHint text={tooltipLines(notesLines(originNotes))} label={`余额 ${originBalance}`} className="codex-quota-value">
             {originBalance}
           </QuotaHint>
         </div>}

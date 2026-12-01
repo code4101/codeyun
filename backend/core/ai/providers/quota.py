@@ -9,6 +9,28 @@ from typing import Any
 _refresh_locks: dict[str, threading.Lock] = {}
 _refresh_guard = threading.Lock()
 _refresh_attempts: dict[str, float] = {}
+# 同一轮汇总里多个供应常映射到同一 provider，短缓存只用来合并这些重复读取。
+_QUOTA_DATA_TTL = 2.0
+_quota_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_quota_cache_guard = threading.Lock()
+
+
+def invalidate_quota_data(provider: str) -> None:
+    """采集完成后丢弃该 provider 的快照缓存，下一次读取必须看到新结果。"""
+    with _quota_cache_guard:
+        _quota_cache.pop(provider, None)
+
+
+def cached_quota_data(provider: str) -> dict[str, Any]:
+    now = time.monotonic()
+    with _quota_cache_guard:
+        entry = _quota_cache.get(provider)
+        if entry and now - entry[0] < _QUOTA_DATA_TTL:
+            return entry[1]
+    data = read_quota_data(provider)
+    with _quota_cache_guard:
+        _quota_cache[provider] = (now, data)
+    return data
 
 
 def refresh_resource_quota(resource_id: str, resources: list[dict[str, Any]], *, force: bool = False) -> dict[str, Any] | None:
@@ -54,6 +76,8 @@ def refresh_resource_quota(resource_id: str, resources: list[dict[str, Any]], *,
         except Exception:
             # 查询失败不等于没有额度；由原快照与已有实际失败证据决定。
             pass
+        finally:
+            invalidate_quota_data(provider)
         return resource_quota(resource_id, resources)
 
 
@@ -124,7 +148,7 @@ def resource_quota(resource_id: str, resources: list[dict[str, Any]]) -> dict[st
         provider = {"opencode-go": "opencode"}.get(provider, provider)
         label = item.get("label") or resource_id
         # 当前采集器按供应账户采集。多 Key 行沿用账户快照，并在详情标明口径。
-    data = read_quota_data(provider)
+    data = cached_quota_data(provider)
     observed = data.get("observed_at")
     try:
         stamp = float(observed) if isinstance(observed, (int, float)) else dt.datetime.fromisoformat(observed).timestamp()
