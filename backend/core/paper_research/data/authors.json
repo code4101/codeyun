@@ -1,6 +1,6 @@
 {
-  "version": 276,
-  "updated_at": "2026-12-02T01:59:16+08:00",
+  "version": 349,
+  "updated_at": "2026-12-02T03:59:07+08:00",
   "authors": [
     {
       "canonical_name_zh": null,
@@ -62,7 +62,9 @@
         "zilong zhou",
         "zhou zilong"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "adlsdztony"
+      },
       "homepage": "https://github.com/adlsdztony",
       "affiliations": [
         "香港大学",
@@ -96,6 +98,13 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Zilong Zhou 位于共同第一作者，右上角标 *（equal contribution）。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "official_author_account_link",
+          "title": "Original OSWorld 2 author page directly identifies GitHub account",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Read original author header and followed author-specific link: Zilong Zhou directly links https://github.com/adlsdztony. Original account and XLANG team affiliation agree. This author-specific project link establishes account association, rather than matching a common name or a fork. No Chinese signature found; canonical Chinese name remains pending.",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "zilong-zhou",
@@ -275,13 +284,18 @@
     },
     {
       "canonical_name_zh": null,
-      "aliases": [],
+      "aliases": [
+        "Grannypuppy"
+      ],
       "pinyin_variants": [
         "jiamin song",
         "song jiamin"
       ],
-      "external_ids": {},
-      "homepage": null,
+      "external_ids": {
+        "github": "jiamin0630",
+        "huggingface": "FrankeMING"
+      },
+      "homepage": "https://github.com/jiamin0630",
       "affiliations": [
         "浙江大学",
         "香港大学",
@@ -315,6 +329,27 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Jiamin Song 为 HKU XLANG 作者。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "official_author_account_link",
+          "title": "Original OSWorld 2 author page directly identifies GitHub account",
+          "url": "https://osworld-v2.xlang.ai/",
+          "quote": "Read original author header and followed author-specific link: Jiamin Song directly links https://github.com/jiamin0630. Original account and XLANG team affiliation agree. This author-specific project link establishes account association, rather than matching a common name or a fork. No Chinese signature found; canonical Chinese name remains pending.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "author_cv",
+          "title": "Author-linked CV and profile independently claim OSWorld 2 contribution",
+          "url": "https://raw.githubusercontent.com/jiamin0630/jiamin0630/main/Jiamin_Song_CV.pdf",
+          "quote": "Read original profile README and linked one-page PDF HTTP 200. Profile explicitly names Jiamin Song, XLANG research assistant and Zhejiang University Chu Kochen Honors College undergraduate, with public academic email aboatwithflow@gmail.com. CV repeats that email and lists Zhejiang University software engineering BEng Sep 2023-Jun 2027, HKU research with Tao Yu since Feb 2026, OSWorld 2 task design and RoboWild joint-first authorship. These close account, author and institution identity; CV supplies no Chinese name. Do not infer a Chinese spelling from pinyin or import private contact details.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "account_rename_identity_chain",
+          "title": "Original redirect and exact public email connect historical GitHub name and Hugging Face",
+          "url": "https://github.com/jiamin0630/LBSYS/commit/ffc78c661d6363c0cbbcf66ba58e7d6c9d4c40eb.patch",
+          "quote": "Read original patch HTTP 200: From Grannypuppy <aboatwithflow@gmail.com>, May 31, 2025, exactly the public academic email on current jiamin0630 profile and author CV. Two adjacent original patches repeat same signature. Original old repository https://github.com/grannypuppy/LBSYS redirects to https://github.com/jiamin0630/LBSYS HTTP 200, establishing historical namespace continuity even though github.com/grannypuppy profile alone returns 404. Original https://huggingface.co/FrankeMING gives Jiamin Song and explicitly links github.com/grannypuppy; its public activity includes xlangai OSWorld 2 datasets. Combined unique historical handle, repository redirect, matching full name and exact-email commit/CV chain support binding FrankeMING and searchable signature alias Grannypuppy. No Chinese signature established. Do not infer DeepSeek employment from a repository mentioning or experimenting with that model.",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "jiamin-song",
@@ -1330,15 +1365,20 @@
       "pinyin_variants": [
         "xiao yu"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "jasonyux",
+        "google_scholar": "QblBy88AAAAJ",
+        "huggingface": "jasonyux",
+        "orcid": "0009-0001-0924-6432"
+      },
       "homepage": "https://jasonyux.com/",
       "affiliations": [
         "Columbia University"
       ],
-      "identity_confidence": "paper_verified",
+      "identity_confidence": "verified",
       "zh_name_status": "not_found",
       "notes": "英文署名、论文与机构已登记；未核到本人汉字署名，未做同名合并。",
-      "verified_at": "2026-11-14",
+      "verified_at": "2026-12-02",
       "paper_patterns": [],
       "papers": [
         {
@@ -1356,6 +1396,20 @@
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "Xiao Yu 在论文署名为 Columbia University。",
           "checked_at": "2026-11-14"
+        },
+        {
+          "source_type": "author_homepage_account_chain",
+          "title": "Author-linked homepage and reciprocal accounts identify Columbia Xiao Yu",
+          "url": "https://jasonyux.com/",
+          "quote": "Read original homepage linked by OSWorld 2 author header. Xiao Yu explicitly lists OSWorld 2 with full author list, Columbia CS PhD supervised by Zhou Yu, prior Columbia undergraduate study, and public academic contact xy2437@columbia.edu. Original HTML directly links GitHub jasonyux and Scholar QblBy88AAAAJ. Original GitHub profile names Xiao Yu, Columbia and links back to jasonyux.com. Original Hugging Face https://huggingface.co/jasonyux names Xiao Yu and directly links the same GitHub. Bind these exact identifiers based on author-specific links and reciprocal ownership evidence, not shared English name. No Chinese signature found. Quantized DeepSeek models published on Hugging Face do not establish DeepSeek employment.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "author_identifier",
+          "title": "Publisher-assigned ORCID and original self-authored research record identify Columbia author",
+          "url": "https://orcid.org/0009-0001-0924-6432",
+          "quote": "Read original public v3 person and works endpoints HTTP 200. Name Xiao Yu, no Chinese other names or researcher URLs. Works include Crossref-imported ConFit (DOI 10.1145/3640457.3688108) and self-authored entries for FastKASSIM, KRLS, Prompt-Based Monte-Carlo Tree Search and Teaching Language Models to Self-Improve through Interactive Demonstrations. Read original Crossref record for ConFit: explicitly assigns ORCID 0009-0001-0924-6432 to first author Xiao Yu, Computer Science, Columbia University; authenticated-orcid is false, so publisher metadata is not claimed as login-verified authentication. Exact research titles and institution agree with existing verified jasonyux account and personal homepage. Bind this ORCID from the combined publisher and original author evidence, not an aggregate common-name bibliography. Chinese name remains unverified.",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "xiao-yu",
@@ -2720,6 +2774,20 @@
           "url": "https://oootttyyy.github.io/",
           "quote": "本人确认Seed研究员、此前CMU LTI硕士、JHU本科，列LLM智能体方向；未提供汉字。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "public_academic_account",
+          "title": "Original GitHub account gives CMU email and matching research projects",
+          "url": "https://github.com/oootttyyy",
+          "quote": "Read original GitHub profile: full name Tianyue Ou, public email tianyueo@andrew.cmu.edu, pinned WebArena, Synatra and MultiUI repositories. Re-read existing original homepage oootttyyy.github.io: same full name, CMU LTI master, JHU CS bachelor, Seed scientist and explicit WebArena/Synatra/MultiUI author lists. This provides an academic email and matching account candidate for further bilingual searches; no Chinese characters found. Homepage incorrectly labels WebArena ICLR 2023; do not propagate that venue-year text into paper metadata. No formal GitHub identifier added without a direct ownership/account bridge.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "unverified_translation_warning",
+          "title": "Chinese mirror rendering is not an original bilingual author signature",
+          "url": "https://aclanthology.cn/2025.emnlp-demos.15/",
+          "quote": "Read mirror author header rendering Tianyue Ou as 欧天悦. Cross-checked original ACL Anthology https://aclanthology.org/2025.emnlp-demos.15/: author header and BibTeX give Tianyue Ou only. No independent personal or institutional Chinese signature was found. Treat this rendering as unverified translation, not a confirmed Chinese name or searchable identity alias. Original Hugging Face profile https://huggingface.co/oottyy gives Tianyue Ou and Synatra models/datasets, but no Chinese signature or explicit account ownership link to the existing homepage; no formal identifier added.",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "tianyue-ou",
@@ -9610,6 +9678,13 @@
           "url": "https://www.ijcai.org/proceedings/2024/0580.pdf",
           "quote": "本轮检索读取原始会议PDF首页面，Zhiyu Wu与Jinshi Cui署名北京大学智能学院、通用人工智能全国重点实验室，公开学术邮箱wuzhiyu@pku.edu.cn，与Scholar验证机构和作品一致。论文使用英文姓名，未提供可确认的汉字。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "project_name_disambiguation",
+          "title": "AllMatch code search hits a different paper and author team",
+          "url": "https://github.com/snehaputul/AllMatch",
+          "quote": "Read original repository README: Improving 3D Semi-supervised Learning by Effectively Utilizing All Unlabelled Data, ECCV 2024, Sneha Paul, Zachary Patterson and Nizar Bouguila, Concordia University. It is not the IJCAI 2024 AllMatch: Exploiting All Unlabeled Data for Semi-Supervised Learning by Zhiyu Wu and Jinshi Cui (DOI 10.24963/ijcai.2024/580). The shared short method name and semi-supervised topic do not establish project ownership. Do not bind snehaputul, its personal homepage or collaborators to this DeepSeek author. Search did not establish a new Chinese signature; retain current pending Chinese status.",
+          "checked_at": "2026-12-02"
         }
       ]
     },
@@ -23764,8 +23839,8 @@
           "source_type": "candidate_identity",
           "title": "候选清华作者本人英文主页",
           "url": "https://flowerhuahua.github.io/",
-          "quote": "本人主页Luotian Huang、清华邮箱huanglt24，互链flowerhuahua；WavePrune原文同姓名、清华邮箱。此学术身份尚未与DeepSeek工作账号直接互链，因此不设为作者库主页或外部ID。",
-          "checked_at": "2026-11-15"
+          "quote": "本人主页Luotian Huang、清华邮箱huanglt24，互链flowerhuahua；WavePrune原文同姓名、清华邮箱。此学术身份尚未与DeepSeek工作账号直接互链，因此不设为作者库主页或外部ID。 Revalidated 2026-12-02: original homepage returned 200 and explicitly links flowerhuahua plus full academic address huanglt24@mails.tsinghua.edu.cn, but has no biography, Chinese name or DeepSeek claim. Original work profile https://github.com/huahuaquq now says its activity is private; this limits current inspection and does not retract the previously preserved fixed commit/company-email evidence. Original flowerhuahua profile still exposes its homepage repository and a tile-ai/tilelang fork; a fork alone is not proof of DeepSeek employment or account equivalence. No reciprocal account bridge was found in these pages; retain candidate separation and do not promote the contest Chinese name.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "candidate_identity",
@@ -25444,6 +25519,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "论文署名 Shuhan Lin；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_bilingual_disambiguation",
+          "title": "Shuhan Lin: original HKUST bilingual teaching record remains unlinked",
+          "url": "https://huma.hkust.edu.hk/sites/default/files/doc/Teaching/Courses/UG/Spring2025/HUMA2031.pdf",
+          "quote": "Original HKUST HUMA2031 Spring 2025 syllabus, first page, explicitly names tutor LIN Shuhan / 林淑涵 with academic email slincd@connect.ust.hk. This confirms that Chinese spelling for the HKUST Cantonese-language teaching candidate only. The separately verified DeepSeek original commit author is Shuhan Lin <shawn.lin@deepseek.com>; another original official commit cf7229e72a8ce51dcfecadfc51e63b5b451ad3d5.patch repeats that company email, but its GitHub page does not link a personal account or Chinese signature. No academic/company email, account or career bridge connects the HKUST candidate to the DeepSeek author. Do not copy the Chinese name or HKUST affiliation into formal fields; different research areas alone are also not proof of different people.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -25522,6 +25604,13 @@
           "url": "https://orcid.org/0009-0006-3879-7280",
           "quote": "实际GET200读取ORCID v3.0 person与activities：英文Sinuo Cao，自述机构Peking University；公开作品包含Theseus、北大SCC工作流评述、RoCE云网络故障定位，未见DeepSeek报告；没有其他姓名、研究者主页互链。该记录增补北大学术候选轨迹，仍不足以确认DSec和V4.1作者就是曹思诺，故不导入正式ID、中文或北大机构。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_account",
+          "title": "Sinuo Cao candidate: Hugging Face profile directly links known PKU GitHub",
+          "url": "https://huggingface.co/agisz",
+          "quote": "Original Hugging Face profile GET 200: display name Sinuo Cao, handle agisz, direct external GitHub link https://github.com/snow276. The already verified bilingual PKU candidate GitHub snow276 names 曹思诺 / Sinuo Cao and is linked by the university supercomputing-team member page. This supplies a new explicit cross-platform account anchor for that candidate; it is not inferred from similar handles. The Hugging Face page shows no public models or datasets and no DeepSeek employer/report claim. Search hits for DeepSeek API use in snow276/security-project are model consumption, not proof of DeepSeek employment. Do not promote this candidate Chinese name or IDs to the DeepSeek contributor without a direct bridge.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -25695,6 +25784,20 @@
           "url": "https://github.com/Yongqi-Zhuo/koishi-plugin-yqbot/blob/d884f846e9cac283d5fd025573626cc56325ee86/package.json",
           "quote": "实际GET固定提交下package.json：contributors明确Yongqi Zhuo <yongqizhuo@gmail.com>，repository指回Yongqi-Zhuo/koishi-plugin-yqbot；该GitHub账号已独立核实清华IDEAL/DeepSeek实习身份。本邮箱仅用于后续与中文原始资料匹配，不据此确认候选卓永祺。另核查本人yqbot、yqlang、lambda、KAS-frontend等原始README/构建文件和公开提交，作者仍为英文，不把模板或合作者苏政渊署名误作本人中文名。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "original_academic_contact",
+          "title": "Supervisor-hosted original paper supplies exact Tsinghua academic email",
+          "url": "https://people.iiis.tsinghua.edu.cn/~huanchen/publications/g-casdec-sigmod27.pdf",
+          "quote": "Read original G-CasDec PDF hosted by coauthor Huanchen Zhang at Tsinghua, first page: Yongqi Zhuo, Tsinghua University, public academic email zhuoyq21@mails.tsinghua.edu.cn; coauthors Xinyu Zeng, Huanchen Zhang and Mingyu Gao, DOI 10.1145/3837114. Same project is pinned by the already verified Yongqi-Zhuo GitHub account explicitly declaring DeepSeek internship. This adds an exact academic contact anchor for subsequent Chinese-source matching alongside the existing personal Gmail evidence. The PDF provides English signature only, so it does not independently establish the candidate Chinese name or justify deriving an enrollment year from the email localpart.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_academic_publication",
+          "title": "Syno original paper matches established full Tsinghua address",
+          "url": "https://people.iiis.tsinghua.edu.cn/~gaomy/pubs/syno.asplos25.pdf",
+          "quote": "Read original coauthor-hosted PDF (HTTP 200), first page of Syno: Structured Synthesis for Neural Operators. It explicitly lists Yongqi Zhuo, Tsinghua University, zhuoyq21@mails.tsinghua.edu.cn, with equal-contribution marker; coauthors are Zhengyuan Su, Chenggang Zhao and Mingyu Gao. The exact full address matches the previously verified G-CasDec academic identity in this profile, so this is an additional academic publication anchor rather than a name-only association. Shanghai Artificial Intelligence Lab and Shanghai Qi Zhi Institute are printed under Mingyu Gao and are not assigned to Zhuo. The PDF supplies no Chinese spelling; do not infer canonical Chinese name from a similarly named Tsinghua admission record.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -25714,7 +25817,8 @@
       "id": "ziya-zhang-deepseek",
       "canonical_name_en": "Ziya Zhang",
       "aliases": [
-        "Ziya"
+        "Ziya",
+        "ziya_"
       ],
       "pinyin_variants": [
         "ziya zhang",
@@ -25766,6 +25870,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "论文署名 Ziya Zhang；与已核实的机构、研究方向和合作者交叉匹配，关联此文。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "author_linked_social_account",
+          "title": "Directly linked Jike account and public DeepSeek recruiting contact",
+          "url": "https://bonjour.bio/zkl6q4",
+          "quote": "Read original public Bonjour page and its embedded social-card data (HTTP 200). The existing identity-linked card directly links the same LinkedIn ziya-zhang-7921a621b and Jike short URL https://okjk.co/EHlDZ3. Following that short URL returned HTTP 200 at m.okjike.com/users/4239C23D-E0E7-4312-B004-D07B90AFBEF8; original profile displays ziya_ and self-described MiniMax to Tencent FiT/WorkBuddy to DeepSeek work sequence. The Bonjour embedded Jike recruiting post names the DeepSeek agent harness team and public professional contact zhangziya@deepseek.com. This direct account chain supports ziya_ as a searchable display alias for the already verified Ziya Zhang profile. No Chinese characters identifying the person were found; do not infer them from the email romanization. The contact is public recruiting evidence only; no outreach was sent.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -26866,10 +26977,10 @@
         },
         {
           "source_type": "candidate_author_statement",
-          "title": "候选：Xinbo Xu自报Zn-Pt账号及北大、UniPat研究经历",
+          "title": "Task proposal author-information links Xinbo Xu, Zn-Pt and exact Scholar; publisher differs",
           "url": "https://github.com/harbor-framework/terminal-bench-science/discussions/608",
-          "quote": "任务提案Author Information明确Xinbo Xu、xux98750@gmail.com、北大计算机硕士与UniPat AI，GitHub Zn-Pt，认领RoadmapBench、Monthly-SWEBench、Kimi K2.5及Safe RLHF。尚无中文署名或DeepSeek关联，作为候选证据，不导入本人主页、学校或账号至本DeepSeek身份。",
-          "checked_at": "2026-11-15"
+          "quote": "Re-read original terminal-bench-science discussion #608 on 2026-12-02. The task proposal Author Information names Xinbo Xu, academic contact xux98750@gmail.com, Peking University CS masters student and UniPat AI researcher, GitHub Zn-Pt, and exact Scholar 3rnGUSQAAAAJ already registered in this author record. It also lists RoadmapBench, Monthly-SWEBench and Safe RLHF. However, the actual GitHub discussion publisher is StevenDillmann, not Zn-Pt: the author-information text must not be described as a personally authenticated statement posted by the Zn-Pt account. The exact Scholar reference is a useful identity lead but does not independently authenticate GitHub ownership or employment claims. Original Zn-Pt profile itself lists Peking University and a TSDT repository, without a Chinese name or reciprocal Scholar link in the inspected profile. Preserve account/contact/UniPat claims as candidate evidence; formal GitHub and canonical Chinese remain unassigned.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "identity_conflict",
@@ -26913,7 +27024,7 @@
       "identity_confidence": "supported",
       "homepage": "https://scholar.google.com/citations?user=3rnGUSQAAAAJ",
       "verified_at": "2026-11-15",
-      "notes": "本记录只代表DeepSeek两篇论文的Xinbo Xu，中文名待核。北大/UniPat候选Zn-Pt已找到本人自报及论文认领，但缺少与DeepSeek同人的直接桥梁。排除GitHub XuXinbo1998：本人自报新加坡国立大学建筑环境博士后、热舒适研究，不是仅因英文同名即可合并；雷达成像ORCID0000-0002-8516-4965、山东大学耳鼻喉徐新博、四川文理徐新博、交大建筑环境许昕勃亦不能导入。 2026-11-16实际Chrome读取北大stu.pku.edu.cn验证邮箱Scholar 3rnGUSQAAAAJ，认领DeepSeek-V4.1及编码智能体研究，正式登记Scholar和北京大学。仍无原始汉字署名及Zn-Pt直链，中文、Github和ORCID继续不填。 2026-11-16补充原始ORCID及候选归属核查，见证据；继续保留身份连接边界，不因同名或相同学校自动合并。",
+      "notes": "本记录只代表DeepSeek两篇论文的Xinbo Xu，中文名待核。北大/UniPat候选Zn-Pt已找到提案作者信息及论文列表，但缺少与DeepSeek同人的直接桥梁。排除GitHub XuXinbo1998：本人自报新加坡国立大学建筑环境博士后、热舒适研究，不是仅因英文同名即可合并；雷达成像ORCID0000-0002-8516-4965、山东大学耳鼻喉徐新博、四川文理徐新博、交大建筑环境许昕勃亦不能导入。 2026-11-16实际Chrome读取北大stu.pku.edu.cn验证邮箱Scholar 3rnGUSQAAAAJ，认领DeepSeek-V4.1及编码智能体研究，正式登记Scholar和北京大学。仍无原始汉字署名及Zn-Pt直链，中文、Github和ORCID继续不填。 2026-11-16补充原始ORCID及候选归属核查，见证据；继续保留身份连接边界，不因同名或相同学校自动合并。",
       "affiliations": [
         "DeepSeek-AI",
         "北京大学"
@@ -27645,8 +27756,8 @@
           "source_type": "employer_repository",
           "title": "DeepSeek官方仓库中的英文署名提交",
           "url": "https://github.com/deepseek-ai/deepseek-harness/commit/8da86aafcf3508f39d7cb83aa692d4fdc67a5fe0",
-          "quote": "官方仓库LegGasai作者筛选页关联此提交；其公开patch包含Yichen Jiang及本人jyc开头邮箱的署名，英文身份与Apache公告相互印证。",
-          "checked_at": "2026-11-15"
+          "quote": "官方仓库LegGasai作者筛选页关联此提交；其公开patch包含Yichen Jiang及本人jyc开头邮箱的署名，英文身份与Apache公告相互印证。 Re-read original GitHub patch on 2026-12-02 (HTTP 200). The queried merge URL 8da86aafcf3508f39d7cb83aa692d4fdc67a5fe0.patch expands a five-patch series; its first actual patch header is commit 8ab885c9ab6f68bcf1f93564b256849aac90e5a1, From Yichen Jiang <jyc132780208@sina.com>, dated 2026-11-12. Record the full public signature address and distinguish queried merge hash from the constituent signed patch. This is a professional development identity anchor only, not a company email or Chinese-name proof; do not derive Chinese characters from jyc.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "employer_repository",
@@ -28978,8 +29089,8 @@
           "source_type": "candidate_profile",
           "title": "待确认同人：范国藩 / Guofan Fan本人主页",
           "url": "https://asterisci.github.io/",
-          "quote": "本人主页并列Guofan Fan 范国藩，BAAI与CASIA联培博士2026年9月起、此前2025年7月至2026年8月BAAI研究人员，西安交大与清华IIIS联培硕士2022至2025，研究脑启发AI及3D视觉。页面未给DeepSeek任职或V4.1-Flash署名自证；以上履历仅属于候选，不能仅凭同英文名套入DeepSeek作者。",
-          "checked_at": "2026-11-15"
+          "quote": "本人主页并列Guofan Fan 范国藩，BAAI与CASIA联培博士2026年9月起、此前2025年7月至2026年8月BAAI研究人员，西安交大与清华IIIS联培硕士2022至2025，研究脑启发AI及3D视觉。页面未给DeepSeek任职或V4.1-Flash署名自证；以上履历仅属于候选，不能仅凭同英文名套入DeepSeek作者。 Rechecked original homepage on 2026-12-02: public academic email gffan@baai.ac.cn. Homepage directly links github.com/Asterisci; original GitHub profile reciprocally links asterisci.github.io, gives Guofan Fan and BAAI, and pins Point-GCC and Language-Assisted-3D. Homepage-linked original arXiv 2305.19623 lists Guofan Fan with Zekun Qi, Wenkai Shi and Kaisheng Ma, and links the same Asterisci/Point-GCC repository. This closes the bilingual candidate-to-account/project chain, but not the candidate-to-DeepSeek author chain. Candidate identifiers remain evidence only; no formal DeepSeek identifiers, Chinese name or academic affiliation imported.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -29040,10 +29151,10 @@
         },
         {
           "source_type": "candidate_paper",
-          "title": "清华系统方向候选：Attention Offloading原始论文",
-          "url": "https://arxiv.org/abs/2405.01814",
-          "quote": "原论文署名Shaoyuan Chen、Yutong Lin、Mingxing Zhang、Yongwei Wu；候选为清华系统方向，需继续核邮箱和本人身份，暂不将这篇库外论文挂入DeepSeek作者履历。",
-          "checked_at": "2026-11-15"
+          "title": "Yutong Lin systems candidate: version-specific original paper author audit",
+          "url": "https://arxiv.org/pdf/2405.01814v2",
+          "quote": "Read original arXiv 2405.01814v2 dated 2025-04-10. Current title is Efficient Heterogeneous Large Language Model Decoding with Model-Attention Disaggregation; first-page authors are Shaoyuan Chen, Wencong Xiao, Yutong Lin, Mingxing Zhang, Yingdi Shan, Jinlei Jiang, Kang Chen and Yongwei Wu. Yutong Lin is explicitly marked Tsinghua University; Wencong Xiao is marked ByteDance. Earlier candidate note recorded only four names from an earlier Attention Offloading reference; do not treat it as the current complete author list or transfer ByteDance affiliation between authors. Original lab roster https://madsys.cs.tsinghua.edu.cn/people/ independently lists Yutong Lin among PhD students; its DeepSeek first-job entry belongs specifically to alumnus Shaoyuan Chen. These establish the systems candidate’s institution and collaborators, not a direct DeepSeek identity or Chinese spelling; formal fields remain unbound.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -29111,10 +29222,10 @@
         },
         {
           "source_type": "candidate_publication",
-          "title": "系统方向同名候选：PeakFS合作者记录",
-          "url": "https://emperorlu.github.io/",
-          "quote": "Kai Lu本人学术主页列PeakFS 2024论文，合作者包括Yixiao Chen、Haomai Yang、Wenlve Huang、Jibin Wang、Jiguang Wan等。系统研究方向仅用于后续候选核验，不能代替DeepSeek身份桥梁。",
-          "checked_at": "2026-11-15"
+          "title": "Wenlve Huang candidate: original PeakFS artifact and author-role boundaries",
+          "url": "https://github.com/PDS-Lab/PeakFS-Experiments",
+          "quote": "Original PDS-Lab PeakFS experiment repository README explicitly lists Yixiao Chen, Haomai Yang, Kai Lu*, Wenlve Huang, Jibin Wang, Jiguang Wan, Jian Zhou, Fei Wu and Changsheng Xie. It releases experimental configuration/scripts and says the main PeakFS implementation is not published because of collaborator confidentiality. Kai Lu’s original homepage https://emperorlu.github.io/ links this exact project and IEEE document 10735121, confirming the project source. The corresponding-author star and homepage contact kailu@hust.edu.cn belong to Kai Lu, not Wenlve Huang; PDS-Lab is a team repository, not a verified personal account for Huang. IEEE full text was blocked by a browser-verification page, so no personal email was inferred. No Chinese name or DeepSeek identity bridge is established; formal Chinese, institution and external-ID fields remain unbound.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -29484,11 +29595,11 @@
       ],
       "evidence": [
         {
-          "source_type": "candidate_conference",
+          "source_type": "candidate_publisher_affiliation",
           "title": "待核候选：EIDWT 2024官方会议日程同名安全论文",
-          "url": "https://voyager.ce.fit.ac.jp/conf/eidwt/2024/EIDWT-2024-full-program.pdf",
-          "quote": "EIDWT 2024会议官方日程S13列Real-Time Detection of Network Exploration Behavior: A Method Based on Feature Extraction and Half-Space Trees Algorithm，作者Peixin Cong与Baojiang Cui。作为网络安全方向同名候选线索，尚缺本人邮箱、中文署名或与DeepSeek同人桥梁；不将该候选论文导入本作者既定履历。",
-          "checked_at": "2026-11-15"
+          "url": "https://link.springer.com/chapter/10.1007/978-3-031-53555-0_53",
+          "quote": "Read original Springer chapter author information, first online 2024-02-14, pp.555-566, DOI 10.1007/978-3-031-53555-0_53. Peixin Cong and Baojiang Cui are both assigned School of Cyberspace Security, Beijing University of Posts and Telecommunications. Correspondence explicitly belongs to Baojiang Cui, cuibj@bupt.edu.cn, not Peixin Cong; do not use it as an identity email for Cong. This strengthens the BUPT security candidate context alongside the 2020 proceedings and Chinese university competition report, but provides no personal account, Chinese signature or direct DeepSeek bridge. Retain these as candidate evidence; do not import BUPT affiliation or a Chinese name into the formal DeepSeek identity.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -29517,6 +29628,20 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库DeepSeek系列实际完整英文署名Peixin Cong，保留该篇原始署名顺序。候选中文身份尚未闭合，不将同英文名校外论文、学校或账号自动合并。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_proceedings",
+          "title": "DSC 2020 original proceedings give BUPT affiliation for same-name candidate",
+          "url": "https://www.proceedings.com/content/055/055562webtoc.pdf",
+          "quote": "Read original IEEE proceedings print table of contents, PDF page 11 (printed xiii), ISBN 978-1-7281-9559-9. Malicious Code Detection Technology Based on Metadata Machine Learning, pp.394-399, lists Zhongru Wang, Peixin Cong and Weiqiang Yu. Peixin Cong is explicitly assigned Beijing University of Posts and Telecommunications; the other two institutions belong to respective coauthors and are not imported. DOI 10.1109/DSC50466.2020.00068 identifies the work. This provides a dated institutional anchor for further bilingual searches, but no email/account/Chinese name or explicit DeepSeek bridge. Do not automatically merge this candidate with the 2024 Baojiang Cui coauthor candidate or with the DeepSeek author solely because the English name and security topic match.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_official_chinese_name",
+          "title": "BUPT original competition report gives a Chinese candidate, not yet bilingual identity proof",
+          "url": "https://xwb.bupt.edu.cn/info/1075/2604.htm",
+          "quote": "Read university original report published 2019-08-02, sourced from School of Cyberspace Security. WaterFlower team second-prize row lists 丛培欣 with Mu Keran and Zhou Xuan in that school. This provides a real institutional Chinese spelling matching the pinyin and BUPT/security context of the 2020 Peixin Cong paper candidate. The page does not give English name, shared email or personal account, so neither the 2020 paper, the 2024 Baojiang Cui paper nor the DeepSeek author is conclusively linked to this Chinese person. Save only candidate evidence, not canonical Chinese name or searchable alias. Do not confuse unrelated same-Chinese-name authors, and use of DeepSeek models by a university does not establish employment at DeepSeek.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -29697,8 +29822,8 @@
           "source_type": "candidate_publication",
           "title": "候选NeurIPS 2025论文直链同一账号ReCAP",
           "url": "https://proceedings.neurips.cc/paper_files/paper/2025/file/2e628a90ac4accdbcc67e8c960c1817f-Paper-Conference.pdf",
-          "quote": "Plug-and-Play Context Feature Reuse for Efficient Masked Generation原始论文链接github.com/liebenxj/ReCAP，与候选原始代码账号相同；只确认候选论文账号，不据聚合站同时列V4.1-Flash就认作同一作者。",
-          "checked_at": "2026-11-15"
+          "quote": "Plug-and-Play Context Feature Reuse for Efficient Masked Generation原始论文链接github.com/liebenxj/ReCAP，与候选原始代码账号相同；只确认候选论文账号，不据聚合站同时列V4.1-Flash就认作同一作者。 Original publisher PDF re-read on 2026-12-02: first page explicitly prints Xuejie Liu and full academic email xjliu@stu.pku.edu.cn, with source-code link https://github.com/liebenxj/ReCAP. This strengthens the already established person-to-paper/account chain and supplies an exact academic address for bilingual matching. The published page has an affiliation numbering inconsistency: Xuejie superscripts 1,4 but both UCLA and PKU School of Intelligence Science and Technology lines are numbered 3. Preserve the original discrepancy rather than treating an inferred fourth institution number as printed evidence. Anji Liu is assigned NUS on this version; anjiliu@comp.nus.edu.sg belongs to Anji, not Xuejie. No Chinese name is printed; canonical Chinese remains pending.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "identity_conflict",
@@ -29734,15 +29859,22 @@
           "url": "https://github.com/liebenxj/Trifle",
           "quote": "实际读取原始仓库README，明确为A Tractable Inference Perspective of Offline RL代码，并链接原文。GitHub本人公开姓名Xuejie Liu，与原论文联系账号及本人Scholar的论文收录一致，正式登记github liebenxj。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "official_university_chinese_name",
+          "title": "PKU ESTroM announcement supplies Chinese spelling for the established academic identity",
+          "url": "https://www.ai.pku.edu.cn/info/1053/3620.htm",
+          "quote": "Read original PKU Institute for Artificial Intelligence announcement, dated 2026-03-21. It explicitly identifies 刘雪洁 as a PKU IAI doctoral student and equal first author of ESTroM, alongside Anjunyi Fan and NUS Anji Liu; corresponding authors are Bonan Yan and Yitao Liang. Original coauthor publication record https://web.cs.ucla.edu/~guyvdb/publications/browse.php?bib=guyvdb.bib&key=FanHPCA26 lists the exact same ESTroM paper with Xuejie Liu, Anji Liu, Guy Van den Broeck, Yitao Liang and Bonan Yan, DOI 10.1109/HPCA68181.2026.11408463. The exact paper plus matching PKU institution and distinctive Anji Liu/Guy Van den Broeck/Yitao Liang collaboration cluster bridges Chinese 刘雪洁 to the already established Xuejie Liu probability-circuit identity, whose original ReCAP paper prints xjliu@stu.pku.edu.cn and links liebenxj. Existing verified-email Scholar evidence links that identity to DeepSeek-V4.1-Flash. This supports canonical Chinese name, without assigning the unrelated Jilin University researcher of identical Chinese spelling or the Jiaxing materials ORCID. No full-time DeepSeek employment is inferred.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
-      "canonical_name_zh": null,
-      "zh_name_status": "not_found",
+      "canonical_name_zh": "刘雪洁",
+      "zh_name_status": "verified",
       "identity_confidence": "verified",
       "homepage": "https://github.com/liebenxj",
-      "verified_at": "2026-11-15",
-      "notes": "本库V4.1-Flash完整署名Xuejie Liu，中文汉字仍待核。2026-11-16实际核查本人Scholar，北大验证邮箱同时收录DeepSeek-V4.1-Flash、ICML23概率电路蒸馏、NeurIPS25 ReCAP和离线强化学习Trifle；出版方原文联系账号、GitHub liebenxj及同一论文链闭合既有学术身份，正式登记账号和Scholar ID。2023原始论文给北大人工智能研究院、清华自动化双机构，仅作为论文时点背景，不推断学位或当下任职；不把发表DeepSeek报告写成已证明全职雇佣。尚未找到本人或学校可靠汉字署名，不猜刘学杰/刘雪杰/刘雪洁。嘉兴材料、吉林网络、交通及粒子物理等同名记录不导入，原先候选证据保留核查历史。",
+      "verified_at": "2026-12-02",
+      "notes": "Canonical Chinese name 刘雪洁 verified 2026-12-02 via original PKU ESTroM announcement and exact-paper English coauthor record, consistent with the established PKU probability-circuit collaboration cluster. Existing original Scholar, publisher papers and liebenxj account evidence connect this academic identity to the DeepSeek-V4.1-Flash signature. ReCAP gives exact academic contact xjliu@stu.pku.edu.cn. Historical candidate evidence is retained as audit history; unrelated Jilin software/network and Jiaxing materials identities remain separate, even if a Chinese spelling matches. Paper affiliation or authorship does not prove current employment or an awarded degree.",
       "affiliations": [
         "DeepSeek-AI",
         "北京大学",
@@ -30228,6 +30360,13 @@
           "url": "https://github.com/kermanx",
           "quote": "实际GET GitHub原始页200：显示名_Kerman，bio为USTCLUG、Intern @deepseek-ai、prev. @MoonshotAI；README自述USTC-SGY本科并列本人参与DeepSeek Harness、Kimi Code等项目，链接kermanx.com。中文本人和公司实习线索较强，但未发现完整英文Tongrui Xiong或对本库DSec/V4.1的直接认领，因此暂不将GitHub、中文或中科学籍导入规范字段；实习不等同全职雇佣。",
           "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_official_contribution",
+          "title": "官方Harness固定提交与中文候选主页完整邮箱闭合",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/commit/dbd710a9de41aff07c44ffc9d47ee9a9c9f58649.patch",
+          "quote": "2026-12-02实际读取原始patch200，From固定哈希dbd710a9de41aff07c44ffc9d47ee9a9c9f58649，作者_Kerman，完整邮箱kermanx@qq.com，日期2026-11-27；对应提交HTML关联kermanx。本人主页https://kermanx.com实际200，其Mail链接为完全相同邮箱，并直接链接GitHub kermanx。结合已存本人中文讲义和校方LUG页面，补强熊桐睿/kermanx对官方Harness的实际贡献，超出仅个人自述项目关系。仓库实际默认分支master，不能把main分支的空历史当无贡献。提交仍只署昵称，未出现Tongrui Xiong；不足以正式把DeepSeek论文署名与中文候选合并，实习亦不改为全职。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -30236,7 +30375,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "本库DSec及V4.1-Flash实际署名Tongrui Xiong，中文尚待核实。聚合站给出ORCID0009-0008-4198-8250，但原始公开记录只有英文姓名，机构、论文和中文均空，不能只凭同名绑定；主页、学校及外部ID保留空，不猜汉字。 2026-12-02找到强中文候选熊桐睿：中科大LUG原始负责人页、本人讲义直接对应kermanx/_Kerman，GitHub自述DeepSeek实习并参与Harness。但仍缺完整英文Tongrui Xiong或DSec/V4.1认领的唯一桥梁，故中文和正式账号暂留空；不得把实习改为全职。",
+      "notes": "本库DSec及V4.1-Flash实际署名Tongrui Xiong，中文尚待核实。聚合站给出ORCID0009-0008-4198-8250，但原始公开记录只有英文姓名，机构、论文和中文均空，不能只凭同名绑定；主页、学校及外部ID保留空，不猜汉字。 2026-12-02找到强中文候选熊桐睿：中科大LUG原始负责人页、本人讲义直接对应kermanx/_Kerman，GitHub自述DeepSeek实习并参与Harness。但仍缺完整英文Tongrui Xiong或DSec/V4.1认领的唯一桥梁，故中文和正式账号暂留空；不得把实习改为全职。 2026-12-02官方Harness固定提交与本人主页以完整邮箱kermanx@qq.com闭合，中文候选的项目贡献已获原始提交支持；仍缺完整英文署名连接，规范中文与账号暂不变。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -31559,6 +31698,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库DeepSeek实际完整英文署名Yiliang Xiong，逐篇保留署名顺序；中文及候选学校、账号尚待直接身份核实，不自动合并。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_thesis",
+          "title": "港理工原始学位论文补强候选学术账号身份链",
+          "url": "https://theses.lib.polyu.edu.hk/bitstream/200/7869/1/b27805529.pdf",
+          "quote": "2026-12-02实际读取校方原始137页PDF，题名Modelling Individual and Household Activity-Travel Scheduling Behaviours in Stochastic Transportation Networks，作者Xiong Yiliang，土木及环境工程系；外封2015，内题名页提交时间May 2013，两者分别保留。成果目录列本人领英及GitHub候选自列的2010、2011两篇论文；附录II代码署名Xiong Yiliang并列完整邮箱wlxiong@gmail.com，与既存本人仓库源文件一致。由原始论文而非同名聚合补强港理工研究者与wlxiong账号的连接；尚未获得中文姓名或本人到DeepSeek论文的直接认领，不正式绑定账号或学校。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -31567,7 +31713,7 @@
       "identity_confidence": "supported",
       "homepage": null,
       "verified_at": "2026-11-15",
-      "notes": "本库LLM、V2、Fire-Flyer、V3、R1、V3.2、V4、V4.1-Flash实际署名Yiliang Xiong共8篇，中文待核。找到High-flyer/港理工本人领英候选，其自列2011交通MDP论文与GitHub wlxiong README同题同作者同年闭合；但仍无汉字自署及本人DeepSeek论文认领。源文件只有小熊昵称，非完整汉字。候选主页、外部ID及学校先留证据；不套用英语口译同名熊宜亮或聚合站机器匹配。",
+      "notes": "本库LLM、V2、Fire-Flyer、V3、R1、V3.2、V4、V4.1-Flash实际署名Yiliang Xiong共8篇，中文待核。找到High-flyer/港理工本人领英候选，其自列2011交通MDP论文与GitHub wlxiong README同题同作者同年闭合；但仍无汉字自署及本人DeepSeek论文认领。源文件只有小熊昵称，非完整汉字。候选主页、外部ID及学校先留证据；不套用英语口译同名熊宜亮或聚合站机器匹配。 2026-12-02校方原始学位论文以完整邮箱和两篇自列成果补强港理工候选与wlxiong账号连接；外封2015、提交页May 2013分别记录。仍缺中文及DeepSeek直接身份桥梁，正式身份字段保持原判。",
       "affiliations": [
         "DeepSeek-AI"
       ]
@@ -31630,6 +31776,20 @@
           "url": "https://scholar.google.com/citations?user=e3cfNyMAAAAJ&hl=en&pagesize=100",
           "quote": "实际读取zoranzonglinli.github.io本人主页中Scholar直链，并通过已连接Chrome读取原始账号：Zonglin Li、Harbin Institute of Technology、Verified email at hit.edu.cn、Computer Vision/Generative Adversarial Network。13条可见作品集中于人脸、妆容、虚拟试衣、图像抠图及其他同名工程条目，未见DSec或V4.1-Flash；不以未列证明异人，但当前仍不足以将哈工大身份或中文名绑定DeepSeek。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_paper",
+          "title": "Additional Zonglin Li candidate: original Google Research transformer sparsity paper",
+          "url": "https://arxiv.org/pdf/2210.06313v2",
+          "quote": "Original arXiv 2210.06313v2, The Lazy Neuron Phenomenon: On Emergence of Activation Sparsity in Transformers, first page lists Zonglin Li and Chong You as equal-contribution authors with Srinadh Bhojanapalli, Daliang Li, Ankit Singh Rawat, Sashank J. Reddi, Ke Ye, Felix Chern, Felix Yu, Ruiqi Guo and Sanjiv Kumar; affiliation Google Research, New York City. This introduces an additional directly evidenced English-name/institution/collaborator cluster for follow-up, not a surname-based identification. No Chinese signature, personal account or DeepSeek connection is established. Do not assume this author is the already recorded HIT visual researcher, KTH mathematician or DeepSeek contributor, and do not import Google affiliation into formal identity. Further original-paper contact anchor: https://openreview.net/references/pdf?id=qn9Ii_ghU8 (Decoupled Context Processing for Context Augmented Language Modeling) explicitly assigns lizonglin@google.com to Zonglin Li, Google Research New York, with Ruiqi Guo and Sanjiv Kumar. Original ResMem proceedings PDF https://www.proceedings.com/content/075/075280-2654open.pdf repeats the same name, affiliation and exact email. These connect the Google publication cluster internally, but not to the DeepSeek contributor.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_official_bilingual_company",
+          "title": "Separate Zonglin Li bilingual company candidate: XHEART CEO",
+          "url": "https://www.xheart.com/company.html",
+          "quote": "Original XHEART Chinese company page names CEO 李宗霖; its parallel English page https://www.xheart.com/company-en.html names CEO Zonglin Li in the corresponding team entry. Company and role establish this candidate bilingual identity, not a connection to Google Research, HIT, the KTH mathematician (whose own Chinese spelling is also 李宗霖) or DeepSeek. Same English and even same Chinese names do not justify merging these trajectories. No candidate company role, Chinese name or homepage is imported into the formal DeepSeek identity.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -32303,6 +32463,13 @@
           "url": "https://orcid.org/0009-0004-5072-9008",
           "quote": "实际读取ORCID公共v3 person和activities：Shufan Gong，自报University of Macau Phd candidate及Wuhan University，列Program Debloating via Multi-Granularity Stochastic Optimization。没有汉字署名或DeepSeek连接；可补强此前武大软件工程候选的学术轨迹，但不能闭合到DeepSeek，ORCID、中文及学校均不导入正式字段。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_account",
+          "title": "Gong Shufan candidate: original commit handle and Macau PhD profile",
+          "url": "https://github.com/Unprincess17",
+          "quote": "Original GitHub profile names Gong Shufan and self-describes as a PhD student at University of Macau. Original patch https://github.com/www159/azure/commit/08e73029dd30deede37d13c7e802ff8e0267e91a.patch has author Unprincess17 and academic email 2020302111121@whu.edu.cn; the same commit is indexed on the Wuhan University GitLab timeline under the Chinese candidate name. Patch 4f90b58f8e464802ced8d763d0e5808900a85152 uses the same handle but different literal email 202030211121@whu.edu.cn; do not silently normalize them. The trajectory is consistent with the separately recorded Wuhan/Macau ORCID candidate, but no exact sfgong@whu.edu.cn or DeepSeek bridge is established. Keep handle, Chinese name and institution as candidate evidence only.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -32448,10 +32615,10 @@
         },
         {
           "source_type": "candidate_lab_publications",
-          "title": "清华陆志本人教师页中的Letian Gao成果",
+          "title": "Tsinghua Zhi John Lu (Lu Zhi) laboratory candidate and original RNAsmol artifact audit",
           "url": "https://life.tsinghua.edu.cn/lifeen/info/1034/1083.htm",
-          "quote": "清华官方教师页列Hongli Ma、Letian Gao等的2025 RNA–ligand interaction scoring via data perturbation and augmentation modeling，研究RNA与药物设计。该候选不能因也使用生成模型就与DeepSeek合并。",
-          "checked_at": "2026-11-15"
+          "quote": "清华官方教师页列Hongli Ma、Letian Gao等的2025 RNA–ligand interaction scoring via data perturbation and augmentation modeling，研究RNA与药物设计。该候选不能因也使用生成模型就与DeepSeek合并。 Correction and follow-up 2026-12-02: the original Chinese faculty page https://life.tsinghua.edu.cn/info/1034/1298.htm spells the professor name 鲁志 (Zhi John Lu), not 陆志 as the previous evidence title stated. Read original repository https://github.com/hongli-ma/RNAsmol (HTTP 200), which cites the same Nature Computational Science paper DOI 10.1038/s43588-025-00820-x and explicitly assigns its contact hongli.ma.explore@gmail.com to Hongli Ma. This email and the hongli-ma account belong to the named collaborator, not Letian Gao. Neither the repository nor the faculty publication entry supplies Letian Gao Chinese characters or a direct DeepSeek identity bridge; do not bind collaborator contact information or merge the RNA candidate with the glt23 audio candidate solely because both mention Tsinghua.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "disambiguation",
@@ -32747,6 +32914,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库DeepSeek论文实际英文署名Muyang Chen，保留逐篇原始作者顺序；中文、候选机构及账号尚待直接身份桥梁确认。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_bilingual_paper_account",
+          "title": "Muyang Chen CUHK-Shenzhen candidate: original bilingual homepage and paper/account bridge",
+          "url": "https://arxiv.org/html/2604.12700v1",
+          "quote": "Original MISID arXiv 2604.12700v1 explicitly assigns Muyang Chen the email 123090028@link.cuhk.edu.cn and institution The Chinese University of Hong Kong, Shenzhen, with coauthors Shufang Lin, Xiabing Zhou, Rongrong Zhang, Dayou Zhang and Fangxin Wang. Original GitHub https://github.com/Sv-Arcode names Muyang Chen, repeats this exact academic email, describes a CUHK-Shenzhen undergraduate working with Fangxin Wang and Dayou Zhang, and explicitly claims MISID co-first authorship. This closes the paper-to-account identity for an additional candidate, independently of name-only aggregators. No Chinese spelling or DeepSeek/DSpark report claim is shown. Keep this cluster separate from the bilingual woleigegg blogger and PKU international-relations scholar; do not import candidate email, university or GitHub ID into formal DeepSeek identity. Follow-up original homepage https://sv-arcode.github.io/ fetched HTTP 200 and explicitly pairs Muyang Chen with 陈沐阳. It links back to GitHub Sv-Arcode and describes the same NAIS Lab, supervisors Fangxin Wang/Dayou Zhang, and MISID project, closing the candidate bilingual identity. The homepage displays muyangchen@link.cuhk.edu.cn whereas the original MISID paper and GitHub use 123090028@link.cuhk.edu.cn; preserve both literal addresses with their sources rather than silently normalizing them. Homepage education is self-reported CUHK-Shenzhen undergraduate 2023-2027 (expected). This is another same-Chinese-name candidate alongside the already recorded blogger and PKU international-relations scholar; neither same Chinese nor same English spelling connects them to one another or to DeepSeek. No formal DeepSeek Chinese name or ID is promoted.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -33306,6 +33480,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库DeepSeek论文实际完整署名Yuanfan Xu，保留元数据原序；中文和候选个人资料仍待直接身份确认。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_identifier_audit",
+          "title": "Yuanfan Xu: original ORCID supports Tsinghua robotics candidate only",
+          "url": "https://orcid.org/0000-0002-5671-3734",
+          "quote": "Read original ORCID public v3 person and activities APIs, both HTTP 200. English name Yuanfan Xu; no other names or researcher URLs. One self-asserted education entry names Tsinghua University but has no dates, degree or department; employment entries are empty. Seven work groups include SASRO, IDEA-GP, Efficient and Hardware-Friendly Online Adaptation for Deep Stereo Depth Estimation on Embedded Robots, and Automatic Hardware/Software Design for High-Speed Autonomous Unmanned Aerial Vehicles Guided by a Flight Model. This coheres with the previously recorded Tsinghua robotics publication cluster, not a verified connection to the DeepSeek/PKU career profile. No Chinese spelling or unique account bridge is supplied; do not bind the ORCID, Tsinghua affiliation or robot papers into formal DeepSeek identity.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -33503,6 +33684,13 @@
           "url": "https://scholar.google.com/citations?user=Gvi9Y_YAAAAJ&hl=en&pagesize=100",
           "quote": "本轮通过已连接Chrome实际读取原始Scholar资料区及可见作品。Jiaqi Zhu，National University of Singapore，验证邮箱nus.edu.sg，33条可见作品围绕异常检测、医疗AI、数据中心建模及视觉动作研究，未见本库DeepSeek报告。该账号从alphaXiv发现，不能据聚合站选择认为同人。 未列出论文不能证明异人；本记录只保存已核查范围和当前缺失的桥梁，不将候选确认为不同人或正式绑定。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_coauthor_publications",
+          "title": "Qun Huang original publication list anchors the network-systems candidate cluster",
+          "url": "https://huangqundl.github.io/",
+          "quote": "Read original coauthor homepage (HTTP 200). It lists Jiaqi Zhu with Kai Zhang and Qun Huang on A Sketch Algorithm to Monitor High Packet Delay in Network Traffic (APNet 2021), the exact previously checked paper with zhu_jiaqi@pku.edu.cn. It also lists Haifeng Sun, Yixuan Tan, Yongtong Wu, Jiaqi Zhu, Qun Huang, Xin Yao and Gong Zhang on RB2 (INFOCOM 2024), and Jintao He, Jie Gui, Tian Lv, Jiaqi Zhu and Qun Huang on FD-Filter: A Compact Data Structure for Fine-Grained Intra-Flow Packet Delay Monitoring (INFOCOM 2025). This original source adds an exact later paper and collaborator cluster for targeted bilingual searching. It has no Chinese spelling or direct DeepSeek bridge for Jiaqi Zhu. Do not transfer the homepage owners institution/title to Jiaqi or infer DeepSeek employment from shared collaborators. Formal Chinese, homepage and external IDs remain unassigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -36477,6 +36665,13 @@
           "url": "https://scholar.google.com/citations?user=3CEYMF4AAAAJ&hl=en&pagesize=100",
           "quote": "本轮通过已连接Chrome实际读取原始Scholar资料区及可见作品。Zhixuan Pan，Tsinghua University，验证邮箱mails.tsinghua.edu.cn，研究Machine Learning Theory/LLM；两条可见作品为Understanding LLM Behaviors via Compression和Feature Averaging，未见DeepSeek-V4.1-Flash。此前清华潘至璇候选仍缺到DeepSeek的本人认领或账号桥梁，不升级为正式身份。 未列出论文不能证明异人；本记录只保存已核查范围和当前缺失的桥梁，不将候选确认为不同人或正式绑定。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_account",
+          "title": "Hugging Face panzx24 displays 潘至璇; account ownership remains unbridged",
+          "url": "https://huggingface.co/panzx24",
+          "quote": "Read original Hugging Face profile (HTTP 200): display name 潘至璇, handle panzx24, no organization or AI interests listed, one public model panzx24/pokemon-lora and no public datasets. Original public model-commits API returned 200; commit b48ce779eb913edcd49519b060c6a34baf7802e0 on 2025-01-08 is attributed to panzx24. This supplies an auditable developer-account candidate. Its display spelling and handle match the existing Tsinghua candidate Chinese name and email local part, but the profile has no reciprocal university/homepage link, full academic email, DeepSeek affiliation or report self-claim. Matching a local part alone is not an ownership bridge. Keep this account only as candidate evidence; do not bind formal Hugging Face ID, alias or Chinese name to the DeepSeek record.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -36622,6 +36817,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Xujie Fan，第322位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_bilingual_publication",
+          "title": "Separate Xujie Fan candidate: original bilingual STM32 paper names Fan Xujie",
+          "url": "https://pdf.hanspub.org/SEA20200600000_36353682.pdf",
+          "quote": "Original publisher PDF, Software Engineering and Applications 2020, 9(6):447-455, DOI 10.12677/sea.2020.96052, first page explicitly pairs third author 范旭杰 with Xujie Fan, alongside Yu Qian / 钱雨 and Chuanwu Zhang / 张传武, School of Electronic Information, Southwest Minzu University. This establishes that candidate bilingual spelling from an original publication, rather than guessing 范绪杰 from the DeepSeek English name. No exact email, personal account or career connection to the PKU EPIC author or DeepSeek report contributor is established; keep candidate spelling and school separate and leave formal identity unchanged.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -36662,8 +36864,8 @@
           "source_type": "candidate_homepage",
           "title": "候选本人英文页及GitHub互链",
           "url": "https://junren.li/",
-          "quote": "本人英文全名Junren Li与中文页同学校、导师、学位时间；页面直链GitHub catalystforyou，GitHub反链本人主页。尚未看到其公开认领DeepSeek论文。",
-          "checked_at": "2026-11-15"
+          "quote": "本人英文全名Junren Li与中文页同学校、导师、学位时间；页面直链GitHub catalystforyou，GitHub反链本人主页。尚未看到其公开认领DeepSeek论文。 Rechecked candidate original Chinese homepage https://junren.li/zh/ on 2026-12-02 via HTTP 200: it directly links Scholar 0Fu_GpMmuUcC and GitHub catalystforyou. Original LinkedIn public search index https://cn.linkedin.com/in/junrenli explicitly links https://junren.li, shows Peking University education 2018-2022 and 2022-present and Microsoft Cambridge experience, consistent with the personal site. Direct LinkedIn fetch returned 999, so no claim to full live profile access. These are candidate-only account anchors; no DeepSeek author ownership statement found and none of these identifiers imported into formal fields.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "candidate_publication",
@@ -36727,6 +36929,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Chenfan Feng，第17位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "candidate_original_university_program",
+          "title": "Ohio State animal-science same-name candidate; no identity bridge",
+          "url": "https://bpb-us-w2.wpmucdn.com/u.osu.edu/dist/f/106545/files/2021/08/vaurf-21-program.pdf",
+          "quote": "Read the original Ohio State University Virtual Autumn Undergraduate Research Festival program, 15-19 November 2021, PDF page 24 (zero-based page 23). It lists Chenfan Feng in Animal Science, mentored by Macdonald Wick, with a research project on enzyme activity in black soldier fly larvae. This is an additional English-name candidate only. The program provides no Chinese name, stable personal identifier, DeepSeek connection, or bridge to the cotton-genomics author behind ORCID 0000-0003-3246-6588. Do not combine these records or import Ohio State education into the DeepSeek profile based on name or broad agricultural subject overlap.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -36760,8 +36969,8 @@
           "source_type": "candidate_paper",
           "title": "Tangram初版原论文中的华南师大候选",
           "url": "https://arxiv.org/pdf/2408.13854v1",
-          "quote": "网页工具读取初版PDF首页：Jiamin Tang、Chao Zhang、Xudong Zhu、Mengchi Liu，第一机构South China Normal University，jmtang@m.scnu.edu.cn。此为计算机视觉候选的原始英文署名、机构和邮箱；尚无DeepSeek或中文姓名桥梁。明确固定v1，避免以其他版本作者表反推当时身份。",
-          "checked_at": "2026-11-15"
+          "quote": "网页工具读取初版PDF首页：Jiamin Tang、Chao Zhang、Xudong Zhu、Mengchi Liu，第一机构South China Normal University，jmtang@m.scnu.edu.cn。此为计算机视觉候选的原始英文署名、机构和邮箱；尚无DeepSeek或中文姓名桥梁。明确固定v1，避免以其他版本作者表反推当时身份。 Follow-up original version audit: https://arxiv.org/html/2408.13854v2 dated 2024-12-17 has revised title Tangram: Benchmark for Evaluating Geometric Element Recognition in Large Multimodal Models and lists Chao Zhang, Jiamin Tang and Jing Xiao, at South China Normal University. The v2 visible contact addresses zhangchao@m.scnu.edu.cn and xiaojing@scnu.edu.cn belong to Chao Zhang and Jing Xiao, not Jiamin Tang. Preserve the v1 candidate email and version-specific authorship evidence; do not infer a personal email from neighboring authors or merge Auckland/BNU candidates from the shared name. Neither checked version establishes Chinese spelling or DeepSeek identity.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "candidate_university_page",
@@ -40324,10 +40533,10 @@
         },
         {
           "source_type": "candidate_paper",
-          "title": "清华同名NLP候选：ACL出版方原始全文",
+          "title": "ACL original Chengda Lu academic identity; historical candidate status superseded",
           "url": "https://aclanthology.org/2025.findings-acl.339.pdf",
-          "quote": "实际读取出版方24页原始PDF，首页Chengda Lu上标1、2对应IIIS Tsinghua University及Shanghai Qi Zhi Institute，公开联系邮箱lucd21@mails.tsinghua.edu.cn；合作者Xiaoyu Fan、Yu Huang、Rongwu Xu、Jijie Li、Wei Xu。该文研究CoT与越狱，但未提供到DeepSeek署名者的直接身份桥梁，不导入候选学校、邮箱或岗位。",
-          "checked_at": "2026-11-16"
+          "quote": "实际读取出版方24页原始PDF，首页Chengda Lu上标1、2对应IIIS Tsinghua University及Shanghai Qi Zhi Institute，公开联系邮箱lucd21@mails.tsinghua.edu.cn；合作者Xiaoyu Fan、Yu Huang、Rongwu Xu、Jijie Li、Wei Xu。该文研究CoT与越狱，但未提供到DeepSeek署名者的直接身份桥梁，不导入候选学校、邮箱或岗位。 Status reconciliation 2026-12-02: the earlier candidate-only wording records the initial audit, before the separately retained Tsinghua-verified Scholar evidence linked this academic identity with DeepSeek reports; it is no longer the current identity status. Original ACL record https://aclanthology.org/2025.findings-acl.339/ confirms the exact title Does Chain-of-Thought Reasoning Really Reduce Harmfulness from Jailbreaking? and six-author list. The full academic address lucd21@mails.tsinghua.edu.cn must be matched as a whole. Original unrelated Automotive Digest article https://castjournals.cast.org.cn/joweb/qcwz/CN/1214559557167272424 explicitly pairs Chunda Lu with 卢春达 and lucd21@mails.jlu.edu.cn (Jilin University), DOI 10.19822/j.cnki.1671-6329.20220115. Identical local part lucd21 is not an identity bridge: neither that Chinese spelling nor Jilin affiliation is imported. Canonical Chengda Lu Chinese spelling remains unverified.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "identity_conflict",
@@ -41498,6 +41707,13 @@
           "url": "https://scholar.google.com/citations?user=xjEcoNQAAAAJ&hl=en&pagesize=100",
           "quote": "从alphaXiv发现账号，经已连接Chrome实际读取原始Scholar：Kaifeng Chen，Researcher at OpenAI、此前xAI/GDM，验证邮箱openai.com；60条可见作品含Matryoshka、Gemini embedding、EmbeddingGemma和早期光子学/热辐射论文，未见DSec或V4.1。未列不能证明异人，但目前仍缺该候选到DeepSeek的直接认领或稳定账号桥梁，规范中文、主页和外部ID保持空。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_publication_account",
+          "title": "Dataset-distillation candidate: original paper email and version-specific affiliations",
+          "url": "https://arxiv.org/html/2606.29837v1",
+          "quote": "Read the original arXiv HTML and PDF first page of Robust Trajectory Distillation: Hybrid Reweighting Meets Teacher-Inspired Targets (2606.29837v1). First author Kaifeng Chen is explicitly affiliated with Hefei University of Technology; coauthors include Lechao Cheng, Jiyang Li, Shengeng Tang and Zhun Zhong. The printed corresponding email chenglc@hfut.edu.cn belongs to Lechao Cheng, not Chen. The original account https://github.com/Kciiiman displays KaifengChen; its repository https://github.com/Kciiiman/DD_LNL cites the related Dataset Distillers Are Good Label Denoisers In the Wild with Lechao Cheng, Kaifeng Chen, Jiyang Li, Shengeng Tang, Shufei Zhang and Meng Wang. This establishes a separate candidate research cluster, but provides neither Chinese characters nor a direct bridge to the DeepSeek signatures or to kfrancischen. Do not import candidate affiliation, account or a guessed Chinese name into formal identity fields. Follow-up original PDF https://arxiv.org/pdf/2411.11924v2 (25 November 2024) explicitly assigns Kaifeng Chen to Zhejiang University of Technology and prints academic contact 221123120336@zjut.edu.cn; its source-code link directly names Kciiiman/DD_LNL. This closes the paper-to-project link for that 2024 candidate. The v2 PDF has five authors (Cheng, Chen, Tang, Zhang, Wang), whereas the repository README also lists Jiyang Li; preserve this source/version difference. The 2026 Robust Trajectory paper assigns the same English name to HFUT, but shared name and overlapping coauthors alone do not prove an institutional move or the identity of the DeepSeek contributor. Candidate Chinese name remains unconfirmed.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41613,6 +41829,20 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Menghao Ye，第114位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_bilingual_paper",
+          "title": "Original journal bilingual author list identifies candidate Ye Menghao",
+          "url": "https://signal.ejournal.org.cn/cn/article/doi/10.12466/xhcl.2025.02.002",
+          "quote": "Read publisher original HTML via requests, HTTP 200, DOI 10.12466/xhcl.2025.02.002. Survey on Adversarial Attack and Adversarial Defense Technologies for Deep Learning Models, Journal of Signal Processing 2025, 41(2):198-223, gives parallel Chinese/English author lists: Wang Wenxuan, Wang Chenglei, Qi Huihui, YE Menghao, Zhang Yanning; fourth Chinese name is 叶梦昊. Northwestern Polytechnical University and overlapping collaborators provide a bilingual academic candidate for the previously noted adversarial-training research. This is an original publisher signature, not inferred pinyin or machine translation. No identity bridge to the DeepSeek papers established; retain Chinese canonical name, homepage and external IDs as empty.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_identifier_audit",
+          "title": "Original ORCID and SSEAT repository supply candidate anchors, without DeepSeek bridge",
+          "url": "https://orcid.org/0009-0008-5620-4885",
+          "quote": "Read original public v3 person, employments, educations and works endpoints, HTTP 200. Name Menghao Ye; no Chinese other names, researcher URLs, education entries or public works. Self-authored employment gives Northwestern Polytechnical University, Xi'an, ROR https://ror.org/01y0j0j86, department School, no role or dates. Do not convert this employment entry into a verified MS degree. Original https://github.com/aup520/SSEAT README lists Menghao Ye among seven authors of Sustainable Self-evolution Adversarial Training; it does not establish Menghao Ye ownership of aup520. Linked project https://aup520.github.io/sseats/acmm2024.html returned 404. These anchors support further candidate research but do not connect the bilingual journal candidate to DeepSeek. No formal ORCID or GitHub identifier imported.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41746,6 +41976,13 @@
           "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Xiang_UI-Lens_Assessing_General_MLLMs_Potential_to_Automate_UI_Display_Quality_CVPR_2026_paper.pdf",
           "quote": "读取CVF原始论文UI-Lens首页：Wei Xiang、Yexinrui Wu、Xinli Chen、Xinran Li、Shi Chen，机构Zhejiang University，联系邮箱含yexinruiwu@zju.edu.cn。项目公开数据卡https://huggingface.co/datasets/wuhuohua/UI_lens给出相同论文作者及联系邮箱，可作为后续精确邮箱匹配锚点。数据发布账户显示AI4UI，不能由团队上传者推定Yexinrui Wu本人账号；也未找到该候选与DeepSeek署名的唯一连接，学校、中文名及账户暂不正式绑定。",
           "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_original_proceedings",
+          "title": "Yexinrui Wu: original VRW 2023 institutional anchor",
+          "url": "https://www.proceedings.com/content/068/068824webtoc.pdf",
+          "quote": "Original IEEE VRW 2023 print contents, PDF page 26: Designing a Smart VR Painting System with Multisensory Interaction for Immersive Experience, page 711. Yexinrui Wu is explicitly affiliated with International Design Institute, Zhejiang University, as is Kewei Guo. Other coauthors Zhuoshu Li, Pei Chen, Hongbo Zhang and Lingyun Sun have separately specified affiliations. This establishes an earlier author-specific institute and collaborator anchor for the Zhejiang design candidate. No Chinese signature or direct link to the DeepSeek contributor is established; candidate institution and accounts remain outside the formal identity.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -41803,6 +42040,13 @@
           "title": "候选本人所列中文专利原始首页明确张海川",
           "url": "https://patentimages.storage.googleapis.com/b6/16/c5/13bfd8d7afe049/CN109949907B.pdf",
           "quote": "实际读取原始授权专利PDF首页：CN109949907B，2021-07-13，名称基于云端的大型病理学图像协作注释方法及系统，专利权人西安交通大学，发明人李辰、帕戈姆·普塔皮拉特、张海川。与Haichuan Zhang本人主页明确列出的相同中美专利编号、学校和项目交叉对应，支持成像研究候选的中文张海川；尚无候选到DeepSeek论文或公司账号连接，不能把该中文赋给DeepSeek同英文署名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_original_identifier_audit",
+          "title": "Penn State imaging candidate: original ORCID source audit",
+          "url": "https://orcid.org/0009-0003-1678-6415",
+          "quote": "Read original ORCID v3 person and activities endpoints, both HTTP 200. Public name is Haichuan Zhang; other-names and researcher-urls are empty. The only employment summary names Pennsylvania State University and is sourced to the same ORCID holder, with no role, department or dates. Education list is empty. This self-asserted affiliation is consistent with the imaging candidate but does not certify employment, a degree, Chinese characters, account-to-homepage ownership or a DeepSeek connection. Keep this identifier in candidate evidence only; do not import it into formal external_ids or treat missing education as evidence of no degree.",
           "checked_at": "2026-12-02"
         }
       ],
@@ -42048,6 +42292,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Qingyang Li，第194位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_bilingual_roster",
+          "title": "Separate Qingyang Li candidate: Universal Cup bilingual name and contest handle",
+          "url": "https://finals.ucup.ac/teams/",
+          "quote": "Original 2026 Universal Cup Finals team roster explicitly pairs Qingyang Li with 李青阳 and handle @liqingyang in team Flammable Dumpster, alongside Lin Wu / 武林 / @le0n and Pengrui Zhu / 朱鹏睿 / @Flamire. This provides a directly published bilingual candidate and collaborator/handle anchors. It does not state DeepSeek employment, school, academic email or report authorship, and supplies no connection to the separately recorded Didi/ASU candidate liohzhee. Do not transfer Chinese spelling or the contest handle into the DeepSeek identity or merge those candidates by English name. A same-string npm/GitHub handle or open-source contribution to deepseek-harness would also require an explicit identity bridge. Follow-up original account audit: https://atcoder.jp/users/liqingyang explicitly links Codeforces ID liqingyang and self-reports affiliation SDSZ. This confirms a cross-platform contest-account link for the roster candidate, rather than relying on the same handle string alone. No academic email or DeepSeek report claim is shown. Treat this contest-account cluster separately from the Didi/ASU scholar and from any same-string npm account; no formal identity merge is justified.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42163,6 +42414,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Mingxing Liu，第173位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_bilingual_orcid",
+          "title": "Original bilingual ORCID identifies a petroleum researcher; DeepSeek bridge absent",
+          "url": "https://orcid.org/0000-0002-1060-0195",
+          "quote": "Read original public v3 person and employments endpoints, both HTTP 200. Credit name is 刘明星; self-authored aliases explicitly include Mingxing Liu and Liu Mingxing. Self-authored employment is Sinopec Research Institute of Petroleum Processing Co., Ltd., Beijing, ROR https://ror.org/04mdtvp93, without start/end dates. No researcher homepage links or explicit DeepSeek connection in these endpoints. This is a genuine bilingual candidate distinct from the previously audited ORCID spelling mingxin Liu (0000-0002-1288-6342); do not import the Chinese name, employment or ORCID into this DeepSeek author record without an identity bridge. The absence of a bridge does not prove different natural persons.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42207,6 +42465,27 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Jinpeng Wang，第118位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_bilingual_account",
+          "title": "HIT candidate bilingual GitHub directly links Scholar and ORCID",
+          "url": "https://github.com/gimpong",
+          "quote": "Read original GitHub profile: Jinpeng WANG with Chinese name matching the previously checked Scholar candidate; self-described HIT Shenzhen associate professor. Direct links to homepage.hit.edu.cn/wangjinpeng, Scholar 853-0n8AAAAJ and ORCID 0000-0002-4352-4897. These links close the candidate account chain, not its identity with DeepSeek. No formal account binding.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_bilingual_homepage",
+          "title": "Separate PKU/MSRA trajectory has the same English and Chinese name",
+          "url": "https://joopoo.github.io/",
+          "quote": "Read original personal homepage. It explicitly gives Jinpeng Wang and the same Chinese spelling as the HIT candidate, but describes a PKU PhD completed June 2016 under Xiaoming Li, NTU exchange with Gao Cong, China University of Geosciences Beijing undergraduate studies, and MSRA work starting July 2016. Listed publications mainly date 2012-2020, so the employment wording is historical page content, not verified current employment. Academic email joopoo@pku.edu.cn. No direct connection to gimpong or DeepSeek found; preserve this trajectory separately and do not assume matching Chinese plus English names proves one person.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_education_disambiguation",
+          "title": "HIT official page and candidate ORCID distinguish the education trajectory",
+          "url": "https://homepage.hit.edu.cn/wangjinpeng",
+          "quote": "Read original HIT university page: Chinese name matches the gimpong candidate, associate professor at Computer Science and Technology Shenzhen, visual perception research; displayed obfuscated email reverses to wangjp@hit.edu.cn. Separately read original ORCID activities API for 0000-0002-4352-4897 (200), directly linked by gimpong: self-entered education SYSU BEng 2016-2020, Tsinghua MEng 2020-2023, Tsinghua Doctor of Engineering 2023-2025; self-entered HIT associate professor starts 2026-01. These education dates differ substantially from joopoo homepage PKU PhD 2010-2016. Preserve separate candidate trajectories; do not combine them because both English and Chinese names match. ORCID education is self-reported, not independently certified. Neither candidate has a direct DeepSeek bridge, so no canonical Chinese or formal ID assigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42343,6 +42622,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Junxian Li，第115位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_chinese_cv",
+          "title": "Junxian Li candidate: original Chinese CV and matching academic email",
+          "url": "https://lijunxian111.github.io/data/ljx-CV.pdf",
+          "quote": "Original Chinese CV hosted on the candidate homepage names 李俊贤 and gives ljx201806@stu.xjtu.edu.cn. The current English homepage https://lijunxian111.github.io/ names Junxian Li and repeats this exact academic email, alongside lijunxian0531@sjtu.edu.cn; its directly linked GitHub lijunxian111 repeats both addresses and links back to the homepage. This establishes the candidate bilingual identity and account relationship. No direct connection to the DeepSeek report contributor has been established; keep Chinese name, homepage and external IDs out of the formal DeepSeek identity fields. Only research identity information retained.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42391,8 +42677,8 @@
           "source_type": "candidate_homepage",
           "title": "Junyi Guo候选本人主页交叉核查",
           "url": "https://junyi887.github.io/online-cv/",
-          "quote": "实际GET200，本人Cornell博士生导师Jian-Xun Wang，Berkeley机械硕士、Wisconsin数学物理本科及ICSI研究工程经历；未见DeepSeek认领。 该URL由原始Scholar Homepage直接链接；只确认候选账号之间的联系，不将候选履历或账户导入DeepSeek。",
-          "checked_at": "2026-11-16"
+          "quote": "实际GET200，本人Cornell博士生导师Jian-Xun Wang，Berkeley机械硕士、Wisconsin数学物理本科及ICSI研究工程经历；未见DeepSeek认领。 该URL由原始Scholar Homepage直接链接；只确认候选账号之间的联系，不将候选履历或账户导入DeepSeek。 Rechecked original homepage on 2026-12-02: explicit academic contact jg2598@cornell.edu, direct GitHub https://github.com/Junyi887 and LinkedIn https://www.linkedin.com/in/junyi-guo-a80b89223. These are candidate-internal anchors for later exact-contact matching; no DeepSeek claim or Chinese name was found on this page.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -42458,6 +42744,20 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Kexin Zhang，第142位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_orcid_homepage_link",
+          "title": "Candidate ORCID directly links the USC personal homepage",
+          "url": "https://orcid.org/0000-0003-2678-8556",
+          "quote": "Original ORCID v3 person API returned 200: given name Kexin, family Zhang, no other names; researcher URL explicitly https://kexin-kxzhang.github.io/, self-sourced by the same ORCID. ACM original publication DOI 10.1145/3690624.3709278 explicitly assigns this ORCID to Kexin Zhang at Tsinghua Shenzhen International Graduate School. This closes the candidate ORCID-to-homepage relationship, but supplies neither Chinese characters nor a DeepSeek connection. Keep this identifier in candidate evidence only. The email local part kzhang70 also occurs for Kaiqi Zhang at ucsb.edu; its different full address and different given name must not be confused with kzhang70@usc.edu.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_original_bilingual_lab_profile",
+          "title": "Design-lab candidate Kexin Zhang / 张可心 must remain separate",
+          "url": "https://www.creativeai.org.cn/?p=3324",
+          "quote": "Read original Data and Intelligent Innovation Design institute team profile. It explicitly pairs Kexin Zhang with 张可心, gives academic contact zkx25@mails.tsinghua.edu.cn, and lists a Tsinghua Information, Interaction and Innovation Design interdisciplinary masters beginning 2025 after a Renmin University Architecture bachelor 2020-2024. Research areas are interaction design, gamification design and multimodal interaction. This is a directly bilingual candidate source, but neither its contact nor its educational path matches the existing USC candidate with kzhang70@usc.edu, Xidian bachelor and Tsinghua artificial-intelligence MEng. A shared English name and Tsinghua institution cannot close identity. No DeepSeek report claim or company/account bridge was present. Keep the design candidate Chinese spelling, contact and education only in evidence; do not assign them to the DeepSeek profile or the USC candidate.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42502,6 +42802,20 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Lan Zhang，第145位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_faculty",
+          "title": "USTC original faculty page confirms candidate 张兰 and exact email",
+          "url": "https://cs.ustc.edu.cn/2020/0706/c23235a460088/page.htm",
+          "quote": "Read original USTC CS faculty page: Chinese name 张兰, email zhanglan@ustc.edu.cn, professor since 2022. Education Tsinghua Software bachelor 2007, Tsinghua CS PhD 2014, Tsinghua Software postdoc 2014-2016; joined USTC in 2016. The same original page lists Lan Zhang on Safety Layers in Aligned Large Language Models (ICLR 2025) and Privacy-preserving Data Selection for Horizontal and Vertical Federated Learning (TPDS 2024), matching research anchors in the previously examined USTC Scholar candidate. This supports the candidate bilingual identity, not DeepSeek report authorship. No direct DeepSeek employment or author account bridge found; canonical Chinese, homepage and IDs remain unassigned.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_distinct_academic_trajectory",
+          "title": "Manchester autoformalization candidate must remain separate from USTC candidate",
+          "url": "https://lanzhang128.github.io/cv/",
+          "quote": "Read original personal CV: Lan Zhang, Manchester CS PhD 2023-2026 expected, UCL Integrated Machine Learning Systems MSc 2019-2020 with Ehsan Shareghi, Southeast University Information Engineering BEng 2014-2018; Cambricon researcher June 2022-July 2023. Lists Consistent Autoformalization for Constructing Mathematical Libraries with Xin Quan and Andre Freitas, and EMNLP 2025 autoformalization works. The original ACL paper page https://aclanthology.org/2024.emnlp-main.233/ confirms that full author list; paper index gives lan.zhang-6@postgrad.manchester.ac.uk and project lanzhang128/retrieval_augmented_autoformalization. This trajectory differs substantially from USTC candidate Tsinghua PhD 2014. Neither Chinese name nor DeepSeek connection found for Manchester candidate; do not assign USTC Chinese name or merge their papers. Original ORCID person API 0009-0007-4678-0419 returned 200: Lan Zhang, no other names. Its researcher URL points to Manchester PURE profile https://research.manchester.ac.uk/en/persons/f6653c5f-8282-4b64-acec-5f5961dc22d6 and is sourced by University of Manchester - PURE (client APP-GDBANNMKQOIC4TUU), rather than a self-written link. This strengthens the candidate university identifier chain, but contains no Chinese or DeepSeek bridge; keep ID only in evidence.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42629,6 +42943,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Lu Chen，第159位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_bilingual_faculty",
+          "title": "SJTU original faculty page confirms candidate Lu Chen = 陈露",
+          "url": "https://www.cs.sjtu.edu.cn/en/jiaoshiml/chenlu.html",
+          "quote": "Read original SJTU Computer Science faculty page. English header Lu Chen, associate professor, Institute of Machine Intelligence; email chenlusz@sjtu.edu.cn; Chinese biography explicitly 陈露, X-LANCE member, work on language models and agents, DFM/ChemDFM. Direct link coai-sjtu.github.io matches the group homepage linked by the previously examined Scholar. This confirms the bilingual identity for that academic candidate, not the DeepSeek contributor. Do not fill canonical Chinese, homepage, institutional history or IDs without a direct DeepSeek bridge. The group website remains a group resource rather than an individually owned homepage.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42693,6 +43014,20 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Qi Tang，第65位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_account",
+          "title": "Separate Qi Tang candidate: BJTU/NJU visual computing account",
+          "url": "https://github.com/Tang1705",
+          "quote": "Original GitHub profile Tang1705 displays Theodore, self-describes as an NJU PhD student, supplies qitang@bjtu.edu.cn, and links vipixel.net and Twitter tang5618. Its pinned original BJTU-Graduation-Design-2021 repository describes the account owner’s BJTU undergraduate thesis and contains a bridgenet directory. Original collaborator project https://rmcong.github.io/proj_BridgeNet.html names first author Qi Tang at Beijing Jiaotong University. LinkedIn https://cn.linkedin.com/in/tang5618/en independently lists this GitHub handle and BridgeNet. This is a separate visual-computing candidate from the already recorded Georgia Tech plasma researcher. The BJTU teacher-page search index suggests Chinese name 唐麒, but full-page verification failed (web timeout; local TLS verification error), so that spelling is not confirmed here. No direct DeepSeek link; do not bind candidate Chinese name, account or institutions into formal identity.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_original_bilingual_publication",
+          "title": "Qi Tang visual-computing candidate: publisher bilingual signature and exact email",
+          "url": "https://www.aas.net.cn/cn/article/doi/10.16383/j.aas.c240235",
+          "quote": "Original Acta Automatica Sinica publisher page, DOI 10.16383/j.aas.c240235, 2025 volume 51(7), pages 1480-1524, explicitly pairs 唐麒 and TANG Qi with identical qitang@bjtu.edu.cn, Beijing Jiaotong University, and collaborators Yao Zhao, Mei-Qin Liu and Chao Yao. This exact email also appears on original GitHub Tang1705 and https://vipixel.net/. The latter now reads successfully and names Qi Tang, NJU PhD since 2025, BJTU MSc 2022-2025 and undergraduate 2017-2021; these are author self-reported dates. Previously read original 67-page thesis in Tang1705/BJTU-Graduation-Design-2021/archive/document also names 唐麒 on the cover, dated May 2022; do not silently replace that document date with the repository year. This confirms the candidate bilingual identity independently of search snippets, but no direct connection to the DeepSeek contributor is established. Keep formal DeepSeek Chinese name, institutions and IDs unbound.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42735,8 +43070,8 @@
           "source_type": "candidate_homepage",
           "title": "Qiang Li候选本人主页交叉核查",
           "url": "https://sites.google.com/site/utsqiangli2/",
-          "quote": "实际GET200，本人阿里算法专家，曾任商汤研发副总监、快手算法工程师，UTS/PolyU博士和HUST本硕；当前页面没有DeepSeek经历或报告认领。 此站由候选原始Scholar直接链接，只确认该候选自身身份链。",
-          "checked_at": "2026-11-16"
+          "quote": "实际GET200，本人阿里算法专家，曾任商汤研发副总监、快手算法工程师，UTS/PolyU博士和HUST本硕；当前页面没有DeepSeek经历或报告认领。 此站由候选原始Scholar直接链接，只确认该候选自身身份链。 Re-read the original homepage on 2026-12-02: exact public email leetsiang.cloud@gmail.com; its GitHub link resolves directly to https://github.com/Cappaso. The original AAAI 2016 paper Random Mixed Field Model for Mixed-Attribute Data Restoration (cdn.aaai.org/ojs/10142/10142-13-13670-1-2-20201228.pdf) and PolyU repository paper Adversarial Training Methods for Network Embedding (ira.lib.polyu.edu.hk/bitstream/10397/81231/1/Dai_Adversarial_Training_Methods.pdf) have the same email in their indexed author blocks. This email closes the candidate academic trajectory across UTS/PolyU and Y-tech; neither Chinese spelling nor a direct DeepSeek bridge is established. Keep Cappaso in candidate evidence only.",
+          "checked_at": "2026-12-02"
         },
         {
           "source_type": "paper",
@@ -42788,6 +43123,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Rui Ding，第199位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_bilingual_event",
+          "title": "Microsoft original workshop confirms candidate Chinese name 丁锐",
+          "url": "https://www.microsoft.com/en-us/research/event/2022-causal-inference-machine-learning-workshop-zh-cn/%E6%8A%A5%E5%91%8A%E5%98%89%E5%AE%BE/",
+          "quote": "Read Microsoft Research original 2022-04-02 workshop speaker page. The Chinese heading explicitly names 丁锐 at MSRA, and the same speaker biography names Rui Ding, principal researcher in DKI, leading AutoInsights and working on robust automated data analytics and causal learning. This supports the Chinese name for the previously examined Microsoft Scholar candidate. It does not connect that candidate to the DeepSeek contributor. Preserve Chinese only in candidate evidence, with canonical Chinese and formal IDs unassigned. Other people with identical bilingual names, including the NUAA wireless-communications candidate, must not be merged on names alone.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42832,6 +43174,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Rui Hu，第200位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_bilingual_homepage",
+          "title": "Additional BJTU Rui Hu candidate has explicit bilingual self-identification",
+          "url": "https://isruihu.github.io/",
+          "quote": "Read original homepage. It explicitly identifies Rui Hu with explicit Chinese spelling 胡锐; final-year CS PhD at Beijing Jiaotong University ADaM Lab, advisor Jitao Sang, previously BJTU Computer Technology master and Xiangtan University Software Engineering bachelor. Own publications include VAPO (ACL 2026), vision-audio omnimodal capability (ACL Findings 2025), ODE (CVPR 2025), and Echoes (MM 2023). This is an additional bilingual candidate with a distinct research trajectory from the previously examined Waabi Scholar. No DeepSeek employment or paper acknowledgment bridge found, and no proof those candidates are one person. Keep Chinese name, homepage and external identifiers unassigned for the DeepSeek contributor; candidate evidence only. Followed the homepage Code link to https://github.com/isruihu/SlideASR-Bench: original repository cites Rui Hu, Delai Qiu, Yining Wang, Shengping Liu and Jitao Sang (arXiv 2510.08618), and directly links dataset https://huggingface.co/datasets/RUIH/SlideASR-Bench. This connects candidate homepage, project and dataset namespace only; dataset ownership does not by itself prove personal account identity. Do not confuse RUIH with the separate Raynhu Hugging Face candidate. Original HF profile https://huggingface.co/RUIH was now read: full name Rui Hu, direct GitHub link isruihu, VAPO models and SlideASR-Bench. This supplies the missing profile-to-code link for the BJTU candidate chain. Separately https://huggingface.co/Raynhu also displays Rui Hu but links github.com/Raynhu (404 at check); no bridge to RUIH/isruihu or DeepSeek found. Distinct account names alone do not prove distinct people, and shared full names or model interests do not prove identity.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42889,6 +43238,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Rui Yu，第109位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_project_identity",
+          "title": "VideoPopup original repository explicitly identifies Rui Yu and UCL email",
+          "url": "https://github.com/cvfish/VideoPopup",
+          "quote": "Read original raw README (200): implementation of ECCV 2014 Video Pop-up by Chris Russell, Rui Yu and Lourdes Agapito; explicitly maintained by Rui Yu (R.Yu@cs.ucl.ac.uk), with project link under www0.cs.ucl.ac.uk/staff/R.Yu/. Original cvfish profile displays Rui Yu and pins VideoPopup/PangaeaTracking. Original LinkedIn profile rui-yu-86824ba1 public index lists Apple, UCL, Scholar M0xPL9cAAAAJ and the same R.Yu university homepage. Direct old university homepage timed out; no full-page read claimed. This strengthens only the Apple/UCL candidate chain and provides exact academic email; no Chinese spelling or DeepSeek bridge found, so no canonical Chinese or formal account binding.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -42933,6 +43289,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Shi Bai，第233位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_event_biography",
+          "title": "UC Riverside seminar supplies robotics candidate career anchors",
+          "url": "https://events.ucr.edu/event/cee-seminar-series-dr-shi-bai",
+          "quote": "Read university event page for May 8, 2026, titled CEE Seminar Series: Dr. Shi Bai. Biography reports Robotics PhD from Stevens Institute of Technology, industry experience at Google, Amazon and Figure AI, and founder/CEO of iServe Robotics. This supports further investigation of the existing iServe Scholar candidate, but provides neither Chinese name nor explicit DeepSeek connection. Biography starts with the name Bona despite Shi Bai in the heading; preserve that editorial discrepancy and do not treat Bona as a confirmed identity alias. Do not bind these career details or identifiers to the DeepSeek author without an independent identity bridge.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -43145,6 +43508,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Shuo Yang，第38位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_bilingual_homepage",
+          "title": "SYSU software-security candidate Shuo Yang explicitly signs 杨硕",
+          "url": "https://shuo-young.github.io/",
+          "quote": "Read original bilingual homepage: Shuo Yang (杨硕), SYSU software-engineering PhD since September 2022, advisors Zibin Zheng and Jiachi Chen, expected graduation June 2027. Own projects include Hyperion, BlockWatchdog and NFTGuard; internships DarkNavy July 2025-August 2026, GoPlus, Ant Group and WeBank. Original GitHub shuo-young directly links this homepage and lists yangsh233@mail2.sysu.edu.cn and Scholar VzoAAVoAAAAJ. Separate original repository github.com/shuo-young/deepseek-harness explicitly says forked from deepseek-ai/deepseek-harness. A fork and inherited commits are not proof of employment, authorship or DeepSeek report contribution. Keep this bilingual candidate separate from the AWS vision Scholar candidate and from the DeepSeek canonical record; no canonical Chinese or IDs assigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -43195,6 +43565,13 @@
           "title": "CombAlign original author email and affiliation",
           "url": "https://arxiv.org/html/2406.13216v2",
           "quote": "Read arXiv original HTML v2 dated 2025-05-01. The author footnote explicitly assigns Songyang Chen to School of Computer and Information Technology, Beijing Jiaotong University, and Beijing Key Laboratory of Traffic Data Analysis and Mining. His listed email is songyangchen@bjtu.edu.cn. This provides an exact email for checking bilingual sources and account ownership, but no Chinese name or DeepSeek bridge. ORCID 0009-0007-8385-3912, discovered via DBLP, was separately checked through the original ORCID person API (200): name Songyang Chen, no other names or researcher URLs. Do not formally bind that candidate ID or these affiliations to the DeepSeek record.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_original_publication_account",
+          "title": "BJTU graph-alignment candidate: original publisher links dataset account",
+          "url": "https://www.mdpi.com/2227-7390/13/12/1971",
+          "quote": "Read original publisher article Leveraging Attribute Interaction and Self-Training for Graph Alignment via Optimal Transport, DOI 10.3390/math13121971, published 15 June 2025. It lists Songyang Chen, Youfang Lin, Ziyuan Zeng and Mengyang Xue, School of Computer Science and Technology, Beijing Jiaotong University. Its Data Availability Statement directly links https://github.com/SongyangChen2022/Dataset. Original GitHub profile https://github.com/SongyangChen2022 displays SongyangChen and Beijing; repository provides graph-alignment datasets and credits squareRoot3/SLOTAlign as the data source. This adds a stable candidate account anchor; a cited upstream repository does not establish authorship or account ownership. No Chinese name or DeepSeek employment/report claim was present, so formal Chinese name, homepage, external IDs and affiliations remain unchanged. Do not confuse this graph-alignment work with the unrelated steinst/CombAlign word-alignment project found by title search.",
           "checked_at": "2026-12-02"
         }
       ],
@@ -43317,6 +43694,13 @@
           "url": "https://arxiv.org/abs/2609.19969",
           "quote": "本库原始论文署名 Tingting Yu，第264位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_official_bilingual_homepage",
+          "title": "UConn original faculty homepage explicitly confirms candidate 于婷婷",
+          "url": "https://tingting-yu.scholar.uconn.edu/",
+          "quote": "Read original UConn-hosted faculty homepage: Tingting Yu (于婷婷), associate professor in Computer Science and Engineering, email tingting.yu@uconn.edu. Biography lists University of Nebraska-Lincoln CS PhD 2014 and MS 2010, supervisors Gregg Rothermel and Witawas Srisa-an, software engineering and testing research. This supports the previously examined UConn Scholar candidate Chinese name and exact email. The former UC homepage currently redirects to the university error page; do not present that old URL as freshly read evidence. No DeepSeek employment, paper self-claim or account bridge found, so canonical Chinese and formal external IDs remain unassigned.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -43923,6 +44307,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Jiarui Wang，第11位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_model_card",
+          "title": "LUMIA同名候选原始模型卡给出独立完整邮箱",
+          "url": "https://huggingface.co/Jiarui-Wang/MemSFT-Qwen3-OpenSWI-Memory-8B/blob/29e51d59d5d4690aeee1f9d90139bb40857c669e/README.md",
+          "quote": "2026-12-02实际读取固定版本原始README及raw200：账号Jiarui-Wang，明确链接LUMIA-Group/MemSFT及论文2607.25614，文末联系人完整邮箱wangjiarui1@sjtu.edu.cn。这是既存LUMIA同名候选的具体项目与邮箱锚点；保留数字1，不和媒体质量方向检索出现的wangjiarui@sjtu.edu.cn归一。尚无到DeepSeek作者ORCID 0009-0005-1714-4961、MobiSys ARMing x86 Games或GoSec王家睿的直接连接，不正式绑定账号、中文或候选论文；邮箱不同本身亦不足以证明异人。",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -43931,7 +44322,7 @@
       "identity_confidence": "verified",
       "homepage": "https://orcid.org/0009-0005-1714-4961",
       "verified_at": "2026-11-16",
-      "notes": "英文身份以本人ORCID具体作品及公司自述、ACM原始出版页对同一ORCID的明确归属交叉核实。仅关联本库DSec、V4.1-Flash原始署名；不把交大同名者全部归一。中文仍待核：GoSec原始成员页王家睿是可靠双语候选，但缺与本账号或具体论文的直接桥梁；LUMIA JruiWang、多媒体质量作者、南科大同名力学教师与魔方选手均不合并。DeepSeek与交大为原始自述/出版机构，不推定岗位、学位或时间。",
+      "notes": "英文身份以本人ORCID具体作品及公司自述、ACM原始出版页对同一ORCID的明确归属交叉核实。仅关联本库DSec、V4.1-Flash原始署名；不把交大同名者全部归一。中文仍待核：GoSec原始成员页王家睿是可靠双语候选，但缺与本账号或具体论文的直接桥梁；LUMIA JruiWang、多媒体质量作者、南科大同名力学教师与魔方选手均不合并。DeepSeek与交大为原始自述/出版机构，不推定岗位、学位或时间。 2026-12-02为LUMIA同名候选补入固定版本原始MemSFT模型卡及完整邮箱wangjiarui1@sjtu.edu.cn，供后续精确消歧；不与无数字1的同校邮箱归一，不据邮箱差异直接宣称异人。",
       "affiliations": [
         "DeepSeek-AI",
         "上海交通大学"
@@ -44491,6 +44882,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Han Yu，第35位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_bilingual_homepage",
+          "title": "Han Yu / 禹含: original Tsinghua-WILL candidate homepage",
+          "url": "https://h-yu16.github.io/research/",
+          "quote": "Read original research and experience pages, HTTP 200. Both explicitly display Han Yu (禹含). Research page self-describes LLM researcher at Wizard Intelligence Learning Lab (WILL), incubated by WizardQuant, Tsinghua CS PhD 2026 advised by Peng Cui, Tsinghua CS bachelor 2021, and exact public contact h-yu16@hotmail.com. Direct GitHub link is https://github.com/h-yu16. Original https://h-yu16.github.io/experience/ lists PhD 2021-2026 and bachelor 2016-2021, consistent with this candidate internally. This confirms the candidate Chinese spelling only; neither page claims the DeepSeek reports or connects to candidate ORCID 0009-0002-1984-3625. Do not infer that WILL is DeepSeek or transfer Chinese name, educational history or account IDs to the DeepSeek record. The homepage LinkedIn href has a duplicated URL prefix, so it was not treated as a successfully verified LinkedIn profile.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
@@ -45167,6 +45565,13 @@
           "url": "https://arxiv.org/abs/2609.22978",
           "quote": "本库原始论文署名 Haoyu Chen，第10位；同人身份依据见本档案独立证据，论文署名本身不确认候选中文姓名或机构履历。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "candidate_original_homepage",
+          "title": "Original vision researcher homepage supplies a separate candidate trajectory",
+          "url": "https://haoyuchen.com/",
+          "quote": "Read original homepage: Haoyu Chen, researcher in Tongyi Lab WAN video team at Alibaba; HKUST (Guangzhou) PhD completed July 2026, advised by Lei Zhu and Ping Tan; public academic email hchen794@connect.hkust-gz.edu.cn. It explicitly lists Masked Image Training for Generalizable Deep Image Denoising, RestoreAgent, POSTA and video generation research. These details supply a specific vision candidate trajectory, not a confirmed DeepSeek identity. Rechecked existing DeepSeek-declaring ORCID 0009-0005-9547-5678 person/activities: still no Chinese alias, researcher URLs, public works or education to bridge the records. Do not bind haoyuchen.com, vision candidate accounts or institutions to the DeepSeek author from the shared full English name; no claim that different employment pages alone prove different natural persons.",
+          "checked_at": "2026-12-02"
         }
       ],
       "paper_patterns": [],
