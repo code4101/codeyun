@@ -52,8 +52,22 @@ function formatStamp(value: string) {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function wholeNumber(value: number) {
+  return Math.trunc(value).toLocaleString('en-US')
+}
+
 function formatUsd(value: number) {
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return `$${wholeNumber(value)}`
+}
+
+function parseMoney(value?: string) {
+  const match = (value ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/)
+  return match ? Number(match[0]) : null
+}
+
+function formatCny(value: string) {
+  const amount = parseMoney(value)
+  return amount == null ? `¥${value}` : `¥${wholeNumber(amount)}`
 }
 
 const ACTUAL_LINE_COLOR = '#22c55e'
@@ -172,8 +186,9 @@ export function QuotaPanels({ snapshots, now }: {
   const codex = snapshots.codex?.value
   const openai = snapshots.openai?.value
   const origin = snapshots.origin?.value
+  const originAmount = parseMoney(origin?.text)
   const originBalance = origin?.text
-    ? (origin.total_budget != null ? `${origin.text} / ${formatUsd(origin.total_budget)}` : origin.text)
+    ? `${originAmount != null ? formatUsd(originAmount) : origin.text}${origin.total_budget != null ? ` / ${formatUsd(origin.total_budget)}` : ''}`
     : undefined
   const opencode = snapshots.opencode?.value
   const deepseek = snapshots.deepseek?.value
@@ -286,18 +301,18 @@ export function QuotaPanels({ snapshots, now }: {
   useControlledSortable(gridRef, configuring && availableOrder.length > 1,
     '[data-quota-card]', moveCard, 'is-dragging', '.codex-quota-grip')
 
-  const openaiBalance = openai?.balance == null ? '—' : `$${openai.balance.toFixed(2)}`
+  const openaiBalance = openai?.balance == null ? '—' : formatUsd(openai.balance)
   const openaiCreditLines: TooltipLine[] = openai ? [
     ...notesLines(openaiNotes),
-    { text: `每月参考额度 $${openai.monthly_allowance}；余额以官方账单实测为准` },
+    { text: `每月参考额度 ${formatUsd(openai.monthly_allowance)}；余额以官方账单实测为准` },
     ...(openai.grant_amount != null
-      ? [{ text: `本月发放 $${openai.grant_amount.toFixed(2)}${openai.grant_amount < openai.monthly_allowance ? '（按天折算）' : ''}` }]
+      ? [{ text: `本月发放 ${formatUsd(openai.grant_amount)}${openai.grant_amount < openai.monthly_allowance ? '（按天折算）' : ''}` }]
       : []),
     ...(openai.observed_at ? [{ text: `采集于 ${beijingTime(openai.observed_at)}` }] : []),
   ] : []
   const openaiCreditDetails = tooltipLines(openaiCreditLines)
   const openaiSubjectError = [codexError, openaiError].filter(Boolean).join('\n')
-  const hahaBalance = haha?.balance == null ? '—' : `$${haha.balance.toFixed(2)}`
+  const hahaBalance = haha?.balance == null ? '—' : formatUsd(haha.balance)
   const hahaLines: TooltipLine[] = haha?.observed_at ? [{
     text: haha.stale ? `数据停在 ${formatStamp(haha.observed_at)}` : `采集于 ${formatStamp(haha.observed_at)}`,
   }] : []
@@ -347,7 +362,7 @@ export function QuotaPanels({ snapshots, now }: {
           </QuotaHint>
         </div>}
         {origin?.weekly_allowance != null && <div className="codex-quota-row">
-          <span>每周理论预算</span><span className="codex-quota-value">${origin.weekly_allowance.toFixed(2)}</span>
+          <span>每周理论预算</span><span className="codex-quota-value">{formatUsd(origin.weekly_allowance)}</span>
         </div>}
       </div>}
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
@@ -368,7 +383,7 @@ export function QuotaPanels({ snapshots, now }: {
         configuring={configuring} visible={!hidden.includes('deepseek')}
         onVisibleChange={visible => toggleVisible('deepseek', visible)} />
       {deepseek?.balances.length ? <div className="codex-quota-rows">{deepseek.balances.map(item => <div className="codex-quota-row" key={item.currency}>
-        <span>余额</span><span className="codex-quota-value">¥{item.total_balance}</span>
+        <span>余额</span><span className="codex-quota-value">{formatCny(item.total_balance)}</span>
       </div>)}</div> : <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取余额')}</p>}
       <Chart data={deepseekGraph} label={titles.deepseek} />
     </section>,
@@ -384,7 +399,7 @@ export function QuotaPanels({ snapshots, now }: {
           </QuotaHint>
         </div>}
         <div className="codex-quota-row">
-          <span>累计已用</span><span className="codex-quota-value">${haha.used_total.toFixed(2)}</span>
+          <span>累计已用</span><span className="codex-quota-value">{formatUsd(haha.used_total)}</span>
         </div>
       </div> : <p>{hahaError || (snapshots.hahamodel ? '尚未采集' : '正在读取余额')}</p>}
       {hahaDaily && <Suspense fallback={<p role="status">正在加载走势图</p>}>

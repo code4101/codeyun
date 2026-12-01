@@ -13,5 +13,3 @@
 .lingnet-code-tools > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .lingnet-code-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lingnet-code-block pre { margin: 0; padding: 8px 12px; white-space: pre; }
-.lingnet-react-markdown .lingnet-note-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.lingnet-react-markdown .lingnet-note-diagram-scroll { overflow: auto; }

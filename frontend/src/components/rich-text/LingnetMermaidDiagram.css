@@ -1,0 +1,37 @@
+/* Mermaid 图表沿用消息里代码块的轻量工具条：左侧切换预览/源码，右侧图标操作。 */
+.lingnet-mermaid {
+  margin: 10px 0; overflow: hidden; border: 1px solid #e6e9ef; border-radius: 8px; background: #fff;
+}
+.lingnet-mermaid-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 3px 6px; border-bottom: 1px solid #e6e9ef; background: #f7f8fa; color: #606266;
+}
+.lingnet-mermaid-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #eceff4; }
+.lingnet-mermaid-tabs button {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer;
+}
+.lingnet-mermaid-tabs button[aria-pressed='true'] {
+  background: #fff; color: #2168ad; box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+.lingnet-mermaid-tabs button:focus-visible, .lingnet-mermaid-actions button:focus-visible {
+  outline: 2px solid #91b5f4; outline-offset: -2px;
+}
+.lingnet-mermaid-actions { display: flex; align-items: center; gap: 2px; }
+.lingnet-mermaid-actions button {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer;
+}
+.lingnet-mermaid-actions button:hover:not(:disabled) { background: #e6ebf2; color: #2168ad; }
+.lingnet-mermaid-actions button:disabled { opacity: .45; cursor: default; }
+.lingnet-mermaid-status {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.lingnet-mermaid-stage {
+  padding: 12px; overflow: hidden; cursor: grab; touch-action: none; user-select: none;
+}
+.lingnet-mermaid-stage[data-dragging] { cursor: grabbing; }
+.lingnet-mermaid-zoom { transform-origin: center center; }
+.lingnet-mermaid-zoom svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.lingnet-mermaid-source { margin: 0; padding: 10px 12px; overflow: auto; background: #f6f7f9; white-space: pre; }
+.lingnet-mermaid-source code { padding: 0; background: none; }

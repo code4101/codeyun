@@ -86,9 +86,10 @@ from scripts.deploy.node_web_release import (
 
 
 @contextmanager
-def serve(app):
+def serve(app, port=0):
     with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', port))
         port = listener.getsockname()[1]
         server = uvicorn.Server(uvicorn.Config(app, log_level='error', access_log=False))
         thread = Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
@@ -3389,6 +3390,51 @@ def check_gateway(port, upstream, token, default_api):
     while FEATURE_ACCESS_REVISION_ROOM in access_api.ws_manager.rooms and time.monotonic() < end:
         time.sleep(0.02)
     assert FEATURE_ACCESS_REVISION_ROOM not in access_api.ws_manager.rooms
+
+
+def test_gateway_replays_bodyless_reads_while_python_starts():
+    app = FastAPI()
+
+    @app.get('/api/fixture/ready')
+    def ready():
+        return {'ready': True}
+
+    version, _ = release_content(candidate.ROOT)
+    node = candidate.node_script_command(candidate.ROOT / candidate.SERVER_FILE)[0]
+    process = None
+    with socket.socket() as reserved:
+        reserved.bind(('127.0.0.1', 0))
+        upstream = reserved.getsockname()[1]
+    with socket.socket() as address:
+        address.bind(('127.0.0.1', 0))
+        port = address.getsockname()[1]
+    release = candidate.SlotRelease(version, node, {}, python_port=upstream, default_api=True)
+    try:
+        process = candidate.start_worker(release, candidate.ROOT, port)
+        reply = {}
+
+        def read():
+            try:
+                reply['value'] = http(port, 'GET', '/api/fixture/ready')
+            except Exception as error:  # noqa: BLE001 - surfaced below
+                reply['error'] = error
+
+        reader = Thread(target=read, daemon=True)
+        reader.start()
+        time.sleep(0.6)  # the first loopback attempts are refused
+        # A replayed read must not extend a request that already streamed its body.
+        started = time.monotonic()
+        assert http(port, 'POST', '/api/fixture/ready', body=b'{}')[0] == 502
+        assert time.monotonic() - started < 2
+        with serve(app, upstream):
+            reader.join(timeout=5)
+            assert not reader.is_alive() and 'error' not in reply
+            status, headers, body = reply['value']
+            assert status == 200 and json.loads(body) == {'ready': True}
+            assert headers['X-CodeYun-Web-Runtime'] == 'nodejs'
+    finally:
+        if process is not None:
+            candidate.stop_worker(process)
 
 
 def verify_default_api(port, authorization):

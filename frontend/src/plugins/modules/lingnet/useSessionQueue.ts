@@ -10,6 +10,9 @@ export type SessionQueueActions = Pick<LingnetApi, 'cacheScope' | 'editOutbox' |
 const pendingStates = new Set(['pending', 'failed', 'uncertain'])
 const canMove = (item: OutboxItem) => pendingStates.has(item.state)
 
+/** 双击先用本地队列快照进入编辑；编辑保护在后台取得，不阻塞输入。 */
+type EditSession = { item: OutboxItem; text: string; files: OutboxAttachment[]; protected: boolean; cancelled: boolean }
+
 export function useSessionQueue(props: SessionQueueProps & {
   api: SessionQueueActions; signal: AbortSignal
   replace(items: OutboxItem[]): void; changed(result?: unknown): void
@@ -20,7 +23,7 @@ export function useSessionQueue(props: SessionQueueProps & {
   const current = useRef(props)
   const mounted = useRef(false)
   const removed = useRef(new Set<string>())
-  const openingEdit = useRef(false)
+  const activeEdit = useRef<EditSession | undefined>(undefined)
   const openingModel = useRef(false)
   const busyFiles = useRef(false)
   const filesBusy = useCallback((busy: boolean) => { busyFiles.current = busy }, [])
@@ -28,8 +31,13 @@ export function useSessionQueue(props: SessionQueueProps & {
   const [over, setOver] = useState('')
   const [dragging, setDragging] = useState('')
   const [editing, setEditing] = useState('')
-  const [draft, setDraft] = useState('')
-  const [files, setFiles] = useState<OutboxAttachment[]>([])
+  const [draft, setDraftState] = useState('')
+  const [files, setFilesState] = useState<OutboxAttachment[]>([])
+  // 编辑保护异步返回时要判断用户是否已输入，不能读渲染闭包里的旧 state。
+  const draftRef = useRef('')
+  const filesRef = useRef<OutboxAttachment[]>([])
+  const setDraft = useCallback((text: string) => { draftRef.current = text; setDraftState(text) }, [])
+  const setFiles = useCallback((next: OutboxAttachment[]) => { filesRef.current = next; setFilesState(next) }, [])
   const [modelEditor, setModelEditor] = useState<OutboxItem>()
   const [retryItem, setRetryItem] = useState<OutboxItem>()
   const [notice, setNotice] = useState('')
@@ -48,7 +56,12 @@ export function useSessionQueue(props: SessionQueueProps & {
   useLayoutEffect(() => { current.current = props })
   useLayoutEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+      const entry = activeEdit.current
+      activeEdit.current = undefined
+      if (entry) { entry.cancelled = true; releaseProtection(entry) }
+    }
   }, [])
   useEffect(() => {
     const unsubscribe = edits.subscribe(() => {
@@ -64,6 +77,9 @@ export function useSessionQueue(props: SessionQueueProps & {
       endDrag()
       setRetryItem(undefined)
       if (readonly) {
+        const entry = activeEdit.current
+        activeEdit.current = undefined
+        if (entry) { entry.cancelled = true; releaseProtection(entry) }
         setEditing('')
         setModelEditor(undefined)
       }
@@ -90,24 +106,64 @@ export function useSessionQueue(props: SessionQueueProps & {
     try { changed(await send()); return live() }
     catch (error) { if (live()) setNotice(errorMessage(error)); changed(); return false }
   }
-  async function edit(item: OutboxItem) {
-    if (!permitted() || item.kind !== 'message' || !canMove(item) || busyFiles.current || editing || openingEdit.current) return
-    openingEdit.current = true
+  function edit(item: OutboxItem) {
+    if (!permitted() || item.kind !== 'message' || !canMove(item) || busyFiles.current || editing || activeEdit.current) return
+    const saved = edits.get(item)
+    if (saved && !saved.acknowledged) { setNotice('上次修改尚未同步，请联网后重试'); return }
+    const entry: EditSession = { item, text: item.text, files: item.attachments.map(file => ({ ...file })),
+      protected: false, cancelled: false }
+    activeEdit.current = entry
+    setEditing(item.id)
+    setDraft(entry.text)
+    setFiles(entry.files)
+    setNotice('')
+    changed()
+    void protectEdit(entry)
+  }
+  /** 编辑保护只负责阻止队列在编辑期间发送；取得后再也不影响输入。 */
+  async function protectEdit(entry: EditSession) {
+    const { item } = entry
     try {
       await edits.flush()
-      if (!permitted()) return
-      if (edits.get(item) && !edits.get(item)?.acknowledged) throw new Error('上次修改尚未同步，请联网后重试')
+      if (!live() || entry.cancelled) return
+      const pending = edits.get(item)
+      if (pending && !pending.acknowledged) throw new Error('上次修改尚未同步，请联网后重试')
       const { item: saved } = await api.editOutbox(item.ai, item.session_id, item.id, { editing: true })
       if (saved?.editing !== true) throw new Error('服务尚不支持编辑保护，请刷新后重试')
-      if (permitted()) {
-        setEditing(item.id)
-        setDraft(saved.text)
-        setFiles(saved.attachments.map(file => ({ ...file })))
-        setNotice('')
+      if (!live() || entry.cancelled || activeEdit.current !== entry) {
+        // 编辑已经结束，保护才到：立刻释放，避免队列停在编辑态。
+        entry.protected = true
+        releaseProtection(entry)
+        return
+      }
+      entry.protected = true
+      // 用户还没输入时以服务端最新正文为准，避免旧轮询快照覆盖别处修改。
+      if (draftRef.current === entry.text && JSON.stringify(filesRef.current) === JSON.stringify(entry.files)) {
+        entry.text = saved.text
+        entry.files = saved.attachments.map(file => ({ ...file }))
+        setDraft(entry.text)
+        setFiles(entry.files)
       }
       changed()
-    } catch (error) { if (live()) setNotice(errorMessage(error)); changed() }
-    finally { openingEdit.current = false }
+    } catch (error) {
+      if (!live() || entry.cancelled) return
+      setNotice(errorMessage(error))
+      changed()
+    }
+  }
+  function releaseProtection(entry: EditSession) {
+    if (!entry.protected) return
+    entry.protected = false
+    void api.editOutbox(entry.item.ai, entry.item.session_id, entry.item.id, { editing: false })
+      .then(() => { changed() })
+      .catch(error => { if (live()) setNotice(errorMessage(error)) })
+  }
+  function closeEdit() {
+    const entry = activeEdit.current
+    activeEdit.current = undefined
+    if (entry) { entry.cancelled = true; releaseProtection(entry) }
+    setEditing('')
+    changed()
   }
   async function save(item: OutboxItem) {
     if (!permitted() || item.kind !== 'message') return false
@@ -118,13 +174,17 @@ export function useSessionQueue(props: SessionQueueProps & {
     // 将释放后端编辑保护的意图一起落盘，断网后仍可重试同一条。
     try { edits.save(item, text, files, true) }
     catch (error) { setNotice(`本地保存失败，编辑已保留：${errorMessage(error)}`); return false }
+    // 本地草稿落盘后立即退出编辑，网络同步在后台继续。
+    const entry = activeEdit.current
+    activeEdit.current = undefined
+    if (entry) entry.cancelled = true
     setNotice('')
     setEditing('')
     await edits.flush()
     return permitted() && (!edits.get(item) || !!edits.get(item)?.acknowledged)
   }
-  async function cancelEdit(item: OutboxItem) {
-    if (!busyFiles.current && await action(() => api.editOutbox(item.ai, item.session_id, item.id, { editing: false }))) setEditing('')
+  function cancelEdit() {
+    if (!busyFiles.current) closeEdit()
   }
   async function remove(item: OutboxItem) {
     if (!permitted() || !canMove(item) || removed.current.has(item.id)) return
@@ -173,7 +233,7 @@ export function useSessionQueue(props: SessionQueueProps & {
   function keydown(event: KeyboardEvent, item: OutboxItem) {
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void save(item) }
-    else if (event.key === 'Escape') { event.preventDefault(); void cancelEdit(item) }
+    else if (event.key === 'Escape') { event.preventDefault(); cancelEdit() }
   }
 
   function startDrag(event: DragEvent, item: OutboxItem) {

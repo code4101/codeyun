@@ -1,10 +1,8 @@
-"""Restart the dedicated LingNet2 launcher (scheduled task) immediately.
+"""Reload the dedicated LingNet2 launcher for Python supplier or settings changes.
 
-The launcher process starts the Python supplier feed and the Node server, and it
-stays alive across Node reloads. Python pricing/supplier changes and a staged web
-bundle therefore only take effect when the launcher itself restarts. Long turns
-must not delay that restart: LingNet2 persists running native attempts and its
-next process resumes them from their native thread checkpoints.
+The running launcher supervises its own replacement through the local control
+API. An issuing chat can disappear during reload without losing the restart
+request. Frontend-only changes are published with the stage-web command.
 
     uv run python scripts/runtime/restart_lingnet2_when_idle.py --max-wait 7200
 """
@@ -12,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -24,11 +21,8 @@ if str(ROOT) not in sys.path:
 SERVICE_PATH = '/api/lingnet2/api/runtime/service'
 SESSION_PATH = '/api/lingnet2/api/sessions/%s/%s'
 WEB_PATH = '/api/lingnet2/'
-TASK_NAME = 'CodeYun-LingNet2'
 LOG = Path(os.environ.get('TEMP', '.')) / 'codeyun' / 'lingnet2-launcher-restart.log'
 TOKEN = {'value': '', 'at': 0.0}
-LAUNCHERS = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*scripts.runtime.run_lingnet2*' } "
-             "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
 
 
 def log(message: str) -> None:
@@ -66,38 +60,6 @@ def get_text(path: str) -> str:
                          trust_env=False, timeout=120)
     response.raise_for_status()
     return response.text
-
-
-def powershell(script: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ['powershell', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
-        cwd=ROOT, capture_output=True, text=True, timeout=180,
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-
-
-def port_owner():
-    result = powershell("(Get-NetTCPConnection -LocalPort 8795 -State Listen -ErrorAction SilentlyContinue | "
-                        "Select-Object -First 1).OwningProcess")
-    value = (result.stdout or '').strip().splitlines()
-    return int(value[-1]) if value and value[-1].isdigit() else None
-
-
-def stop_launcher(expected_pid) -> bool:
-    """Stop the task and every leftover launcher so no old-code process can take the lock."""
-    stopped = powershell(f'Stop-ScheduledTask -TaskName {TASK_NAME} -ErrorAction Stop')
-    if stopped.returncode != 0:
-        log(f'Stop-ScheduledTask failed: {stopped.stderr.strip()}')
-    powershell(LAUNCHERS)
-    if expected_pid:
-        powershell(f'taskkill /F /T /PID {int(expected_pid)}')
-    for _ in range(20):
-        owner = port_owner()
-        if owner is None:
-            return True
-        powershell(f'taskkill /F /T /PID {owner}')
-        time.sleep(1)
-    return port_owner() is None
 
 
 def verify_session(reference: str) -> None:
@@ -165,20 +127,17 @@ def wait_for_turn(reference: str, deadline: float) -> bool:
     return False
 
 
-def restart(expected_pid) -> int:
-    log(f'Restarting scheduled task {TASK_NAME} (pid {expected_pid}); active turns will resume.')
-    if not stop_launcher(expected_pid):
-        log('Port 8795 is still held after stopping launchers; aborting restart.')
+def restart() -> int:
+    import httpx
+    from backend.core.runtime.lingnet_cutover import request_live_node_launcher_reload
+
+    try:
+        requested = request_live_node_launcher_reload()
+    except (httpx.HTTPError, OSError, ValueError, RuntimeError) as error:
+        log(f'Launcher reload was not accepted: {error}')
         return 1
-    for _ in range(20):
-        state = (powershell(f'(Get-ScheduledTask -TaskName {TASK_NAME}).State').stdout or '').strip()
-        if state and state != 'Running':
-            break
-        time.sleep(1)
-    started = powershell(f'Start-ScheduledTask -TaskName {TASK_NAME} -ErrorAction Stop')
-    if started.returncode != 0:
-        log(f'Start-ScheduledTask failed: {started.stderr.strip()}')
-        return 1
+    expected_pid = requested['pid']
+    log(f'Launcher reload accepted (pid {expected_pid}); active turns can resume from their checkpoints.')
     for _ in range(120):
         try:
             status = get_json(SERVICE_PATH)
@@ -194,6 +153,9 @@ def restart(expected_pid) -> int:
 
 
 def main() -> int:
+    sys.path.insert(0, str(ROOT.parent / 'xlproject' / 'src'))
+    import xlproject.loadenv  # noqa: F401
+
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--interval', type=float, default=10.0, help='seconds between service availability checks')
     parser.add_argument('--quiet', type=int, default=3, help='deprecated; execution work never gates a restart')
@@ -215,7 +177,7 @@ def main() -> int:
         else:
             busy = int(status.get('activeWork') or 0)
             log(f'activeWork={busy} pid={status.get("pid")}; restarting without waiting for idle')
-            result = restart(status.get('pid'))
+            result = restart()
             if result == 0:
                 verify_web()
                 if args.verify_session:

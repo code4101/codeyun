@@ -19,7 +19,7 @@
 .codex-quota-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 5px;
   max-width: var(--quota-panel-max-width);
   align-items: start;
 }
@@ -51,7 +51,7 @@
   width: 100%;
   min-width: 0;
   max-width: var(--quota-panel-width);
-  padding: 16px 18px;
+  padding: 8px 18px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: #fff;

@@ -13,10 +13,12 @@ use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, Canv
 const HAHA_MODEL_FIRST_DAY = new Date('2026-11-01T12:00:00+08:00')
 const HAHA_MODEL_LAST_DAY = new Date('2026-11-08T12:00:00+08:00')
 
-export default function HahaModelDailyChart({ days, codehubErrors, label }: {
+export default function HahaModelDailyChart({ days, codehubErrors, label, startDay, endDay }: {
   days: HahaModelDay[]
   codehubErrors: NonNullable<HahaModelUsageResponse['codehub_errors']>
   label: string
+  startDay?: Date
+  endDay?: Date
 }) {
   const host = useRef<HTMLDivElement>(null)
   const chart = useRef<ECharts | null>(null)
@@ -34,7 +36,8 @@ export default function HahaModelDailyChart({ days, codehubErrors, label }: {
     }
   }, [])
   useLayoutEffect(() => {
-    chart.current?.setOption(hahaDailyOptions(days, codehubErrors, HAHA_MODEL_LAST_DAY, HAHA_MODEL_FIRST_DAY), true)
-  }, [days, codehubErrors])
+    chart.current?.setOption(hahaDailyOptions(days, codehubErrors,
+      endDay ?? HAHA_MODEL_LAST_DAY, startDay ?? HAHA_MODEL_FIRST_DAY), true)
+  }, [days, codehubErrors, startDay, endDay])
   return <div ref={host} className="codex-quota-daily" role="img" aria-label={label} />
 }

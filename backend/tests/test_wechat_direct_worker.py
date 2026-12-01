@@ -300,7 +300,8 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
     assert call['text'] == ('（之前的群聊，仅作背景，不用回应）\n' + call['text'].split('\n')[1] + '\n\n'
                             '（@你的消息，只回答这部分）\n' + call['text'].split('\n')[4])
     assert '/status' not in call['text'] and call['allowed_tools'] == ['READ'] and call['resume'] is False
-    assert call['session_id'] == chat['session_id'] and 'timeout' not in call and call['idle_timeout'] == 900
+    assert call['session_id'] == chat['session_id'] and 'timeout' not in call
+    assert call['idle_timeout'] == call['tool_idle_timeout'] == 60
     assert '背景段不用回应' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
     assert sent == ['查好了'] and store.cursor(chat['key']) == 3
     turn = store.latest_turn(chat['key'])

@@ -117,7 +117,7 @@ export default function LingnetSessionQueue(props: SessionQueueProps & {
           return <div key={id} className={className} {...rowEvents(item)}>
             <LingnetQueuedMessage item={item} api={api} signal={signal} status={queue.status(item)}
               statusTip={queue.edits.get(item)?.blocked || item.error || queuedTip(item)}
-              textTip={[item.text, reason && `AI 排程：${reason}`, editable && '双击编辑'].filter(Boolean).join('\n')}
+              textTip={[item.text, reason && `AI 排程：${reason}`].filter(Boolean).join('\n')}
               editable={editable} editing={editing} draft={queue.draft} files={queue.files} draggable={draggable}
               canGuide={props.canGuide && item.state === 'pending' && !item.steer}
               canRetry={item.state === 'failed' || item.state === 'uncertain'}

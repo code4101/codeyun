@@ -54,7 +54,7 @@ class DirectRuntime:
             from backend.core.agents.dot_relay import DotRelay
             from backend.core.agents.lingnet_relay import LingnetRelay
             root = get_settings().data_dir / 'session-relay'
-            relay = {'cx': session_relay.SessionRelay(CxRunner(), root=root),
+            relay = {'cx': session_relay.SessionRelay(CxRunner(), root=root, retry_delay=5),
                      'dot': DotRelay(root=get_settings().data_dir / 'dot-relay'),
                      'peer': LingnetRelay(root=get_settings().data_dir / 'lingnet-relay')}
         self.relay = relay  # 单个 relay，或 {'cx': ..., 'dot': ...}

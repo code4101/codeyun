@@ -1,4 +1,5 @@
-import { request, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
+import { request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders,
+  type ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
 import { pipeline, Transform } from 'node:stream'
 import type { Duplex } from 'node:stream'
@@ -131,45 +132,62 @@ export function createPythonForwarder(port: number, runtimeHeaders: OutgoingHttp
       headers.accept = projection.mediaType
       headers['accept-encoding'] = 'identity'
     }
-    const relay = request({ ...upstream, method: incoming.method, path: incoming.url,
-      headers })
-    // The public default location already enforces its established upload and response deadlines.
-    const timer = fromIngress ? undefined : setTimeout(() => relay.destroy(new Error('Python gateway header timeout')), 10_000)
+    // A restart briefly closes the loopback port. Replay bodyless reads within the
+    // ingress deadline instead of turning a few seconds of rollout into an empty 502.
+    const replayable = (incoming.method === 'GET' || incoming.method === 'HEAD' || incoming.method === 'OPTIONS')
+      && incoming.headers['content-length'] === undefined && incoming.headers['transfer-encoding'] === undefined
+    const deadline = Date.now() + 4_000
+    let relay: ClientRequest | undefined
+    let timer: NodeJS.Timeout | undefined
+    let retry: NodeJS.Timeout | undefined
     function stop() {
       clearTimeout(timer)
-      if (!outgoing.writableFinished) relay.destroy()
+      clearTimeout(retry)
+      if (!outgoing.writableFinished) relay?.destroy()
     }
     outgoing.once('close', stop)
     incoming.once('error', stop)
-    relay.once('error', () => {
-      clearTimeout(timer)
-      if (outgoing.destroyed) return
-      if (outgoing.headersSent) outgoing.destroy()
-      else {
-        outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
-        outgoing.end()
-      }
-    })
-    relay.once('response', reply => {
-      clearTimeout(timer)
-      if (outgoing.destroyed) { reply.destroy(); return }
-      const headers = { ...forwardedHeaders(reply.headers), ...runtimeHeaders }
-      if (projection && reply.statusCode === 200
-        && reply.headers['content-type']?.split(';', 1)[0] === projection.mediaType) {
-        if (reply.headers['content-encoding'] && reply.headers['content-encoding'] !== 'identity') {
-          reply.resume()
-          outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
-          outgoing.end()
+    function attempt() {
+      const current = request({ ...upstream, method: incoming.method, path: incoming.url, headers })
+      relay = current
+      // The public default location already enforces its established upload and response deadlines.
+      timer = fromIngress ? undefined : setTimeout(() => current.destroy(new Error('Python gateway header timeout')), 10_000)
+      current.once('error', () => {
+        clearTimeout(timer)
+        if (outgoing.destroyed) return
+        if (replayable && !outgoing.headersSent && Date.now() < deadline) {
+          retry = setTimeout(attempt, 200)
           return
         }
-        if ('transform' in projection) void projectJsonBody(reply, outgoing, projection, headers, runtimeHeaders)
-        else projectJson(reply, outgoing, projection, headers)
-        return
-      }
-      outgoing.writeHead(reply.statusCode ?? 502, headers)
-      pipeline(reply, outgoing, () => {})
-    })
-    incoming.pipe(relay)
+        if (outgoing.headersSent) outgoing.destroy()
+        else {
+          outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
+          outgoing.end()
+        }
+      })
+      current.once('response', reply => {
+        clearTimeout(timer)
+        if (outgoing.destroyed) { reply.destroy(); return }
+        const headers = { ...forwardedHeaders(reply.headers), ...runtimeHeaders }
+        if (projection && reply.statusCode === 200
+          && reply.headers['content-type']?.split(';', 1)[0] === projection.mediaType) {
+          if (reply.headers['content-encoding'] && reply.headers['content-encoding'] !== 'identity') {
+            reply.resume()
+            outgoing.writeHead(502, { ...runtimeHeaders, 'Cache-Control': 'no-store' })
+            outgoing.end()
+            return
+          }
+          if ('transform' in projection) void projectJsonBody(reply, outgoing, projection, headers, runtimeHeaders)
+          else projectJson(reply, outgoing, projection, headers)
+          return
+        }
+        outgoing.writeHead(reply.statusCode ?? 502, headers)
+        pipeline(reply, outgoing, () => {})
+      })
+      if (replayable) current.end()
+      else incoming.pipe(current)
+    }
+    attempt()
   }
 
   function relayWebSocket(incoming: IncomingMessage, client: Duplex, head: Buffer, fromIngress = false) {

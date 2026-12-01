@@ -1377,7 +1377,8 @@ async def check_session_documents(browser, capture=None):
     await expect(excerpt_panel.get_by_text('摘录正文')).to_be_visible()
     diagram = excerpt_panel.get_by_role('img', name='Mermaid 图表')
     await expect(diagram).to_be_visible()
-    assert await diagram.evaluate('image => image.decode().then(() => image.naturalWidth > 0)')
+    assert await diagram.evaluate('element => element.querySelector("svg") !== null')
+    assert await diagram.evaluate('element => element.getBoundingClientRect().width > 0')
     if capture:
         await capture_conversation_control(excerpt_panel, capture, 'excerpts', directory='lingnet-session-panels')
     await excerpt_panel.get_by_role('button', name='编辑', exact=True).click()
@@ -2812,9 +2813,11 @@ async def check_queued_rows(browser, capture=None, width=1440):
     editor = row.get_by_role('textbox', name='编辑排队提问')
     async with page.expect_request(lambda r: r.method == 'PUT' and r.url.endswith('/queue-react/qa')):
         await row.locator('.queued-text').dblclick()
-    await expect(editor).to_have_count(0)
-    release_edit.set()
+    # 编辑保护还在途中，编辑器已按本地快照立即出现，不等待往返。
+    await expect(editor).to_be_visible()
     await expect(editor).to_be_focused()
+    await expect(editor).to_have_value('测试排队文本')
+    release_edit.set()
     await editor.fill('已修改的排队文本')
     await row.locator('input[type=file]').set_input_files({'name': 'queue.png', 'mimeType': 'image/png', 'buffer': b'image-test'})
     retry_upload = row.get_by_role('button', name='queue.png · 上传失败，点击重传', exact=True)

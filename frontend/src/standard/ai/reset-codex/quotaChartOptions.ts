@@ -13,7 +13,7 @@ export function formatClock(value: string | number) {
 
 function formatValue(value: number, unit: string) {
   if (unit === '%') return `${value}%`
-  return `${unit}${unit === '$' ? Math.round(value) : Number(value.toFixed(2))}`
+  return `${unit}${Math.round(value)}`
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000

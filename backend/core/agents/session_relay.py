@@ -89,7 +89,7 @@ class SessionRelay:
 
     def run(self, *, cwd: str | Path, session_id: str, text: str, images=(), resume: bool = True, fork: bool = False,
             stop_event: threading.Event | None = None, on_relay=None,
-            on_accepted=None, **turn_options) -> RelayResult:
+            on_accepted=None, continuation_text: str = CONTINUE_TEXT, **turn_options) -> RelayResult:
         """Accepted inputs continue; unaccepted inputs retry in the assigned thread."""
         stop_event = stop_event or threading.Event()
         state = {'accepted': False}
@@ -122,7 +122,7 @@ class SessionRelay:
                     return RelayResult('stopped', '', 'stopped', started, relays, generation, attempts,
                                        state['accepted'])
                 if result.accepted and not (prompt_fork and getattr(self.runner, 'ephemeral_fork', False)):
-                    current, prompt, prompt_images, prompt_resume, prompt_fork = started, CONTINUE_TEXT, [], True, False
+                    current, prompt, prompt_images, prompt_resume, prompt_fork = started, continuation_text, [], True, False
                 elif getattr(self.runner, 'agent', None) == 'cx' and result.session_id and not prompt_fork:
                     # thread/start 成功但 turn/start 尚未确认：重试也必须沿用已分配的 thread。
                     current, prompt_resume = started, True

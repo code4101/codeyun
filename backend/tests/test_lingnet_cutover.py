@@ -53,6 +53,26 @@ def test_scheduled_lingnet_launcher_reloads_until_the_live_workspace_exits(monke
     assert delays == [1]
 
 
+def test_lingnet_reload_helper_admits_one_restart_and_verifies_a_new_process(monkeypatch):
+    from scripts.runtime import restart_lingnet2_when_idle as helper
+
+    requests = []
+    statuses = iter([{'pid': 120}, {'pid': 121, 'restartRequestedAt': None}])
+    log = []
+
+    def reload():
+        requests.append(True)
+        return {'pid': 120, 'restartRequestedAt': 1}
+
+    monkeypatch.setattr(cutover, 'request_live_node_launcher_reload', reload)
+    monkeypatch.setattr(helper, 'get_json', lambda path: next(statuses))
+    monkeypatch.setattr(helper.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(helper, 'log', log.append)
+    assert helper.restart() == 0
+    assert len(requests) == 1
+    assert 'pid=121' in log[-1]
+
+
 def _web_fixture(directory):
     assets = directory / 'assets'
     assets.mkdir(parents=True)

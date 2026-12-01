@@ -19,7 +19,6 @@
 .lingnet-excerpt-detail { padding: 5px 4px 8px; overflow-wrap: anywhere; }
 .lingnet-excerpt-detail :is(pre, table) { max-width: 100%; overflow-x: auto; }
 .lingnet-excerpt-detail img { max-width: 100%; }
-.lingnet-note-diagram-scroll { overflow: auto; }
 /* 正文就是唯一的编辑框，操作按钮放在框外右下角。 */
 .lingnet-note-editor { display: grid; gap: 6px; }
 .lingnet-note-editor > :is(.lingnet-memo-editor-body, .lingnet-excerpt-editor-body) {

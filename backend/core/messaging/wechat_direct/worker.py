@@ -39,7 +39,8 @@ def select_relay(relay, chat: dict):
     return relay[agent]
 
 
-IDLE_TIMEOUT_SECONDS = session_relay.IDLE_TIMEOUT_SECONDS  # 无整轮超时；连续无事件才判卡死并续流
+# Retry silent model/tool turns while the five-minute execution lease is still usable.
+IDLE_TIMEOUT_SECONDS = 60
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
 FILE_WAIT_SECONDS = 480  # 大文件下载单独放宽；图片仍 300 秒
@@ -555,6 +556,11 @@ class DirectWorker:
         steerable = getattr(getattr(relay, 'runner', None), 'agent', None) == 'cx'
         execution_cwd = chat['cwd']
         execution_options = {}
+        if isinstance(relay, session_relay.SessionRelay):
+            execution_options['continuation_text'] = (
+                '继续刚才中断的这一轮微信请求，只回答本轮用户的最新问题。'
+                '核对本轮已完成的操作，避免重复执行；直接给出可发给当前聊天的答复。'
+                '不要接着处理更早轮次未完成的群发、补发或其他任务。')
         if steerable and not writer:
             # 本机普通交办可以制作交付物；写入范围不随对话里提到的路径变化。
             identity = hashlib.sha256(f"{chat['account_id']}:{chat['chat_id']}".encode()).hexdigest()
@@ -663,6 +669,7 @@ class DirectWorker:
                                     on_relay=on_relay,
                                     on_accepted=lambda: self._accept_model_turn(turn, lease), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
+                                    tool_idle_timeout=self.idle_timeout,
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                                     **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
                                     **execution_options, **({'supplements': supplements} if supplements else {}))
@@ -683,6 +690,7 @@ class DirectWorker:
                     images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay,
                     on_accepted=lambda extra=extra: task.admitted(extra), on_event=on_event,
                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
+                    tool_idle_timeout=self.idle_timeout,
                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                     **({'request_identity': f'wechat:{self.key}:turn:{turn}:guide:{task.through}'} if chat.get('agent') == 'dot' else {}),
                     **execution_options, **({'supplements': supplements} if supplements else {}))
