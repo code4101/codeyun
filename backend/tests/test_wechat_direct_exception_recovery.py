@@ -18,7 +18,7 @@ def test_native_exception_finishes_turn_and_next_task_can_run(tmp_path, accepted
     assert failed['status'] == 'failed' and 'native connection lost' in failed['error']
     assert failed['model_accepted'] == int(accepted)
     assert store.running_turn(chat['key']) is None and worker.attempt is None
-    assert len(sent) == 1
+    assert sent == []  # 执行异常只记工程记录，不向群聊发送诊断信息
     relay.hooks = None
     if not accepted:
         assert worker.step() == 'backoff'

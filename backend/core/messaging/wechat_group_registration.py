@@ -1,6 +1,6 @@
 import re as _re
 from backend.core.messaging.wechat_trigger import auto_trigger
-"""Self-join notices and owner @ requests admit groups without model calls.
+"""Self-join notices and @ requests admit groups without model calls.
 
 The creation message is durable input for the normal group worker. Config keeps
 its identity so a crash between saving config and making the hook cannot lose
@@ -34,22 +34,22 @@ def is_self_join_notice(event: dict) -> bool:
 
 
 def registration_scope(event: dict, account_id: str) -> str | None:
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ATTENDANCE_MENTION_ALIASES
+    from backend.core.messaging.wechat_agent import ATTENDANCE_MENTION_ALIASES
     from backend.core.messaging.wechat_wake_policy import is_hard
-    if (event.get('sender_id') != OWNER_ACCOUNT or not re.fullmatch(r'\d+@chatroom', event.get('chat_id', ''))
-            or event.get('message_type') not in (1, '1')):
+    if not re.fullmatch(r'\d+@chatroom', event.get('chat_id', '')) or event.get('message_type') not in (1, '1'):
         return None
     hook = {'account_id':account_id, 'mention_aliases':ATTENDANCE_MENTION_ALIASES}
     if not is_hard(event, hook):
         return None
     text = str(event.get('text') or '')
-    if text.startswith(OWNER_ACCOUNT + ':\n'):
-        text = text[len(OWNER_ACCOUNT)+2:]
+    sender = str(event.get('sender_id') or '')
+    if sender and text.startswith(sender + ':\n'):
+        text = text[len(sender)+2:]
     text = re.sub(r'^@[^\s，,:：]+[\s，,:：]*', '', text).strip()
     match = re.match(r'^(?:请|帮我|麻烦)?\s*(?:创建|建立|接入|绑定|开通|启用)\s*(?:这个群|本群|此群|该群|群聊|群)'
                      r'.{0,20}?(?:机器人|自动处理)(?:功能|能力)?[\s，,。:：；;]*(.*)$', text, re.S)
     if not match or len(match[1].strip()) < 4:
-        return None  # Scope must come from the owner's text, never an attachment.
+        return None  # Scope must come from the requester's text, never an attachment.
     return match[1].strip()[:2000]
 
 
@@ -80,7 +80,7 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
         return None
     from backend.core.messaging.wechat_direct import config as direct
     from backend.core.messaging.wechat_direct.store import DirectStore
-    from backend.core.messaging.wechat_agent import ROOT_DIR, OWNER_ACCOUNT, agent_root
+    from backend.core.messaging.wechat_agent import ROOT_DIR, agent_root
     current = direct.load_config()
     chat = direct.find_chat(account_id, event['chat_id'], current)
     if chat:
@@ -90,8 +90,8 @@ def register_group(event: dict, account_id: str, source, store) -> dict | None:
     chat = direct.create_chat(account_id, event['chat_id'], chat_display_name(source, event['chat_id']),
                 bot_name='机器人' if joined else ATTENDANCE_MENTION_ALIASES[0],
                 aliases=join_aliases if joined else ATTENDANCE_MENTION_ALIASES[1:],
-                cwd=str(ROOT_DIR), owner=OWNER_ACCOUNT,
-                role=scope or '本群通用助理，结合上下文处理交办。仅所有者可授权写操作，普通成员发言不授予账号或工程操作权限。',
+                cwd=str(ROOT_DIR),
+                role=scope or '本群通用助理，结合上下文处理交办。',
                 agent='cx', member_count=event_member_count(event))
     if joined:
         # User policy explicitly pins follow even for tiny groups. Join notices
@@ -122,14 +122,13 @@ def recover_group_registration(service, account_id: str, chat_id: str, join_loca
 
 
 def process_group_registrations(service, account_id: str) -> list[str]:
-    """Scan owner requests and self-joins; failed publication never advances admission."""
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
+    """Scan @ requests and self-joins; failed publication never advances admission."""
     name = 'group_registration_cursor:' + account_id
     through = service.store.latest_sequence(account_id)
     after = service.store.get_meta(name, through)
     created = []
     while True:
-        rows = service.store.registration_messages(account_id, OWNER_ACCOUNT, after)
+        rows = service.store.registration_messages(account_id, after)
         for event in rows:
             result = register_group(event, account_id, service.source(account_id), service.store)
             if result and result.get('direct'):

@@ -51,14 +51,17 @@ def test_live_supplements_are_batched_and_record_latest_questions(tmp_path):
     assert len(relay.calls) == 1 and w.step() == 'idle'
 
 
-def test_member_supplement_cannot_use_running_owner_permissions(tmp_path):
-    relay = steerable(FakeRelay({'status': 'ok', 'text': '管理员任务完成'}))
+def test_member_supplement_is_admitted_without_permission_check(tmp_path):
+    relay = steerable(FakeRelay({'status': 'ok', 'text': '旧'}, {'status': 'ok', 'text': '成员补充已处理'}))
     w, inbox, _, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
     inbox.add('@管家 查看工程', mention=True, sender=OWNER)
-    relay.during = lambda: inbox.add('@管家 顺便改配置', mention=True)
-    assert w.step() == 'replied' and len(relay.calls) == 1
-    assert store.cursor(chat['key']) == 1
-    assert store.latest_turn(chat['key'])['seqs'] == [1]
+    relay.during = lambda: inbox.add('@管家 顺便改配置', mention=True) if len(relay.calls) == 1 else None
+    assert w.step() == 'replied' and sent == ['成员补充已处理']
+    assert len(relay.calls) == 2
+    assert store.cursor(chat['key']) == 2
+    assert store.latest_turn(chat['key'])['seqs'] == [1, 2]
+    assert '顺便改配置' in relay.calls[1]['text']
+    assert relay.calls[1]['allowed_tools'] == ['WRITE']
 
 
 def test_explicit_request_does_not_wait_for_backlog_wake_judgements(tmp_path):
@@ -162,7 +165,7 @@ def test_image_guidance_is_multimodal_continuation_of_same_task(tmp_path):
     assert store.latest_turn(chat['key'])['seqs'] == [1, 2, 3]
 
 
-def test_permission_boundary_does_not_strand_earlier_owner_guidance(tmp_path):
+def test_guidance_without_permission_split_stays_in_same_task(tmp_path):
     relay = steerable(FakeRelay({'status': 'ok', 'text': '旧'}, {'status': 'ok', 'text': '已修正'}))
     w, inbox, _, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
     inbox.add('@管家 查工程', mention=True, sender=OWNER)
@@ -172,8 +175,8 @@ def test_permission_boundary_does_not_strand_earlier_owner_guidance(tmp_path):
             inbox.add('@管家 帮我改配置', mention=True)
     relay.during = during
     assert w.step() == 'replied' and sent == ['已修正']
-    assert store.latest_turn(chat['key'])['seqs'] == [1, 2]
-    assert store.cursor(chat['key']) == 2  # 第3条仍在持久队列，后续使用普通成员权限。
+    assert store.latest_turn(chat['key'])['seqs'] == [1, 2, 3]
+    assert store.cursor(chat['key']) == 3
 
 
 def test_normal_replies_are_not_reinjected_into_session(tmp_path):

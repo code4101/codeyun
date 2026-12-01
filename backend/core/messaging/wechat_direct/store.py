@@ -217,7 +217,7 @@ class DirectStore:
         """Atomically discard a decided candidate or queue its exact recovered request.
 
         Accepted requests and existing explicit replays are never duplicated or
-        overwritten. A recovered request keeps the original sender's authority.
+        overwritten. A recovered request keeps its original sender and content.
         """
         if event is not None and (event.get('seq') != seq or int(event.get('local_id') or 0) <= 0):
             raise ValueError('恢复候选消息身份不一致')
@@ -707,19 +707,20 @@ class DirectStore:
             lines.append('工程将上一轮候选压缩后发送，实际内容：' + turn['sent_text'])
         return '[交付变更]\n' + '\n'.join(lines) if lines else ''
 
-    def reply_inputs(self, key: str, text: str, *, events_path: Path) -> list[dict]:
+    def reply_inputs(self, key: str, text: str | None, *, events_path: Path) -> list[dict]:
         """Recover exact source events of one quoted robot reply, including background attachments.
 
         A consumed cursor is not a context boundary. Only a unique exact delivered
         reply is linked; unrelated nearby messages never become task dependencies.
         """
+        sent = text.strip() if isinstance(text, str) else None
         with self.transaction(write=False) as conn:
             rows = conn.execute('SELECT t.id FROM turns t WHERE t.chat_key=? '
-                                "AND t.status IN ('replied','failed') AND ((t.sent_text=? AND NOT EXISTS ("
+                                "AND t.status IN ('replied','failed') AND ((t.sent_text IS ? AND NOT EXISTS ("
                                 "SELECT 1 FROM sends old WHERE old.turn_id=t.id AND old.kind='reply')) OR EXISTS ("
                                 "SELECT 1 FROM sends s WHERE s.turn_id=t.id AND s.chat_key=t.chat_key "
-                                "AND s.kind='reply' AND s.status='sent' AND trim(s.text)=?)) "
-                                'ORDER BY t.id DESC LIMIT 2', (key, text.strip(), text.strip())).fetchall()
+                                "AND s.kind='reply' AND s.status='sent' AND trim(s.text) IS ?)) "
+                                'ORDER BY t.id DESC LIMIT 2', (key, sent, sent)).fetchall()
         if not rows:
             return []
         if len(rows) != 1:

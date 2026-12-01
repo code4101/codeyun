@@ -14,7 +14,8 @@ def test_failed_media_original_blocks_model_before_analysis(tmp_path, kind, mess
     worker.enrich = lambda messages, *a, **k: [{**m, 'attachments': {
         'kind': kind, 'status': 'failed', 'error': '原件下载失败'}} if m['local_id'] == 1 else m for m in messages]
     assert worker.step() == 'failed'
-    assert not relay.calls and '原件下载失败' in sent[0]
+    assert not relay.calls and sent == []  # 群聊不发送附件失败详情
+    assert '原件下载失败' in store.latest_turn(chat['key'])['error']
 
 
 @pytest.mark.parametrize('kind', ['image', 'video'])

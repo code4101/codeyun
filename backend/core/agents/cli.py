@@ -18,7 +18,7 @@ import tempfile
 
 from backend.core.agents.policy import load_config, resolve, set_business_agent, ds_route, select_ds_route, read_official_ds_key, ds_agent_routes, should_fallback
 
-# Public tool set for owner-authorized unattended tasks, shared by providers.
+# Public tool set for unattended tasks, shared by providers.
 DEFAULT_TASK_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch',
                       'NotebookEdit', 'Skill', 'Task']
 

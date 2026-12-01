@@ -13,6 +13,7 @@ import time
 import uuid
 
 from backend.core.agents import session_relay
+from backend.core.agents.cli import DEFAULT_TASK_TOOLS
 from backend.core.messaging.wechat_trigger import auto_trigger
 from backend.core.messaging.wechat_direct import attachments, commands, compose, output
 from backend.core.messaging.wechat_direct import config as direct_config
@@ -23,7 +24,6 @@ from backend.core.messaging.wechat_direct.worker import DirectWorker, select_rel
 logger = logging.getLogger(__name__)
 
 BTW_PREFIX = '（插话）'
-BTW_TOOLS = ['Read', 'Grep', 'Glob']
 BTW_IDLE_SECONDS = 180
 ROLE_PROMPT = ('用户要为微信群「{title}」配置机器人职责，原话如下：\n{description}\n\n'
                '请检索相关的项目文档、数据目录和已有功能，写一段该群的职责预设，供以后每次对话作为背景。'
@@ -154,14 +154,14 @@ class DirectRuntime:
 
     # ---- 命令 ----
     def register(self, account_id: str, row: dict, *, role: str = '', agent: str = 'cx') -> str:
-        from backend.core.messaging.wechat_agent import OWNER_ACCOUNT, ROOT_DIR
+        from backend.core.messaging.wechat_agent import ROOT_DIR
         from backend.core.messaging.wechat_group_registration import chat_display_name
         chat_id = row['chat_id']
         group = chat_id.endswith('@chatroom')
         title = chat_display_name(self.service.source(account_id), chat_id)
         chat = direct_config.create_chat(account_id, chat_id, title,
                     bot_name=commands.leading_mention_name(row['event']) or '机器人', cwd=str(ROOT_DIR),
-                    owner=OWNER_ACCOUNT, agent=agent, member_count=compose.member_count([row['event']]))
+                    agent=agent, member_count=compose.member_count([row['event']]))
         current = direct_config.load_config()
         direct_config.save_config({**current, 'chats': [*current['chats'], chat]}, expected_config=current)
         self.store.ensure_chat(chat['key'], row['seq'])  # 从登记命令之后开始，不补历史
@@ -241,13 +241,13 @@ class DirectRuntime:
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(compose.system_prompt(chat, private=chat['kind'] == 'private'), encoding='utf-8')
         result = self.relay_for(chat).run(cwd=chat['cwd'], session_id=main if forkable else str(uuid.uuid4()), text=question,
-                                resume=forkable, fork=forkable, allowed_tools=BTW_TOOLS,
+                                resume=forkable, fork=forkable, allowed_tools=list(DEFAULT_TASK_TOOLS),
                                 idle_timeout=BTW_IDLE_SECONDS, tool_idle_timeout=BTW_IDLE_SECONDS,
                                 stop_event=self.service.stop_event, system_prompt_file=str(prompt_file))
         items = []
         if result.ok:
             body, items = attachments.split_attachments(result.text)
-            items = attachments.guard_paths(items, cwd=chat['cwd'], writer=False)  # /btw 是只读轮次
+            items = attachments.guard_paths(items, cwd=chat['cwd'], writer=True)
             rendered = output.render_reply(body, limit=chat['summary_limit'], question=question,
                                            summarize=self.summarize, rewrite=chat.get('qwen_rewrite', True)) \
                 if body else {'text': ''}

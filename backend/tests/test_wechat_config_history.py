@@ -11,7 +11,7 @@ from backend.core.messaging.wechat_direct import config
 def registry(tmp_path, monkeypatch):
     monkeypatch.setattr(wechat_agent, 'load_config', lambda: {'hooks': []})
     chat = config.create_chat('wxid_robot', '123@chatroom', '原群名', bot_name='管家',
-                              cwd=str(tmp_path), owner='wxid_owner', role='原职责', member_count=8)
+                              cwd=str(tmp_path), role='原职责', member_count=8)
     return config.save_config({'chats': [chat], 'model': None})
 
 

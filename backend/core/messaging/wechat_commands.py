@@ -25,7 +25,7 @@ ACTION_DESCRIPTIONS = {
 DEFAULT_COMMANDS = {'prefix': '/', 'items': [
     {'name': 'help', 'aliases': ['帮助'], 'action': 'help', 'allow': 'members', 'desc': ACTION_DESCRIPTIONS['help']},
     {'name': 'status', 'aliases': ['状态'], 'action': 'status', 'allow': 'members', 'desc': ACTION_DESCRIPTIONS['status']},
-    {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner', 'desc': ACTION_DESCRIPTIONS['bot']},
+    {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'members', 'desc': ACTION_DESCRIPTIONS['bot']},
 ]}
 COMMAND_REPLY_LIMIT = 800
 WAKE_MODES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
@@ -115,17 +115,6 @@ def command_matcher(account_id: str, config: dict):
         result = direct(event)  # 只接管直连聊天，其余聊天沿用旧识别
         return parse_command(event, account_id, commands) if result is NOT_DIRECT else result
     return match
-
-
-def _owner() -> str:
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    return OWNER_ACCOUNT
-
-
-def permitted(item: dict, sender_id: str, account_id: str) -> bool:
-    if sender_id == account_id:
-        return False
-    return sender_id == _owner() if item.get('allow', 'members') == 'owner' else True
 
 
 def _fmt(ts) -> str:

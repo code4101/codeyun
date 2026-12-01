@@ -21,27 +21,22 @@ DIRECT_COMMANDS = {'prefix': '/', 'items': [
     {'name': 'status', 'aliases': ['状态'], 'action': 'status', 'allow': 'members'},
     {'name': 'full', 'aliases': [], 'action': 'full', 'allow': 'members'},
     {'name': 'btw', 'aliases': [], 'action': 'btw', 'allow': 'members'},
-    {'name': 'new', 'aliases': [], 'action': 'new', 'allow': 'owner'},
-    {'name': 'retry', 'aliases': ['重试'], 'action': 'retry', 'allow': 'owner'},
-    {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'owner'},
+    {'name': 'new', 'aliases': [], 'action': 'new', 'allow': 'members'},
+    {'name': 'retry', 'aliases': ['重试'], 'action': 'retry', 'allow': 'members'},
+    {'name': 'bot', 'aliases': [], 'action': 'bot', 'allow': 'members'},
 ]}
 HELP_TEXT = """直连机器人命令（已登记群可直接输入，@ 可指定机器人）：
 /status 查看状态和进度
 /full 上一轮回复全文
 /btw 问题 插话提问，不打断主线
-/new 换新会话（仅主人）
-/retry [任务编号] 重新处理失败任务，保留原消息和附件（仅主人）
-/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cx|dot（仅主人）
-/bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位（仅主人）"""
+/new 换新会话
+/retry [任务编号] 重新处理失败任务，保留原消息和附件
+/bot 查看配置；/bot on|off；/bot role 说明；/bot cwd 路径；/bot name 称呼；/bot agent cx|dot
+/bot mode 点名|跟聊|全收 [跟聊分钟]：触发档位"""
 MODE_USAGE = '用法：/bot mode 点名|跟聊|全收 [跟聊分钟 1–1440]'
 MODE_NAMES = {'点名': 'mention', 'mention': 'mention', '跟聊': 'follow', 'follow': 'follow', '全收': 'all', 'all': 'all'}
 AGENT_USAGE = '用法：/bot agent cx|dot（cx=Codex，dot=Codex Dot）'
 _MENTION = re.compile(r'^@[^\s，,:：]+[\s，,:：]*')
-
-
-def _owner() -> str:
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
-    return OWNER_ACCOUNT
 
 
 def command_for_bot(event: dict, chat: dict) -> bool:
@@ -107,10 +102,6 @@ def handle(runtime, account_id: str, row: dict):
     from backend.core.messaging.wechat_direct import config as direct_config
     chat = direct_config.find_chat(account_id, row['chat_id'])
     sender, event = row['sender_id'], row['event']
-    owner = sender == _owner()
-    from backend.core.messaging.wechat_direct.security import rejection_reason
-    if rejection_reason({**event, 'sender_id': sender}):
-        return None  # /btw 等入口同样不能把越权指令送入模型
     if chat is None:
         group = row['chat_id'].endswith('@chatroom')
         if group and account_id not in (event.get('mentions') or []):
@@ -118,9 +109,7 @@ def handle(runtime, account_id: str, row: dict):
         if row['name'] == 'help':
             return HELP_TEXT
         if row['name'] == 'status':
-            return runtime.status_all() if owner and row['args'] == ['all'] else '本聊天尚未登记机器人'
-        if not owner:
-            return None
+            return runtime.status_all() if row['args'] == ['all'] else '本聊天尚未登记机器人'
         if not row['args'] or row['args'][0].lower() not in {'on', 'direct'}:
             return '可用 /bot on [职责说明] 开启机器人'
         agent, role = split_agent(body_after_command(event))
@@ -128,13 +117,13 @@ def handle(runtime, account_id: str, row: dict):
             agent, role = split_agent(' '.join(row['args'][1:]))
         return runtime.register(account_id, row, role=role, agent=agent)
     item = next((i for i in DIRECT_COMMANDS['items'] if i['name'] == row['name']), None)
-    if item is None or (item['allow'] == 'owner' and not owner) or sender == account_id or not command_for_bot(event, chat):
+    if item is None or sender == account_id or not command_for_bot(event, chat):
         return None
     action, args = item['action'], row['args']
     if action == 'help':
         return HELP_TEXT
     if action == 'status':
-        return runtime.status_all() if owner and args == ['all'] else runtime.status_text(chat)
+        return runtime.status_all() if args == ['all'] else runtime.status_text(chat)
     if action == 'full':
         return runtime.send_full(chat, row)
     if action == 'btw':
@@ -297,5 +286,5 @@ def status_lines(chat: dict, latest: dict | None, live: dict | None, *, now: flo
     else:
         lines.append('状态：空闲，还没有回复过')
     if status in {'failed', 'interrupted'} and latest.get('request_seqs'):
-        lines.append(f"任务 {latest['id']}；主人可用 /retry 重试")
+        lines.append(f"任务 {latest['id']}；可用 /retry 重试")
     return lines

@@ -20,7 +20,7 @@ def _root(tmp_path, monkeypatch):
     monkeypatch.setattr(wechat_agent, 'agent_root', lambda: root)
     account = wechat_agent.ATTENDANCE_ACCOUNT
     chats = [create_chat(account, f'{number}@chatroom', name, bot_name='机器人',
-                         cwd=str(tmp_path), owner=wechat_agent.OWNER_ACCOUNT, member_count=8)
+                         cwd=str(tmp_path), member_count=8)
              for number, name in [(111, '通用群'), (222, '通用群2'), (333, '直连')]]
     chats[-1]['follow_minutes'] = 6
     legacy = {'enabled': True, 'accounts': [account], 'hooks': [], 'zz_extra': {'keep': [1, 2]}}

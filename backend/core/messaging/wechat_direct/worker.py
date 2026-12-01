@@ -17,7 +17,7 @@ import time
 from backend.core.agents import session_relay
 from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachment_kind, attachments_loading,
                                                   material_messages, required_material_error)
-from backend.core.messaging.wechat_direct import attachments, compose, group_invites, output, security, wake
+from backend.core.messaging.wechat_direct import attachments, compose, group_invites, output, wake
 from backend.core.messaging.wechat_direct.attempt import TaskAttempt
 from backend.core.runtime.resource_leases import LeaseError, hold_resource
 
@@ -157,7 +157,7 @@ class DirectWorker:
             except LeaseError:
                 return 'paused'
         if (control.get('supervision') or {}).get('instructions'):
-            chat = {**chat, 'role': chat.get('role', '') + '\n所有者管理指导：' + control['supervision']['instructions']}
+            chat = {**chat, 'role': chat.get('role', '') + '\n工程管理指导：' + control['supervision']['instructions']}
         if not chat.get('enabled', True):
             through = self.latest_seq(chat['account_id'], chat['chat_id'])
             self.store.ensure_chat(self.key, through)
@@ -242,20 +242,6 @@ class DirectWorker:
         if cursor > self.store.cursor(self.key):
             self.store.skip_through(self.key, cursor)
         events = [e for e in events if e['seq'] not in manually_accepted]
-        # Only consume a rejected prefix. A valid question before it must keep
-        # its cursor until the model accepts it, including after a failed run.
-        ignored = [e for e in events if security.rejection_reason(e)]
-        if ignored:
-            admitted = [e for e in events if security.rejection_reason(e) is None]
-            boundary = min((e['seq'] for e in admitted), default=float('inf'))
-            through = max((e['seq'] for e in ignored if e['seq'] < boundary), default=cursor)
-            if through > cursor:
-                self.store.skip_through(self.key, through)
-                cursor = through
-            for e in ignored:
-                self.store.record_operational_notice(self.key, category='routine_housekeeping',
-                    message=f"已静默忽略未授权管理指令 seq={e['seq']} reason={security.rejection_reason(e)}")
-            events = admitted
         if events and chat.get('kind') == 'group':
             chat = self._refresh_auto_trigger(chat, events)
         # Decide from archive metadata. Only the accepted batch below can acquire originals.
@@ -289,7 +275,6 @@ class DirectWorker:
         selected = self._prepare_materials(selected, chat, ('automatic',))
         if selected is None:
             return 'loading'
-        selected = [e for e in selected if security.rejection_reason(e) is None]
         if not compose.triggers(selected, chat, commands, frozenset(self.implicit)):
             self.store.skip_through(self.key, through)  # 如语音转写后才发现的攻击，不调用模型
             self._reset()
@@ -371,7 +356,7 @@ class DirectWorker:
         if attempt.pending_messages and attempt.turn_id is not None:
             self.store.steer_turn(attempt.turn_id, seqs=[m['seq'] for m in attempt.pending_messages],
                 request_seqs=attempt.pending_request_seqs, through_seq=attempt.pending_through,
-                prompt='[工程取消] 本任务尚未提交模型的补充已由所有者明确取消。')
+                prompt='[工程取消] 本任务尚未提交模型的补充已明确取消。')
             attempt.pending_messages = []
 
     def _interrupt_preparation(self, attempt) -> str:
@@ -389,7 +374,7 @@ class DirectWorker:
                 attempt.turn_id = self.store.begin_turn(self.key, session_id=attempt.chat['session_id'],
                     seqs=[m['seq'] for m in attempt.messages], through_seq=attempt.through,
                     request_seqs=attempt.request_seqs, manual_local_id=attempt.manual_local_id,
-                    prompt='[工程取消] 所有者在原消息／附件准备阶段停止本任务；未调用模型。')
+                    prompt='[工程取消] 工程在原消息／附件准备阶段停止本任务；未调用模型。')
                 self.store.accept_turn(attempt.turn_id)
                 self.store.finish_turn(attempt.turn_id, status='interrupted', error='owner_cancelled_before_model')
             elif attempt.turn_id is not None:
@@ -414,12 +399,12 @@ class DirectWorker:
             recent_seqs = frozenset(e['seq'] for e in recent)
             present = {e['seq'] for e in selected} | delivered | commands
             additions = [{**e, 'history_only': True} for e in recent if e['seq'] not in present
-                         and attachment_kind(e) and security.rejection_reason(e) is None]
+                         and attachment_kind(e)]
             if self.attempt:
                 additions = self.attempt.tag(additions)
             selected = sorted([*selected, *additions], key=lambda event: event['seq'])
         scoped = compose.scope_materials(selected, chat, private=private, implicit=implicit,
-                                         recent_seqs=recent_seqs)
+                                         recent_seqs=recent_seqs, now=None if replay else self.clock())
         return self.enrich(scoped, chat['account_id'], chat['chat_id'], private=private)
 
     def _prepare_materials(self, selected: list[dict], chat: dict, identity: tuple) -> list[dict] | None:
@@ -508,15 +493,15 @@ class DirectWorker:
                     if manual_local_id is not None else frozenset(self.implicit))
         focus = compose.focus_seq(selected, chat, private=private, implicit=implicit)
         asked = [m for m in compose.triggers(selected, chat, implicit=implicit) if focus is None or m['seq'] >= focus]
-        writer = bool(asked) and all(m.get('sender_id') in chat['writers'] for m in asked)
+        writer = bool(asked)
         payload = compose.format_submission(selected, chat, private=private, focus=focus)
         delivery = self.store.delivery_context(self.key)
         if delivery:
             payload['text'] += '\n\n' + delivery
         if manual_local_id is not None:
             payload['text'] += ('\n工程恢复：唤醒判断服务已恢复，上面这条曾待判断的追问现已确认对你提问。'
-                                '按原发言人的权限处理，并直接回复这条。' if any(m.get('_wake_recovery') for m in selected)
-                                else '\n工程操作：所有者指定补回复上面这一条群消息。按原发言人的权限处理，并直接回复这条。')
+                                '并直接回复这条。' if any(m.get('_wake_recovery') for m in selected)
+                                else '\n工程操作：工程指定补回复上面这一条群消息，并直接回复这条。')
             payload['manual_local_id'] = manual_local_id
         if retry_of is not None:
             payload['text'] += ('\n这是同一任务失败后的恢复：先核验已完成的操作与实际送达，'
@@ -568,7 +553,7 @@ class DirectWorker:
             workspace.mkdir(parents=True, exist_ok=True)
             execution_cwd = str(workspace.resolve())
             payload['delivery_cwd'] = execution_cwd
-            execution_options = {'workspace_write': True}
+            execution_options['workspace_write'] = True
             payload['text'] += ('\n工程已为本聊天准备可写交付目录：' + execution_cwd +
                                 '。制作或修改文件请把结果保存到此目录；微信附件由工程下载，读取提供的原件即可。')
         exists = getattr(relay, 'session_exists', None)
@@ -787,8 +772,11 @@ class DirectWorker:
         silent = text.strip() == 'CODECLAW_SILENT'
         quote_error = quote_error or text_error or ('只能指定一个引用目标' if quote_text and quote_id is not None else None)
         explicit_quote = quote_id is not None or quote_text is not None or quote_error is not None
-        if not silent and (manual_local_id := payload.get('manual_local_id')):
-            quote_id, quote_text, quote_error, explicit_quote = manual_local_id, None, None, True
+        # The replay anchor preserves message identity. Quoting that anchor
+        # is optional; a bare @ or a non-text message can still get a reply.
+        manual_anchor = payload.get('manual_local_id') if not explicit_quote else None
+        if not silent and manual_anchor:
+            quote_id = manual_anchor
         if not silent and (quote_id is not None or quote_text) and quote_error is None:
             try:
                 query = {'text': quote_text, 'exclude_local_ids': [int(m['local_id']) for m in asked
@@ -804,7 +792,9 @@ class DirectWorker:
             except Exception as exc:
                 quote_error = str(exc)[:120]
         if not silent and quote_error:
-            text = f'（未能引用指定的历史消息：{quote_error}）\n{text}'
+            with lease.fence():
+                self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                    message=f'任务 {turn} 未附引用：{quote_error}'[:600])
             quote_id = None
         body, items = attachments.split_attachments('' if silent else text)
         items = attachments.guard_paths(items, cwd=payload.get('delivery_cwd', chat['cwd']), writer=writer,
@@ -817,7 +807,7 @@ class DirectWorker:
                      key=lambda m: m['seq'], default=None) if not private else None
         parts = output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS) if rendered['text'] else []
         sent = all(self._send(chat, part, kind='reply', turn=turn,
-                              quote_local_id=(quote_id if explicit_quote else int(target['local_id']) if target else None)
+                              quote_local_id=(quote_id if explicit_quote or manual_anchor else int(target['local_id']) if target else None)
                                   if index == 0 else None, quote_required=explicit_quote and quote_id is not None,
                               lease=lease)
                    for index, part in enumerate(parts))
@@ -873,7 +863,7 @@ class DirectWorker:
 
         Judge with the original context, but re-read current inbox identity so
         withdrawn messages and newly recognized commands cannot be resurrected.
-        The ordinary preparation/permission/delivery gates handle a yes result.
+        The ordinary preparation and delivery gates handle a yes result.
         """
         epoch = self.wake_epoch
         if follow_minutes(chat) <= 0:
@@ -926,6 +916,11 @@ class DirectWorker:
         deferred = {item['seq']: item for item in self.store.deferred_wakes(self.key)}
         def defer(event):
             previous = self.store.last_visible_reply(self.key) or {}
+            latest = self.store.latest_turn(self.key)
+            if latest and latest['status'] == 'failed' and int(latest['id']) > int(previous.get('id') or 0):
+                # A material failure may have no visible group reply. Anchor the
+                # followup to that turn so its original attachments are replayed.
+                previous = {'id': latest['id'], 'sent_text': str(latest.get('error') or '')}
             last = previous.get('sent_text') or ''
             recent = context.before(event['seq'], last_reply=last)
             with self.wake_lock:
@@ -1048,7 +1043,7 @@ class DirectWorker:
                 'generation': runtime['generation'], 'latest': runtime['latest']}
 
     def _attachment_notice(self, chat: dict, text: str, turn: int | None, *, lease=None) -> bool:
-        """附件失败提示：私聊就地发；群里不发，改发所有者私聊（仍记 sends kind=notice）。"""
+        """附件失败提示：私聊就地发；群里不发，改发私聊（仍记 sends kind=notice）。"""
         if not attachments.is_group_chat(chat['chat_id']):
             return self._send(chat, text, kind='notice', turn=turn, lease=lease)
         from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
@@ -1105,9 +1100,9 @@ class DirectWorker:
 class ActiveTask:
     """一个激活任务拥有一条引导流，微信消息不是模型任务或回复的计数单位。
 
-    参与者在执行中发来的补充直接进入当前任务；其他成员仍核验对话归属与权限。
+    参与者在执行中发来的补充直接进入当前任务；其他成员仍核验对话归属。
     take/admitted/release 适配运行时的原生 steer 契约。未被运行时接收的引导保留在
-    持久 inbox，由本任务收敛阶段继续领取；只有明确权限边界才留给下一任务。
+    持久 inbox，由本任务收敛阶段继续领取；只有明确新任务边界才留给下一任务。
     """
 
     def __init__(self, worker, chat: dict, turn: int, through: int, private: bool, *, writer: bool = False,
@@ -1151,12 +1146,6 @@ class ActiveTask:
         w._judge_wake(chat, events, commands, self.through)
         if not compose.triggers(events, chat, commands, frozenset(w.implicit)):
             return None  # 没有在跟机器人说话的新消息
-        boundary = next((m['seq'] for m in compose.triggers(events, chat, commands, frozenset(w.implicit))
-                         if (m.get('sender_id') in chat['writers']) != self.writer), None)
-        if boundary is not None:
-            events = [m for m in events if m['seq'] < boundary]
-            if not compose.triggers(events, chat, commands, frozenset(w.implicit)):
-                return None
         now = w.monotonic()
         newest = max(e['seq'] for e in events)
         if self.first_seen_at is None:
@@ -1179,12 +1168,11 @@ class ActiveTask:
                                        delivered=self.material_seqs)
         if w.turn_stop and w.turn_stop.is_set():
             return None
-        selected = [e for e in selected if security.rejection_reason(e) is None]
         if not selected:
             return None
         implicit = frozenset(w.implicit)
         questions = compose.triggers(selected, chat, commands, implicit)
-        if not questions or self.writer != all(m.get('sender_id') in chat['writers'] for m in questions):
+        if not questions:
             return None
         if w.attempt:
             w.attempt.pending_messages = selected
@@ -1306,8 +1294,7 @@ class WakeContext:
     def _eligible(self, event: dict, commands) -> bool:
         return (event.get('chat_id') == self.chat['chat_id'] and bool(event.get('sender_id'))
                 and event.get('seq') not in commands and str(event.get('message_type')) not in compose.SYSTEM_TYPES
-                and not attachment_kind(event)
-                and security.rejection_reason(event) is None)
+                and not attachment_kind(event))
 
     def _load_older(self):
         self.older = []

@@ -167,7 +167,7 @@ def _deliver_reply(store, hook: dict, through: int, text: str, plan: ReplyPlan, 
 
 
 def _unsent_attachment_notice(sender, hook: dict, kind: str, part: str, exc: Exception) -> dict:
-    """所有者私聊照常就地提示；业务群里不发内部失败提示，改发所有者私聊，提示失败只记日志不冻结。"""
+    """私聊照常就地提示；业务群里不发内部失败提示，改发私聊，提示失败只记日志不冻结。"""
     import logging
     from backend.core.messaging.wechat_direct.attachments import MAX_RETRIES, failure_reason, owner_notice
     notice = f"{'图片' if kind == 'image' else '文件'} {Path(str(part)).name} 没发出去：{failure_reason(exc)}"

@@ -14,7 +14,7 @@ def test_deferred_followup_anchors_to_material_failure_instead_of_older_success(
     assert worker.step() == 'idle'
     candidate = store.deferred_wakes(chat['key'])[0]
     assert candidate['source_turn_id'] == failed
-    assert '工程下载未成功' in candidate['last_reply']
+    assert candidate['last_reply']  # 群聊不发送失败详情，但判断上下文保留失败原因
     assert len(relay.calls) == 1
 
 

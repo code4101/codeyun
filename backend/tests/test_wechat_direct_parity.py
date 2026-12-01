@@ -56,13 +56,14 @@ def test_explicit_history_quote_is_verified_and_never_leaks_directive(tmp_path, 
     assert store.latest_turn(chat['key'])['sent_text'] == '学会了'
 
 
-def test_missing_history_quote_reports_failure_without_claiming_a_quote(tmp_path, monkeypatch):
+def test_missing_history_quote_still_sends_clean_body_without_visible_failure(tmp_path, monkeypatch):
     from backend.core.messaging import wechat_media_delivery as media
     monkeypatch.setattr(media, 'find_quote_targets', lambda *a, **k: {'status': 'missing', 'reason': '消息不存在'})
-    relay, (worker, inbox, _, _, sent, _, _) = setup(tmp_path, '答复\nCODECLAW_QUOTE: 42')
+    relay, (worker, inbox, _, store, sent, _, chat) = setup(tmp_path, '答复\nCODECLAW_QUOTE: 42')
     inbox.add('@管家 引用历史消息', mention=True)
     assert worker.step() == 'replied'
-    assert '未能引用' in sent[0] and 'CODECLAW' not in sent[0]
+    assert sent == ['答复'] and '未能引用' not in sent[0] and 'CODECLAW' not in sent[0]
+    assert '未附引用' in store.operational_notices(chat['key'])[0]['message']
 
 
 def test_engineering_diary_uses_verified_recorder_without_model(tmp_path, monkeypatch):
@@ -193,3 +194,14 @@ def test_confirm_staged_reply_after_historical_delivery_race(tmp_path, body, all
         with pytest.raises(ValueError):
             store.confirm_delivered_turn(turn, evidence='not a complete unique delivery')
         assert store.turn(turn)['status'] == 'failed'
+
+
+def test_manual_reply_bare_mention_uses_clean_plain_text(tmp_path, monkeypatch):
+    from backend.core.messaging import wechat_media_delivery as media
+    monkeypatch.setattr(media, 'find_quote_targets', lambda *a, **k: {'status': 'missing', 'reason': 'too short'})
+    _, (worker, inbox, _, store, sent, _, chat) = setup(tmp_path, '附件已核对')
+    inbox.add('@考勤', mention=True)
+    store.queue_manual_reply(chat['key'], inbox.events[0])
+    assert worker.step() == 'replied'
+    assert sent == ['附件已核对']
+    assert 'too short' in store.operational_notices(chat['key'])[0]['message']

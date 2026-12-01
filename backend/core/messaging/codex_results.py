@@ -93,16 +93,15 @@ def format_xutian_batch_progress(*, requested: int, completed: int, currency_del
 
 def subscribe_codex_results(thread_id: str, account_id: str, chat_id: str, *, enabled=True, include_latest=False,
                             allow_images=False):
-    """Bind an existing owner's engineering group; never replay older history.
+    """Bind an existing engineering group; never replay older history.
 
     Repeated enable calls preserve already queued/sent results. include_latest
     is an explicit initial synchronization, not a send probe or test message.
     """
-    from backend.core.messaging.wechat_agent import OWNER_ACCOUNT
     from backend.core.messaging.wechat_direct.config import load_config
     hooks = [h for h in load_config()['chats'] if h['account_id'] == account_id
              and h['chat_id'] == chat_id and h['kind'] == 'group'
-             and h['domain'] == 'fanxiu' and OWNER_ACCOUNT in h['writers']]
+             and h['domain'] == 'fanxiu']
     if len(hooks) != 1:
         raise ValueError('Explicit owner-enabled fanxiu destination required')
     is_claude = thread_id.startswith('claude:')

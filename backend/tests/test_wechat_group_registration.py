@@ -31,14 +31,19 @@ def setup(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('changes', [
-    {'sender_id':'ordinary-member'}, {'chat_id':OWNER_ACCOUNT}, {'message_type':3}, {'message_type':49},
+    {'chat_id':OWNER_ACCOUNT}, {'message_type':3}, {'message_type':49},
     {'text':'请创建这个群的机器人功能，这是专门开发 projectgraph 功能的'},
     {'text':'@其他机器人 请创建这个群的机器人功能，这是专门开发 projectgraph 功能的'},
     {'text':'@考勤机器人 怎样创建这个群的机器人功能？'},
     {'text':'@考勤机器人 请创建这个群的机器人'},
 ])
-def test_only_owner_explicit_at_text_and_scope_can_register(changes):
+def test_explicit_at_text_and_scope_can_register(changes):
     assert registration_scope(event(**changes), ATTENDANCE_ACCOUNT) is None
+
+
+def test_ordinary_member_request_can_register_group():
+    e = event(sender_id='ordinary-member')
+    assert 'projectgraph' in registration_scope(e, ATTENDANCE_ACCOUNT)
 
 
 def test_native_mention_and_provider_sender_prefix_are_supported():

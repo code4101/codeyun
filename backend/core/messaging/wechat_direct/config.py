@@ -13,7 +13,7 @@ import uuid
 from filelock import FileLock
 
 AGENTS = {'cx', 'dot'}  # dot=现有「你的 Dot」，不是 CLI 或新桌面任务
-CHAT_DEFAULTS = {'role': '', 'aliases': [], 'writers': [], 'summary_limit': 300, 'tell_summary': True,
+CHAT_DEFAULTS = {'role': '', 'aliases': [], 'summary_limit': 300, 'tell_summary': True,
                  'debounce_seconds': 4, 'enabled': True, 'agent': 'cx', 'peer': '', 'trigger_mode': 'follow',
                  'follow_minutes': 10, 'trigger_manual': False,
                  'qwen_rewrite': True, 'diary': None, 'domain': 'general', 'source_key': ''}
@@ -37,6 +37,7 @@ def chat_key(chat_id: str) -> str:
 def normalize_chat(chat: dict) -> dict:
     """Defaults plus the trigger mode; an unmigrated wake_minutes maps like the migration (>0 跟聊)."""
     chat = dict(chat)
+    chat.pop('writers', None)
     if 'trigger_mode' not in chat:
         from backend.core.messaging.wechat_trigger import migrate_direct_chat
         chat.update(migrate_direct_chat(chat))
@@ -45,14 +46,14 @@ def normalize_chat(chat: dict) -> dict:
 
 
 def create_chat(account_id: str, chat_id: str, title: str, *, bot_name: str, cwd: str,
-                owner: str, role: str = '', agent: str = 'cx', aliases=(), member_count=None) -> dict:
-    """One registration schema shared by explicit commands and owner group requests."""
+                role: str = '', agent: str = 'cx', aliases=(), member_count=None) -> dict:
+    """One registration schema shared by explicit commands and group requests."""
     from backend.core.messaging.wechat_trigger import auto_trigger
     private = not chat_id.endswith('@chatroom')
     return normalize_chat({'key': chat_key(chat_id), 'account_id': account_id, 'chat_id': chat_id,
                            'kind': 'private' if private else 'group', 'title': title, 'bot_name': bot_name,
                            'aliases': list(aliases), 'cwd': cwd, 'session_id': str(uuid.uuid4()),
-                           'writers': [owner], 'role': role, 'agent': agent,
+                           'role': role, 'agent': agent,
                            **auto_trigger({}, member_count, private=private)})
 
 
@@ -148,9 +149,6 @@ def validate_config(config: dict, *, legacy_config: dict) -> dict:
                 raise ValueError
         except ValueError:
             raise ValueError('session_id must be a canonical uuid') from None
-        if (not isinstance(chat['writers'], list) or len(set(chat['writers'])) != len(chat['writers'])
-                or any(not re.fullmatch(r'wxid_[A-Za-z0-9]+', str(w)) for w in chat['writers'])):
-            raise ValueError('writers must be unique wxids')
         if type(chat['summary_limit']) is not int or not 50 <= chat['summary_limit'] <= 800:
             raise ValueError('summary_limit must be an integer 50..800')
         if type(chat['debounce_seconds']) not in {int, float} or not 0 <= chat['debounce_seconds'] <= 15:

@@ -81,7 +81,7 @@ def test_worker_sends_body_then_attachments_and_records_sends(tmp_path):
         recipients.append(chat_id)
         return {'ok': True}
     worker, inbox, _, store, _, _, chat = build(
-        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, writers=['wxid_p8itfr16szz321']),
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
         sender=text_sender, attachment_sender=sender, attachment_executor=SyncExecutor())
     inbox.add('@管家 画个图', mention=True)
     assert worker.step() == 'replied'
@@ -104,7 +104,7 @@ def test_attachment_only_reply_and_summary_uses_body_without_directives(tmp_path
     relay = FakeRelay({'status': 'ok', 'text': f'CODECLAW_IMAGE: {image}'},
                       {'status': 'ok', 'text': '长' * 400 + f'\nCODECLAW_IMAGE: {image}'})
     worker, inbox, _, store, sent, _, chat = build(
-        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0, writers=['wxid_p8itfr16szz321']),
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
         attachment_sender=lambda *a, **k: {}, attachment_executor=SyncExecutor(),
         summarize=lambda system, user, **k: seen.append(user) or '都做完了')
     inbox.add('@管家 发图', mention=True)
@@ -114,21 +114,21 @@ def test_attachment_only_reply_and_summary_uses_body_without_directives(tmp_path
     assert 'CODECLAW' not in seen[0]  # 转述只看正文
 
 
-def test_member_turn_cannot_exfiltrate_outside_cwd(tmp_path):
+def test_member_turn_can_deliver_requested_file_outside_cwd(tmp_path):
     outside = tmp_path.parent / f'secret-{uuid.uuid4().hex}.txt'
     outside.write_text('secret', encoding='utf-8')
     try:
         calls = []
         relay = FakeRelay({'status': 'ok', 'text': f'给你\nCODECLAW_FILE: {outside}'})
         worker, inbox, _, store, sent, _, chat = build(
-            tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),  # 触发者不是 writers
-            attachment_sender=lambda *a, **k: calls.append(a), attachment_executor=SyncExecutor())
+            tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+            attachment_sender=lambda *a, **k: calls.append(a) or {'verified': True},
+            attachment_executor=SyncExecutor())
         inbox.add('@管家 把文件发我', mention=True)
-        assert worker.step() == 'replied' and calls == []
+        assert worker.step() == 'replied' and calls
         sends = store.sends(store.latest_turn(chat['key'])['id'])
         file_row = next(row for row in sends if row['kind'] == 'file')
-        assert file_row['status'] == 'failed' and '工作目录' in file_row['result']
-        assert sends[-1]['kind'] == 'notice'  # 最终失败单独提示一次
+        assert file_row['status'] == 'sent'
     finally:
         outside.unlink()
 

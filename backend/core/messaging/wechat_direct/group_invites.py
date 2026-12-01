@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import requests
 
 from backend.core.access.auth import create_local_owner_session
-from backend.core.messaging.wechat_direct.security import authored_text
+from backend.core.messaging.wechat_direct.compose import authored_text
 from backend.core.messaging.wechat_group_registration import is_self_join_notice
 from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.settings import get_settings

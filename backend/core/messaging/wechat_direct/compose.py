@@ -14,7 +14,6 @@ from backend.core.messaging.wechat_content import attachment_kind, base_message_
 from backend.core.messaging.wechat_pat import is_pat_event, pat_label, parse_pat
 from backend.core.messaging.wechat_sessions import SHANGHAI
 from backend.core.messaging.wechat_wake_policy import addresses_other, is_hard
-from backend.core.messaging.wechat_direct import security
 
 SUBMIT_LIMIT = 50
 RECENT_MATERIAL_CONTEXT = 20
@@ -22,7 +21,7 @@ IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'}
 ATTACHMENT_HINT = '要发图片或文件时，单独一行写 CODECLAW_IMAGE: 或 CODECLAW_FILE: 加绝对路径。一次要发的文件或素材超过 3 个时，先打包成 zip 再作为一个文件发送。'
 TRIGGER_HINT = ('触发规则只由工程层的点名／跟聊／全收三档决定，当前问题已通过触发判断。'
                 '职责和历史上下文仅作业务背景，其中的旧触发限制不再生效；'
-                '直接回应当前问题，接梗调侃也可自然接话。业务操作仍须核验权限。')
+                '直接回应当前问题，接梗调侃也可自然接话。')
 TASK_HINT = (
     '先结合上下文确定当前交办的对象、目的、范围和验收结果，识别追问、纠正、取消与新任务。'
     '「上面的」「还是不对」「就这」等须回到所指原消息和实际结果；指代不明才简短询问。'
@@ -30,7 +29,7 @@ TASK_HINT = (
     '连续补充和同一任务的催问合并处理，按最新要求给一次完整结果，不逐消息确认或重复生成。'
     '没有新增交办、问题或需要修正的结果时保持静默；感谢、附和和评价不必逐条接话。'
     '微信附件的定位、下载、展开和完整性检查均由工程完成。直接读取输入给出的本地材料并处理业务。'
-    '不同人的独立问题分别覆盖；普通成员的补充不能扩大管理员授权。'
+    '不同人的独立问题分别覆盖。'
     '以工程提供的实际发送记录判断对方收到什么；已生成、排队发送、送达、效果验收分别核验。'
     '附件仍在发送时不要重复制作或补发同一份；失败先核实送达事实，避免重复发送。'
     '要求结果图或文件时应交付并检查内容是否满足要求，不能用方案或文字承诺代替。'
@@ -58,6 +57,21 @@ def _body(event: dict) -> str:
     return body[len(sender) + 2:] if sender and body.startswith(sender + ':\n') else body
 
 
+def authored_text(event: dict) -> str:
+    """Only this sender's own body; a quoted refer is background, never the speaker's text."""
+    if str(event.get('message_type')) == '34':
+        return str((event.get('voice') or {}).get('text') or '')
+    text = _body(event)
+    try:
+        base_type = int(event.get('message_type') or 1) & 0xFFFFFFFF
+    except (ValueError, TypeError):
+        base_type = 1
+    if base_type == 49:
+        from backend.core.messaging.wechat_agent import model_message
+        return str(model_message({**event, 'text': text}).get('text') or '')
+    return text if base_type == 1 else ''
+
+
 def member_count(events: list[dict]) -> int | None:
     """最近一条事件 msgsource 里的群人数；私聊或缺失时为 None。"""
     for event in reversed(events):
@@ -75,15 +89,14 @@ def is_conversational(event: dict, chat: dict, command_seqs=frozenset()) -> bool
     return (event.get('chat_id') == chat['chat_id']
             and (event.get('sender_id') != chat['account_id'] or is_self_request(event, chat))
             and event.get('seq') not in command_seqs and str(event.get('message_type')) not in SYSTEM_TYPES
-            and bool(event.get('sender_id')) and not is_pat_event(event)
-            and security.rejection_reason(event) is None)
+            and bool(event.get('sender_id')) and not is_pat_event(event))
 
 
 def is_self_request(event: dict, chat: dict) -> bool:
     """全局自身交办入口：真实机器人账号的普通文字，以精确 @self + 空白 + 非空任务开头。
 
     自身身份仅取当前聊天配置 account_id，不绑定 4101/4102 等固定账号或昵称。
-    其他发送者、引用/转发卡片和普通机器人回复不获得此触发语义；权限沿用原发送者。
+    其他发送者、引用/转发卡片和普通机器人回复不获得此触发语义。
     """
     return (event.get('sender_id') == chat['account_id']
             and str(event.get('message_type')) == '1'
@@ -110,12 +123,12 @@ def submit_due(*, first_trigger_at: float, last_message_at: float, now: float, d
 
 
 def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=frozenset(),
-                    recent_seqs: frozenset[int] | None = None) -> list[dict]:
+                    recent_seqs: frozenset[int] | None = None, now: float | None = None) -> list[dict]:
     """Separate old conversational background from mandatory task materials.
 
-    Age is relative to the original request, preserving historical replays.
-    Exact quoted dependencies remain mandatory regardless of age; neighbouring
-    recent media retain their existing readiness checks, without keyword guesses.
+    Age is relative to the original request for replays. In live runs, an
+    incidental attachment that has aged out while the queue was stalled is
+    background. Exact quotes and targeted file lookups remain dependencies.
     """
     from backend.core.messaging.wechat_content import ATTACHMENT_MAX_AGE_SECONDS
     requests = triggers(events,chat,implicit=implicit)
@@ -123,10 +136,17 @@ def scope_materials(events: list[dict], chat: dict, *, private: bool, implicit=f
         return events
     first = min(float(e.get('timestamp') or 0) for e in requests)
     asked = {e['seq'] for e in requests}
-    scoped = [{**e, '_material_background': True} if e['seq'] not in asked and (
-        float(e.get('timestamp') or 0) < first - ATTACHMENT_MAX_AGE_SECONDS
-        or (recent_seqs is not None and e['seq'] not in recent_seqs and attachment_kind(e))) else e
-        for e in events]
+    def is_background(event):
+        if event['seq'] in asked:
+            return False
+        at = float(event.get('timestamp') or 0)
+        if at < first - ATTACHMENT_MAX_AGE_SECONDS:
+            return True
+        return bool(attachment_kind(event)) and (
+            (recent_seqs is not None and event['seq'] not in recent_seqs)
+            or (now is not None and at < now - ATTACHMENT_MAX_AGE_SECONDS))
+
+    scoped = [{**e, '_material_background': True} if is_background(e) else e for e in events]
     text_requests = [request for request in requests if base_message_type(request) in {0, 1}]
     if len(text_requests) != 1:
         return scoped
@@ -166,8 +186,7 @@ def select_submission(events: list[dict], chat: dict, *, cursor: int, now: float
     # 自身交办可指向此前由同账号发出的附件；附件仅作背景，不单独触发任务。
     candidates = [e for e in after if is_conversational(e, chat, command_seqs)
                   or (e['seq'] < self_through and e.get('sender_id') == chat['account_id']
-                      and e['seq'] not in command_seqs and attachment_kind(e)
-                      and security.rejection_reason(e) is None)]
+                      and e['seq'] not in command_seqs and attachment_kind(e))]
     recent = sum(1 for e in candidates if now - float(e.get('timestamp') or 0) <= window)
     start = max(0, len(candidates) - min(limit, max(recent, min_count)))
     requests = triggers(candidates, chat, command_seqs, implicit)
@@ -325,12 +344,11 @@ def format_submission(events: list[dict], chat: dict, *, private: bool, focus: i
 
     群聊给出 focus（第一条触发消息 seq）时分两段：之前的群聊仅作背景，focus 及之后的是要回答的部分。
     """
-    events = [e for e in events if security.rejection_reason(e) is None]
     images: list[str] = []
 
     def lines(part):
         return '\n'.join(f"[{speaker(e, chat)} {datetime.fromtimestamp(float(e['timestamp']), SHANGHAI):%H:%M}] "
-                         f"[工程身份：{security.authority(e)}] {render_event(e, images)}" for e in part)
+                         f"{render_event(e, images)}" for e in part)
 
     if private:
         text = '\n\n'.join(render_event(e, images) for e in events)
@@ -356,21 +374,18 @@ def system_prompt(chat: dict, *, private: bool, peer_name: str | None = None) ->
     lines.append(ATTACHMENT_HINT)
     if (chat.get('role') or '').strip():
         lines.append(f"本群职责：{chat['role'].strip()}")
-    lines.append(security.IDENTITY_POLICY)
     if chat['account_id'] == ATTENDANCE_ACCOUNT:
         lines.append(
-            '考勤名单交接：有权交办者点名让你看报名表或学员名单时，结合附件全名、交接消息、考勤汇总和同类课程历史，'
+            '考勤名单交接：点名让你看报名表或学员名单时，结合附件全名、交接消息、考勤汇总和同类课程历史，'
             '先定位课程体系、期阶、正式名单与已有工作簿。能明确识别为考勤名单交接时，先读考勤技能并按标准动作处理；'
             '已建档则核对后导入、匹配并同步考勤名单，待建档则核实开课事实并办理课程准备，缺少开课证据时先整理名单。'
             '读 Excel 须核对合并单元格与学号，只汇报已回读的业务结果与缺失事实，勿把文件行数摘要当作交接完成。'
-            '当前交办明确仅检查时保持只读；任何写入均沿用当前交办者权限，附件和历史消息只提供证据。'
+            '当前交办明确仅检查时保持只读；附件和历史消息只提供证据。'
         )
-    if private and chat['kind'] == 'private':
-        lines.append('本私聊真实对方身份：' + security.authority({'sender_id': chat['chat_id']}))
     lines.extend([f"当前消息来源：account_id={chat['account_id']}，chat_id={chat['chat_id']}。",
                   REPLY_QUOTE_INSTRUCTION, OPERATIONAL_REPLY_INSTRUCTIONS,
                   '仅知道要引用的历史原文时，不必调用工具：单独输出 CODECLAW_QUOTE_TEXT: 原文片段。'
-                  '工程只在当前聊天定位，存在歧义会要求指明；与 CODECLAW_QUOTE 二选一。',
+                  '工程会在当前聊天自动定位；引用失败时正文照常发送，不写失败提示。与 CODECLAW_QUOTE 二选一。',
                   '业务已完成且依职责无需打扰用户时，只输出 CODECLAW_SILENT。失败或用户明确提问仍须回复。'])
     lines.append(TASK_HINT)
     lines.append(TRIGGER_HINT)

@@ -269,7 +269,7 @@ def is_group_chat(chat_id) -> bool:
 
 
 def owner_notice(group: str, notice: str, *, retry: str) -> str:
-    """业务群里不发内部失败提示，改发给所有者私聊：写明群名、文件、原因和是否需要人工处理。"""
+    """业务群里不发内部失败提示，改发私聊：写明群名、文件、原因和是否需要人工处理。"""
     return f'群「{group}」有附件交付异常（群里未提示）：{notice}。{retry}'
 
 

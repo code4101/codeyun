@@ -55,16 +55,15 @@ def test_retry_restores_member_file_and_owner_request_without_downgrading_or_rep
     assert successor['replay_of'] == task.original['id']
     assert successor['seqs'] == [1, 2] and successor['request_seqs'] == [2]
     assert str(path) in task.relay.calls[0]['text']
-    assert task.relay.calls[0]['allowed_tools'] == ['WRITE']  # 文件发送者不会变成本轮交办者。
+    assert task.relay.calls[0]['allowed_tools'] == ['WRITE']
     assert '[原任务实际投递记录' in task.relay.calls[0]['text']
-    assert task.original['sent_text'] in task.relay.calls[0]['text']
+    if task.original['sent_text']:
+        assert task.original['sent_text'] in task.relay.calls[0]['text']
     assert queue(task)['turn_id'] == successor['id']
     assert task.worker.step() == 'idle' and len(task.relay.calls) == 1
 
 
-def test_retry_does_not_promote_original_member_request_to_owner(task):
-    # The original request manifest still belongs to the real member, even
-    # though the owner is the one asking the engineering layer to retry it.
+def test_retry_keeps_original_member_request_events(task):
     event = {**task.events[1], 'sender_id': MEMBER, 'message_id': 'member-request', 'local_id': 3}
     task.archive.ingest(BOT, {'events': [event], 'cursor': {}})
     turn = task.store.begin_turn(task.chat['key'], session_id='s', seqs=[3], through_seq=3,
@@ -76,7 +75,7 @@ def test_retry_does_not_promote_original_member_request_to_owner(task):
     task.store.finish_turn(turn, status='failed', error='model unavailable')
     task.store.queue_turn_retry(task.chat['key'], turn, events_path=task.archive.path)
     assert task.worker.step() == 'replied'
-    assert task.relay.calls[0]['allowed_tools'] == ['READ']
+    assert task.relay.calls[0]['allowed_tools'] == ['WRITE']
     assert '已送达的前半段' in task.relay.calls[0]['text']
     assert '确认未发出的后半段' in task.relay.calls[0]['text']
     assert '"status": "sent"' in task.relay.calls[0]['text']

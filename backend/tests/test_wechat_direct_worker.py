@@ -17,7 +17,7 @@ GROUP = '44812733824@chatroom'
 def make_chat(tmp_path, **values):
     return {'key': 'direct-44812733824', 'account_id': BOT, 'chat_id': GROUP, 'kind': 'group', 'title': '未来社区',
             'bot_name': '管家', 'role': '', 'aliases': [], 'cwd': str(tmp_path), 'session_id': str(uuid.uuid4()),
-            'writers': [OWNER], 'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
+            'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
             'trigger_mode': 'follow', 'follow_minutes': 10, 'trigger_manual': False,
             'enabled': True, **values}
 
@@ -203,7 +203,7 @@ def test_member_group_invite_gets_verified_status_without_giving_archive_access(
     assert [params.get('chat_username') for _, _, params in calls] == [MEMBER, None, '123@chatroom']
     assert all(account_id == BOT for _, account_id, _ in calls)
     call = relay.calls[0]
-    assert call['allowed_tools'] == ['READ']
+    assert call['allowed_tools'] == ['WRITE']
     assert '微信系统消息已确认机器人加入受邀群聊' in call['text']
     assert all(secret not in call['text'] for secret in ('ticket=test', '私聊目标群', '他人私聊', '其他人'))
 
@@ -299,7 +299,7 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
     call = relay.calls[0]
     assert call['text'] == ('（之前的群聊，仅作背景，不用回应）\n' + call['text'].split('\n')[1] + '\n\n'
                             '（@你的消息，只回答这部分）\n' + call['text'].split('\n')[4])
-    assert '/status' not in call['text'] and call['allowed_tools'] == ['READ'] and call['resume'] is False
+    assert '/status' not in call['text'] and call['allowed_tools'] == ['WRITE'] and call['resume'] is False
     assert call['session_id'] == chat['session_id'] and 'timeout' not in call
     assert call['idle_timeout'] == call['tool_idle_timeout'] == 60
     assert '背景段不用回应' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
@@ -347,21 +347,22 @@ def test_messages_arriving_during_execution_join_same_task_before_delivery(tmp_p
     assert store.latest_turn(chat['key'])['seqs'] == [1, 2] and worker.step() == 'idle' and sent == ['二']
 
 
-def test_local_codex_member_can_produce_deliverable_in_chat_workspace(tmp_path):
+def test_member_uses_configured_chat_workspace_like_owner(tmp_path):
     from pathlib import Path
     from types import SimpleNamespace
 
     relay = FakeRelay({'status': 'ok', 'text': '做好了'})
     relay.runner = SimpleNamespace(agent='cx')
     configured_cwd = tmp_path / 'shared'
+    configured_cwd.mkdir()
     worker, inbox, _, _, sent, _, _ = build(
         tmp_path, relay, chat=make_chat(configured_cwd, debounce_seconds=0))
     inbox.add('@管家 制作文件', mention=True)
     assert worker.step() == 'replied' and sent == ['做好了']
     call, = relay.calls
-    workspace = Path(call['cwd'])
-    assert workspace.is_dir() and workspace.parent == tmp_path / 'workspaces'
-    assert call['workspace_write'] and str(workspace) in call['text']
+    assert Path(call['cwd']).resolve() == configured_cwd.resolve()
+    assert 'workspace_write' not in call
+    assert '工程已为本聊天准备可写交付目录' not in call['text']
 
 
 def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path, monkeypatch):
@@ -382,7 +383,7 @@ def test_manual_reply_runs_once_without_consuming_other_messages(tmp_path, monke
     turn = store.latest_turn(key)
     assert turn['seqs'] == [1]
     assert store.cursor(key) == 0
-    assert relay.calls[0]['allowed_tools'] == ['READ']
+    assert relay.calls[0]['allowed_tools'] == ['WRITE']
     assert store.queue_manual_reply(key, inbox.events[0])['turn_id'] == turn['id']
     assert worker.step() == 'replied'
     assert store.latest_turn(key)['seqs'] == [2]
@@ -513,7 +514,7 @@ def test_retries_keep_session_and_only_send_final_answer(tmp_path):
     assert sessions == []
     turn = store.latest_turn(chat['key'])
     assert turn['generation'] == 0 and turn['session_id'] == chat['session_id']
-    assert relay.calls[0]['allowed_tools'] == ['WRITE']  # 触发者全是 writers
+    assert relay.calls[0]['allowed_tools'] == ['WRITE']  # 所有触发者都按正常任务处理
     assert [s['kind'] for s in store.sends(turn['id'])] == ['reply']
 
 
@@ -745,3 +746,27 @@ def test_missing_file_in_live_supplement_never_reaches_model(tmp_path):
     assert turn['seqs'] == [1, 2] and turn['error'] == '附件材料尚未完成加载'
     assert store.sends(turn['id']) == []
     assert worker.step() == 'idle'
+
+
+def test_codex_continuation_keeps_bounded_instructions(tmp_path):
+    from backend.core.agents.session_relay import SessionRelay, TurnResult
+
+    class Runner:
+        agent = 'cx'
+        calls = []
+
+        def run_turn(self, **kwargs):
+            self.calls.append(kwargs)
+            kwargs['on_accepted']()
+            if len(self.calls) == 1:
+                return TurnResult('retryable', error='timeout', session_id=kwargs['session_id'], accepted=True)
+            return TurnResult('ok', '做好了', session_id=kwargs['session_id'])
+
+    runner = Runner()
+    relay = SessionRelay(runner, root=tmp_path, retry_delay=0)
+    relay.session_exists = lambda *args: False
+    w, inbox, _, _, sent, _, _ = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 制作文件', mention=True)
+    assert w.step() == 'replied' and sent == ['做好了']
+    assert len(runner.calls) == 2 and '@管家 制作文件' in runner.calls[0]['text']
+    assert '只回答本轮用户的最新问题' in runner.calls[1]['text']

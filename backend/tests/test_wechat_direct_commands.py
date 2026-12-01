@@ -54,6 +54,7 @@ class FakeService:
         return FakeSource()
 
     def say(self, text, *, sender=MEMBER, chat=GROUP, mention=False):
+        before = len(self.sent)
         self.seq += 1
         body = f'{sender}:\n{text}' if chat.endswith('@chatroom') else text
         event = {'message_id': f'{chat}:{self.seq}', 'chat_id': chat, 'local_id': self.seq, 'sender_id': sender,
@@ -61,13 +62,13 @@ class FakeService:
                  'mentions': [BOT] if mention else [], 'message_type': 1}
         self.store.ingest(BOT, {'events': [event], 'cursor': {}}, command_matcher(BOT, self.config))
         process_commands(self, BOT)
-        return self.sent[-1][1] if self.sent else None
+        return self.sent[before][1] if len(self.sent) > before else None
 
 
 def direct_chat(tmp_path, **values):
     return {'key': 'direct-44812733824', 'account_id': BOT, 'chat_id': GROUP, 'kind': 'group', 'title': '未来社区',
             'bot_name': '管家', 'role': '', 'aliases': [], 'cwd': str(tmp_path), 'session_id': str(uuid.uuid4()),
-            'writers': [OWNER], 'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
+            'summary_limit': 300, 'tell_summary': True, 'debounce_seconds': 4,
             'enabled': True, **values}
 
 
@@ -119,7 +120,7 @@ def test_unaddressed_command_reaches_both_bots_but_native_mention_selects_one(tm
     assert matchers[0](target) is None and matchers[1](target)['name'] == 'status'
 
 
-def test_status_help_new_and_permissions(env):
+def test_status_help_new_and_bot_commands_are_open_to_members(env):
     service, relay, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
@@ -130,11 +131,11 @@ def test_status_help_new_and_permissions(env):
     assert chat['session_id'][:8] not in reply and '职责' not in reply and '续流' not in reply
     assert not relay.calls
     assert '直连机器人命令' in service.say('@管家 /help', mention=True)
-    count = len(service.sent)
-    service.say('@管家 /new', mention=True)  # 成员不能 /new，静默
-    assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['session_id'] == chat['session_id']
+    assert '已换新会话' in service.say('@管家 /new', mention=True)
+    first_session = direct_config.find_chat(BOT, GROUP)['session_id']
+    assert first_session != chat['session_id']
     assert '已换新会话' in service.say('@管家 /new', sender=OWNER, mention=True)
-    assert direct_config.find_chat(BOT, GROUP)['session_id'] != chat['session_id']
+    assert direct_config.find_chat(BOT, GROUP)['session_id'] != first_session
     assert service.say('@管家 /bot off', sender=OWNER, mention=True).startswith('已关闭')
     assert direct_config.find_chat(BOT, GROUP)['enabled'] is False
     assert service.say('@管家 /bot name 小管', sender=OWNER, mention=True) == '称呼已设为 小管'
@@ -142,15 +143,13 @@ def test_status_help_new_and_permissions(env):
     assert '称呼：小管' in service.say('@小管 /bot', sender=OWNER, mention=True)
 
 
-def test_retry_command_is_owner_only_and_validates_task_id(env, monkeypatch):
+def test_retry_command_is_open_to_members_and_validates_task_id(env, monkeypatch):
     service, _, tmp = env
     direct_config.save_config({'chats': [direct_chat(tmp)], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     calls = []
     monkeypatch.setattr(service.direct, 'retry_turn', lambda chat, turn_id: calls.append(turn_id) or '已排队')
-    service.say('@管家 /retry', mention=True)
-    assert calls == [] and service.sent == []
-    assert service.say('@管家 /retry', sender=OWNER, mention=True) == '已排队'
+    assert service.say('@管家 /retry', mention=True) == '已排队'
     assert service.say('@管家 /retry 123', sender=OWNER, mention=True) == '已排队'
     for invalid in ['0', '-1', 'abc', '1 2', '9223372036854775808', '9' * 5000]:
         assert '用法' in service.say('@管家 /retry ' + invalid, sender=OWNER, mention=True)
@@ -170,12 +169,11 @@ def test_full_sends_previous_raw_reply_split_at_800(env):
     assert len(parts) == 2 and ''.join(parts).replace('\n', '') == '长文。' * 400
 
 
-def test_bot_direct_registration_requires_mention_owner_and_no_legacy_hook(env, monkeypatch):
+def test_bot_direct_registration_requires_mention_and_no_legacy_hook(env, monkeypatch):
     service, relay, tmp = env
     monkeypatch.setattr(wechat_agent, 'ROOT_DIR', tmp)
     assert service.say('/bot direct', sender=OWNER, chat=OTHER_GROUP) is None  # 未 @：静默
-    assert service.say('@管家 /bot direct', sender=MEMBER, chat=OTHER_GROUP, mention=True) is None  # 非主人
-    reply = service.say('@管家 /bot direct', sender=OWNER, chat=OTHER_GROUP, mention=True)
+    reply = service.say('@管家 /bot direct', sender=MEMBER, chat=OTHER_GROUP, mention=True)
     assert reply.startswith('已登记为直连机器人（称呼：管家')
     chat = direct_config.find_chat(BOT, OTHER_GROUP)
     assert chat['title'] == '测试群' and chat['kind'] == 'group' and chat['cwd'] == str(tmp)
@@ -200,7 +198,7 @@ def test_bot_direct_rejects_chat_with_legacy_hook(env, monkeypatch):
     assert direct_config.find_chat(BOT, OTHER_GROUP) is None
 
 
-def test_btw_forks_read_only_never_enters_main_and_is_serial(env, monkeypatch):
+def test_btw_forks_without_permission_limits_never_enters_main_and_is_serial(env, monkeypatch):
     service, relay, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
@@ -209,7 +207,8 @@ def test_btw_forks_read_only_never_enters_main_and_is_serial(env, monkeypatch):
     assert wait_for(lambda: service.sent)
     call = relay.calls[0]
     assert call['fork'] is True and call['resume'] is True and 'handoff' not in call
-    assert call['session_id'] == chat['session_id'] and call['allowed_tools'] == ['Read', 'Grep', 'Glob']
+    from backend.core.agents.cli import DEFAULT_TASK_TOOLS
+    assert call['session_id'] == chat['session_id'] and call['allowed_tools'] == list(DEFAULT_TASK_TOOLS)
     assert call['idle_timeout'] == 180 and call['text'] == '这个文件是做什么的'
     assert service.sent[-1][1] == '（插话）答复'
     assert direct_config.find_chat(BOT, GROUP)['session_id'] == chat['session_id']  # 不回写主线
@@ -274,15 +273,14 @@ def test_registered_chat_downloads_recent_image_only_after_mention(env, monkeypa
             content.close()
 
 
-def test_bot_agent_switch_owner_only_respects_recipient_and_changes_session(env):
+def test_bot_agent_switch_is_open_to_members_and_respects_recipient(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
-    count = len(service.sent)
-    service.say('@管家 /bot agent cx', mention=True)  # 成员：静默
-    service.say('@别人 /bot agent dot', sender=OWNER)  # 只执行发给本机器人的指令
-    assert len(service.sent) == count and direct_config.find_chat(BOT, GROUP)['agent'] == 'cx'
+    assert service.say('@管家 /bot agent cx', mention=True) == '已经是 cx'
+    assert service.say('@别人 /bot agent dot', sender=OWNER) is None  # 只执行发给本机器人的指令
+    assert direct_config.find_chat(BOT, GROUP)['agent'] == 'cx'
     assert service.say('@管家 /bot agent gpt', sender=OWNER, mention=True).startswith('用法：/bot agent cx')
     assert service.say('@管家 /bot agent', sender=OWNER, mention=True).startswith('用法：')
     assert service.say('@管家 /bot agent cx', sender=OWNER, mention=True) == '已经是 cx'
@@ -336,18 +334,17 @@ def test_config_agent_field_defaults_to_cc_and_rejects_others(env):
         direct_config.save_config({'chats': [{**base, 'agent': 'gpt'}], 'model': None}, legacy_config={'hooks': []})
 
 
-def test_bot_mode_owner_only_respects_recipient_and_persists(env):
+def test_bot_mode_is_open_to_members_and_respects_recipient(env):
     service, _, tmp = env
     chat = direct_chat(tmp)
     direct_config.save_config({'chats': [chat], 'model': None}, legacy_config={'hooks': []})
     service.direct.sync()
     worker = service.direct.workers[chat['key']]
     mode = lambda: (direct_config.find_chat(BOT, GROUP)['trigger_mode'], direct_config.find_chat(BOT, GROUP)['follow_minutes'])
+    assert service.say('@管家 /bot mode 全收', mention=True) == '触发档位已设为全收'
     before = mode()
-    count = len(service.sent)
-    service.say('@管家 /bot mode 全收', mention=True)  # 成员：静默
-    service.say('@别人 /bot mode 全收', sender=OWNER)
-    assert len(service.sent) == count and mode() == before
+    assert service.say('@别人 /bot mode 全收', sender=OWNER) is None
+    assert mode() == before
     for bad in ['乱写', '跟聊 0', '跟聊 abc', '跟聊 2000', '']:
         reply = service.say(f'@管家 /bot mode {bad}'.strip(), sender=OWNER, mention=True)
         assert reply.startswith('用法：/bot mode'), bad
