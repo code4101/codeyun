@@ -1,6 +1,6 @@
 {
-  "version": 412,
-  "updated_at": "2026-12-02T05:59:31+08:00",
+  "version": 439,
+  "updated_at": "2026-12-02T06:38:25+08:00",
   "authors": [
     {
       "canonical_name_zh": null,
@@ -9,7 +9,10 @@
         "mengqi yuan",
         "yuan mengqi"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "yuanmengqi",
+        "google_scholar": "vShezXgAAAAJ"
+      },
       "homepage": "https://yuanmengqi.github.io/",
       "affiliations": [
         "香港大学",
@@ -49,6 +52,13 @@
           "title": "OSWorld2官方作者直链复核：旧主页不替代论文时点机构",
           "url": "https://osworld-v2.xlang.ai/",
           "quote": "2026-12-02实际GET官方项目页200，第一作者Mengqi Yuan超链接精确指向https://yuanmengqi.github.io/，共同第一标记及XLANG Lab, University of Hong Kong机构仍在。原始作者链接证明项目采用此个人站；个人站内容停留在2024年，未显示2026当前任职，不将站内旧实习等同当前机构。保留原始第1位lead_contributor关系及中文待核状态。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_homepage_identifiers",
+          "title": "本人主页直接链接GitHub与Scholar",
+          "url": "https://yuanmengqi.github.io/",
+          "quote": "2026-12-02实际GET200读取原始本人主页：作者Mengqi Yuan的GitHub href为https://github.com/yuanmengqi，Google Scholar href user=vShezXgAAAAJ，按直接链接登记。公开邮箱yuanmengqi@mail.ustc.edu.cn与本人EMNLP2024 DMPO论文邮件组对应；中文姓名未出现，不能据拼音猜袁梦琪/袁梦琦/袁梦奇。主页仍介绍2024 EMNLP与本科生身份，不能把旧页面当2026当前学籍证明；OSWorld2论文时点机构沿原始论文保留。",
           "checked_at": "2026-12-02"
         }
       ],
@@ -609,7 +619,9 @@
         "wang bowen"
       ],
       "external_ids": {
-        "linkedin": "bowenwangnlp"
+        "linkedin": "bowenwangnlp",
+        "google_scholar": "Y0JPOD0AAAAJ",
+        "twitter": "BowenWangNLP"
       },
       "homepage": "https://bowenwang.me/",
       "affiliations": [
@@ -668,6 +680,20 @@
           "url": "https://arxiv.org/abs/2606.29537",
           "quote": "原始论文署名Bowen Wang；本人新主页完整论文表自列OSWorld2.0，与原始第八作者及港大Tao Yu组身份对应。中文名继续待核实，保留原始署名机构。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_homepage_scholar_link",
+          "title": "港大智能体作者本人主页直接认领Scholar",
+          "url": "https://bowenwang.me/",
+          "quote": "2026-12-02实际GET200读取本人主页原始链接，Google Scholar href明确user=Y0JPOD0AAAAJ。本人页为HKU三年级博士、导师Tao Yu，清华计算机本科，公开邮箱bryanwang.nlp@connect.hku.hk，并认领OSWorld等智能体项目，与本档案既有身份一致，登记Scholar。没有中文认领，不把其他学校、财务或材料领域同英文王博文合并；本站bowenwang.me与同名研究员bowen-wang.com不同。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_homepage_social_link",
+          "title": "本人主页直接认领公开X账号",
+          "url": "https://bowenwang.me/",
+          "quote": "2026-12-02实际GET200读取本人主页原始链接，X按钮href为https://x.com/BowenWangNLP，按直接认领登记该公开账号，供后续中文署名及履历原始动态核查。仅确认账号归属，未将搜索所得导师转发或账号镜像当作已读取本人全部动态；未据此推断中文。本人HKU博士、清华2020–2024计算机本科与同英文其他研究者分开。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "bowen-wang",
@@ -1417,6 +1443,13 @@
           "url": "https://orcid.org/0009-0001-0924-6432",
           "quote": "Read original public v3 person and works endpoints HTTP 200. Name Xiao Yu, no Chinese other names or researcher URLs. Works include Crossref-imported ConFit (DOI 10.1145/3640457.3688108) and self-authored entries for FastKASSIM, KRLS, Prompt-Based Monte-Carlo Tree Search and Teaching Language Models to Self-Improve through Interactive Demonstrations. Read original Crossref record for ConFit: explicitly assigns ORCID 0009-0001-0924-6432 to first author Xiao Yu, Computer Science, Columbia University; authenticated-orcid is false, so publisher metadata is not claimed as login-verified authentication. Exact research titles and institution agree with existing verified jasonyux account and personal homepage. Bind this ORCID from the combined publisher and original author evidence, not an aggregate common-name bibliography. Chinese name remains unverified.",
           "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_homonym_lineage_audit",
+          "title": "CityU学术谱系中的余嘯不直接合并哥大作者",
+          "url": "https://asi.cs.cityu.edu.hk/genealogy/",
+          "quote": "2026-12-02通过网页工具实际读取CityU ASI官方学术谱系页：Xiao Yu／余嘯列在Jacky Keung学生分支，括号为2021、Zhejiang University。页面说明括号表示学位年份及机构，并区分未验证边；不据单一谱系条目推导本库哥大作者身份。已实际复核jasonyux.com，本库本人明确Columbia本科及当前CS四年级博士、导师Zhou Yu、公开邮箱xy2437@columbia.edu，未提供到余嘯的连接。中文继续空，不将CityU博士分支或浙江经历并入；同英文不能替代个人标识。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "xiao-yu",
@@ -1480,6 +1513,13 @@
           "url": "https://scholar.google.com/citations?user=jwujaocAAAAJ&hl=en&pagesize=100",
           "quote": "实际Chrome读取原始Scholar：Hao Zou、Columbia University、验证邮箱columbia.edu，九条可见作品含OSWorld2.0、扩散语言模型综述、Natural Question QA、OpenForgeRL、Detect Remask Repair等，与本人主页和CV轨迹一致。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "personal_cv_paper_identity",
+          "title": "本人更新CV以完整学校邮箱及论文认领闭合身份",
+          "url": "https://haozou-official.github.io/files/Hao_Zou_CV_Research_Updated.pdf",
+          "quote": "2026-12-02实际GET200内存解析本人主页直接链接的PDF：Hao Zou、公开学校邮箱hz2999@columbia.edu、Columbia CS硕士2024–2026、Minnesota CS本科2019–2023；列OSWorld2.0及OpenForgeRL本人完整署名并与Zhou Yu、Kathleen McKeown合作，与既有本库身份闭合。CV将两篇标为ICLR2027 under review，不误写已录用。全文提取未发现中文姓名，因此仍不猜邹浩/邹昊，亦不合并BIMSA弦论博士后或同名微软人员。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "hao-zou",
@@ -1531,7 +1571,8 @@
       "external_ids": {
         "github": "xhluca",
         "orcid": "0000-0001-9027-8425",
-        "google_scholar": "ekoOv3YAAAAJ"
+        "google_scholar": "ekoOv3YAAAAJ",
+        "huggingface": "xhluca"
       },
       "homepage": "https://xinghanlu.com/",
       "affiliations": [
@@ -1573,6 +1614,13 @@
           "url": "https://orcid.org/0000-0001-9027-8425",
           "quote": "实际读取公开person/activities：Xing Han Lu，无中文other-name；研究者链接直接指xinghanlu.com、GitHub xhluca、Scholar ekoOv3YAAAAJ、Twitter xhluca，作品包含AgentRewardBench、SafeArena、MeDAL等。再实际GET本人GitHub原始页，直接反链此ORCID及个人站；GitHub原始API固定数字ID21180505、姓名Xing Han Lu、机构McGill-NLP。多个本人账号互链，正式登记ID；没有汉字，中文继续待核。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "personal_profile_identity_links",
+          "title": "本人Hugging Face直接链接既有主页与GitHub",
+          "url": "https://huggingface.co/xhluca",
+          "quote": "2026-12-02实际GET200读取Hugging Face公开主页：Xing Han Lù，账号xhluca，原始链接明确https://github.com/xhluca及xinghanlu.com，与已核实本人主页、GitHub一致，登记HF账号。没有中文姓名；重音Lù不作为姓氏汉字证明，仍保留规范中文为空。当前个人站仅返回需JavaScript运行的外壳，不把未渲染页面当已读取正文。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "xing-han-lu",
@@ -2155,7 +2203,8 @@
       ],
       "external_ids": {
         "github": "shuyanzhou",
-        "twitter": "shuyanzh36"
+        "twitter": "shuyanzh36",
+        "google_scholar": "t6YzEpgAAAAJ"
       },
       "homepage": "https://www.shuyanzhou.com/",
       "affiliations": [
@@ -2286,6 +2335,20 @@
           "url": "https://x.com/shuyanzh36/status/2101120532372758667",
           "quote": "实际通过X官方嵌入接口读取原始帖子，id2101120532372758667，创建时间2026-09-19T01:25:46Z，作者Shuyan Zhou / shuyanzh36，固定user id991258825893134336，与WebArena原帖完全一致。本人称今年早些时候离开学界、加入Meta研究personal superintelligence，目前主要做browser use。据此修正把Duke仍写成当前任职的旧笔记；不猜精确入职月、职级或薪酬。",
           "checked_at": "2026-11-16"
+        },
+        {
+          "source_type": "personal_homepage_scholar_link",
+          "title": "本人主页直接认领Scholar标识",
+          "url": "https://www.shuyanzhou.com/",
+          "quote": "2026-12-02实际GET200读取本人主页：Google Scholar原始href https://scholar.google.com/citations?user=t6YzEpgAAAAJ，GitHub shuyanzhou，与本档案WebArena作者本人主页相同，登记精确Scholar ID。主页仍显示Duke Assistant Professor与此前Meta经历；已有本人X动态涉及后续变动，不能用旧主页否定较新动态。原始页面无中文署名，媒体周舒言与同名物理学生周书研仍按原有证据边界处理，不因Scholar归属确认而提升中文。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_university_current_appointment",
+          "title": "Duke当前官方任命明确为Adjunct而非沿用旧全职头衔",
+          "url": "https://scholars.duke.edu/person/shuyan.zhou",
+          "quote": "2026-12-02实际GET200读取Duke官方Scholars人员页：页头及Current Duke Appointments & Affiliations明确Adjunct Assistant Professor in the Department of Computer Science，2026–Present；Education列Carnegie Mellon University 2024 Ph.D.。与旧本人主页Assistant Professor 2025.08–Present及较新本人Meta动态应按来源时间和职位性质区分：校方目前仍有兼职任命，不能将离开全职学术岗位误写为与Duke完全无关联，也不能把旧主页当作当前全职证明。没有中文姓名，规范汉字仍待核。",
+          "checked_at": "2026-12-02"
         }
       ],
       "id": "shuyan-zhou",
@@ -2684,7 +2747,8 @@
         "cheng xianyi"
       ],
       "external_ids": {
-        "github": "XianyiCheng"
+        "github": "XianyiCheng",
+        "google_scholar": "PvDd3k4AAAAJ"
       },
       "homepage": "https://xianyicheng.github.io/",
       "affiliations": [
@@ -2733,6 +2797,13 @@
           "title": "本人GitHub账号明确反链已核实个人主页",
           "url": "https://github.com/XianyiCheng",
           "quote": "GitHub公开原始页面显示实名Xianyi Cheng，个人网站为https://xianyicheng.github.io/，置顶CMGMP、HiDex、Dexterous-Manipulation-Planning-2D等机器人操作研究项目，与学校、本人网站及旧CV机器人研究轨迹对应，正式补入GitHub标识XianyiCheng。2026-12-02旧CV链接/files/Xianyi_CV.pdf本机请求404，搜索索引仍保存其第11项WebArena完整作者列表；保留2026-11-15的历史读取证据，不声称当前直接取得CV全文。中文名仍无可靠原始署名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_homepage_scholar_link",
+          "title": "本人机器人学主页的Scholar直接链接",
+          "url": "https://xianyicheng.github.io/",
+          "quote": "2026-12-02实际GET200读取本人主页：Xianyi Cheng，Duke Robotics Assistant Professor，2024年8月CMU博士、导师Matt Mason；google scholar原始链接user=PvDd3k4AAAAJ，登记本人直接认领标识。学校Duke原始人员资料独立列相同姓名及CMU2024博士、2019硕士和HIT2017学士，与机器人研究轨迹相符。不把DBLP混合的医学图像、其他院校同名者或成先义医生合并；本人页面没有中文，规范中文继续空。",
           "checked_at": "2026-12-02"
         }
       ],
@@ -2794,6 +2865,13 @@
           "title": "Chinese mirror rendering is not an original bilingual author signature",
           "url": "https://aclanthology.cn/2025.emnlp-demos.15/",
           "quote": "Read mirror author header rendering Tianyue Ou as 欧天悦. Cross-checked original ACL Anthology https://aclanthology.org/2025.emnlp-demos.15/: author header and BibTeX give Tianyue Ou only. No independent personal or institutional Chinese signature was found. Treat this rendering as unverified translation, not a confirmed Chinese name or searchable identity alias. Original Hugging Face profile https://huggingface.co/oottyy gives Tianyue Ou and Synatra models/datasets, but no Chinese signature or explicit account ownership link to the existing homepage; no formal identifier added.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "candidate_orcid_audit",
+          "title": "同名候选ORCID原始公开记录不提供归属桥梁",
+          "url": "https://orcid.org/0009-0009-4697-7056",
+          "quote": "2026-12-02实际GET200读取公开v3 person及activities：given Tianyue、family Ou，other-names和researcher-urls为空，公开works无条目。该ID由学术聚合索引召回，但没有本人主页链接或作品/机构/邮箱闭环，故不导入正式external_ids，也不能由ORCID英文名推断中文。本人oootttyyy.github.io已实际复核、仍无中文及ORCID直链；规范中文继续待核。",
           "checked_at": "2026-12-02"
         }
       ],
@@ -14012,7 +14090,10 @@
         "zanming huang",
         "huang zanming"
       ],
-      "external_ids": {},
+      "external_ids": {
+        "github": "tzmhuang",
+        "google_scholar": "mndHiQUAAAAJ"
+      },
       "homepage": "https://tzmhuang.github.io/",
       "affiliations": [
         "The Ohio State University（历史博士经历）",
@@ -14059,6 +14140,13 @@
           "url": "https://arxiv.org/abs/2506.21506",
           "quote": "Mind2Web 2作者Zanming Huang，与本人论文表及当时OSU合作机构对应。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_homepage_identifiers",
+          "title": "本人主页直接链接Scholar与GitHub",
+          "url": "https://tzmhuang.github.io/",
+          "quote": "2026-12-02实际GET200读取本人主页原始href：Scholar user=mndHiQUAAAAJ，GitHub https://github.com/tzmhuang/，登记精确标识。本人页当前写2026年9月转往Boston University、导师Wei-Lun Chao；旧本人CV仍列OSU 2024–2029 expected，不能将旧预计毕业时间作为当前OSU学籍或已获博士证明。本人中英姓名未双语出现，中文继续空，不合并商业、历史或小学竞赛中同拼音黄赞明/黄赞铭。",
+          "checked_at": "2026-12-02"
         }
       ],
       "notes": "本人当前主页、旧简历及学校名录确认Mind2Web 2作者身份。2026年9月转至Boston University，导师仍Wei-Lun Chao；不将旧OSU名录视作当前就读证据。未找到可靠中文汉字署名，保持英文；不凭同拼音中文商业人士或猜字合并。"
@@ -17074,7 +17162,8 @@
         "cai zhaowei"
       ],
       "external_ids": {
-        "github": "zhaoweicai"
+        "github": "zhaoweicai",
+        "google_scholar": "uRrSKVIAAAAJ"
       },
       "homepage": "https://zhaoweicai.github.io/",
       "affiliations": [
@@ -17114,6 +17203,20 @@
           "url": "https://arxiv.org/abs/2506.21506",
           "quote": "Mind2Web 2原始署名Zhaowei Cai与本人主页同题完整作者名单一致。",
           "checked_at": "2026-11-15"
+        },
+        {
+          "source_type": "personal_homepage_scholar_link",
+          "title": "本人视觉研究主页直接认领Scholar",
+          "url": "https://zhaoweicai.github.io/",
+          "quote": "2026-12-02实际GET200读取本人原始主页，Google Scholar href user=uRrSKVIAAAAJ，与本人GitHub zhaoweicai及UCSD导师Nuno Vasconcelos、Cascade R-CNN视觉研究轨迹一致，登记精确Scholar标识。本人页自述Amazon AGI多模态团队tech lead，公开邮箱zwcai513@gmail.com；尚未提供中文姓名，不将医学或生物学同名蔡兆伟以及目录站其他汉字合并。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_employer_author_identity",
+          "title": "Amazon Science官方作者资料独立核验视觉研究轨迹",
+          "url": "https://www.amazon.science/author/zhaowei-cai",
+          "quote": "2026-12-02实际GET200读取Amazon Science原始作者页：Zhaowei Cai、Applied Scientist，页面研究方向为Computer vision、Object detection等，并列Visual reasoning through tool-supervised reinforcement learning等作品。与既有本人主页Amazon/UCSD及视觉研究身份一致，提供独立雇主来源；不把公司页较粗职称与本人tech lead职责混成职级晋升日期。官方页未给中文姓名，仍不借同名目录猜汉字。",
+          "checked_at": "2026-12-02"
         }
       ],
       "notes": "本人主页、Amazon机构、UCSD导师、视觉代表作与Mind2Web 2论文列表闭合。尚无可靠汉字署名，保持英文；不能把医学、林业等同名作者或蔡昭伟、蔡兆伟等猜写导入。历史FAIR/MSR/IBM/CASIA经历本人明确称实习，不据此认定正式任职。"
@@ -25967,7 +26070,8 @@
         "zhang ziya"
       ],
       "external_ids": {
-        "github": "ZiyaZhang"
+        "github": "ZiyaZhang",
+        "linkedin": "ziya-zhang-7921a621b"
       },
       "papers": [
         {
@@ -26018,6 +26122,13 @@
           "title": "Directly linked Jike account and public DeepSeek recruiting contact",
           "url": "https://bonjour.bio/zkl6q4",
           "quote": "Read original public Bonjour page and its embedded social-card data (HTTP 200). The existing identity-linked card directly links the same LinkedIn ziya-zhang-7921a621b and Jike short URL https://okjk.co/EHlDZ3. Following that short URL returned HTTP 200 at m.okjike.com/users/4239C23D-E0E7-4312-B004-D07B90AFBEF8; original profile displays ziya_ and self-described MiniMax to Tencent FiT/WorkBuddy to DeepSeek work sequence. The Bonjour embedded Jike recruiting post names the DeepSeek agent harness team and public professional contact zhangziya@deepseek.com. This direct account chain supports ziya_ as a searchable display alias for the already verified Ziya Zhang profile. No Chinese characters identifying the person were found; do not infer them from the email romanization. The contact is public recruiting evidence only; no outreach was sent.",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "verified_account_profile_link",
+          "title": "已核实GitHub账号直接链接本人LinkedIn",
+          "url": "https://github.com/ZiyaZhang",
+          "quote": "2026-12-02实际GET200读取已由DeepSeek官方Harness提交确认的GitHub ZiyaZhang，原始个人链接直接指向linkedin.com/in/ziya-zhang-7921a621b；与既有候选LinkedIn一致，现按本人直接链接登记标识，不依赖英文同名搜索。仍没有中文姓名原始证据，不由Ziya猜张子亚/张子雅等汉字；机构与教育字段沿既有来源，不从目录站补充履历。",
           "checked_at": "2026-12-02"
         }
       ],
@@ -48209,6 +48320,523 @@
           "title": "OS-Wizard机构上标与同名GitHub账号归属边界",
           "url": "https://arxiv.org/pdf/2610.33907",
           "quote": "2026-12-02实际GET200读取OS-Wizard原始首页：Zehao Li第4署名，上标5明确University of Science and Technology of China；Kanzhi Cheng与Yian Wang上标7才是Nanjing University，不能转移学校。实际读取https://github.com/ylizh，页面署名Zehao Li，自述student of Nanjing University并列南京大学；检索因AgentCompass fork召回此账号，但fork和同英文不足以绑定本库中科大作者。不绑定ylizh，不因南京与中科大不同就断言永久异人，也不扩展库外论文关联。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "panrong-tong-mobileworld",
+      "canonical_name_en": "Panrong Tong",
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "panrong tong",
+        "tong panrong"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "mobileworld",
+          "role": "contributor",
+          "author_order": 6,
+          "name_as_published": "Panrong Tong"
+        }
+      ],
+      "notes": "MobileWorld原始第6署名，Tongyi Lab/Alibaba Group发表机构。官方MAI-UI仓库联系人与2025年TITS原始论文以同一完整邮箱panrong.tpr@alibaba-inc.com连接，支持其阿里云城市计算研究经历；该论文自传记载浙江大学2015年电气工程本科、南洋理工大学2020年计算机科学与工程博士。学历与历史任职按来源时间理解，不据此新增库外论文关联。中文姓名与个人账号仍待直接证据，不按拼音选字，也不凭同名绑定GitHub Panrong。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "MobileWorld原始首页署名与机构上标",
+          "url": "https://arxiv.org/pdf/2512.19432",
+          "quote": "2026-12-02实际GET200内存读取原始PDF首页：Panrong Tong第6署名、上标1，1为Tongyi Lab, Alibaba Group。通讯邮箱yue.w@alibaba-inc.com属于Yue Wang，不属于本作者；共同一作标记只属于Quyu Kong与Xu Zhang。没有中文姓名或个人账号认领，建立独立待核档案，不以其他同名论文自动扩展关联。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_project_contact",
+          "title": "MAI-UI官方仓库：Panrong Tong联系邮箱",
+          "url": "https://github.com/Tongyi-MAI/MAI-UI/blob/main/README.md",
+          "quote": "实际读取官方仓库原始README Contact：Panrong Tong对应panrong.tpr@alibaba-inc.com。联系列表还分别列出Hanzhang Zhou、Xu Zhang和Yue Wang，各自邮箱不混用；本来源未给出中文姓名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_author_biography",
+          "title": "TITS SERT原始论文：相同邮箱与作者履历",
+          "url": "https://liuzhidan.github.io/assets/pdf/2025-TITS-SERT.pdf",
+          "quote": "实际读取原始PDF，DOI 10.1109/TITS.2025.3589218，首页明确Panrong Tong隶属Alibaba Cloud Computing，邮箱panrong.tpr@alibaba-inc.com，与官方MAI-UI联系人完全相同。末页本人传记记载浙江大学2015年电气工程B.E.、南洋理工大学2020年计算机科学与工程Ph.D.；论文当时任Alibaba Cloud Computing Researcher。未出现中文姓名；未将此库外论文写入用户论文关联。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "zhitong-guo-cmu",
+      "canonical_name_en": "Zhitong Guo",
+      "canonical_name_zh": null,
+      "aliases": [
+        "Zhitong (Payton) Guo"
+      ],
+      "pinyin_variants": [
+        "zhitong guo",
+        "guo zhitong"
+      ],
+      "external_ids": {
+        "github": "zhitongguo",
+        "google_scholar": "QGjjNfQAAAAJ",
+        "linkedin": "payton-guo"
+      },
+      "homepage": "https://zhitongguo.github.io/",
+      "affiliations": [
+        "Carnegie Mellon University"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "theagentcompany",
+          "role": "contributor",
+          "author_order": 9,
+          "name_as_published": "Zhitong Guo"
+        }
+      ],
+      "notes": "TheAgentCompany原始第9署名、CMU机构。校方LTI目录列Zhitong Guo及zhitongg@andrew.cmu.edu；本人主页列Zhitong (Payton) Guo、此前CMU LTI及zhitongg@alumni.cmu.edu，并直接链接个人GitHub、Scholar、LinkedIn；GitHub展示TheAgentCompany。组合证据支持此身份，保留supported等级。本人主页自述Meta Superintelligence Labs Research Scientist属当前自述，不用聚合站旧Software Engineer描述覆盖，也不将Meta追溯为论文发表机构。中文姓名待核，不凭演员郭志桐或HKUST生物科技郭芷彤等同名材料填字。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "TheAgentCompany原始作者与机构",
+          "url": "https://arxiv.org/pdf/2412.14161",
+          "quote": "实际读取v3原始PDF首页，Zhitong Guo第9署名、上标1对应Carnegie Mellon University。首页通讯邮箱仅列Frank F. Xu、Graham Neubig、Yufan Song及Boxuan Li，不转给Zhitong Guo。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_university_directory",
+          "title": "CMU LTI学生目录：Zhitong Guo",
+          "url": "https://www.lti.cs.cmu.edu/people/students/guo-zhitong.html",
+          "quote": "校方目录列Zhitong Guo、Master of Science in Intelligent Information Systems及zhitongg@andrew.cmu.edu。没有中文姓名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_homepage",
+          "title": "Zhitong (Payton) Guo本人主页与身份链接",
+          "url": "https://zhitongguo.github.io/",
+          "quote": "实际GET200读取本人主页：Zhitong (Payton) Guo，自述此前CMU LTI、当前Meta Superintelligence Labs Research Scientist，联系zhitongg@alumni.cmu.edu；直接链接github.com/zhitongguo、LinkedIn payton-guo、Scholar QGjjNfQAAAAJ。GitHub主页实际GET200，标题ZhitongGuo (Payton)，页面包含TheAgentCompany项目。未给出中文姓名。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "yufan-song-theagentcompany",
+      "canonical_name_en": "Yufan Song",
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "yufan song",
+        "song yufan"
+      ],
+      "external_ids": {
+        "github": "yufansong"
+      },
+      "homepage": null,
+      "affiliations": [
+        "Independent"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "theagentcompany",
+          "role": "main_author",
+          "author_order": 2,
+          "name_as_published": "Yufan Song"
+        }
+      ],
+      "notes": "TheAgentCompany原始第2署名、共同一作，发表机构Independent；完整联系邮箱yufans@alumni.cmu.edu。官方项目README把姓名直接链接至GitHub yufansong，该账号自述ByteDance、Seattle，不能把账号当前任职当成论文发表机构。中文宋宇凡为机器之心EnvPool作者介绍的明确双语候选，待本人或校方中文材料确认，暂保留中文正式字段为空。本人GitHub原始EEG-UNCLES README自认2019年EUSIPCO EEG论文，并致谢Asoke Nandi、Steffen Gais；不因相同英文名或相同中文候选，把南航SAR研究者或帝国理工流体研究者宋予樊自动并入。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "TheAgentCompany原始署名及共同一作",
+          "url": "https://arxiv.org/pdf/2412.14161",
+          "quote": "原始v3 PDF首页列Yufan Song第2位、上标2与星号；2对应Independent，星号为共同贡献。邮箱组{yufans, boxuanli}@alumni.cmu.edu。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_project_author_link",
+          "title": "TheAgentCompany官方README直接认领账号",
+          "url": "https://github.com/TheAgentCompany/TheAgentCompany/blob/main/README.md",
+          "quote": "实际读取官方原始README联系段：Yufan Song链接https://github.com/yufansong，并在同段列yufans@alumni.cmu.edu。账号主页实际GET200，显示Yufan Song、ByteDance、Seattle并置顶TheAgentCompany和envpool。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_project_readme",
+          "title": "yufansong本人EEG-UNCLES项目",
+          "url": "https://github.com/yufansong/EEG-UNCLES/blob/master/README.md",
+          "quote": "实际读取原始README，作者称此为本人EUSIPCO 2019论文Identify Spatial Similarity of Electroencephalography (EEG) During Working-Memory Maintenance的原始代码，并致谢Asoke Nandi、Steffen Gais、Basel Abu Jamous。本页没有中文姓名，不新增库外论文关联。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "secondary_chinese_name_candidate",
+          "title": "机器之心EnvPool作者介绍：宋宇凡候选",
+          "url": "https://www.thepaper.cn/newsDetail_forward_18943910",
+          "quote": "实际读取2022-07-10机器之心专栏全文，明确写Yufan Song（宋宇凡）、Ting Luo（罗婷）、Yukun Jiang（蒋宇昆）为CMU MCDS学生。官方EnvPool README英文作者表也包含三人，且本人的GitHub置顶envpool。此为媒体候选证据，尚未找到本人或校方中文姓名确认；不据同名把其他领域宋宇凡材料并入。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "boxuan-li-microsoft",
+      "canonical_name_en": "Boxuan Li",
+      "canonical_name_zh": null,
+      "aliases": [
+        "Li, Boxuan"
+      ],
+      "pinyin_variants": [
+        "boxuan li",
+        "li boxuan"
+      ],
+      "external_ids": {
+        "github": "li-boxuan",
+        "google_scholar": "4DqPFtAAAAAJ",
+        "linkedin": "li-boxuan"
+      },
+      "homepage": "https://www.li-boxuan.com/",
+      "affiliations": [
+        "Independent",
+        "Microsoft"
+      ],
+      "identity_confidence": "verified",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "theagentcompany",
+          "role": "main_author",
+          "author_order": 3,
+          "name_as_published": "Boxuan Li"
+        },
+        {
+          "paper_id": "terminal-bench",
+          "role": "contributor",
+          "author_order": 4,
+          "name_as_published": "Li, Boxuan"
+        },
+        {
+          "paper_id": "harbor-index",
+          "role": "contributor",
+          "author_order": 115,
+          "name_as_published": "Li, Boxuan"
+        }
+      ],
+      "notes": "官方TheAgentCompany README将Boxuan Li直接链接至li-boxuan，本人主页相互链接同一账号，并以相同boxuanli@alumni.cmu.edu联系邮箱认领TheAgentCompany共同一作及Terminal-Bench、Harbor维护者身份。TheAgentCompany发表机构Independent；Microsoft为本人当前雇主，不追溯覆盖各篇发表机构。harbor-index原始首页为Advisory Committee署名，数据库contributor角色仅表示顾问参与，不表示主要作者或作者贡献排序。主页教育列HKU计算机本科2019、CMU硕士2022；Toronto为交换、Berkeley为暑期，不认作学位。中文姓名仍未确认，不按拼音填写，不绑定NYU Shanghai、哥大运筹、复旦传感器、演员或魔方选手等同名资料。",
+      "evidence": [
+        {
+          "source_type": "official_project_author_link",
+          "title": "TheAgentCompany官方联系人账号",
+          "url": "https://github.com/TheAgentCompany/TheAgentCompany/blob/main/README.md",
+          "quote": "实际读取官方README联系段，Boxuan Li直接链接github.com/li-boxuan，并列boxuanli@alumni.cmu.edu。原始论文2412.14161第3署名、共同一作、机构Independent。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "personal_homepage",
+          "title": "Boxuan Li本人主页与论文认领",
+          "url": "https://www.li-boxuan.com/",
+          "quote": "实际GET200，本人主页列boxuanli@alumni.cmu.edu，直接链接GitHub li-boxuan及Scholar 4DqPFtAAAAAJ；GitHub反向链接此域名及LinkedIn li-boxuan。本人认领TheAgentCompany共同一作、Terminal-Bench和Harbor维护工作。自述Microsoft AI研究工程师；教育列CMU硕士2022、HKU本科2019，Toronto交换、Berkeley暑期。主页与所链CV均没有中文姓名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_author_list",
+          "title": "Terminal-Bench原始署名",
+          "url": "https://arxiv.org/pdf/2601.11868",
+          "quote": "实际读取原始PDF首页，Boxuan Li为第4作者；用户库元数据为倒序Li, Boxuan，保留其原始发布形式。本人主页与CV明确列此论文。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_advisory_committee",
+          "title": "harbor-index原始顾问署名",
+          "url": "https://arxiv.org/pdf/2609.04298",
+          "quote": "实际读取原始PDF首页，Boxuan Li列在Advisory Committee内。用户库元数据作者列表Li, Boxuan位于第115位；该序号为库内展示序号，不解释为主要作者贡献排名。本人主页直接认领Harbor维护者身份。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "jitong-liao-colab",
+      "canonical_name_en": "Jitong Liao",
+      "canonical_name_zh": "廖纪童",
+      "aliases": [
+        "JiTong Liao"
+      ],
+      "pinyin_variants": [
+        "jitong liao",
+        "liao jitong"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group",
+        "Hangzhou International Innovation Institute, Beihang University"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "verified",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-mcp",
+          "role": "main_author",
+          "author_order": 2,
+          "name_as_published": "Jitong Liao"
+        }
+      ],
+      "notes": "中文姓名由CoLab中英文成员卡的相同完整邮箱jitongliao@buaa.edu.cn及同一头像路径/images/team/liao_ji_tong.png直接核实；DOMR原始论文又以该完整邮箱确认Jitong Liao、北航杭州研究院和合作者Si Liu。OSWorld-MCP第2署名为Jitong Liao、共同一作、Tongyi Lab，并同样与Si Liu合作；此跨论文关联依赖姓名及合作者，OSWorld-MCP没有其个人邮箱，故整体身份等级保留supported，明确区别于中文对应本身的直接验证。两机构按各来源分别保存，不推断双聘或全职关系。DBLP推断ORCID 0009-0002-1097-5859未获本人直接认领，暂不绑定；DOMR不在用户库，不新增其论文关联。",
+      "evidence": [
+        {
+          "source_type": "official_lab_bilingual_member",
+          "title": "CoLab英文成员卡：JiTong Liao",
+          "url": "https://colalab.net/team/",
+          "quote": "实际GET200定位mailto:jitongliao@buaa.edu.cn所属member-card，姓名JiTong Liao，头像/images/team/liao_ji_tong.png。与中文页同一成员卡、同一完整邮箱、同一头像文件相对应。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_lab_bilingual_member",
+          "title": "CoLab中文成员卡：廖纪童",
+          "url": "https://colalab.net/zh/team/",
+          "quote": "实际GET200定位相同邮箱jitongliao@buaa.edu.cn的member-card，姓名及头像alt均为廖纪童，头像/images/team/liao_ji_tong.png，与英文页JiTong Liao完全对应，构成直接中文姓名证据。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_author_email",
+          "title": "DOMR原始论文：本人完整邮箱",
+          "url": "https://arxiv.org/pdf/2508.04050",
+          "quote": "实际读取原始PDF首页：Jitong Liao，jitongliao@buaa.edu.cn，Hangzhou International Innovation Institute, Beihang University；与Si Liu共同署名。实验室旧PDF链接已404，改读arXiv原始论文，不把搜索摘要当作实际下载成功。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "OSWorld-MCP原始共同一作与机构",
+          "url": "https://arxiv.org/pdf/2510.24563",
+          "quote": "实际读取v2原始PDF首页：Jitong Liao第2署名，上标2和†；2为Tongyi Lab, Alibaba Group，†为Equal contribution。Si Liu为共同作者。首页没有Jitong Liao个人邮箱，不能转用Hongrui Jia、Wei Ye或Haiyang Xu邮箱；跨论文关联仍保留supported，不声称精确邮箱已在本篇出现。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "xi-zhang-osworld-mcp",
+      "canonical_name_en": "Xi Zhang",
+      "canonical_name_zh": "张熙",
+      "aliases": [],
+      "pinyin_variants": [
+        "xi zhang",
+        "zhang xi"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "verified",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "osworld-mcp",
+          "role": "main_author",
+          "author_order": 3,
+          "name_as_published": "Xi Zhang"
+        }
+      ],
+      "notes": "OSWorld-MCP原始第3署名、共同一作，发表机构Tongyi Lab, Alibaba Group。青稞社区发布的ICLR2026 CUA Workshop原始分享页同时给出完整论文题名、项目主页osworld-mcp.github.io和分享嘉宾张熙（通义实验室、负责Mobile-Agent）；结合该论文唯一Xi Zhang署名及同机构，确立中文对应。该桥梁是原始项目分享认领与机构组合，不是同页中英姓名并列或个人邮箱精确匹配，整体identity_confidence仍保留supported。DataFun及青稞PC-Agent讲者页独立支持同一中文讲者的项目履历。MobileAgent官方提交证明zhangxi1997参与该项目，但还没有讲者本人直接账号认领，external_ids继续留空；不绑定医疗AI X-iZhang。保留先前候选证据以便审计，不将其他同名张熙的历史、物理、土木等履历导入。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "OSWorld-MCP原始署名与共同一作",
+          "url": "https://arxiv.org/pdf/2510.24563",
+          "quote": "实际读取v2原始PDF首页，Xi Zhang第3署名、上标2与†；2对应Tongyi Lab, Alibaba Group，†对应Equal contribution。首页邮箱为Hongrui Jia、Wei Ye、Haiyang Xu的联系方式，没有Xi Zhang个人邮箱。中文姓名和外部账号均保留待核。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_project_author_list",
+          "title": "Mobile-Agent-E官方作者表线索",
+          "url": "https://github.com/X-PLUG/MobileAgent/blob/main/Mobile-Agent-E/README.md",
+          "quote": "实际读取官方原始README：Xi Zhang上标2对应Alibaba Group，与Haiyang Xu、Junyang Wang、Ming Yan、Ji Zhang、Fei Huang等共同署名。列出的通讯邮箱没有Xi Zhang个人邮箱，不能据此绑定任何同名GitHub或中文名。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "organizer_chinese_name_candidate",
+          "title": "DataFun官方活动讲者：张熙",
+          "url": "https://www.bagevent.com/event/8950332?sId=84675",
+          "quote": "实际GET200及网页正文核验：DA数智大会2025上海站讲者张熙，阿里通义实验室高级算法工程师，中科院自动化所博士，负责Mobile-Agent、PC-Agent；2025年4月25日分享Mobile-Agent实践。本页没有Xi Zhang英文名、个人邮箱或GitHub认领，故保留中文候选，不据此完成拼音对应。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "organizer_chinese_name_candidate",
+          "title": "青稞Talk主办方讲者页：张熙与PC-Agent",
+          "url": "https://qingkeai.online/blog/XjvRAotX",
+          "quote": "读取主办方页面全文：2025-03-15青稞Talk第41期，张熙分享PC-Agent，简介为通义实验室高级算法工程师、负责Mobile-Agent、中科院自动化所博士。页面未直接给出Xi Zhang英文名或本人账号；不以动态star数字作为身份证据。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_repository_account_candidate",
+          "title": "MobileAgent官方仓库账号提交证据",
+          "url": "https://github.com/X-PLUG/MobileAgent/commit/0e5065e9e7acf8f5bc8ee2971fe8b41539da0935",
+          "quote": "实际GET200原始提交页，Update README_zh.md提交关联/zhangxi1997账号；按author筛选的官方提交列表也返回该提交。此仅证明账号参与MobileAgent，不单独证明其即论文Xi Zhang或中文讲者张熙，暂不写入external_ids。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "organizer_original_project_presentation",
+          "title": "青稞社区OSWorld-MCP原始分享：张熙",
+          "url": "https://www.bilibili.com/video/BV1F3oSBEE9V/",
+          "quote": "网页搜索返回该主办方原始视频页的完整简介：标题OSWorld-MCP｜ICLR 2026 CUA Workshop，发布者青稞社区，2026-04-25；简介给出完整论文题名OSWorld-MCP: Benchmarking MCP Tool Invocation in Computer-Use Agents、主页https://osworld-mcp.github.io/，分享嘉宾张熙，阿里通义实验室高级算法工程师、负责Mobile-Agent。与原文唯一Xi Zhang作者及同机构对应。直接打开和公开视频API均412，未声称播放视频或实际下载成功；本证据读取方式为搜索索引中的原始主办方页面全文。个人邮箱和GitHub未在简介出现，故不绑定账号，整体身份等级保留supported。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "chenglin-cai-mobileworld",
+      "canonical_name_en": "Chenglin Cai",
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "chenglin cai",
+        "cai chenglin"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "mobileworld",
+          "role": "contributor",
+          "author_order": 7,
+          "name_as_published": "Chenglin Cai"
+        }
+      ],
+      "notes": "MobileWorld原始第7署名、Tongyi Lab, Alibaba Group。中文名、本人账号、教育与历史雇主尚待直接认领；不把Yue Wang通讯邮箱转给本作者，不根据拼音自动填蔡成林。聚合站所列国防科大、华为、零一万物经历未获得原始身份桥梁，不导入。检索存在其他同名人员，保持独立档案；MAI-UI旧项目页当前仅显示跳转入口，未将该次请求写成已实际读到旧作者表。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "MobileWorld原始作者与机构",
+          "url": "https://arxiv.org/pdf/2512.19432",
+          "quote": "实际GET200并内存读取原始PDF首页，Chenglin Cai为第7署名、上标1；1对应Tongyi Lab, Alibaba Group。共同一作标记仅属于Quyu Kong、Xu Zhang，通讯邮箱yue.w@alibaba-inc.com属于Yue Wang。该页没有Chenglin Cai个人邮箱、账号或中文名，中文正式字段保留空值。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "hanzhang-zhou-tongyi",
+      "canonical_name_en": "Hanzhang Zhou",
+      "canonical_name_zh": "周翰章",
+      "aliases": [],
+      "pinyin_variants": [
+        "hanzhang zhou",
+        "zhou hanzhang"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "verified",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "mobileworld",
+          "role": "contributor",
+          "author_order": 8,
+          "name_as_published": "Hanzhang Zhou"
+        }
+      ],
+      "notes": "MobileWorld第8署名、Tongyi Lab；MAI-UI原始技术报告首位署名Hanzhang Zhou，Lead contributor。主办方青稞社区的MAI-UI/UI-Ins分享页明确讲者周翰章、通义实验室研究员、MAI-UI一作，结合原始论文作者顺位与机构确立中文对应；不是同页中英姓名并列，整体置信度保留supported。官方MAI-UI README列本人联系邮箱hanzhang.zhou@alibaba-inc.com。HF hz97虽同名并展示MAI-UI论文，但没有精确邮箱或官方账号认领，不绑定；ETH/NTU与MIT同名研究者的履历也不自动导入，不套用周含章或媒体周寒璋字形。MAI-UI原始报告目前作为身份来源，不新增库外论文关联。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "MobileWorld原始第8署名",
+          "url": "https://arxiv.org/pdf/2512.19432",
+          "quote": "实际GET200读取原始PDF首页：Hanzhang Zhou第8署名、上标1；1为Tongyi Lab, Alibaba Group。此篇没有其共同一作标记，不从MAI-UI转移其贡献角色。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "original_paper_lead_contributor",
+          "title": "MAI-UI原始首位署名",
+          "url": "https://arxiv.org/pdf/2512.22047",
+          "quote": "实际GET200读取原始PDF首页：Hanzhang Zhou首位署名，和Xu Zhang标星；星号说明Lead contributor，全体为core contributors，机构Tongyi Lab, Alibaba Group。用于核对中文讲者的一作认领，不把这篇库外来源添加为用户论文关联。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "official_project_contact",
+          "title": "MAI-UI官方联系邮箱",
+          "url": "https://github.com/Tongyi-MAI/MAI-UI/blob/main/README.md",
+          "quote": "实际读取官方原始README Contact：Hanzhang Zhou对应hanzhang.zhou@alibaba-inc.com，未给出中文名或其个人账号，不能从组织仓库名推定个人GitHub。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "organizer_original_project_presentation",
+          "title": "青稞社区MAI-UI分享：周翰章",
+          "url": "https://www.bilibili.com/video/BV1dqoUB6ECy/",
+          "quote": "搜索读取主办方原始视频页简介：通向可落地的GUI Agent：通义GUI基座模型MAI-UI、UI-Ins (ICLR 2026)技术报告，项目链接MAI-UI-blog及alibaba/UI-Ins；明确分享嘉宾周翰章，通义实验室研究员，MAI-UI一作。与原始报告首位Hanzhang Zhou、同机构及同项目相对应。直接打开返回412，未声称播放视频或下载全文；证据访问方式为主办方原始页搜索索引，整体identity_confidence保留supported。",
+          "checked_at": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "jianan-zhang-mobileworld",
+      "canonical_name_en": "Jianan Zhang",
+      "canonical_name_zh": null,
+      "aliases": [],
+      "pinyin_variants": [
+        "jianan zhang",
+        "zhang jianan"
+      ],
+      "external_ids": {},
+      "homepage": null,
+      "affiliations": [
+        "Tongyi Lab, Alibaba Group"
+      ],
+      "identity_confidence": "supported",
+      "zh_name_status": "not_found",
+      "verified_at": "2026-12-02",
+      "paper_patterns": [],
+      "papers": [
+        {
+          "paper_id": "mobileworld",
+          "role": "contributor",
+          "author_order": 9,
+          "name_as_published": "Jianan Zhang"
+        }
+      ],
+      "notes": "MobileWorld原始第9署名、Tongyi Lab, Alibaba Group。中文姓名、个人账号、历史机构待直接证据。聚合站指向jnzhang-pku，但实际GitHub主页仅显示jnzhang，无个人邮箱、姓名认领或单位说明，不能据用户名pku推断北大学历，不导入聚合站北大、零一万物经历；external_ids留空。其他同名张佳楠、张嘉楠的材料科学、电子、医学等履历也不合并。",
+      "evidence": [
+        {
+          "source_type": "original_paper_author_affiliation",
+          "title": "MobileWorld原始第9作者",
+          "url": "https://arxiv.org/pdf/2512.19432",
+          "quote": "实际GET200读取原始PDF首页：Jianan Zhang第9署名、上标1，对应Tongyi Lab, Alibaba Group。无共同一作标记或个人邮箱；yue.w@alibaba-inc.com为Yue Wang联系方式，不转给本作者。中文名保留待核。",
+          "checked_at": "2026-12-02"
+        },
+        {
+          "source_type": "public_account_candidate_audit",
+          "title": "jnzhang-pku候选账号核查边界",
+          "url": "https://github.com/jnzhang-pku",
+          "quote": "从聚合站链接发现该候选后，实际GET200读取GitHub主页：标题jnzhang-pku (jnzhang)，无vcard联系方式或个人简介；同名仓库main/master README均404。仅有账户简写不足以认定其为MobileWorld作者，不写入正式external_ids，不以pku用户名认定学校。",
           "checked_at": "2026-12-02"
         }
       ]
