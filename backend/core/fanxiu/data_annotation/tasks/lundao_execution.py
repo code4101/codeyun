@@ -1810,7 +1810,8 @@ class LundaoTaskMixin:
 
         fallback_text = ""
         fallback_similarity = -1.0
-        for _index in range(31):
+        direction = "down"
+        for _index in range(62):
             self._raise_if_stopped(stop_event)
             frame = context.cur_frame(update=True)
             items = context.find_floating_items_by_anchor_text(
@@ -1837,15 +1838,20 @@ class LundaoTaskMixin:
                         "detail",
                         f"论道_座位：目标「{target_name}」当前贴近窗口裁剪边缘，继续滚动后重新定位",
                     )
-            changed = yield from context.scroll_shape_content(297, "窗口")
+            changed = yield from context.scroll_shape_content(297, "窗口", direction=direction)
             if not changed:
+                if direction == "down":
+                    direction = "up"
+                    continue
                 break
+        else:
+            raise RuntimeError(f"论道_座位：查找「{target_name}」达到滚动上限，列表边界未确认，未点击")
         if not fallback_text:
             raise RuntimeError(f"论道_座位：滚动完整个 #297[窗口] 后没有可用 OCR 姓名，已停止且未点击")
         raise RuntimeError(
-            f"论道_座位：全列表最高相似度 OCR「{fallback_text}」仅 "
-            f"{fallback_similarity:.0%}，低于姓名可信阈值 "
-            f"{DEFAULT_OCR_NAME_SIMILARITY_THRESHOLD:.0%}，已停止且未点击"
+            f"论道_座位：查找「{target_name}」(座位 {target_id}) 未找到可安全点击的条目；"
+            f"最高相似度 OCR「{fallback_text}」{fallback_similarity:.0%}，"
+            f"姓名可信阈值 {DEFAULT_OCR_NAME_SIMILARITY_THRESHOLD:.0%}，已停止且未点击"
         )
 
     @staticmethod
