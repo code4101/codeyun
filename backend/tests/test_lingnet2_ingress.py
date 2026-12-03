@@ -16,7 +16,7 @@ import tomllib
 import httpx
 import pytest
 
-from scripts.deploy.lingnet2_ingress import MOUNT, route_config
+from scripts.deploy.lingnet2_ingress import MOUNT, production_route_config, route_config
 from scripts.deploy import lingnet2_web
 from scripts.deploy.lingnet2_web import route_config as web_routes
 from scripts.deploy.node_web_ingress import route_config as node_web_config
@@ -52,6 +52,26 @@ def test_lingnet2_web_publish_changes_only_static_routes_and_can_be_reversed():
     assert '"/api/lingnet2/api/' not in second
     assert 'try_files $uri @codeyun_lingnet2_sealed_asset;' in second
     assert first.count('location /api {') == 1
+
+
+def test_production_origin_keeps_node_slots_and_the_independent_web_release():
+    original = SITE.replace('{frontend}', '8080').replace('{legacy}', '8000')
+    node_gateway = node_web_config(original, 18082)
+    direct = production_route_config(node_gateway, True)
+    assert production_route_config(direct, True) == direct
+    assert production_route_config(direct, False) == node_gateway
+    assert production_route_config(node_web_config(direct, 18081), False) == node_web_config(original, 18081)
+    for location in ('= /api/lingnet2', '/api/lingnet2/', '= /api/lingnet-host/release'):
+        target = direct.split(f'location {location} {{', 1)[1].split('}', 1)[0]
+        assert 'proxy_pass http://127.0.0.1:8000;' in target
+        assert 'proxy_next_upstream off;' in target
+        assert 'proxy_buffering off;' in target
+    assert 'location ^~ /api/lingnet2/' not in direct
+    web = web_routes(direct, 'a' * 64)
+    assert web_routes(production_route_config(web_routes(node_gateway, 'a' * 64), True), None) == direct
+    assert web_routes(web, None) == direct
+    with pytest.raises(ValueError, match='conflicting LingNet2 origin'):
+        production_route_config(node_gateway + '\nlocation ^~ /api/lingnet2/ {}\n', True)
 
 
 def test_web_public_verification_retries_connection_failures_but_not_auth_denials(monkeypatch):

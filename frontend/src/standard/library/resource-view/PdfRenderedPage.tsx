@@ -20,12 +20,15 @@ export interface PdfTextSurface {
 }
 type TextReady = PdfTextSurface['onTextReady']
 type RasterViewport = Pick<PageViewport, 'width' | 'height' | 'rotation'>
+type DisplayViewport = Pick<PageViewport, 'width' | 'height' | 'rotation' | 'scale'>
 
 interface PageProps extends Dimensions {
   pdfId: number
   page: number
   revision: string
   zoom: string
+  frameWidth?: number
+  frameHeight?: number
   ownerId?: number
   onTextReady?: TextReady
 }
@@ -38,7 +41,7 @@ export function pdfPageScale(size: Dimensions, available: Dimensions, zoom: stri
     : Math.max(1 / 3, Math.min(available.width / size.width, zoom === 'page-fit' ? available.height / size.height : Infinity, 16 / 3))
 }
 
-function PdfRasterPreview({ pdfId, page, revision, width, height, zoom, onViewport, onReady }: PageProps & {
+function PdfRasterPreview({ pdfId, page, revision, width, height, zoom, frameWidth, frameHeight, onViewport, onReady }: PageProps & {
   onViewport: (value: RasterViewport | null) => void
   onReady?: () => void
 }) {
@@ -68,7 +71,8 @@ function PdfRasterPreview({ pdfId, page, revision, width, height, zoom, onViewpo
   }, [natural, width, height, zoom])
   useLayoutEffect(() => { onViewport(viewport) }, [onViewport, viewport])
   useLayoutEffect(() => () => onViewport(null), [onViewport])
-  return <div className="pdf-raster-preview" style={viewport ? { width: viewport.width, height: viewport.height } : { width, minHeight: Math.min(height, 300) }}>
+  return <div className="pdf-raster-preview" style={viewport ? { width: viewport.width, height: viewport.height }
+    : { width: frameWidth ?? width, minHeight: Math.min(frameHeight ?? height, 300) }}>
     {image && <img src={image} alt={`第 ${page} 页`} onError={() => setError(true)} onLoad={event => {
       const loaded = event.currentTarget
       setNatural({ width: loaded.naturalWidth, height: loaded.naturalHeight })
@@ -159,7 +163,7 @@ interface RenderedProps extends PageProps {
 export function PdfRenderedPage(props: RenderedProps) {
   const { source, pdfId, page, revision, width, height, zoom, canPreview, cropEnabled, ownerId } = props
   const [retry, setRetry] = useState(0)
-  const [view, setView] = useState<PageViewport | null>(null)
+  const [view, setView] = useState<DisplayViewport | null>(null)
   const [text, setText] = useState<TextContent | null>(null)
   const [previewViewport, setPreviewViewport] = useState<RasterViewport | null>(null)
   const [error, setError] = useState('')
@@ -168,6 +172,8 @@ export function PdfRenderedPage(props: RenderedProps) {
   const selection = useRef<HTMLElement | null>(null)
   const previousTask = useRef<RenderTask | undefined>(undefined)
   const preview = useRef<{ ready: boolean; release?: () => void }>({ ready: false })
+  const sourceRef = useRef<PdfReaderDocument | null>(null)
+  const documentKey = useRef('')
 
   useLayoutEffect(() => { latest.current = props }, [props])
   useLayoutEffect(() => { preview.current = { ready: false } }, [pdfId, page, revision])
@@ -185,14 +191,40 @@ export function PdfRenderedPage(props: RenderedProps) {
     const prior = previousTask.current
     let task: RenderTask | undefined
     let release: (() => void) | undefined
-    setView(null)
-    setText(null)
+    let timer: number | undefined
+    let rendering = false
+    const key = `${pdfId}:${page}:${revision}`
+    // A width or zoom change only rescales the current bitmap until the
+    // settled size renders. Clearing the canvas here is what caused the white
+    // flash while dragging a dock divider.
+    const preserve = Boolean(view) && sourceRef.current === source && documentKey.current === key
+    sourceRef.current = source
+    documentKey.current = key
     setError('')
+    if (!preserve) {
+      setView(null)
+      setText(null)
+    } else if (view) {
+      const base = { width: view.width / view.scale, height: view.height / view.scale }
+      const scale = pdfPageScale(base, { width, height }, zoom)
+      node.style.width = `${base.width * scale}px`
+      node.style.height = `${base.height * scale}px`
+    }
     if (!source) { latest.current.onRendering?.(false); return }
-    latest.current.onRendering?.(true)
-    const document = source
+    const pdfDocument = source
+    const delay = preserve && view ? 120 : 0
+
+    function stopRendering() {
+      if (!rendering) return
+      rendering = false
+      latest.current.onRendering?.(false)
+    }
 
     async function render() {
+      timer = undefined
+      if (signal.aborted) return
+      rendering = true
+      latest.current.onRendering?.(true)
       try {
         if (prior) await prior.promise.catch(() => undefined)
         if (signal.aborted) return
@@ -210,26 +242,34 @@ export function PdfRenderedPage(props: RenderedProps) {
           signal.addEventListener('abort', finish, { once: true })
         })
         if (signal.aborted) return
-        const pending = document.getPage(page)
-        release = () => document.releasePage?.(page)
+        const pending = pdfDocument.getPage(page)
+        release = () => pdfDocument.releasePage?.(page)
         const pdfPage = await pending
         if (signal.aborted) return
         const base = pdfPage.getViewport({ scale: 1 })
         latest.current.onSize?.({ width: base.width, height: base.height })
         const viewport = pdfPage.getViewport({ scale: pdfPageScale(base, { width, height }, zoom) })
         const pixelRatio = Math.min(devicePixelRatio || 1, 2)
-        node.width = Math.floor(viewport.width * pixelRatio)
-        node.height = Math.floor(viewport.height * pixelRatio)
-        node.style.width = `${viewport.width}px`
-        node.style.height = `${viewport.height}px`
-        task = pdfPage.render({ canvas: node, canvasContext: node.getContext('2d')!, viewport,
+        const renderCanvas = document.createElement('canvas')
+        renderCanvas.width = Math.floor(viewport.width * pixelRatio)
+        renderCanvas.height = Math.floor(viewport.height * pixelRatio)
+        const renderContext = renderCanvas.getContext('2d')
+        if (!renderContext) throw new Error('PDF canvas is unavailable')
+        task = pdfPage.render({ canvas: renderCanvas, canvasContext: renderContext, viewport,
           transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0] })
         previousTask.current = task
         await task.promise
         if (signal.aborted) return
+        // Swap the finished bitmap in one synchronous paint. The visible
+        // canvas keeps the previous page scaled by CSS until this point.
+        node.width = renderCanvas.width
+        node.height = renderCanvas.height
+        node.style.width = `${viewport.width}px`
+        node.style.height = `${viewport.height}px`
+        node.getContext('2d')?.drawImage(renderCanvas, 0, 0)
         setView(viewport)
         latest.current.onRendered?.(page)
-        latest.current.onRendering?.(false)
+        stopRendering()
         try {
           const content = await pdfPage.getTextContent()
           if (!signal.aborted) setText(content)
@@ -238,16 +278,19 @@ export function PdfRenderedPage(props: RenderedProps) {
         if (signal.aborted || (reason as Error | undefined)?.name === 'RenderingCancelledException') return
         const status = (reason as { status?: number } | undefined)?.status
         setError(status ? `页面加载失败（HTTP ${status}）` : '页面加载失败')
-        latest.current.onRendering?.(false)
+        stopRendering()
         latest.current.onLoadError?.(reason)
       }
     }
-    void render()
+    if (delay) timer = window.setTimeout(() => { void render() }, delay)
+    else void render()
     return () => {
+      if (timer) window.clearTimeout(timer)
       abort.abort()
       task?.cancel()
       if (task) void task.promise.catch(() => undefined).then(() => release?.())
       else release?.()
+      stopRendering()
     }
   }, [source, pdfId, page, revision, width, height, zoom, canPreview, retry])
 

@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchQuotaCardLayout, saveQuotaCardLayout } from '@/api/codexSetup'
+import { formatChineseCompactNumber } from '@/utils/numberFormat'
 import { useControlledSortable } from '@/utils/useControlledSortable'
 import type { LineChartData } from './chartTypes'
 import {
@@ -11,10 +12,6 @@ import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
 const HahaModelDailyChart = lazy(() => import('./HahaModelDailyChart'))
-const beijingClock = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-})
 const titles = {
   openai: 'OpenAI', codex: 'Codex 账号额度', openaiApi: 'OpenAI API', origin: 'OriginCoder 余额',
   opencode: 'OpenCode Go', deepseek: 'DeepSeek 余额', hahamodel: 'HahaModel 余额',
@@ -36,13 +33,12 @@ function normalizeHidden(value: unknown): QuotaCardId[] {
   return QUOTA_CARDS.filter(item => items.includes(item))
 }
 
-function beijingTime(value: string | number) {
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? beijingClock.format(date) : String(value)
-}
-
 function wholeNumber(value: number) {
-  return Math.trunc(value).toLocaleString('en-US')
+  // Project convention: 万/亿 units with 4 significant digits for large
+  // values; smaller amounts stay whole numbers for a compact reading row.
+  return Math.abs(value) >= 1e4
+    ? formatChineseCompactNumber(value)
+    : Math.trunc(value).toLocaleString('en-US')
 }
 
 function formatUsd(value: number) {
@@ -122,6 +118,7 @@ export function QuotaPanels({ snapshots, now }: {
   const openaiNotes = chartNotes(openaiGraph)
   const originNotes = chartNotes(originGraph)
   const opencodeNotes = chartNotes(opencodeGraph)
+  const originPaceTone = originNotes.paces[0]?.color
   const [order, setOrder] = useState<QuotaCardId[]>(() => [...QUOTA_CARDS])
   const [hidden, setHidden] = useState<QuotaCardId[]>([])
   const [configuring, setConfiguring] = useState(false)
@@ -169,15 +166,6 @@ export function QuotaPanels({ snapshots, now }: {
     '[data-quota-card]', moveCard, 'is-dragging', '.codex-quota-grip')
 
   const openaiBalance = openai?.balance == null ? '—' : formatUsd(openai.balance)
-  const openaiCreditLines: TooltipLine[] = openai ? [
-    ...notesLines(openaiNotes),
-    { text: `每月参考额度 ${formatUsd(openai.monthly_allowance)}；余额以官方账单实测为准` },
-    ...(openai.grant_amount != null
-      ? [{ text: `本月发放 ${formatUsd(openai.grant_amount)}${openai.grant_amount < openai.monthly_allowance ? '（按天折算）' : ''}` }]
-      : []),
-    ...(openai.observed_at ? [{ text: `采集于 ${beijingTime(openai.observed_at)}` }] : []),
-  ] : []
-  const openaiCreditDetails = tooltipLines(openaiCreditLines)
   const openaiSubjectError = [codexError, openaiError].filter(Boolean).join('\n')
   const hahaBalance = haha?.balance == null ? '—' : formatUsd(haha.balance)
   const hahaLines: TooltipLine[] = haha?.observed_at ? [{
@@ -209,7 +197,7 @@ export function QuotaPanels({ snapshots, now }: {
           </h3>
           {openai?.available ? <div className="codex-quota-rows"><div className="codex-quota-row">
             <span>余额</span>
-            <QuotaHint text={openaiCreditDetails} label={`余额 ${openaiBalance}`} className="codex-quota-balance">
+            <QuotaHint text={tooltipLines(notesLines(openaiNotes))} label={`余额 ${openaiBalance}`} className="codex-quota-balance">
               {openaiBalance}
             </QuotaHint>
           </div></div> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
@@ -229,7 +217,8 @@ export function QuotaPanels({ snapshots, now }: {
           </QuotaHint>
         </div>}
         {origin?.weekly_allowance != null && <div className="codex-quota-row">
-          <span>每周理论预算</span><span className="codex-quota-value">{formatUsd(origin.weekly_allowance)}</span>
+          <span style={originPaceTone ? { color: originPaceTone } : undefined}>每周理论预算</span>
+          <span className="codex-quota-value">{formatUsd(origin.weekly_allowance)}</span>
         </div>}
       </div>}
       {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}

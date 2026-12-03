@@ -69,10 +69,9 @@ export function PdfContinuousViewport(props: ContinuousViewportProps) {
   const [crops, setCrops] = useState<Record<number, PageCrop>>({})
   const [sizes, setSizes] = useState<Record<number, Dimensions>>({})
   const pageNow = useRef(page)
-  const needsResizePosition = useRef(false)
   const sizingAnchor = useRef<{ element: HTMLElement; top: number } | null>(null)
   const frame = useRef(0)
-  const available = useAvailableSize(root, 1, 48, 24, { width: 700, height: 700 }, () => { needsResizePosition.current = true })
+  const available = useAvailableSize(root, 1, 48, 24, { width: 700, height: 700 }, () => rememberAnchor())
   const pages = useMemo(() => Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i), [start, end])
 
   function pageElement(number: number) {
@@ -112,19 +111,13 @@ export function PdfContinuousViewport(props: ContinuousViewportProps) {
     }
   }, [start, end, pdfId, revision])
   useLayoutEffect(() => { scrollTo(pageNow.current) }, [zoom, cropEnabled])
-  useLayoutEffect(() => {
-    if (needsResizePosition.current) {
-      needsResizePosition.current = false
-      scrollTo(pageNow.current)
-    }
-  }, [available])
   useLayoutEffect(() => { if (scrollRequest) scrollTo(scrollRequest.page) }, [scrollRequest])
   useLayoutEffect(() => {
     const anchor = sizingAnchor.current
     const view = root.current
     if (view && anchor?.element.isConnected) view.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
     sizingAnchor.current = null
-  }, [sizes, crops])
+  }, [sizes, crops, available])
 
   function rememberAnchor() {
     const element = pageElement(pageNow.current)
@@ -159,7 +152,7 @@ export function PdfContinuousViewport(props: ContinuousViewportProps) {
       const height = size.height * scale * (1 - crop.top - crop.bottom)
       return <section key={number} data-page={number} className="continuous-page" style={{ width, height }} aria-label={`第 ${number} 页`}>
         {near.has(number) && <PdfRenderedPage source={source} pdfId={pdfId} page={number} revision={revision} {...available}
-          zoom={zoom} active={selected} canPreview={canPreview} cropEnabled={cropEnabled} ownerId={ownerId}
+          frameWidth={width} frameHeight={height} zoom={zoom} active={selected} canPreview={canPreview} cropEnabled={cropEnabled} ownerId={ownerId}
           onCrop={setCrop} onSize={next => {
             if (sizes[number]?.width === next.width && sizes[number]?.height === next.height) return
             rememberAnchor()

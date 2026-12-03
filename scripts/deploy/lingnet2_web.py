@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import httpx
 
+from scripts.deploy.lingnet2_ingress import production_route_config
 from scripts.deploy.node_web_ingress import read_site, remote, switch_site
 
 MOUNT = '/api/lingnet2/'
@@ -37,7 +38,7 @@ def route_config(config: str, release: str | None) -> str:
     if release is None:
         return clean
     if not re.fullmatch(r'[a-f0-9]{64}', release) or clean.count(ANCHOR) != 1 or re.search(
-            r'(?m)^\s*location[^\n]* /api/lingnet2(?:/|[ \t]|$)', clean):
+            r'(?m)^\s*location[^\n]* /api/lingnet2(?:/|[ \t]|$)', production_route_config(clean, False)):
         raise ValueError('Expected a fixed release ID and the standard API ingress')
     block = f'''{BEGIN}
     location = {MOUNT} {{

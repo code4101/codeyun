@@ -184,7 +184,6 @@
   border: 0;
   background: transparent;
   font: inherit;
-  cursor: help;
 }
 
 .codex-quota-status-dot {
@@ -221,12 +220,4 @@
 .codex-quota-row .codex-quota-tooltip-text { inset-inline: auto 0; }
 .codex-quota-chart { margin-top: 8px; }
 .codex-quota-plot { height: 140px; min-width: 0; width: 100%; }
-.codex-quota-reset {
-  margin-top: 2px;
-  color: #94a3b8;
-  font-size: 9px;
-  line-height: 1;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
 .codex-quota-daily { height: 236px; margin-top: 8px; min-width: 0; width: 100%; }

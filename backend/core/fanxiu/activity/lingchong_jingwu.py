@@ -309,9 +309,9 @@ def resolve_loaded_pet_talent_ladder_size(configs, observed_task_ids):
     # 2026-11-15 four-server QuestMgr loads the same replacement rule at
     # 404290165..167 + 404290154..164. Bind each observed export separately;
     # neither an incomplete ladder nor cross-event ID mixing is admitted.
-    for base in (404290150, 1604290150):
+    for base, first in ((404290150, 15), (1604290150, 15), (324290150, 18)):
         cross_replacement = {
-            base + 15: (1, 50), base + 16: (2, 100), base + 17: (3, 200),
+            base + first: (1, 50), base + first + 1: (2, 100), base + first + 2: (3, 200),
             **{base + order: (order, target) for order, target in
                enumerate((300, 400, 500, 700, 1000, 1500, 2000,
                           3000, 4000, 5000, 6000), start=4)},

@@ -13,7 +13,6 @@ export interface BrowserHandoffState {
   waiting: number
   blocked: number
   review: BrowserHandoffReview[]
-  unowned: number
   storageUnavailable?: true
 }
 
@@ -49,8 +48,13 @@ function reviewedState(item: LocalItem) {
   return JSON.stringify([identity(item), item.uncertain, item.error, item.retryable])
 }
 
+/** 旧版待发记录没有账号标记时属于当前账号；新版接续沿用同一判定，避免记录永远无人认领。 */
+function ownerOf(item: LocalItem, current: string) {
+  return item.owner ?? current
+}
+
 export function hasPendingLegacyDraft(owner: string, ai: string, draft: string) {
-  return readLocalOutbox().some(row => row.owner === owner && row.ai === ai && row.draft_id === draft)
+  return readLocalOutbox().some(row => ownerOf(row, owner) === owner && row.ai === ai && row.draft_id === draft)
 }
 
 function savedLegacyDraft(ai: string, id: string, folder?: string) {
@@ -111,17 +115,18 @@ async function followUpEvidence(item: LocalItem, draft: string) {
   } catch { /* The accepted message is independent of the follow-up composer. */ }
 }
 
-async function forgetAccepted(item: LocalItem, signal: AbortSignal, draftSession?: string, reviewed?: BrowserHandoffChoice) {
-  const linked = item.draft_id && item.owner ? transferredDraft(item.owner, item.ai, item.draft_id) : undefined
+async function forgetAccepted(item: LocalItem, owner: string, signal: AbortSignal, draftSession?: string, reviewed?: BrowserHandoffChoice) {
+  const itemOwner = ownerOf(item, owner)
+  const linked = item.draft_id ? transferredDraft(itemOwner, item.ai, item.draft_id) : undefined
   const target = draftSession ?? (item.session_id === linked ? linked : undefined)
   const evidence = target && item.draft_id && !reviewed ? await followUpEvidence(item, item.draft_id) : undefined
   signal.throwIfAborted()
   const current = readLocalOutbox().find(row => row.id === item.id)
   if (!current) return
   if (identity(current) !== identity(item) || (reviewed && reviewed.snapshot !== reviewedState(current))) throw 425
-  if (target && item.draft_id && item.owner) {
-    rememberTransferredDraft(item.owner, item.ai, item.draft_id, target, !!draftSession, evidence)
-    if (draftSession) inheritDraftTurnStyle(item.owner, item.ai, item.draft_id, draftSession)
+  if (target && item.draft_id) {
+    rememberTransferredDraft(itemOwner, item.ai, item.draft_id, target, !!draftSession, evidence)
+    if (draftSession) inheritDraftTurnStyle(itemOwner, item.ai, item.draft_id, draftSession)
   }
   if (draftSession) {
     acceptBrowserDraft(item, draftSession)
@@ -244,14 +249,13 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
   }
 
   async function transfer() {
-    const state: BrowserHandoffState = { waiting: 0, blocked: 0, review: [], unowned: 0 }
+    const state: BrowserHandoffState = { waiting: 0, blocked: 0, review: [] }
     const blocked = new Map<string, 'waiting' | 'blocked'>()
     for (const original of readLocalOutbox()) {
       signal.throwIfAborted()
       const item = readLocalOutbox().find(row => row.id === original.id)
       if (!item) continue
-      if (!item.owner) { state.unowned++; continue }
-      if (item.owner !== owner) continue
+      if (ownerOf(item, owner) !== owner) continue
       const key = `${item.channel ?? 'chat'}/${item.ai}/${item.session_id ?? item.thread_id ?? item.id}`
       const prior = blocked.get(key)
       if (prior) { state[prior]++; continue }
@@ -263,11 +267,11 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         if (!harnesses.has(item.ai) || (item.session_id && !session) || !identifier.test(item.id)) throw new ReviewRequired('target')
         if (item.channel === 'terminal') {
           await transferTerminal(item)
-          await forgetAccepted(item, signal)
+          await forgetAccepted(item, owner, signal)
           continue
         }
         if (!item.session_id || (item.run_id && item.thread_id === item.id)) {
-          await forgetAccepted(item, signal, await transferDraft(item))
+          await forgetAccepted(item, owner, signal, await transferDraft(item))
           continue
         }
         const receipt = await request(`${api}/sessions/${item.ai}/${item.session_id}/legacy-browser-submission/${item.id}`)
@@ -276,7 +280,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
         if (typeof status?.accepted !== 'boolean' || typeof status?.archived !== 'boolean') throw 422
         if (!status.accepted) {
           if (approved?.review === 'delivered' && canReviewDelivery(item)) {
-            await forgetAccepted(item, signal, undefined, approved)
+            await forgetAccepted(item, owner, signal, undefined, approved)
             continue
           }
           const retry = allowsReviewedRetry(item, approved) ? approved : undefined
@@ -293,7 +297,7 @@ export async function handoffLegacyBrowserOutbox(owner: string, token: string, s
             { ...(status.archived ? { reopenArchived: true } : {}), ...(item.steer ? { legacyBrowserGuide: true } : {}),
               ...(permission ? { continuationPermission: permission } : {}) }, retry)
         }
-        await forgetAccepted(item, signal)
+        await forgetAccepted(item, owner, signal)
       } catch (error) {
         signal.throwIfAborted()
         const retryable = error === 401 || error === 408 || error === 425 || error === 429

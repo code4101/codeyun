@@ -44,6 +44,7 @@ async def main():
     annotations = {}
     annotation_requests = []
     release_original = {pdf_id: asyncio.Event() for pdf_id in range(991506, 991509)}
+    release_preview = asyncio.Event()
     release_metadata = asyncio.Event()
     release_stats = asyncio.Event()
     stats_started = asyncio.Event()
@@ -121,7 +122,7 @@ async def main():
                     'metadata': {'status': 'ready', 'page_count': 5, 'page_width_points': 420, 'page_height_points': 600},
                     'access': {'role': 'manager' if pdf_id == 991505 else 'viewer',
                                'capabilities': {'can_read': True, 'can_manage_access': pdf_id == 991505}},
-                    'tags': [], 'my_state': {'current_page': 1, 'zoom': 'page-width', 'state_json': {}}})
+                    'tags': [], 'my_state': {'current_page': 1, 'zoom': 'page-fit' if pdf_id == 991509 else 'page-width', 'state_json': {}}})
             if resource == ['ocr-text-stats']:
                 if reads.count((pdf_id, tuple(resource))) == 1:
                     stats_started.set()
@@ -164,6 +165,8 @@ async def main():
                 if resource[2] == 'preview':
                     if pdf_id == 991502 and page == 1 and reads.count((pdf_id, tuple(resource))) == 1:
                         return await route.fulfill(status=503, json={})
+                    if pdf_id == 991509 and page == 1:
+                        await release_preview.wait()
                     return await route.fulfill(body=previews[page - 1], content_type='image/png')
                 if resource[2] == 'ocr':
                     text = f'Fixture word {page}'
@@ -332,6 +335,79 @@ async def main():
             await expect(spread.get_by_role('img')).to_have_count(2)
             await expect(spread.get_by_role('img', name='第 2 页')).to_be_visible()
             print('PASS React PDF viewport: image retry and two-page fallback after original failure')
+
+            await page.goto(f'{base}/reader?id=991509')
+            scroll_box = page.locator('.pdf-continuous-scroll')
+            placeholder = scroll_box.locator('.continuous-page[data-page="1"] .pdf-raster-preview')
+            await expect(placeholder.get_by_text('第 1 页加载中…')).to_be_visible()
+
+            async def measure_placeholder():
+                return await scroll_box.evaluate('''node => {
+                    const page = node.querySelector('.continuous-page');
+                    const preview = node.querySelector('.continuous-page .pdf-raster-preview');
+                    return { scrollWidth: node.scrollWidth, clientWidth: node.clientWidth,
+                        clientHeight: node.clientHeight, pageWidth: page.getBoundingClientRect().width,
+                        previewWidth: preview.getBoundingClientRect().width };
+                }''')
+
+            first_measure = await measure_placeholder()
+            assert first_measure['scrollWidth'] <= first_measure['clientWidth'], first_measure
+            assert first_measure['previewWidth'] <= first_measure['pageWidth'] + 1, first_measure
+            await page.wait_for_timeout(400)
+            second_measure = await measure_placeholder()
+            assert second_measure['clientHeight'] == first_measure['clientHeight'], (first_measure, second_measure)
+            assert second_measure['scrollWidth'] <= second_measure['clientWidth'], second_measure
+            release_preview.set()
+            await expect(placeholder.get_by_role('img', name='第 1 页')).to_be_visible()
+            print('PASS React PDF viewport: page-fit preview placeholder cannot toggle a scrollbar or relayout the page')
+
+            await page.goto(f'{base}/reader?id=991501')
+            scroll_box = page.locator('.pdf-continuous-scroll')
+            await expect(scroll_box.locator('.continuous-page[data-page="1"] canvas.continuous-canvas')).to_be_visible()
+            page_three = scroll_box.locator('.continuous-page[data-page="3"]')
+            canvas_three = page_three.locator('canvas.continuous-canvas')
+            jump = page.get_by_role('toolbar', name='阅读工具').get_by_role('spinbutton', name='跳转页码')
+            await jump.fill('3')
+            await jump.press('Enter')
+            await expect(canvas_three).to_be_visible()
+            await expect(jump).to_have_value('3')
+            await scroll_box.evaluate('''node => {
+                const page = node.querySelector('.continuous-page[data-page="3"]');
+                node.scrollTop += page.getBoundingClientRect().top - node.getBoundingClientRect().top - 90;
+            }''')
+            await page.wait_for_timeout(100)
+            await page_three.evaluate('''page => {
+                const canvas = page.querySelector('canvas.continuous-canvas');
+                const probe = window.__pdfResizeProbe = { hidden: 0, loading: 0 };
+                new MutationObserver(() => { if (canvas.hidden) probe.hidden += 1 })
+                    .observe(canvas, { attributes: true, attributeFilter: ['hidden'] });
+                new MutationObserver(() => { if (page.textContent.includes('第 3 页加载中')) probe.loading += 1 })
+                    .observe(page, { subtree: true, childList: true, characterData: true, attributes: true });
+            }''')
+            before = await page_three.evaluate('''node => ({ width: node.getBoundingClientRect().width,
+                top: node.getBoundingClientRect().top })''')
+            reader_dock = page.locator('[data-react-workbench-dock]', has=page.locator('.pdf-continuous-scroll'))
+            divider = reader_dock.get_by_role('separator', name='调整左侧区域大小')
+            await expect(divider).to_be_visible()
+            box = await divider.bounding_box()
+            assert box
+            x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            for step in range(1, 9):
+                await page.mouse.move(x + step * 10, y, steps=1)
+                await page.wait_for_timeout(16)
+            await page.mouse.up()
+            await page.wait_for_timeout(500)
+            probe = await page.evaluate('window.__pdfResizeProbe')
+            after = await page_three.evaluate('''node => ({ width: node.getBoundingClientRect().width,
+                top: node.getBoundingClientRect().top })''')
+            assert probe['hidden'] == 0, probe
+            assert probe['loading'] == 0, probe
+            assert after['width'] < before['width'] - 20, (before, after)
+            assert abs(after['top'] - before['top']) < 6, (before, after)
+            await expect(canvas_three).to_be_visible()
+            print('PASS React PDF viewport: dragging the dock divider rescales without hiding the canvas or moving the reading anchor')
 
             for pdf_id, (layout, selector) in enumerate([
                 ('', '.continuous-page[data-page="1"]'),

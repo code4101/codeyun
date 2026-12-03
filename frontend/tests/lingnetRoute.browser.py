@@ -369,6 +369,40 @@ async def check_unsent_legacy_draft(browser, width):
         await page.close()
 
 
+async def check_host_bridge_retry(browser, width):
+    page = await browser.new_page(viewport={'width': width, 'height': 900})
+    bridge_urls = []
+    try:
+        await attach(page)
+        await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
+        await page.route('**/api/lingnet2/api/sessions/codex/current', lambda route: route.fulfill(
+            status=204, headers={'X-LingNet-Session-Probe': '1'}))
+
+        async def load_bridge(route):
+            bridge_urls.append(route.request.url)
+            if len(bridge_urls) == 1:
+                return await route.fulfill(status=503)
+            await route.fulfill(content_type='text/javascript', body="""
+              export const createHostPreview = publish => ({
+                update: async () => publish('/__lingnet2_fixture_frame', ''),
+                dispose: async () => {},
+              })
+            """)
+
+        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), load_bridge)
+        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(
+            content_type='text/html', body='<main>灵网已恢复</main>'))
+        address = BASE + PATH + '#sessions/codex/current'
+        await page.goto(address, wait_until='commit')
+        frame = page.get_by_title('灵网二代', exact=True)
+        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
+        await expect(frame.content_frame.get_by_text('灵网已恢复')).to_be_visible()
+        await expect(page).to_have_url(address)
+        assert len(bridge_urls) == 2 and bridge_urls[0] != bridge_urls[1]
+    finally:
+        await page.close()
+
+
 async def check_primary_handoff(browser, width=1280):
     page = await browser.new_page(viewport={'width': width, 'height': 900})
     entered, finish = asyncio.Event(), asyncio.Event()
@@ -532,7 +566,8 @@ async def check_primary_handoff(browser, width=1280):
 
         async def receipt(route):
             request_id = urlsplit(route.request.url).path.rsplit('/', 1)[-1]
-            await route.fulfill(json={'accepted': request_id in sent, 'archived': False})
+            # 没有账号标记的旧记录按当前账号处理，回执直接确认后应当自动移除。
+            await route.fulfill(json={'accepted': request_id in sent or request_id == 'pending-unowned', 'archived': False})
 
         await page.route('**/legacy-browser-submission/pending-*', receipt)
         await page.route('**/api/lingnet2/api/sessions/codex/permission-session', lambda route: route.fulfill(
@@ -578,8 +613,8 @@ async def check_primary_handoff(browser, width=1280):
           attachments: [], steer: false, options: {}, created_at: 4,
         }]))""")
         release['acceptingHandoff'] = True
-        await expect(page.get_by_text('3 条待核对', exact=True)).to_be_visible(timeout=12_000)
-        await page.get_by_text('3 条待核对', exact=True).click()
+        await expect(page.get_by_text('2 条待核对', exact=True)).to_be_visible(timeout=12_000)
+        await page.get_by_text('2 条待核对', exact=True).click()
         popup = await page.locator('.lingnet-handoff-details').bounding_box()
         toolbar = await nav.locator('..').bounding_box()
         assert toolbar['x'] <= popup['x'] and popup['x'] + popup['width'] <= toolbar['x'] + toolbar['width']
@@ -591,10 +626,11 @@ async def check_primary_handoff(browser, width=1280):
         await expect(original).to_have_attribute('href', PATH + '#sessions/codex/review-session')
         await expect(page.get_by_text('其他账号的待发原文')).to_have_count(0)
         await expect(page.get_by_text('未绑定账号的原文')).to_have_count(0)
+        await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-unowned')")
         assert not any(attempts) and attempts
         await original.click()
         await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/review-session')
-        await page.get_by_text('3 条待核对', exact=True).click()
+        await page.get_by_text('2 条待核对', exact=True).click()
         await uncertain.get_by_role('button', name='核对投递结果').click()
         dialog = page.get_by_role('dialog', name='核对旧消息投递结果')
         await expect(dialog).to_be_visible()
@@ -602,11 +638,11 @@ async def check_primary_handoff(browser, width=1280):
         await expect(dialog).to_have_count(0)
         assert not sent
         await page.get_by_role('button', name='使用只读权限接续').click()
-        await expect(page.get_by_text('2 条待核对', exact=True)).to_be_visible(timeout=12_000)
+        await expect(page.get_by_text('1 条待核对', exact=True)).to_be_visible(timeout=12_000)
         await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-permission')")
         assert attempts.count(True) == 1
         remaining = await page.evaluate("JSON.parse(localStorage.getItem('lingnet:local-outbox')).map(record => record.id)")
-        assert remaining == ['pending-original', 'pending-delivered', 'pending-behind', 'pending-other-owner', 'pending-unowned']
+        assert remaining == ['pending-original', 'pending-delivered', 'pending-behind', 'pending-other-owner']
         await uncertain.get_by_role('button', name='核对投递结果').click()
         await dialog.get_by_role('button', name='确认未发出，重试').click()
         await expect(uncertain).to_have_count(0)
@@ -614,11 +650,11 @@ async def check_primary_handoff(browser, width=1280):
         await delivered.get_by_role('button', name='核对投递结果').click(timeout=20_000)
         assert sent == {'pending-original', 'pending-permission'}
         await dialog.get_by_role('button', name='确认已发出，移除记录').click()
-        await expect(page.get_by_text('1 条待核对', exact=True)).to_be_visible(timeout=20_000)
         await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-behind')", timeout=20_000)
         assert sent == {'pending-original', 'pending-behind', 'pending-permission'}
         remaining = await page.evaluate("JSON.parse(localStorage.getItem('lingnet:local-outbox')).map(record => record.id)")
-        assert remaining == ['pending-other-owner', 'pending-unowned']
+        assert remaining == ['pending-other-owner']
+        await expect(page.locator('.lingnet-handoff')).to_have_count(0)
         await page.evaluate("location.hash = '#sessions/codex/retry'")
         await expect(page.get_by_text('灵网暂时无法连接，正在重试', exact=True)).to_be_visible()
         await expect(page.locator('.lingnet-panels')).to_have_count(0)
@@ -4386,6 +4422,7 @@ async def main():
                 await check_session_docking(browser, capture)
                 return
             for width in (1280, 390):
+                await check_host_bridge_retry(browser, width)
                 await check_primary_handoff(browser, width)
             for width in (1440, 390):
                 for secondary in (True, False):

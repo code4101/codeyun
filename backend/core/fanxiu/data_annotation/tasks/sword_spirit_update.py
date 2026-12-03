@@ -139,9 +139,15 @@ def update_sword_spirit(context, *, max_batches: int = 50):
         kind = decomposition_prompt_kind(prompt)
         if (yield from context.wait_scene([832], wait=8)).scene_id != 832:
             raise RuntimeError('剑纹分解确认页 #832 未就绪')
-        fresh_prompt = _confirmation(context)
-        if decomposition_prompt_kind(fresh_prompt) != kind:
-            raise RuntimeError(f'剑纹分解确认内容已变化：{fresh_prompt!r}')
+        deadline = time.monotonic() + 8
+        while True:
+            fresh_prompt = _confirmation(context)
+            fresh_kind = decomposition_prompt_kind(fresh_prompt)
+            if fresh_kind == kind:
+                break
+            if fresh_kind is not None or time.monotonic() >= deadline:
+                raise RuntimeError(f'剑纹分解确认内容已变化：{fresh_prompt!r}')
+            yield from context.wait_action_settle(0.4)
         context.click_shape_center(832, '确认')
         yield from context.wait_action_settle(1)
         if not _quality_is_selected(context) or decomposition_prompt_kind(_confirmation(context)) is not None:

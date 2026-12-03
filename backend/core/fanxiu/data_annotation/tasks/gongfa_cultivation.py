@@ -71,10 +71,21 @@ def complete_current_upgrade(context, scene_id: int, *, max_actions: int = 100):
             return {"upgrade": action, "actions": actions,
                     "remaining": available, "required": cost}
         if scene_id == ENLIGHTENMENT:
-            fusion = context.ocr_text_in_shapes(
-                scene_id, ["融合次数"], crop=True, padding=0, frame_data_url=frame)
-            counts = re.findall(r"融合次数[：:]?\s*(\d+)\s*[/／]\s*(\d+)", fusion)
-            if len(counts) != 1:
+            previous_ratio = None
+            for attempt in range(5):
+                fusion = context.ocr_text_in_shapes(
+                    scene_id, ["融合次数"], crop=True, padding=0, frame_data_url=frame)
+                counts = re.findall(r"(\d+)\s*[/／]\s*(\d+)", fusion)
+                if len(counts) == 1 and int(counts[0][1]) > 0:
+                    if counts[0] == previous_ratio or re.search(r"融合次数[：:]?\s*\d+\s*[/／]", fusion):
+                        break
+                    previous_ratio = counts[0]
+                else:
+                    previous_ratio = None
+                if attempt < 4:
+                    yield from context.wait_action_settle(0.5)
+                    frame = context.cur_frame(update=True)
+            else:
                 raise RuntimeError(f"功法悟境融合次数不明确：{fusion!r}")
             fused, required = map(int, counts[0])
             if fused < required:
@@ -264,14 +275,31 @@ def quick_fusion(context, *, response_timeout=60.0):
     input_receipt = yield from context.wait_click(BOOK, "快速融合", before_click=capture_tip_baseline)
     deadline = time.monotonic() + response_timeout
     sampled_texts = []
+    response_messages = set()
     feedback_frames = 0
+    early_frames = [context.cur_frame(update=True) for _ in range(4)]
+    for frame in early_frames:
+        feedback_frames += 1
+        text = context.ocr_text_in_shapes(
+            BOOK, ["操作反馈"], crop=True, padding=0, frame_data_url=frame)
+        if "暂无可融合功法" in text:
+            return {"outcome": "nothing_to_fuse", "submission_clicks": 1,
+                    "feedback_frames": feedback_frames, "feedback_source": "immediate_frame"}
     while True:
         current_tips = read_system_tips_snapshot()
         new_messages = new_system_tip_messages(before_tips, current_tips)
-        if any('暂无可融合功法' in message for message in new_messages):
+        response_messages.update(new_messages)
+        marker = '暂无可融合功法'
+        old_messages = [*before_tips.get('live_messages', []), *before_tips.get('queued_messages', [])]
+        queued_response = (before_tips.get('complete') and current_tips.get('complete')
+                           and before_tips.get('evidence') == current_tips.get('evidence')
+                           and not any(marker in message for message in old_messages)
+                           and any(marker in message for message in current_tips.get('queued_messages', [])))
+        if queued_response or any(marker in message for message in new_messages):
             return {'outcome': 'nothing_to_fuse', 'submission_clicks': 1,
                     'feedback_frames': feedback_frames, 'feedback_source': 'native_SystemTips_FIFO',
-                    'response_messages': new_messages, 'input_receipt': input_receipt}
+                    'response_messages': current_tips['queued_messages'] if queued_response else new_messages,
+                    'input_receipt': input_receipt}
         frame = context.cur_frame(update=True)
         matched, _, _ = context.match_view(782, frame_data_url=frame)
         if matched:
@@ -291,7 +319,7 @@ def quick_fusion(context, *, response_timeout=60.0):
                 label='快速融合响应未确认', expected_scene_ids=[BOOK, 782])
             raise RuntimeError(
                 "快速融合提交 1 次未见空批次提示或确认框，禁止重放；"
-                f"OCR={sampled_texts!r}；响应帧={evidence}"
+                f"OCR={sampled_texts!r}；新提示={sorted(response_messages)!r}；响应帧={evidence}"
             )
         yield from context.wait_action_settle(0.25)
     yield from require_scene(context, 782)

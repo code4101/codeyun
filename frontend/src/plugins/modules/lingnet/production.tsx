@@ -189,7 +189,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
           }
         }
       } catch {
-        if (!active.signal.aborted) setHandoff({ waiting: 0, blocked: 0, review: [], unowned: 0, storageUnavailable: true })
+        if (!active.signal.aborted) setHandoff({ waiting: 0, blocked: 0, review: [], storageUnavailable: true })
       }
     }
     const autoRecover = () => { void recover() }
@@ -245,7 +245,7 @@ export default function LingnetProduction(services: ReactRouteServices) {
   const importedDraft = /^#sessions\/(codex|claude-code|dsh)\/draft\/legacy-browser-([\w-]+)$/.exec(currentHash)
   const legacyHref = '/cluster/lingnet?lingnet=legacy' + (importedDraft
     ? `#sessions/${importedDraft[1]}/new/${importedDraft[2]}` : currentHash)
-  const reviewCount = handoff ? handoff.review.length + handoff.unowned : 0
+  const reviewCount = handoff ? handoff.review.length : 0
   const retry = confirming?.generation === generation && handoff?.review.some(row =>
     row.choice?.id === confirming.choice.id && row.choice.snapshot === confirming.choice.snapshot &&
     row.choice.permission === confirming.choice.permission && row.choice.review === 'retry') ? confirming.choice : undefined
@@ -371,7 +371,6 @@ export default function LingnetProduction(services: ReactRouteServices) {
           {handoff.storageUnavailable && <p role="status">此浏览器无法读取旧版待发记录。</p>}
           {reviewCount > 0 && <p role="status">{reviewCount} 条旧版待发消息待核对，原待发记录仍在此浏览器。</p>}
           {handoff.blocked > 0 && <p>{handoff.blocked} 条消息等待同一会话的前一条处理。</p>}
-          {handoff.unowned > 0 && <p>{handoff.unowned} 条消息缺少原账号记录。</p>}
           {handoff.review.map(row => <section className="lingnet-handoff-message" key={row.id}>
             <strong>{reviewReason[row.reason]}</strong>
             {row.text && <p className="lingnet-handoff-text">{row.text}</p>}

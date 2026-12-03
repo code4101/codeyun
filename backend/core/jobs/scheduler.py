@@ -370,8 +370,7 @@ def _default_background_task_schedule_policy(task_key: str) -> dict[str, Any] | 
                 "type": "interval",
                 "minutes": PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES,
                 "anchor": "last_finish",
-            },
-            retry_minutes=5,
+            }
         )
     if task_key == XIAOE_INCREMENTAL_UPDATE_TASK_KEY:
         return _job_schedule_policy(
@@ -910,7 +909,7 @@ BACKGROUND_TASK_SPECS: tuple[BackgroundTaskSpec, ...] = (
         category="部署",
         description=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查前端源文件指纹，有变化才构建；只上传变化文件，校验后切换公网版本，最多保留当前和上一版。",
         schedule_label=f"每 {PUBLIC_FRONTEND_DEPLOY_INTERVAL_MINUTES} 分钟检查",
-        retry_label="失败后 5 分钟重试",
+        retry_label="失败后等下次周期运行",
         action=_enqueue_public_frontend_deploy,
         manual_warning="会构建前端并向 yun 增量上传变化文件，成功后切换版本、清理更早版本；失败保留当前公网版本。",
     ),

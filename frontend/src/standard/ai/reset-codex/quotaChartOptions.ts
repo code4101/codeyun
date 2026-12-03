@@ -2,7 +2,7 @@ import type { LineChartData } from './chartTypes'
 import { buildPaceSegmentItems } from './chartPaces.ts'
 
 // Build the same history and cycle references as the Lingnet quota chart from its shared data contract.
-export function formatClock(value: string | number) {
+function formatClock(value: string | number) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
     return value

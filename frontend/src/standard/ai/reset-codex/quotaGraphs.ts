@@ -45,12 +45,10 @@ export function chartNotes(chart: LineChartData | null): ChartNotes {
 }
 
 export function notesLines(notes: ChartNotes, resetAt?: string): TooltipLine[] {
-  const lines: TooltipLine[] = []
+  // Colored series identity lives in the external reading labels, so the
+  // hover tooltip only carries the reset moment.
   const reset = resetAt || notes.resetAt
-  if (reset) lines.push({ text: `重置 ${formatClock(reset)}` })
-  if (notes.actual) lines.push({ text: notes.actual, color: ACTUAL_LINE_COLOR })
-  for (const pace of notes.paces) lines.push({ text: pace.label, color: pace.color })
-  return lines
+  return reset ? [{ text: `重置 ${formatClock(reset)}` }] : []
 }
 
 function pricePeriodLines(chart: LineChartData, label: string): LineChartData {

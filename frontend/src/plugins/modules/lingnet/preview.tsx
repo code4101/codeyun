@@ -38,6 +38,9 @@ export default function LingnetPreview({ account, route, production = false, act
   useEffect(() => {
     let stopped = false
     let bridge: PreviewBridge | undefined
+    let retryTimer: number | undefined
+    let retryDelay = 1000
+    let attempted = false
     let token = account.getSnapshot().token
     const generation = account.getGeneration()
     const update = (reconnect = false) => {
@@ -57,15 +60,33 @@ export default function LingnetPreview({ account, route, production = false, act
       update()
     })
     const moduleUrl = production ? '/api/lingnet2/host-preview.js' : '/cluster/lingnet-preview/host-preview.js'
-    void import(/* @vite-ignore */ moduleUrl).then((module: PreviewModule) => {
-      if (stopped) return
-      bridge = module.createHostPreview((src, message) => {
-        if (!stopped) setFrame(previous => previous.src === src && previous.message === message ? previous :
-          { src, hash: frameRoute.current, message })
-      }, '')
-      update()
-    }).catch(() => { if (!stopped) setFrame({ src: '', hash: '', message: `${title}服务不可用` }) })
-    return () => { stopped = true; refreshConnection.current = undefined; unsubscribe(); void bridge?.dispose().catch(() => {}) }
+    async function connect() {
+      // The document can cache a failed module load. Retry with a fresh module URL.
+      const url = attempted ? `${moduleUrl}?reconnect=${Date.now()}` : moduleUrl
+      attempted = true
+      try {
+        const module: PreviewModule = await import(/* @vite-ignore */ url)
+        if (stopped) return
+        bridge = module.createHostPreview((src, message) => {
+          if (!stopped) setFrame(previous => previous.src === src && previous.message === message ? previous :
+            { src, hash: frameRoute.current, message })
+        }, '')
+        update()
+      } catch {
+        if (stopped) return
+        setFrame({ src: '', hash: '', message: `${title}暂时无法连接，正在重试` })
+        retryTimer = window.setTimeout(connect, retryDelay)
+        retryDelay = Math.min(retryDelay * 2, 15_000)
+      }
+    }
+    void connect()
+    return () => {
+      stopped = true
+      window.clearTimeout(retryTimer)
+      refreshConnection.current = undefined
+      unsubscribe()
+      void bridge?.dispose().catch(() => {})
+    }
   }, [account, production, title])
   useEffect(() => { refreshConnection.current?.() }, [connectionRevision])
   useEffect(() => {

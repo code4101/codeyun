@@ -37,6 +37,13 @@ export type HintRenderer = (props: {
 
 const defaultHint: HintRenderer = ({ lines, ...rest }) => <QuotaHint {...rest} text={tooltipLines(lines)} />
 
+/** Match a reading's window label to its chart pace line so the external text
+ *  carries the color legend without a separate explanation block. */
+function windowTone(window: QuotaWindow, notes: ChartNotes) {
+  const label = window.label?.trim()
+  return label ? notes.paces.find(pace => pace.label.startsWith(label))?.color : undefined
+}
+
 export function Windows({ windows, stale = false, lastSuccess, notes, hint = defaultHint }: {
   windows: QuotaWindow[]; stale?: boolean; lastSuccess?: string; notes: ChartNotes; hint?: HintRenderer
 }) {
@@ -44,10 +51,11 @@ export function Windows({ windows, stale = false, lastSuccess, notes, hint = def
     {windows.map((window, index) => {
       const level = stale ? 'stale' : window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined
       const valueLabel = [window.label, `${window.remaining_percent}%`].filter(Boolean).join(' ')
+      const tone = windowTone(window, notes)
       return <React.Fragment key={window.label ?? index}>
         {hint({ lines: notesLines(notes, window.reset_at), label: valueLabel,
           className: 'codex-quota-value', dataLevel: level, children: <>
-            {window.label && <span className="codex-quota-window">{window.label}</span>}
+            {window.label && <span className="codex-quota-window" style={tone ? { color: tone } : undefined}>{window.label}</span>}
             {window.remaining_percent}%
           </> })}
       </React.Fragment>

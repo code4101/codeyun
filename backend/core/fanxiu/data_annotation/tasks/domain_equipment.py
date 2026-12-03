@@ -22,7 +22,7 @@ def _text(context, scene, shape, *, crop=True):
     return ''.join(r.get('text', '') for r in rows).replace(' ', '')
 
 
-def _quantity(context, scene, shape):
+def _quantity(context, scene, shape, *, expected_have=None):
     # 祭炼结果会先落回 #817，再渲染材料数字。只对读数不完整重取新帧；
     # 连续读不到合法分子/分母时仍失败关闭，避免凭旧数量再次点击。
     raw = ''
@@ -32,11 +32,12 @@ def _quantity(context, scene, shape):
         for crop in (False, True):
             raw = _text(context, scene, shape, crop=crop)
             match = re.fullmatch(r'(\d+)/(\d+)', raw)
-            if match and int(match[2]) > 0:
+            if (match and int(match[2]) > 0
+                    and (expected_have is None or int(match[1]) == expected_have)):
                 return int(match[1]), int(match[2])
         if attempt < 3:
             yield from context.wait_action_settle(0.7)
-    raise RuntimeError(f"镇物材料读数不确定：{raw!r}")
+    raise RuntimeError(f"镇物材料读数不确定：{raw!r}，预期剩余 {expected_have}")
 
 
 def _score(context, scene, shape, *, expected=None):
@@ -73,18 +74,17 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
     if scene not in (817, 819):
         context.click_shape_center(scene, '祭炼' if scene == 815 else '祭炼页签')
         yield from _scene(context, [817])
-    previous = None
+    expected_have = None
     clicks = 0
     for _ in range(0 if pending_recast else 501):
-        have, need = yield from _quantity(context, 817, '材料数量')
+        have, need = yield from _quantity(context, 817, '材料数量', expected_have=expected_have)
         if have < need:
             log(f'祭炼完成：{have}/{need}，点击 {clicks} 次')
             break
-        if previous is not None and have >= previous:
-            raise RuntimeError('祭炼材料未减少，保留现场')
         if clicks == 500:
             raise RuntimeError('祭炼达到单次执行界限')
-        previous = have
+        expected_have = have - need
+        log(f'祭炼：材料 {have}/{need}，点击后核对剩余 {expected_have}')
         context.click_shape_center(817, '祭炼')
         clicks += 1
         yield from _scene(context, [817])

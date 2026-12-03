@@ -105,7 +105,7 @@ export function DirectVideo(props: PlayerProps) {
         video: { url: src, type: manifest ? 'biliDash' : 'normal', customType: {
           biliDash(media: HTMLVideoElement) {
             // Relay paths are host-relative so the same manifest works in development and behind the public gateway.
-            const source = (manifest ?? '').replaceAll('<BaseURL>/api/', `<BaseURL>${location.origin}/api/`)
+            const source = (manifest ?? '').split('<BaseURL>/api/').join(`<BaseURL>${location.origin}/api/`)
             manifestUrl = win.URL.createObjectURL(new win.Blob([source], { type: 'application/dash+xml' }))
             dash = win.dashjs.MediaPlayer().create()
             dash.on('error', () => { if (!signal.aborted) latest.current.onError() })

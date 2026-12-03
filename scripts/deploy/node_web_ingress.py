@@ -11,6 +11,7 @@ import shlex
 import sys
 import uuid
 
+from scripts.deploy.lingnet2_ingress import PRODUCTION_MOUNT, PRODUCTION_RELEASE, production_route_config
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES, ACCOUNT_USAGE_URL,
     AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EBOOK_DETAIL_PROBE_URL, EBOOK_LIST_URL,
@@ -307,9 +308,28 @@ def deploy(client, password: str, command: str) -> dict:
     current = active_port(config)
     current_default = active_default_api(config)
     current_routes = active_routes(config)
+    lingnet_origin = production_route_config(config, False) != config
+    if command in ('deploy-lingnet-origin', 'disable-lingnet-origin'):
+        enabled = command == 'deploy-lingnet-origin'
+        updated = production_route_config(config, enabled, port=PYTHON_PORT).encode('utf-8')
+        if updated != original:
+            probes = {
+                '/api/health': (200,),
+                '/api/auth/me': (401,),
+                PRODUCTION_RELEASE: (200,),
+                PRODUCTION_MOUNT + '/': (200,),
+                PRODUCTION_MOUNT + '/host-preview.js': (200,),
+                PRODUCTION_MOUNT + '/api/health': (200,),
+                PRODUCTION_MOUNT + '/api/overview': (401,),
+                PRODUCTION_MOUNT + '/api/events': (401,),
+                PRODUCTION_MOUNT + '/api/runtime/service/reload-launcher': (404,),
+            }
+            switch_site(client, password, original, updated, probes, None, verify_runtime=False)
+        return {'lingnet_origin': 'python-tunnel' if enabled else 'default', 'changed': updated != original}
     if command == 'status' or (command == 'disable-gateway' and not current_default):
         return {'routes': current_routes, 'runtime': 'nodejs' if current else 'python', 'port': current,
-                'default_api': 'nodejs' if current_default else 'python'}
+                'default_api': 'nodejs' if current_default else 'python',
+                'lingnet_origin': 'python-tunnel' if lingnet_origin else 'default'}
     if command == 'disable':
         updated = route_config(config, None).encode('utf-8')
         if updated != original:
@@ -407,9 +427,11 @@ def deploy(client, password: str, command: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('status', 'deploy', 'deploy-gateway', 'disable-gateway', 'disable'))
+    parser.add_argument('command', choices=('status', 'deploy', 'deploy-gateway', 'disable-gateway', 'disable',
+                                            'deploy-lingnet-origin', 'disable-lingnet-origin'))
     args = parser.parse_args()
 
+    sys.path.insert(0, str(ROOT.parent / 'xlproject' / 'src'))
     import xlproject.loadenv  # noqa: F401
     from filelock import FileLock
     import paramiko

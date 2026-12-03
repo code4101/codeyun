@@ -610,6 +610,8 @@ class MailTaskMixin:
         previous_offset = -1
         known_top = True
         scroll_calls = 0
+        last_scroll_window = None
+        unchanged_drags = 0
         wrong_detail_recoveries: dict[str, int] = {}
         ambiguity_deleted = 0
         ambiguity_delete_batches = 0
@@ -706,6 +708,8 @@ class MailTaskMixin:
                 and str(mapping.get("mail_id") or "") not in claimed_ids
             ]
             if visible_targets:
+                last_scroll_window = None
+                unchanged_drags = 0
                 mapping = min(visible_targets, key=lambda item: int(item.get("slot_index") or 0))
                 slot_index = int(mapping.get("slot_index") or 0)
                 click_geometry = window.get("click_geometry", geometry)
@@ -932,12 +936,20 @@ class MailTaskMixin:
                 raise RuntimeError(
                     f"邮件_选择性领取：达到 max_scrolls={max_scrolls}，仍有待领 Runtime 邮件"
                 )
-            loaded = yield from context.scroll_shape_content(list_shape, settle_seconds=2.0)
-            scroll_calls += 1
-            if not loaded:
+            scroll_window = (
+                int(window["runtime_offset"]), last_visible_index,
+                tuple((item.get("slot_index"), item.get("mail_id")) for item in mappings),
+            )
+            unchanged_drags = unchanged_drags + 1 if scroll_window == last_scroll_window else 0
+            if unchanged_drags >= 2:
                 raise RuntimeError(
-                    f"邮件_选择性领取：单向到底仍有 Runtime 目标 {remaining_indices}，拒绝回顶"
+                    f"邮件_选择性领取：连续两次向下拖动后 Runtime 对齐窗口未移动，"
+                    f"offset={scroll_window[0]} last={last_visible_index} "
+                    f"next={min(remaining_indices)}，未点击"
                 )
+            last_scroll_window = scroll_window
+            context.drag_shape_content(list_shape, cross_axis_ratio=0.35 if unchanged_drags else 0.5)
+            scroll_calls += 1
             # Content-change detection can fire while the inertial drag is
             # still settling.  Never OCR/click that transition frame.
             yield from context.wait_action_settle(3.0)

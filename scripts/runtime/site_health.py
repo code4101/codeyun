@@ -1,0 +1,179 @@
+"""Record CodeYun's public, host, and LingNet2 health without changing service state."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+import re
+import subprocess
+import sys
+from time import monotonic
+from urllib.parse import urljoin
+
+import httpx
+
+PUBLIC = 'https://code4101.com'
+HOST = 'http://127.0.0.1:8000'
+HOST_RELEASE = '/api/lingnet-host/release'
+LINGNET_WEB = '/api/lingnet2/'
+LINGNET_HEALTH = LINGNET_WEB + 'api/health'
+PUBLIC_FIRST_BYTE_MS = 2500
+LOCAL_FIRST_BYTE_MS = 500
+SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
+
+
+def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET') -> tuple[dict, httpx.Response | None]:
+    """Check the expected response shape so a proxy error or SPA fallback cannot pass."""
+    start = monotonic()
+    result: dict = {'status': None, 'ok': False}
+    response = None
+    try:
+        with client.stream(method, url) as response:
+            result.update(status=response.status_code, first_byte_ms=round((monotonic() - start) * 1000))
+            content_type = response.headers.get('content-type', '').split(';', 1)[0]
+            if response.status_code == 200:
+                if kind == 'javascript':
+                    result['ok'] = content_type in ('text/javascript', 'application/javascript')
+                elif kind == 'html' and content_type == 'text/html':
+                    response.read()
+                    result['ok'] = SCRIPT.search(response.text) is not None
+                elif kind in ('json', 'release') and content_type == 'application/json':
+                    response.read()
+                    data = response.json()
+                    if isinstance(data, dict) and kind == 'release':
+                        result['ok'] = data.get('mode') in ('enabled', 'primary')
+                        result['revision'] = data.get('revision')
+                    elif isinstance(data, dict):
+                        result['ok'] = data.get('ok') is True or data.get('status') == 'ok'
+    except (httpx.HTTPError, ValueError) as error:
+        result['error'] = type(error).__name__
+    result['total_ms'] = round((monotonic() - start) * 1000)
+    return result, response
+
+
+def run_probe(lingnet_origin: str) -> dict:
+    checks = {
+        'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
+        'website_api': (PUBLIC + '/api/health', 'json'),
+        'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
+        'public_lingnet_api': (PUBLIC + LINGNET_HEALTH, 'json'),
+        'lingnet_html': (PUBLIC + LINGNET_WEB, 'html'),
+        'lingnet_bridge': (PUBLIC + LINGNET_WEB + 'host-preview.js', 'javascript', 'HEAD'),
+        'local_host_api': (HOST + '/api/health', 'json'),
+        'local_host_route': (HOST + HOST_RELEASE, 'release'),
+        'local_lingnet_gateway': (HOST + LINGNET_HEALTH, 'json'),
+        'local_lingnet_api': (lingnet_origin + LINGNET_HEALTH, 'json'),
+    }
+    with (httpx.Client(trust_env=False, timeout=6, headers={'User-Agent': 'CodeYun-site-health/1'}) as client,
+          ThreadPoolExecutor(max_workers=len(checks)) as pool):
+        probes = {name: pool.submit(probe, client, *args) for name, args in checks.items()}
+        measured = {name: job.result() for name, job in probes.items()}
+        assets = {}
+        for name in ('website_html', 'lingnet_html'):
+            item, response = measured[name]
+            if item['ok'] and response is not None:
+                match = SCRIPT.search(response.text)
+                assert match is not None
+                asset = urljoin(checks[name][0], match[1])
+                assets[name.replace('_html', '_entry_js')] = pool.submit(probe, client, asset, 'javascript', 'HEAD')
+        measured.update((name, job.result()) for name, job in assets.items())
+    results = {name: item for name, (item, _) in measured.items()}
+    return {
+        'at': datetime.now().astimezone().isoformat(timespec='seconds'),
+        'checks': results,
+        'failed': [name for name, item in results.items() if not item['ok']],
+        'slow': [name for name, item in results.items() if item['ok'] and item['first_byte_ms'] > (
+            LOCAL_FIRST_BYTE_MS if name.startswith('local_') else PUBLIC_FIRST_BYTE_MS)],
+    }
+
+
+def recent_ingress_errors(now: datetime) -> dict:
+    """Catch upstream disconnects between samples. Only counts leave the edge host."""
+    import paramiko
+    from pyxllib.prog.xlenv import XlHosts
+    from scripts.deploy.node_web_ingress import remote
+
+    since = now - timedelta(minutes=6)
+    # yun and mf use Asia/Shanghai. Nginx error.log timestamps are local to yun.
+    command = rf'''test -r /var/log/nginx/error.log && tail -n 750 /var/log/nginx/error.log | awk -v since='{since:%Y/%m/%d %H:%M:%S}' '
+        substr($0,1,19) >= since && /server: code4101[.]com,/ && /upstream/ {{
+            if ($0 ~ /request: "[A-Z]+ \/api\/lingnet/) lingnet++;
+            else other++;
+        }} END {{print lingnet+0, other+0}}' '''
+    try:
+        link = XlHosts.find_link('xlpr0')
+        password = XlHosts.find_passwd('xlpr0', 'ssh', 'chenkunze')
+        with paramiko.SSHClient() as client:
+            client.load_system_host_keys()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(link['ip'], port=XlHosts.find_locator(link, 'ssh'), username='chenkunze',
+                           password=password, timeout=6, banner_timeout=6, auth_timeout=6,
+                           allow_agent=False, look_for_keys=False)
+            lingnet, other = map(int, remote(client, command, password, timeout=7).split())
+    except (OSError, ValueError, RuntimeError, KeyError, paramiko.SSHException) as error:
+        return {'error': type(error).__name__}
+    return {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other}
+
+
+def external_connection(url: str) -> dict:
+    """Measure which connection phase completes on a fresh direct connection."""
+    from backend.core.services.launcher import run_quiet
+
+    command = ['curl.exe' if sys.platform == 'win32' else 'curl', '--noproxy', '*',
+               '--silent', '--connect-timeout', '8', '--max-time', '8', '--output', 'NUL' if sys.platform == 'win32' else '/dev/null',
+               '--write-out', '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}', url]
+    try:
+        response = run_quiet(command, capture_output=True, text=True, timeout=10)
+        status, *timings = response.stdout.split()
+        dns, tcp, tls, first_byte, total = (round(float(item) * 1000) for item in timings)
+        return {
+            'status': int(status) or None, 'exit_code': response.returncode, 'dns_end_ms': dns,
+            'tcp_end_ms': tcp or None, 'tls_end_ms': tls or None,
+            'first_byte_ms': first_byte or None, 'total_ms': total,
+        }
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        return {'error': type(error).__name__}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--no-log', action='store_true', help='print a sample without adding it to history')
+    parser.add_argument('--ingress-errors', action='store_true', help='count recent Nginx upstream errors on yun')
+    args = parser.parse_args()
+    source = Path(__file__).resolve().parents[3] / 'xlproject' / 'src'
+    sys.path.insert(0, str(source))
+    import xlproject.loadenv  # noqa: F401
+
+    from backend.core.runtime.lingnet2_service import serving_origin
+    from backend.core.settings import get_settings
+
+    report = run_probe(serving_origin())
+    abnormal = report['failed'] + report['slow']
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']))
+                   if args.ingress_errors else None)
+        if abnormal and all(not name.startswith('local_') for name in abnormal):
+            targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_bridge': PUBLIC + LINGNET_WEB + 'host-preview.js'}
+            checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
+            report['external_recheck'] = {name: task.result() for name, task in checks.items()}
+        if ingress is not None:
+            report['ingress_errors'] = ingress.result()
+    evidence = json.dumps(report, ensure_ascii=False)
+    if not args.no_log:
+        log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(log, maxBytes=2_000_000, backupCount=1, encoding='utf-8')
+        try:
+            handler.handle(logging.LogRecord(__name__, logging.INFO, __file__, 0, evidence, (), None))
+        finally:
+            handler.close()
+    print(evidence)
+
+
+if __name__ == '__main__':
+    main()
