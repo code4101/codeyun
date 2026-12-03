@@ -172,13 +172,24 @@ def _list_model_resources() -> list[dict[str, Any]]:
     balances = read_provider_balances()
     for item in items:
         provider_id = balance_provider_for(item["base_url"])
-        # 闲忙属于官方供应渠道的实时元数据，不依赖余额是否已采集。
+        # 闲忙属于供应渠道的实时计价元数据，不依赖余额是否已采集。
         if provider_id == "deepseek":
             try:
                 from backend.core.ai.providers.deepseek_pricing import deepseek_phase_status
 
                 item["availability"] = deepseek_phase_status()
             except Exception:  # noqa: BLE001 - 状态读取失败不影响供应与模型列表
+                pass
+        elif provider_id == "opencode-go" and any(
+            str(model).lower().startswith("deepseek") for model in item.get("models") or []
+        ):
+            # OpenCode Go 按自己的 UTC 规则给 DeepSeek 加倍计价，与本机是否用
+            # 官方 DeepSeek 无关；只有清单里含 DeepSeek 时才展示这个状态。
+            try:
+                from backend.core.ai.providers.opencode_pricing import opencode_go_phase_status
+
+                item["availability"] = opencode_go_phase_status()
+            except Exception:  # noqa: BLE001
                 pass
         balance = balances.get(provider_id or "")
         if balance:

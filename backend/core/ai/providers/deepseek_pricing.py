@@ -59,6 +59,14 @@ def deepseek_phase(now: dt.datetime | None = None) -> DeepSeekPhase:
     return DeepSeekPhase("offpeak", reason, day)
 
 
+def price_phase_label(phase: str, peak_factor: float = 2.0) -> str:
+    """把闲忙折算成能直接读懂的价格差，例如「忙时 ×2」「闲时 5 折」。"""
+    if phase == "peak":
+        return f"忙时 ×{peak_factor:g}"
+    discount = round(10 / peak_factor, 1) if peak_factor > 0 else 10
+    return f"闲时 {discount:g} 折"
+
+
 def deepseek_phase_status(now: dt.datetime | None = None) -> dict[str, str]:
     """把闲忙判断投影为供应商选择器使用的稳定展示字段。
 
@@ -66,11 +74,12 @@ def deepseek_phase_status(now: dt.datetime | None = None) -> dict[str, str]:
     状态、短标签和悬浮说明，避免前后端各写一套时段逻辑。
     """
     phase = deepseek_phase(now)
+    current = "当前为忙时，价格是闲时的 2 倍。" if phase.phase == "peak" else "当前为闲时，价格是忙时的 5 折。"
     return {
         "phase": phase.phase,
-        "phase_label": "忙时" if phase.phase == "peak" else "闲时",
+        "phase_label": price_phase_label(phase.phase),
         "phase_title": (
-            f"{phase.reason}。北京时间工作日 09:00–12:00、14:00–18:00 为忙时；"
+            f"{phase.reason}。{current}北京时间工作日 09:00–12:00、14:00–18:00 为忙时；"
             "其余时段及中国法定节假日为闲时。"
         ),
     }

@@ -16,6 +16,7 @@ for source in (_REPOSITORY, _REPOSITORY.parent / "xlproject" / "src"):
 import xlproject.loadenv  # noqa: F401
 from filelock import FileLock
 
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.core.runtime.lingnet2_peer_auth import shared_peer_verifier
 from backend.core.runtime.lingnet2_quota import shared_codex_quota
 from backend.core.runtime.lingnet2_trigger_feed import shared_trigger_observations
@@ -86,7 +87,8 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
     for prefix, name in (("DSH", "DEEPSEEK_API_KEY"), ("DSH", "DEEPSEEK_BASE_URL")):
         if settings.get(name):
             settings.setdefault(f"LINGNET2_{prefix}_ENV_{name}", settings[name])
-    if settings.get("LINGNET2_HOST_CLAUDE_PROVIDER") == "deepseek":
+    claude_provider = settings.get("LINGNET2_HOST_CLAUDE_PROVIDER", "opencode").strip() or "opencode"
+    if claude_provider == "deepseek":
         if not settings.get("DEEPSEEK_API_KEY"):
             raise ValueError("Claude Code 的 DeepSeek 供应缺少授权")
         settings.update(
@@ -94,6 +96,34 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
             LINGNET2_CLAUDE_ENV_ANTHROPIC_API_KEY=settings["DEEPSEEK_API_KEY"],
             LINGNET2_CLAUDE_ENV_ANTHROPIC_AUTH_TOKEN="",
         )
+    elif claude_provider in {"opencode", "opencode-go"}:
+        key = read_opencode_go_key()
+        if not key:
+            raise ValueError("Claude Code / DSH 的 OpenCode Go 供应缺少授权")
+        aliases = {"deepseek-flash": "deepseek-v4.1-flash", "deepseek-v4-flash": "deepseek-v4.1-flash"}
+
+        def opencode_models(value: str, default: str) -> str:
+            items = [aliases.get(item.strip(), item.strip()) for item in str(value or "").split(",") if item.strip()]
+            return ",".join(dict.fromkeys(items)) or default
+
+        settings["LINGNET2_CLAUDE_MODEL"] = opencode_models(
+            settings.get("LINGNET2_CLAUDE_MODEL", ""), "deepseek-v4.1-flash")
+        settings["LINGNET2_CLAUDE_MODELS"] = opencode_models(
+            settings.get("LINGNET2_CLAUDE_MODELS", ""), "deepseek-v4.1-flash,deepseek-v4-pro")
+        settings["LINGNET2_DSH_MODEL"] = opencode_models(
+            settings.get("LINGNET2_DSH_MODEL", ""), "deepseek-v4.1-flash")
+        settings["LINGNET2_DSH_MODELS"] = opencode_models(
+            settings.get("LINGNET2_DSH_MODELS", ""), "deepseek-v4.1-flash,deepseek-v4-pro")
+        settings.update(
+            LINGNET2_HOST_CLAUDE_PROVIDER="opencode",
+            LINGNET2_CLAUDE_ENV_ANTHROPIC_BASE_URL="https://opencode.ai/inference/go/anthropic",
+            LINGNET2_CLAUDE_ENV_ANTHROPIC_API_KEY=key,
+            LINGNET2_CLAUDE_ENV_ANTHROPIC_AUTH_TOKEN="",
+            LINGNET2_DSH_ENV_DEEPSEEK_API_KEY=key,
+            LINGNET2_DSH_ENV_DEEPSEEK_BASE_URL="https://opencode.ai/inference/go/openai/v1",
+        )
+    else:
+        raise ValueError("未知的 Claude Code 供应")
     for harness in ("CODEX", "CLAUDE", "DSH"):
         for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
             if settings.get(name):

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from backend.core.agents import cli as runner
+from backend.core.agents import policy
 
 
 @pytest.mark.parametrize("business,aux", [("data-manager", None), ("pgraph", None), ("fanxiu", None), ('attendance', None)])
@@ -32,20 +33,28 @@ def test_invalid_explicit_pairs(pair):
     {"available": True, "windows": [{"remaining_percent": 50}]},
     {"available": False},
 ])
-@pytest.mark.parametrize("previous", ["", "opencode-go", "deepseek-official"])
-def test_ds_is_always_official(usage, previous):
-    route, reason = runner.ds_route(runner.load_config(), usage, previous)
+@pytest.mark.parametrize("previous", ["", "opencode-go", "ds"])
+def test_ds_defaults_to_opencode(usage, previous):
+    route, reason = policy.ds_route(policy.load_config(), usage, previous)
+    assert route["provider"] == "opencode-go"
+    assert route["base_url"] == "https://opencode.ai/zen/go/v1"
+    assert route["model"] == "deepseek-v4.1-flash"
+    assert reason == "opencode_default"
+
+
+def test_explicit_official_session_stays_official():
+    route, reason = policy.ds_route(policy.load_config(), {}, "deepseek-official")
     assert route["provider"] == "deepseek-official"
     assert route["base_url"] == "https://api.deepseek.com/v1"
-    assert reason == "official_only"
+    assert reason == "official_session"
 
 
 def test_select_ds_route_does_not_probe_go(monkeypatch):
     monkeypatch.setattr("backend.core.ai.providers.opencode_usage.read_opencode_go_usage",
                         lambda: pytest.fail("Must not contact Go"))
-    assert runner.select_ds_route()[0]["provider"] == "deepseek-official"
+    assert policy.select_ds_route()[0]["provider"] == "opencode-go"
     with pytest.raises(ValueError):
-        runner.ds_route(runner.load_config(), {}, "claude")
+        policy.ds_route(policy.load_config(), {}, "claude")
 
 
 def test_provider_override_is_isolated_and_never_serializes_secret():

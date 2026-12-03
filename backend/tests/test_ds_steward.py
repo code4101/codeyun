@@ -104,9 +104,9 @@ def test_model_cannot_grant_execution_authority(setup, monkeypatch):
     assert steward.respond({}, "执行", request_id="1", checkpoint=lambda _: None, allow_execution=False) == "需要所有者授权。"
 
 
-def test_wrong_ds_provider_is_rejected(setup, monkeypatch):
-    monkeypatch.setattr(steward, "chat_with_provider", lambda **kw: {"provider": "opencode-go", "content": "bad"})
-    with pytest.raises(steward.StewardError, match="requires_official"):
+def test_non_ds_provider_is_rejected(setup, monkeypatch):
+    monkeypatch.setattr(steward, "chat_with_provider", lambda **kw: {"provider": "openai-official", "content": "bad"})
+    with pytest.raises(steward.StewardError, match="requires_ds"):
         steward.respond({}, "你好", request_id="1", checkpoint=lambda _: None, allow_execution=True)
 
 

@@ -222,6 +222,37 @@ def test_deepseek_resource_carries_phase_without_balance_snapshot(engine, monkey
     assert "balance" not in item
 
 
+def test_opencode_go_deepseek_carries_its_own_phase(engine, monkeypatch):
+    with Session(engine) as session:
+        session.add(User(username="admin", hashed_password="x", is_superuser=True, is_active=True, created_at=0))
+        session.commit()
+        save_user_ai_chat_provider_config(
+            session,
+            1,
+            "opencode-go",
+            base_url="https://opencode.ai/zen/go/v1",
+            preferred_models=["deepseek-v4.1-flash"],
+            api_key="sk-opencode-secret",
+        )
+        custom = save_user_ai_chat_custom_provider(session, 1, label="Go 非 DS", kind="openai_compatible",
+            visibility="private", base_url="https://opencode.ai/zen/go/v1", default_model="glm-5")
+        save_user_ai_chat_provider_config(session, 1, custom["id"], preferred_models=["glm-5"],
+            api_key="sk-opencode-secret-2")
+
+    monkeypatch.setattr(
+        "backend.core.ai.providers.opencode_pricing.opencode_go_phase_status",
+        lambda: {"phase": "offpeak", "phase_label": "闲时 5 折", "phase_title": "OpenCode Go 基础价"},
+    )
+    items = {item["id"]: item for item in CodeYunHost().list_resources()}
+    assert items["opencode-go"]["availability"] == {
+        "phase": "offpeak",
+        "phase_label": "闲时 5 折",
+        "phase_title": "OpenCode Go 基础价",
+    }
+    # 同一地址但清单里没有 DeepSeek 时，不展示 DeepSeek 的计价状态。
+    assert "availability" not in items[custom["id"]]
+
+
 def test_resources_fail_soft(monkeypatch):
     def broken(*_args, **_kwargs):
         raise RuntimeError("db down")

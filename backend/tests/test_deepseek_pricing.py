@@ -59,12 +59,14 @@ def test_workday_night_offpeak(fixed_day):
     assert phase.phase == "offpeak"
 
 
-def test_status_projection_uses_busy_and_idle_labels(fixed_day):
+def test_status_projection_shows_price_difference(fixed_day):
     peak = deepseek_phase_status(dt.datetime(2026, 1, 5, 9, 30, tzinfo=deepseek_pricing.CHINA_TZ))
     offpeak = deepseek_phase_status(dt.datetime(2026, 1, 5, 19, 0, tzinfo=deepseek_pricing.CHINA_TZ))
-    assert (peak["phase"], peak["phase_label"]) == ("peak", "忙时")
-    assert (offpeak["phase"], offpeak["phase_label"]) == ("offpeak", "闲时")
+    assert (peak["phase"], peak["phase_label"]) == ("peak", "忙时 ×2")
+    assert (offpeak["phase"], offpeak["phase_label"]) == ("offpeak", "闲时 5 折")
     assert "09:00–12:00" in peak["phase_title"]
+    assert "2 倍" in peak["phase_title"]
+    assert "5 折" in offpeak["phase_title"]
 
 
 def test_public_holiday_all_day_offpeak(fixed_day):

@@ -9,7 +9,7 @@ from backend.core.ai.chat import chat_with_provider, stream_chat_with_provider
 @pytest.mark.parametrize("stream", [False, True])
 def test_legacy_pro_request_is_sent_as_flash(monkeypatch, stream):
     from backend.core.ai import chat
-    monkeypatch.setattr(chat, "read_official_ds_key", lambda: "official-test-key")
+    monkeypatch.setattr(chat, "read_ds_key", lambda route: "go-test-key")
     monkeypatch.setattr(chat, "select_ds_route", lambda: (
         chat.load_agent_config()["resources"]["ds"]["primary"], {"reason": "primary"}))
     sent = []
@@ -25,10 +25,10 @@ def test_legacy_pro_request_is_sent_as_flash(monkeypatch, stream):
             pass
 
         def json(self):
-            return {"model": "deepseek-v4-flash", "choices": [{"message": {"content": "ok"}}]}
+            return {"model": "deepseek-v4.1-flash", "choices": [{"message": {"content": "ok"}}]}
 
         def iter_lines(self, **kwargs):
-            yield 'data: ' + json.dumps({"model": "deepseek-v4-flash", "choices": [{"delta": {"content": "ok"}}]})
+            yield 'data: ' + json.dumps({"model": "deepseek-v4.1-flash", "choices": [{"delta": {"content": "ok"}}]})
             yield ''
             yield 'data: [DONE]'
             yield ''
@@ -45,4 +45,4 @@ def test_legacy_pro_request_is_sent_as_flash(monkeypatch, stream):
     else:
         chat_with_provider(**args)
     assert len(sent) == 1
-    assert sent[0]["model"] == "deepseek-flash"
+    assert sent[0]["model"] == "deepseek-v4.1-flash"
