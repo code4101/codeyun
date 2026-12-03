@@ -58,10 +58,10 @@ DEEPSEEK_PROVIDER_ID = "deepseek"
 OPENAI_PROVIDER_ID = "openai"
 
 # The page picks a provider only, so these slugs are what a switch writes into
-# config.toml when the caller does not name a model.  Both channels default to the
-# cheap/fast DeepSeek Flash; the picker in Codex can still move a thread to pro.
+# config.toml when the caller does not name a model.  OpenCode Go uses its own
+# versioned Flash id; the picker in Codex can still move a thread to pro.
 DEFAULT_DEEPSEEK_MODEL = FLASH_MODE
-DEFAULT_OPENCODE_MODEL = FLASH_MODE
+DEFAULT_OPENCODE_MODEL = "deepseek-v4.1-flash"
 
 _HEADER_RE = re.compile(r"^\s*\[([^\]]+)\]")
 _TOP_LEVEL_DROP = {"model", "model_provider", "model_catalog_json", "model_reasoning_effort"}

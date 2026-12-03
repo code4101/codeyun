@@ -18,6 +18,8 @@ from backend.migrations.manager import (
     v96_restore_historical_library_thickness_settings,
 )
 from backend.api.routes.library import pdf_documents as pdf_documents_api
+from backend.core.library.pdf_storage import find_hosted_pdf_document
+from backend.core.settings import get_settings
 
 
 def _create_user(session: Session, username: str, *, superuser: bool = False) -> User:
@@ -76,6 +78,40 @@ def _override_user(user: User | None) -> None:
     app.dependency_overrides[get_current_active_user] = lambda: user
     app.dependency_overrides[get_current_user_from_token] = lambda: user
     app.dependency_overrides[get_optional_current_user_from_token] = lambda: user
+
+
+def test_hosted_pdf_path_reverse_lookup_and_wechat_filename(session: Session):
+    owner = _create_user(session, "pdf-wechat-name-owner")
+    content_hash = "a" * 64
+    document = PdfDocument(
+        numeric_id=990001,
+        title=f"fdb816c0_界面设计模式 第2版 (Jenifer Tidwell) (z-library.sk).pdf",
+        owner_user_id=owner.id,
+        source_entry_id=pdf_documents_api.PDF_HOSTED_ENTRY_ID,
+        source_device_id=pdf_documents_api.PDF_HOSTED_DEVICE_ID,
+        content_hash=content_hash,
+        hash_algorithm="sha256",
+    )
+    document.metadata_json = {"title_naming": {
+        "schema_version": pdf_documents_api.PDF_TITLE_NAMING_SCHEMA_VERSION,
+        "source_fingerprint": pdf_documents_api._pdf_title_source_fingerprint(document),
+        "display_title": "界面设计模式",
+        "display_author": "Jenifer Tidwell",
+        "display_edition": "第 2 版",
+        "source": "manual",
+        "status": "ready",
+    }}
+    session.add(document)
+    session.commit()
+    path = get_settings().data_dir / "pdf-documents" / f"user_{owner.id}" / f"{content_hash}.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+    assert find_hosted_pdf_document(session, path).id == document.id
+    from backend.api.routes.messaging.wechat_archive import _pdf_export_filename_for_path
+    assert _pdf_export_filename_for_path(session, str(path), owner) == (
+        "界面设计模式 第2版 - Jenifer Tidwell.pdf"
+    )
 
 
 def _clear_user_override() -> None:
@@ -709,6 +745,44 @@ def test_pdf_document_public_share_allows_anonymous_content(client: TestClient, 
     assert detail_response.json()["access"]["capabilities"]["can_update_state"] is False
     assert content_response.status_code == 200
     assert content_response.content.startswith(b"%PDF")
+
+
+def test_pdf_document_download_requires_anonymous_viewer_grant(client: TestClient, session: Session, tmp_path: Path):
+    owner = _create_user(session, "pdf-download-owner")
+    entry = _create_local_entry(session, owner)
+    pdf_path = _write_pdf(tmp_path / "download.pdf")
+
+    _override_user(owner)
+    try:
+        document = _create_pdf_document(client, entry, pdf_path)
+    finally:
+        _clear_user_override()
+
+    _override_user(None)
+    try:
+        denied = client.get(f"/api/pdf-documents/{document['id']}/download")
+    finally:
+        _clear_user_override()
+    assert denied.status_code == 403
+
+    _override_user(owner)
+    try:
+        access_response = client.put(
+            f"/api/pdf-documents/{document['id']}/access",
+            json={"grants": [{"subject_type": "anonymous", "role": "viewer"}]},
+        )
+        assert access_response.status_code == 200, access_response.text
+    finally:
+        _clear_user_override()
+
+    _override_user(None)
+    try:
+        downloaded = client.get(f"/api/pdf-documents/{document['id']}/download")
+    finally:
+        _clear_user_override()
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.content.startswith(b"%PDF")
+    assert downloaded.headers["content-disposition"].startswith("attachment;")
 
 
 def test_pdf_user_state_is_per_user(client: TestClient, session: Session, tmp_path: Path):

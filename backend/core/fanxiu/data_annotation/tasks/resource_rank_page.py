@@ -101,7 +101,11 @@ def refresh_resource_rank_scope_page(context, *, occurrence, now, scope='persona
                 ) else ('个人' if scope == 'personal' else '位面')
                 scene = yield from context.wait_click_then_scene(
                     scene, tab_shape,
-                    target, timeout=20,
+                    # Stacked battle notices cover the rank-scope header even
+                    # after selection has changed. Observe the same click
+                    # until the heading clears, then verify the native scope.
+                    target, timeout=60 if occurrence.activity_type == 'lingchong-jingwu' else 20,
+                    max_clicks=1,
                 )
                 scene = int(getattr(scene, 'id', scene))
         return scene

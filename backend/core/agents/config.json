@@ -59,14 +59,14 @@
     "ds": {
       "driver": "opencode",
       "primary": {
+        "provider": "opencode-go",
+        "model": "deepseek-v4.1-flash",
+        "base_url": "https://opencode.ai/zen/go/v1"
+      },
+      "official": {
         "provider": "deepseek-official",
         "model": "deepseek-flash",
         "base_url": "https://api.deepseek.com/v1"
-      },
-      "agent_primary": {
-        "provider": "opencode-go",
-        "model": "beam-free",
-        "base_url": "https://opencode.ai/zen/go/v1"
       }
     }
   },

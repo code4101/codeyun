@@ -27,6 +27,7 @@ from backend.core.ai.system_resources import (
     SystemAiResourceError,
     resolve_system_ai_resource,
 )
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.models import AppSetting, User
 
 
@@ -510,14 +511,17 @@ def resolve_ai_app_runtime_config(
             }
 
         if resolved_provider == AI_APP_DS_PROVIDER:
-            # DS always uses the shared official route and credential reader.
+            # DS uses the shared default route (OpenCode Go) and its own credential.
+            route = load_agent_config()["resources"]["ds"]["primary"]
+            key = (read_opencode_go_key() if route["provider"] == "opencode-go"
+                   else read_official_ds_key())
             return {
                 "app": app_id,
                 "resource": "ds",
                 "provider": AI_APP_DS_PROVIDER,
-                "base_url": OPENCODE_GO_BASE_URL,
-                "api_key": read_official_ds_key() or None,
-                "model": AI_APP_DS_FLASH_MODEL,
+                "base_url": route["base_url"],
+                "api_key": key or None,
+                "model": route["model"],
                 "extra_providers": (
                     tuple(list_user_ai_chat_custom_provider_configs(session, current_user.id))
                     if current_user is not None

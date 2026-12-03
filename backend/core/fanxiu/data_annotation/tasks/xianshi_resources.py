@@ -270,11 +270,12 @@ class XianshiResourceTaskMixin:
         internal_scene_left = False
         for scroll_index in range(max_scrolls + 1):
             if context.match_shape(entry_shape):
-                yield from context.wait_click_then_shape(
+                # 每周免费资源在仙市首页的商品列表。此处只验收首页，
+                # 秘藏阁是另一个可进入的页签，不参与本作业。
+                yield from context.wait_click_then_scene(
                     34,
                     "仙市",
                     247,
-                    "秘藏阁",
                     settle_seconds=2.0,
                     timeout=float(payload.get("xianshi_entry_wait_seconds") or 6.0),
                     retry_if_source_remains=True,

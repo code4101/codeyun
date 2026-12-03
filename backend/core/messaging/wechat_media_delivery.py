@@ -12,14 +12,18 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from contextlib import contextmanager
 import json
 import hashlib
+import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import threading
 import time
 import unicodedata
+import uuid
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -227,8 +231,11 @@ def send_image(recipient: str, path: str | Path, *, sender_account_id: str, **kw
     return send_attachment(recipient, path, sender_account_id=sender_account_id, kind="image", **kwargs)
 
 
-def send_file(recipient: str, path: str | Path, *, sender_account_id: str, **kwargs) -> dict:
-    return send_attachment(recipient, path, sender_account_id=sender_account_id, kind="file", **kwargs)
+def send_file(recipient: str, path: str | Path, *, sender_account_id: str,
+              filename: str | None = None, **kwargs) -> dict:
+    """Send a file, optionally under a human-readable recipient-facing name."""
+    return send_attachment(recipient, path, sender_account_id=sender_account_id, kind="file",
+                           filename=filename, **kwargs)
 
 
 GUI_EXECUTORS = ("vision", "computer-use")
@@ -236,7 +243,7 @@ GUI_EXECUTORS = ("vision", "computer-use")
 
 def send_attachment(recipient: str, path: str | Path, *, sender_account_id: str, kind: str,
                stop_event: threading.Event | None = None, client_factory=CodexWechatClient,
-               timeout: float = 420, executor: str = "vision") -> dict:
+               timeout: float = 420, executor: str = "vision", filename: str | None = None) -> dict:
     """Send one pinned clipboard attachment and verify actual archived content.
 
     Any exception may follow submission. Caller records uncertain delivery and
@@ -249,6 +256,14 @@ def send_attachment(recipient: str, path: str | Path, *, sender_account_id: str,
     """
     stage = {"name": "pre"}
     try:
+        if kind == "file" and filename:
+            source = file_path(path)
+            with _display_named_file(source, filename) as named:
+                result = _send_attachment(recipient, named, sender_account_id=sender_account_id, kind=kind,
+                                          stop_event=stop_event, client_factory=client_factory, timeout=timeout,
+                                          executor=executor, stage=stage)
+                return {**result, "path": os.fspath(source), "source_path": os.fspath(source),
+                        "filename": named.name}
         return _send_attachment(recipient, path, sender_account_id=sender_account_id, kind=kind,
                                 stop_event=stop_event, client_factory=client_factory, timeout=timeout,
                                 executor=executor, stage=stage)
@@ -257,6 +272,52 @@ def send_attachment(recipient: str, path: str | Path, *, sender_account_id: str,
             exc.committed = {"pre": False, "readback": True}.get(stage["name"])
         exc.send_stage = stage["name"]
         raise
+
+
+_INVALID_ATTACHMENT_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL", *{f"COM{i}" for i in range(1, 10)}, *{f"LPT{i}" for i in range(1, 10)},
+}
+
+
+def display_attachment_filename(value: str, source_suffix: str) -> str:
+    """Keep a readable basename while preventing path/extension surprises."""
+    name = re.split(r"[\\/]", str(value or "").strip())[-1]
+    if source_suffix and Path(name).suffix.casefold() != source_suffix.casefold():
+        name = f"{name}{source_suffix}"
+    stem = name[:-len(source_suffix)] if source_suffix and name.casefold().endswith(source_suffix.casefold()) else name
+    stem = _INVALID_ATTACHMENT_NAME.sub("_", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" ._-—")[:180].rstrip(" ._-—")
+    if not stem:
+        stem = "未命名"
+    if stem.upper() in _WINDOWS_RESERVED_NAMES:
+        stem = f"_{stem}"
+    return f"{stem}{source_suffix}"
+
+
+@contextmanager
+def _display_named_file(path: Path, filename: str):
+    """Expose one temporary basename; hard-link when possible and always clean up."""
+    source = file_path(path)
+    target_name = display_attachment_filename(filename, source.suffix)
+    if target_name == source.name:
+        yield source
+        return
+    from backend.core.temp_paths import codeyun_temp_root
+    directory = codeyun_temp_root("wechat-send-files", uuid.uuid4().hex)
+    target = directory / target_name
+    try:
+        try:
+            os.link(source, target)
+        except OSError:
+            shutil.copy2(source, target)
+        yield target
+    finally:
+        target.unlink(missing_ok=True)
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
 
 
 def _send_attachment(recipient: str, path: str | Path, *, sender_account_id: str, kind: str,

@@ -22,6 +22,14 @@ HOST = 'http://127.0.0.1:8000'
 HOST_RELEASE = '/api/lingnet-host/release'
 LINGNET_WEB = '/api/lingnet2/'
 LINGNET_HEALTH = LINGNET_WEB + 'api/health'
+PUBLIC_CHECKS = {
+    'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
+    'website_api': (PUBLIC + '/api/health', 'json'),
+    'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
+    'public_lingnet_api': (PUBLIC + LINGNET_HEALTH, 'json'),
+    'lingnet_html': (PUBLIC + LINGNET_WEB, 'html'),
+    'lingnet_bridge': (PUBLIC + LINGNET_WEB + 'host-preview.js', 'javascript', 'HEAD'),
+}
 PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
@@ -58,12 +66,7 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
 
 def run_probe(lingnet_origin: str) -> dict:
     checks = {
-        'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
-        'website_api': (PUBLIC + '/api/health', 'json'),
-        'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
-        'public_lingnet_api': (PUBLIC + LINGNET_HEALTH, 'json'),
-        'lingnet_html': (PUBLIC + LINGNET_WEB, 'html'),
-        'lingnet_bridge': (PUBLIC + LINGNET_WEB + 'host-preview.js', 'javascript', 'HEAD'),
+        **PUBLIC_CHECKS,
         'local_host_api': (HOST + '/api/health', 'json'),
         'local_host_route': (HOST + HOST_RELEASE, 'release'),
         'local_lingnet_gateway': (HOST + LINGNET_HEALTH, 'json'),
@@ -92,19 +95,34 @@ def run_probe(lingnet_origin: str) -> dict:
     }
 
 
-def recent_ingress_errors(now: datetime) -> dict:
+def recent_ingress_errors(now: datetime, *, check_edge: bool = False) -> dict:
     """Catch upstream disconnects between samples. Only counts leave the edge host."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
     from scripts.deploy.node_web_ingress import remote
 
-    since = now - timedelta(minutes=6)
-    # yun and mf use Asia/Shanghai. Nginx error.log timestamps are local to yun.
-    command = rf'''test -r /var/log/nginx/error.log && tail -n 750 /var/log/nginx/error.log | awk -v since='{since:%Y/%m/%d %H:%M:%S}' '
+    # Cover the half-hour schedule plus startup jitter. Read newest first across
+    # rotation so unrelated traffic cannot crowd earlier errors out of the window.
+    since = now - timedelta(minutes=35)
+    command = rf'''log=/var/log/nginx/error.log
+        test -r "$log" || exit 1
+        set -- "$log"
+        if test -r "$log.1"; then set -- "$log" "$log.1"; fi
+        tac "$@" | awk -v since='{since:%Y/%m/%d %H:%M:%S}' '
+        /^[0-9][0-9][0-9][0-9]\// && substr($0,1,19) < since {{exit}}
         substr($0,1,19) >= since && /server: code4101[.]com,/ && /upstream/ {{
             if ($0 ~ /request: "[A-Z]+ \/api\/lingnet/) lingnet++;
             else other++;
         }} END {{print lingnet+0, other+0}}' '''
+    if check_edge:
+        # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
+        command += r'''
+        for pair in 'website_html /cluster/lingnet' 'lingnet_api /api/lingnet2/api/health'; do
+            set -- $pair
+            (curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
+                -w "$1 %{http_code} %{time_starttransfer} %{time_total}\n" "https://code4101.com$2" 2>/dev/null || true) &
+        done
+        wait'''
     try:
         link = XlHosts.find_link('xlpr0')
         password = XlHosts.find_passwd('xlpr0', 'ssh', 'chenkunze')
@@ -114,10 +132,20 @@ def recent_ingress_errors(now: datetime) -> dict:
             client.connect(link['ip'], port=XlHosts.find_locator(link, 'ssh'), username='chenkunze',
                            password=password, timeout=6, banner_timeout=6, auth_timeout=6,
                            allow_agent=False, look_for_keys=False)
-            lingnet, other = map(int, remote(client, command, password, timeout=7).split())
-    except (OSError, ValueError, RuntimeError, KeyError, paramiko.SSHException) as error:
+            lines = remote(client, command, password, timeout=9).decode('ascii').splitlines()
+            lingnet, other = map(int, lines[0].split())
+            result = {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other}
+            if check_edge:
+                edge = {}
+                for line in lines[1:]:
+                    name, code, first_byte, total = line.split()
+                    status = int(code) or None
+                    edge[name] = {'status': status, 'first_byte_ms': round(float(first_byte) * 1000) if status else None,
+                                  'total_ms': round(float(total) * 1000)}
+                result['edge_recheck'] = edge
+    except (OSError, ValueError, RuntimeError, KeyError, IndexError, paramiko.SSHException) as error:
         return {'error': type(error).__name__}
-    return {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other}
+    return result
 
 
 def external_connection(url: str) -> dict:
@@ -130,11 +158,12 @@ def external_connection(url: str) -> dict:
     try:
         response = run_quiet(command, capture_output=True, text=True, timeout=10)
         status, *timings = response.stdout.split()
+        http_status = int(status) or None
         dns, tcp, tls, first_byte, total = (round(float(item) * 1000) for item in timings)
         return {
-            'status': int(status) or None, 'exit_code': response.returncode, 'dns_end_ms': dns,
+            'status': http_status, 'exit_code': response.returncode, 'dns_end_ms': dns,
             'tcp_end_ms': tcp or None, 'tls_end_ms': tls or None,
-            'first_byte_ms': first_byte or None, 'total_ms': total,
+            'first_byte_ms': first_byte if http_status and first_byte else None, 'total_ms': total,
         }
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         return {'error': type(error).__name__}
@@ -154,12 +183,14 @@ def main() -> None:
 
     report = run_probe(serving_origin())
     abnormal = report['failed'] + report['slow']
+    compare_edge = bool(abnormal) and all(not name.startswith('local_') for name in abnormal)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']))
+        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge)
                    if args.ingress_errors else None)
-        if abnormal and all(not name.startswith('local_') for name in abnormal):
-            targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_bridge': PUBLIC + LINGNET_WEB + 'host-preview.js'}
-            checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
+        if compare_edge:
+            # Include the actual failed endpoint and a static page for comparison.
+            affected = next((name for name in abnormal if name in PUBLIC_CHECKS and name != 'website_html'), 'lingnet_bridge')
+            checks = {name: pool.submit(external_connection, PUBLIC_CHECKS[name][0]) for name in ('website_html', affected)}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()

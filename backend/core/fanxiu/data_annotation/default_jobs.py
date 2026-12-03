@@ -982,10 +982,10 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         stop_event: threading.Event,
     ) -> Any:
         context = runner._behavior_tree_context(ctx, stop_event=stop_event)
-        yield from context.go_scene(34)
         if payload.get("natural_energy_daily", True):
             from .tasks.youli import execute_youli_natural_daily_job
             return (yield from execute_youli_natural_daily_job(runner, context, payload, stop_event))
+        yield from context.go_scene(34)
         result = yield from _run_manual_standard_job(
             runner,
             "legacy-daily-youli",

@@ -107,3 +107,38 @@ def test_default_api_switch_preserves_the_original_location_options_and_can_roll
     assert 'error_page' not in default_location
     with pytest.raises(ValueError, match='trusted forwarding headers'):
         route_config(SITE, 18081, default_api=True)
+
+
+@pytest.mark.parametrize(('direct', 'outcomes', 'target', 'changed'), [
+    (True, (False, False, True, True), 'default', True),
+    (False, (False, False, True, True), 'python-tunnel', True),
+    (True, (False, True), 'python-tunnel', False),
+    (False, (False, False, True, False), 'default', False),
+])
+def test_lingnet_recovery_requires_a_failed_origin_and_healthy_alternate(monkeypatch, direct, outcomes, target, changed):
+    base = SITE.replace('    location /api {', '''    location /api {
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;''')
+    node = route_config(base, 18082, default_api=True)
+    original = ingress.production_route_config(node, direct).encode()
+    visits, switched = [], []
+    results = iter(outcomes)
+
+    def ready(_, port):
+        visits.append(port)
+        return next(results)
+
+    monkeypatch.setattr(ingress, 'read_site', lambda _: original)
+    monkeypatch.setattr(ingress, 'lingnet_origin_ready', ready)
+    monkeypatch.setattr(ingress, 'switch_site', lambda *args, **kwargs: switched.append(args[2:5]))
+    result = ingress.deploy(None, 'fixture', 'recover-lingnet-origin')
+    serving, alternate = (8000, 18082) if direct else (18082, 8000)
+    assert visits == [serving, serving] + [alternate] * (len(outcomes) - 2)
+    assert result['lingnet_origin'] == target and result['changed'] == changed
+    if changed:
+        before, after, probes = switched[0]
+        assert before == original
+        assert after == ingress.production_route_config(node, not direct).encode()
+        assert probes['/api/lingnet2/api/overview'] == (401,)
+    else:
+        assert switched == []

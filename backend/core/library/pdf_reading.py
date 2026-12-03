@@ -324,6 +324,39 @@ def _pdf_display_author(document: PdfDocument) -> str:
     return _sanitize_pdf_display_author(metadata.get("pdf_author"))
 
 
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _pdf_filename_identity(value: Any) -> str:
+    """Compare title fragments while ignoring spacing and display brackets."""
+    return re.sub(r"[\s()（）\[\]【】]", "", str(value or "")).casefold()
+
+
+def pdf_export_filename(document: PdfDocument) -> str:
+    """Return a human-readable PDF filename from the book's display metadata.
+
+    Content-addressed storage names are transport details, not user-facing
+    names. Keep title, volume, edition and author when they add information,
+    and sanitize characters Windows/WeChat cannot carry in a filename.
+    """
+    metadata = dict(document.metadata_json or {})
+    naming = dict(metadata.get("title_naming") or {})
+    title = re.sub(r"\.pdf$", "", _pdf_display_title(document).strip(), flags=re.I)
+    parts = [title] if title else []
+    for key in ("display_volume", "display_edition"):
+        value = re.sub(r"\s+", " ", str(naming.get(key) or "")).strip()
+        value = re.sub(r"第\s*([0-9一二三四五六七八九十百千万]+)\s*版", r"第\1版", value)
+        if value and _pdf_filename_identity(value) not in _pdf_filename_identity(" ".join(parts)):
+            parts.append(value)
+    stem = " ".join(parts)
+    author = _pdf_display_author(document)
+    if author and _pdf_filename_identity(author) not in _pdf_filename_identity(stem):
+        stem = f"{stem} - {author}" if stem else author
+    stem = _INVALID_FILENAME_CHARS.sub("_", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" ._-—")[:180].rstrip(" ._-—")
+    return f"{stem or '未命名'}.pdf"
+
+
 def _pdf_display_title_status(document: PdfDocument) -> Literal["pending", "ready"]:
     naming = dict((document.metadata_json or {}).get("title_naming") or {})
     if (

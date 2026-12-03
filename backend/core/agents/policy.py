@@ -1,13 +1,15 @@
 """One resource policy, independent of CLI/chat/desktop transports.
 
-`ds` is the official DeepSeek Flash resource.
-Business profiles define main + optional aux. A provider outage or unknown
-quota is not evidence of exhaustion and must never silently change billing.
+``ds`` is the logical DeepSeek Flash resource. Its default route is OpenCode Go;
+the official DeepSeek endpoint is reserved for sessions explicitly pinned to it.
+A provider outage must never change billing silently.
 """
 import json
 from pathlib import Path
 
 CONFIG = Path(__file__).with_name("config.json")
+OFFICIAL_SESSION_PROVIDERS = frozenset({"deepseek-official", "deepseek"})
+DEFAULT_SESSION_PROVIDERS = frozenset({"", "opencode-go", "ds"})
 
 
 def load_config() -> dict:
@@ -56,48 +58,39 @@ def resolve(config: dict | None = None, *, business: str = "", pair: str = "") -
             "resources": {name: config["resources"][name] for name in profile.values() if name}}
 
 
+def _route(config: dict, name: str) -> dict:
+    route = config["resources"]["ds"].get(name)
+    if not isinstance(route, dict):
+        raise ValueError(f"DS 缺少 {name} 路由")
+    if route.get("provider") not in {"opencode-go", "deepseek-official"}:
+        raise ValueError("DS 路由供应无效")
+    if not str(route.get("model") or "").strip() or not str(route.get("base_url") or "").strip():
+        raise ValueError("DS 路由须包含模型和地址")
+    return route
+
+
 def ds_route(config: dict, usage: dict, session_provider: str = "") -> tuple[dict, str]:
-    """DS always uses the official provider; usage is a legacy compatibility argument.
+    """Return the default OpenCode route, or the official route for a pinned session.
 
-    Existing Go sessions may resume with the official provider, but no new
-    request or quota probe is ever sent to Go.
+    ``usage`` remains a compatibility argument for older callers; no quota probe
+    participates in routing.
     """
-    route = config["resources"]["ds"]["primary"]
-    if route["provider"] != "deepseek-official" or route["base_url"] != "https://api.deepseek.com/v1":
-        raise ValueError("DS requires the official DeepSeek endpoint")
-    if session_provider not in {"", "deepseek-official", "opencode-go"}:
-        raise ValueError("DS session provider mismatch")
-    return route, "official_only"
-
-
-GO_FREE_MODELS = frozenset({"beam-free"})
-DS_FALLBACK_ERRORS = ("RegionError", "not available in your country", "429", "rate limit", "500", "502", "503",
-                      "504", "overloaded", "timeout", "missing_final_text")
+    normalized = (session_provider or "").strip().lower()
+    if normalized in OFFICIAL_SESSION_PROVIDERS:
+        return _route(config, "official"), "official_session"
+    if normalized in DEFAULT_SESSION_PROVIDERS:
+        return _route(config, "primary"), "opencode_default"
+    raise ValueError("DS session provider mismatch")
 
 
 def ds_agent_routes(config: dict, session_provider: str = "") -> list[dict]:
-    """Agent CLI order: free Go ``agent_primary`` (only beam-free) then the official route.
-
-    Paid Go models are rejected; resuming an official session stays official."""
-    official, _reason = ds_route(config, {}, session_provider)
-    primary = config["resources"]["ds"].get("agent_primary")
-    if not primary or session_provider == "deepseek-official":
-        return [official]
-    if primary.get("provider") != "opencode-go" or primary.get("model") not in GO_FREE_MODELS:
-        raise ValueError("DS agent primary only allows free OpenCode Go models (beam-free)")
-    return [primary, official]
-
-
-def should_fallback(result: dict) -> bool:
-    """RegionError / 429 / 5xx / timeout / missing_final_text on the Go route fall back to official."""
-    if result.get("ok"):
-        return False
-    blob = " ".join(str(result.get(k) or "") for k in ("status", "error", "text", "stderr"))
-    return result.get("status") in {"timeout", "missing_final_text", "agent_error", "cli_failed"} or         any(marker.lower() in blob.lower() for marker in DS_FALLBACK_ERRORS)
+    """One route only: no automatic paid-provider fallback on failure."""
+    route, _reason = ds_route(config, {}, session_provider)
+    return [route]
 
 
 def select_ds_route(*, session_provider: str = "") -> tuple[dict, dict]:
-    """Select the official route without querying third-party quotas."""
+    """Select the current DS route without querying third-party quotas."""
     route, reason = ds_route(load_config(), {}, session_provider)
     return route, {"available": False, "windows": [], "reason": reason}
 
@@ -111,3 +104,14 @@ def read_official_ds_key() -> str:
     import xlproject.loadenv  # noqa: F401
     from backend.core.codex.official_setup import read_existing_deepseek_token
     return os.environ.get("DEEPSEEK_API_KEY") or read_existing_deepseek_token()
+
+
+def read_ds_key(route: dict) -> str:
+    """Read the credential that belongs to a concrete DS route."""
+    provider = str(route.get("provider") or "")
+    if provider == "opencode-go":
+        from backend.core.ai.providers.opencode_usage import read_opencode_go_key
+        return read_opencode_go_key()
+    if provider == "deepseek-official":
+        return read_official_ds_key()
+    raise ValueError("未知 DS 供应")

@@ -12,6 +12,7 @@ import shutil
 import uuid
 from pathlib import Path
 from fastapi import HTTPException
+from sqlmodel import Session, select
 from backend.models import User, PdfDocument
 from backend.core.settings import get_settings
 from backend.core.library.storage import library_owner_roots
@@ -93,4 +94,37 @@ def resolve_hosted_pdf_path(document: PdfDocument) -> Path:
     if not _is_relative_to(target_path, data_dir):
         raise HTTPException(status_code=400, detail="PDF 托管路径不在数据目录内")
     return target_path
+
+
+def find_hosted_pdf_document(session: Session, path: str | Path) -> PdfDocument | None:
+    """Find the book behind a local PDF path without exposing content-addressed names.
+
+    Hosted files use ``user_<owner>/<sha256>.pdf``. Older rows may still retain
+    the absolute path, so that direct key is preferred before parsing the
+    canonical layout. The caller remains responsible for permission checks.
+    """
+    resolved = Path(path).expanduser().resolve(strict=False)
+    direct = session.exec(
+        select(PdfDocument).where(PdfDocument.source_absolute_path == os.fspath(resolved))
+    ).first()
+    if direct is not None:
+        return direct
+
+    root = (get_settings().data_dir.resolve(strict=False) / "pdf-documents").resolve(strict=False)
+    try:
+        relative = resolved.relative_to(root)
+    except ValueError:
+        return None
+    if len(relative.parts) != 2:
+        return None
+    owner_dir, filename = relative.parts
+    owner_match = re.fullmatch(r"user_(\d+)", owner_dir)
+    content_hash = filename[:-4] if filename.lower().endswith(".pdf") else ""
+    if owner_match is None or not re.fullmatch(r"[0-9a-f]{64}", content_hash):
+        return None
+    return session.exec(
+        select(PdfDocument)
+        .where(PdfDocument.owner_user_id == int(owner_match.group(1)))
+        .where(PdfDocument.content_hash == content_hash)
+    ).first()
 

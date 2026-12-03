@@ -1,4 +1,4 @@
-"""Official DS is the conversational owner; CC receives fresh, minimal private tasks.
+"""DS is the conversational owner; CC receives fresh, minimal private tasks.
 
 The supplied state and checkpoint belong to the trusted caller. Raw history,
 summaries, attachments and tool results stay here, never in a CC session. Each
@@ -40,9 +40,9 @@ def _chat(**kwargs):
     try:
         response = chat_with_provider(provider_id="ds", thinking=False, timeout_seconds=120, **kwargs)
     except Exception:
-        raise StewardError("official_ds_request_failed") from None
-    if response.get("provider") != "deepseek-official":
-        raise StewardError("steward_requires_official_ds")
+        raise StewardError("ds_request_failed") from None
+    if response.get("resource") != "ds" and response.get("provider") != "deepseek-official":
+        raise StewardError("steward_requires_ds")
     return response
 
 

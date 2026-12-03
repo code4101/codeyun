@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from secrets import token_hex
 import sys
+from time import sleep
 
 repository = Path(__file__).resolve().parents[2]
 for source in (repository, repository.parent / 'xlproject' / 'src'):
@@ -151,7 +152,13 @@ def main() -> None:
     elif options.action == 'stage-node-transport':
         print(json.dumps(stage_live_node_transport()))
     elif options.action == 'stage-web':
-        print(json.dumps(stage_live_web()))
+        while True:
+            result = stage_live_web()
+            if 'retryAfterSeconds' not in result:
+                print(json.dumps(result))
+                break
+            # Release the publisher locks while waiting, then read the latest build.
+            sleep(result['retryAfterSeconds'])
     elif options.action == 'open-node-transport':
         print(json.dumps(open_live_node_transport()))
     elif options.action == 'reload-node-launcher':

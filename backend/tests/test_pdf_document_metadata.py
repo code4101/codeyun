@@ -52,6 +52,26 @@ def test_manual_empty_author_does_not_fall_back_to_embedded_pdf_author():
     assert pdf_documents._pdf_display_author(document) == ""
 
 
+def test_pdf_export_filename_uses_readable_title_edition_and_author():
+    document = _document_with_manual_metadata(
+        display_title="界面设计模式",
+        display_author="Jenifer Tidwell",
+    )
+    document.metadata_json["title_naming"]["display_edition"] = "第 2 版"
+
+    assert pdf_documents.pdf_export_filename(document) == "界面设计模式 第2版 - Jenifer Tidwell.pdf"
+
+
+def test_pdf_export_filename_removes_invalid_filename_characters():
+    document = _document_with_manual_metadata(
+        display_title='UI/UX: 模式*指南?',
+        display_author="作者/甲",
+    )
+
+    filename = pdf_documents.pdf_export_filename(document)
+    assert filename == "UI_UX_ 模式_指南_ - 作者_甲.pdf"
+
+
 def test_update_pdf_metadata_marks_user_values_as_manual(monkeypatch):
     document = PdfDocument(
         numeric_id=101,

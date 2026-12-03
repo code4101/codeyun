@@ -125,4 +125,13 @@ def test_predict_via_ocr_service_falls_back_to_cpu_when_gpu_daemon_exits(tmp_pat
 
     assert result["document"] == {"shapes": []}
     assert attempts == 2
-    assert starts == [{"replace_existing": True, "env_overrides": {"CODEYUN_OCR_DEVICE": "cpu"}}]
+    assert starts == [{"replace_existing": True, "env_overrides": {
+        "CODEYUN_OCR_DEVICE": "cpu", "CODEYUN_OCR_FALLBACK_FROM": "gpu",
+    }}]
+
+
+def test_next_gpu_request_reuses_live_recovery_daemon(monkeypatch):
+    recovery = {"running": True, "device": "cpu", "fallback_from": "gpu"}
+    monkeypatch.setattr(ocr_runtime, "get_ocr_service_status", lambda: recovery)
+    monkeypatch.setattr(ocr_runtime, "get_settings", lambda: SimpleNamespace(ocr_device="gpu"))
+    assert ocr_runtime.ensure_ocr_service_running() == recovery

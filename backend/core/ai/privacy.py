@@ -119,7 +119,7 @@ def prepare(text: str, *, session_id: str = "") -> dict:
             response = chat_with_provider(provider_id="ds", messages=[{"role": "user", "content": text}],
                                           system_prompt=SYSTEM, response_format="json", thinking=False,
                                           temperature=0, timeout_seconds=120)
-            if response.get("provider") != "deepseek-official":
+            if response.get("resource") != "ds" and response.get("provider") != "deepseek-official":
                 raise ValueError()
             extracted = json.loads(response["content"])
             entities = extracted["entities"]
@@ -140,7 +140,7 @@ def prepare(text: str, *, session_id: str = "") -> dict:
                     index += 1
                 values[f"{kind}_{index:04}"] = value
         safe_text = _replace(text, values)
-        manifest = {"session_id": session_id, "provider": "deepseek-official", "text": safe_text,
+        manifest = {"session_id": session_id, "provider": response.get("provider") or "ds", "text": safe_text,
                     "variables": [{"name": name, "kind": name.rsplit("_", 1)[0]} for name in values]}
         _write(directory / ".env", "".join(name + "=" + _env_quote(value) + "\n" for name, value in values.items()))
         _write(directory / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))

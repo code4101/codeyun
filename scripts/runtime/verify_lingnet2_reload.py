@@ -123,34 +123,25 @@ def main() -> int:
     parser.add_argument('--verify-session', default='')
     parser.add_argument('--timeout', type=float, default=3600)
     args = parser.parse_args()
-    pid = args.expected_pid
+    status = wait_for_pid(args.expected_pid, args.timeout)
+    if status is None:
+        return 1
     for attempt in range(2):
-        status = wait_for_pid(pid, args.timeout)
-        if status is None:
-            return 1
-        pid = status['pid']
         web = page_ready(args.expect_asset)
-        log(f'Public web asset ready: {public_page_ready(args.expect_asset)}')
+        public_web = public_page_ready(args.expect_asset)
+        log(f'Public web asset ready: {public_web}')
         try:
             menu = check_suppliers()
             price = check_price(args.verify_session) if args.verify_session else True
         except Exception as error:
             log(f'Check failed: {error!r}')
             menu = price = False
-        if web and menu and price:
+        if web and public_web and menu and price:
             log(f'PASS asset={args.expect_asset or "any"} service={status}')
             return 0
         if attempt:
-            log(f'FAIL asset={web} menu={menu} price={price}')
+            log(f'FAIL asset={web} public={public_web} menu={menu} price={price}')
             return 1
-        # A node-only replacement keeps the launcher's old environment and web mount.
-        # Ask the same launcher to reload the host settings once more.
-        try:
-            from backend.core.runtime.lingnet_cutover import request_live_node_launcher_reload
-            request_live_node_launcher_reload()
-            log('Requested a full launcher reload to apply the staged web bundle')
-        except RuntimeError as error:
-            log(f'Launcher reload already pending or unavailable: {error}')
         time.sleep(3)
     return 1
 

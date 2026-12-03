@@ -654,20 +654,20 @@ class DailyBossTaskMixin:
         # line: a scrolling world announcement can sit above the first card.
         for index, line in enumerate(lines):
             leader = re.sub(r"\s+", "", str(line.get("text") or ""))
-            if "当前首领" not in leader:
+            # The 魔祖 card can show a bare “当前首领：” while on cooldown.
+            # A realm label on a neighbouring card does not identify a boss.
+            match = re.fullmatch(r"当前首领[：:]?([\u3400-\u9fff][\u3400-\u9fff·]+)", leader)
+            if not match or any(word in match[1] for word in ("未知", "刷新")):
                 continue
             following = [
                 re.sub(r"\s+", "", str(item.get("text") or ""))
                 for item in lines[index + 1 : index + 4]
             ]
-            realm = next(
-                (text for text in following if "首领境界" in text), ""
-            )
-            if not realm:
-                continue
-            if "未知" in leader or "后刷新" in leader:
-                continue
-            return line
+            for text in following:
+                if "当前首领" in text:
+                    break
+                if re.search(r"首领境界[：:]?[\u3400-\u9fff]", text) and "未知" not in text:
+                    return line
         return None
 
     def _daily_boss_handle_watched_item_cd(

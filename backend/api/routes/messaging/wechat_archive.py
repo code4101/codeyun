@@ -166,6 +166,8 @@ class WeChatSendImageRequest(BaseModel):
 
 class WeChatSendFileRequest(WeChatSendImageRequest):
     path: str = Field(min_length=1, description="本机附件绝对路径；通过剪贴板粘贴发送并校验内容")
+    filename: str | None = Field(default=None, max_length=200,
+                                 description="接收方看到的文件名；馆藏 PDF 省略时自动使用书名")
 
 
 class WeChatQuoteReplyRequest(BaseModel):
@@ -1039,17 +1041,39 @@ def send_wechat_image(payload: WeChatSendImageRequest):
 
 
 @router.post("/send-file")
-def send_wechat_file(payload: WeChatSendFileRequest):
+def send_wechat_file(
+    payload: WeChatSendFileRequest,
+    session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
     """Pinned clipboard file delivery, verified against archived file content."""
     from backend.core.attendance.independent_engine_adapter import ensure_attendance_engine_importable
     ensure_attendance_engine_importable()
     import xlproject.loadenv  # noqa: F401
     from backend.core.messaging.wechat_media_delivery import send_file
 
+    filename = payload.filename or _pdf_export_filename_for_path(session, payload.path, current_user)
     try:
-        return send_file(payload.recipient, payload.path, sender_account_id=payload.sender_account_id)
+        return send_file(payload.recipient, payload.path, sender_account_id=payload.sender_account_id,
+                         filename=filename)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"文件送达未确认，请核对消息后再处理，勿盲目重发：{exc}") from exc
+
+
+def _pdf_export_filename_for_path(session: Session, path: str, current_user: User | None) -> str | None:
+    """Use the book display metadata when sending a hosted PDF by local path."""
+    from backend.core.library.pdf_reading import _require_resource_access, pdf_export_filename
+    from backend.core.library.pdf_storage import find_hosted_pdf_document
+    from backend.core.library.resource_access import resolve_pdf_resource_access
+
+    document = find_hosted_pdf_document(session, path)
+    if document is None:
+        return None
+    try:
+        _require_resource_access(resolve_pdf_resource_access(session, document, current_user), "viewer")
+    except HTTPException:
+        return None
+    return pdf_export_filename(document)
 
 
 @router.get("/quote-targets")

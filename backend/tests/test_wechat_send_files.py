@@ -53,6 +53,38 @@ def test_attachment_entry_kinds(tmp_path):
     assert md.attachment_entry(png) == ('image', png.resolve()) and md.attachment_entry(txt) == ('file', txt.resolve())
 
 
+def test_send_file_exposes_human_name_and_cleans_temporary_link(tmp_path, monkeypatch):
+    source = tmp_path / f"{'a' * 64}.pdf"
+    source.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    observed = {}
+
+    def fake_send(recipient, path, **kwargs):
+        observed["name"] = Path(path).name
+        observed["bytes"] = Path(path).read_bytes()
+        observed["temporary_path"] = Path(path)
+        return {"kind": "file", "path": str(path)}
+
+    monkeypatch.setattr(md, "_send_attachment", fake_send)
+    result = md.send_file(
+        "wxid_reader",
+        source,
+        sender_account_id="wxid_bot",
+        filename="界面设计模式 第2版 - Jenifer Tidwell.pdf",
+    )
+
+    assert observed["name"] == "界面设计模式 第2版 - Jenifer Tidwell.pdf"
+    assert observed["bytes"] == source.read_bytes()
+    assert not observed["temporary_path"].exists()
+    assert result["path"] == str(source.resolve())
+    assert result["filename"] == observed["name"]
+
+
+def test_display_attachment_filename_blocks_paths_and_wrong_extension():
+    assert md.display_attachment_filename("../../书名?.pdf", ".pdf") == "书名.pdf"
+    assert md.display_attachment_filename("报告", ".pdf") == "报告.pdf"
+    assert md.display_attachment_filename("CON.txt", ".txt") == "_CON.txt"
+
+
 def test_forward_item_matches_image_and_file():
     image = {'kind': 'image', 'md5': 'ab' * 16}
     file = {'kind': 'file', 'file_name': 'r.txt', 'size': 12}

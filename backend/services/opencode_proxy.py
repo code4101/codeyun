@@ -907,6 +907,10 @@ def _forward(surface: str, payload: dict[str, Any], stream: bool) -> requests.Re
             if not key:
                 raise ProxyError("DS 缺少官方 DeepSeek 凭据")
             headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+        else:
+            # OpenCode Go requires its own key and session headers; both are
+            # provided by the shared upstream header builder.
+            headers = _upstream_headers(surface)
     response = requests.post(
         url,
         headers=headers if headers is not None else _upstream_headers(surface),

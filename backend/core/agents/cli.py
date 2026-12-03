@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from backend.core.agents.policy import load_config, resolve, set_business_agent, ds_route, select_ds_route, read_official_ds_key, ds_agent_routes, should_fallback
+from backend.core.agents.policy import load_config, resolve, set_business_agent, read_ds_key, ds_agent_routes
 
 # Public tool set for unattended tasks, shared by providers.
 DEFAULT_TASK_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch',
@@ -30,9 +30,9 @@ def bootstrap(config: dict) -> None:
     import xlproject.loadenv  # noqa: F401
 
 
-def official_environment(config: dict, env: dict, key: str) -> dict:
-    """Add one isolated OpenCode provider, preserving existing inline options."""
-    route = config["resources"]["ds"]["primary"]
+def official_environment(config: dict, env: dict, key: str, route: dict | None = None) -> dict:
+    """Add one isolated official DeepSeek provider, preserving existing inline options."""
+    route = route or config["resources"]["ds"]["official"]
     inline = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
     inline.setdefault("provider", {})[route["provider"]] = {
         "npm": "@ai-sdk/openai-compatible", "name": "DeepSeek Official Flash",
@@ -318,16 +318,16 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
                        privacy_session)
     attempts = []
     routes = ds_agent_routes(config, args.session_provider)
-    for index, route in enumerate(routes):
+    for route in routes:
         result.update(provider=route["provider"], model=route["model"], quota_probe={"reason": "agent_routes"})
         route_env = env
         if route["provider"] == "opencode-go":
             route_env = system_proxy_environment(env)
         if route["provider"] == "deepseek-official":
-            key = read_official_ds_key()
+            key = read_ds_key(route)
             if not key:
                 return {**result, "status": "missing_credentials", "error": "缺少官方 DeepSeek 凭据", "attempts": attempts}
-            route_env = official_environment(config, env, key)
+            route_env = official_environment(config, env, key, route)
         route_env = opencode_permission_environment(route_env)
         cli_args = ["run", "--format", "json", "--model", f"{route['provider']}/{route['model']}",
                     "--dir", str(directory)]
@@ -338,8 +338,6 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
         cli_args.append(prompt)
         outcome = _finish(result, _run_cli(driver, cli_args, route_env, directory, args.timeout, {}), privacy_session)
         attempts.append({"provider": route["provider"], "model": route["model"], "status": outcome["status"]})
-        if index + 1 < len(routes) and not args.session and should_fallback(outcome):
-            continue
         return {**outcome, "attempts": attempts}
     return {**result, "attempts": attempts}
 

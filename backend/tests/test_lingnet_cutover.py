@@ -73,6 +73,23 @@ def test_lingnet_reload_helper_admits_one_restart_and_verifies_a_new_process(mon
     assert 'pid=121' in log[-1]
 
 
+def test_lingnet_reload_verification_retries_checks_without_requesting_a_restart(monkeypatch):
+    from scripts.runtime import verify_lingnet2_reload as verifier
+
+    waits = []
+    publications = iter([False, True])
+    monkeypatch.setattr(sys, 'argv', ['verify_lingnet2_reload', '--expected-pid', '120'])
+    monkeypatch.setattr(verifier, 'wait_for_pid', lambda previous, _: waits.append(previous) or {'pid': 121})
+    monkeypatch.setattr(verifier, 'page_ready', lambda _: True)
+    monkeypatch.setattr(verifier, 'public_page_ready', lambda _: next(publications))
+    monkeypatch.setattr(verifier, 'check_suppliers', lambda: True)
+    monkeypatch.setattr(verifier.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(verifier, 'log', lambda _: None)
+    monkeypatch.setattr(cutover, 'request_live_node_launcher_reload', lambda: pytest.fail('verification requested a restart'))
+    assert verifier.main() == 0
+    assert waits == [120]
+
+
 def _web_fixture(directory):
     assets = directory / 'assets'
     assets.mkdir(parents=True)
@@ -122,6 +139,11 @@ def test_web_release_keeps_the_takeover_seal_and_waits_for_the_running_bundle(tm
         cutover.candidate_web_directory(directory, {**selection, 'preparedSha256': 'b' * 64})
 
     draft.write_text(source + '<!-- second -->', encoding='utf-8')
+    live_seal = directory / cutover.LIVE_WEB_SEAL
+    monkeypatch.setattr(cutover, 'time', lambda: live_seal.stat().st_mtime + 30)
+    assert cutover.stage_live_web() == {'staged': False, 'retryAfterSeconds': 30}
+    assert cutover.candidate_web_directory(directory, selection) == first
+    monkeypatch.setattr(cutover, 'time', lambda: live_seal.stat().st_mtime + 60)
     with pytest.raises(RuntimeError, match='尚未加载上次发布的前端'):
         cutover.stage_live_web()
     assert cutover.candidate_web_directory(directory, selection) == first

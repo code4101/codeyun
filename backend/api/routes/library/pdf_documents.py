@@ -144,6 +144,7 @@ from backend.core.library.pdf_reading import (
     _pdf_display_author,
     _pdf_display_title,
     _pdf_display_title_status,
+    pdf_export_filename,
     _pdf_metadata_needs_scan,
     _pdf_metadata_source_fingerprint,
     _pdf_title_source_fingerprint,
@@ -1217,6 +1218,11 @@ def _decode_pdf_content_token(session: Session, pdf_id: int, token: str) -> PdfD
 def _content_disposition_filename(filename: str) -> str:
     safe = _basename(filename).replace('"', "")
     return f'inline; filename="{safe}"'
+
+
+def _download_disposition_filename(filename: str) -> str:
+    safe = _basename(filename).replace('"', "")
+    return f'attachment; filename="{safe}"'
 
 
 def _stream_remote_pdf_content(entry: UserDevice, document: PdfDocument, request: Request) -> StreamingResponse:
@@ -2446,6 +2452,49 @@ def get_pdf_content_url(
     )
 
 
+@router.get("/{pdf_id}/download")
+def download_pdf_document(
+    pdf_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+    current_user: User | None = Depends(get_optional_current_user_from_token),
+):
+    """Stable direct download; anonymous requests must hold a viewer grant."""
+    document, _access = _get_pdf_document_or_404(session, current_user, pdf_id, required_role="viewer")
+    if document.source_entry_id == PDF_HOSTED_ENTRY_ID:
+        target_path = _resolve_hosted_pdf_path(document)
+        if not target_path.exists():
+            raise HTTPException(status_code=404, detail="PDF 托管文件不存在")
+        if not target_path.is_file():
+            raise HTTPException(status_code=400, detail="PDF 托管路径不是文件")
+        return FileResponse(
+            path=os.fspath(target_path),
+            media_type=document.mime_type or "application/pdf",
+            filename=pdf_export_filename(document),
+            content_disposition_type="attachment",
+        )
+
+    entry = session.get(UserDevice, document.source_entry_id)
+    if entry is None or entry.user_id != document.owner_user_id or not entry.is_active:
+        raise HTTPException(status_code=404, detail="PDF 来源设备入口不可用")
+    if entry.mode == "remote":
+        response = _stream_remote_pdf_content(entry, document, request)
+        response.headers["content-disposition"] = _download_disposition_filename(pdf_export_filename(document))
+        return response
+
+    target_path, _resolved = resolve_request_path(None, "", absolute_path=document.source_absolute_path)
+    if not target_path.exists():
+        raise HTTPException(status_code=404, detail="PDF 文件不存在")
+    if not target_path.is_file():
+        raise HTTPException(status_code=400, detail="PDF 来源不是文件")
+    return FileResponse(
+        path=os.fspath(target_path),
+        media_type=document.mime_type or "application/pdf",
+        filename=pdf_export_filename(document),
+        content_disposition_type="attachment",
+    )
+
+
 PDF_FILE_MEDIA_TYPE = "application/vnd.codeyun.pdf-file+json"
 
 
@@ -2453,7 +2502,7 @@ def _hosted_pdf_content_response(request: Request, document: PdfDocument, path: 
     file = FileResponse(
         path,
         media_type=document.mime_type or "application/pdf",
-        filename=document.title or path.name,
+        filename=pdf_export_filename(document),
         content_disposition_type="inline",
     )
     if not (
@@ -2522,7 +2571,7 @@ def get_pdf_content(
     return FileResponse(
         path=os.fspath(target_path),
         media_type=document.mime_type or "application/pdf",
-        filename=document.title or target_path.name,
+        filename=pdf_export_filename(document),
         content_disposition_type="inline",
     )
 

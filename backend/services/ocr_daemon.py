@@ -62,6 +62,9 @@ def _service_status() -> dict[str, Any]:
         **status,
         "running": True,
         "process_id": os.getpid(),
+        # Reuse a live recovery daemon for subsequent frames. Its normal idle
+        # exit clears this marker and the next start tries the configured GPU.
+        "fallback_from": os.getenv("CODEYUN_OCR_FALLBACK_FROM"),
         "state": status.get("state") or "cold",
         "state_label": {
             "running": "识别中",

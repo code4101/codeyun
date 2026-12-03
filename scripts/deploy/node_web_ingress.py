@@ -300,6 +300,18 @@ changed=0
             pass
 
 
+def lingnet_origin_ready(client, port: int) -> bool:
+    """Test the tunnel from yun, where public Nginx connects to it."""
+    origin = f'http://127.0.0.1:{port}'
+    probes = ((PRODUCTION_RELEASE, 200), (PRODUCTION_MOUNT + '/api/health', 200),
+              (PRODUCTION_MOUNT + '/api/overview', 401))
+    curl = "curl -sS --noproxy '*' --connect-timeout 3 --max-time 5 -H 'Host: code4101.com' -H 'X-Forwarded-Proto: https'"
+    commands = (f'''test "$({curl} -o /dev/null -w '%{{http_code}}' {shlex.quote(origin + path)} 2>/dev/null || true)" = {status}'''
+                for path, status in probes)
+    return remote(client, 'if ' + ' && '.join(commands) + '; then echo ready; else echo unavailable; fi',
+                  timeout=18).strip() == b'ready'
+
+
 def deploy(client, password: str, command: str) -> dict:
     from backend.core.services.launcher import run_quiet
 
@@ -309,6 +321,16 @@ def deploy(client, password: str, command: str) -> dict:
     current_default = active_default_api(config)
     current_routes = active_routes(config)
     lingnet_origin = production_route_config(config, False) != config
+    if command == 'recover-lingnet-origin':
+        origin = 'python-tunnel' if lingnet_origin else 'default'
+        if not current_default or current is None:
+            return {'lingnet_origin': origin, 'changed': False, 'reason': 'no-independent-node-tunnel'}
+        serving, alternate = (PYTHON_PORT, current) if lingnet_origin else (current, PYTHON_PORT)
+        if lingnet_origin_ready(client, serving) or lingnet_origin_ready(client, serving):
+            return {'lingnet_origin': origin, 'changed': False, 'reason': 'serving-origin-available'}
+        if not lingnet_origin_ready(client, alternate) or not lingnet_origin_ready(client, alternate):
+            return {'lingnet_origin': origin, 'changed': False, 'reason': 'no-confirmed-healthy-alternate'}
+        command = 'disable-lingnet-origin' if lingnet_origin else 'deploy-lingnet-origin'
     if command in ('deploy-lingnet-origin', 'disable-lingnet-origin'):
         enabled = command == 'deploy-lingnet-origin'
         updated = production_route_config(config, enabled, port=PYTHON_PORT).encode('utf-8')
@@ -428,7 +450,7 @@ def deploy(client, password: str, command: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('status', 'deploy', 'deploy-gateway', 'disable-gateway', 'disable',
-                                            'deploy-lingnet-origin', 'disable-lingnet-origin'))
+                                            'deploy-lingnet-origin', 'disable-lingnet-origin', 'recover-lingnet-origin'))
     args = parser.parse_args()
 
     sys.path.insert(0, str(ROOT.parent / 'xlproject' / 'src'))

@@ -376,6 +376,7 @@ def ensure_ocr_service_running() -> dict[str, Any]:
         not desired_device
         or current_device == desired_device
         or (desired_device.startswith("gpu") and current_device.startswith("gpu"))
+        or (current_device == "cpu" and status.get("fallback_from") == desired_device)
     )
     if status.get("running") and device_ok:
         return status
@@ -470,7 +471,7 @@ def predict_via_ocr_service(
             try:
                 start_ocr_service(
                     replace_existing=True,
-                    env_overrides={"CODEYUN_OCR_DEVICE": "cpu"},
+                    env_overrides={"CODEYUN_OCR_DEVICE": "cpu", "CODEYUN_OCR_FALLBACK_FROM": "gpu"},
                 )
                 response = post_predict()
             except (requests.RequestException, OcrPreviewError) as retry_exc:

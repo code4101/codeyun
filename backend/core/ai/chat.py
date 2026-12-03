@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 import requests
 
 from backend.core.ai.providers.opencode_usage import read_opencode_go_key
-from backend.core.agents.policy import load_config as load_agent_config, select_ds_route, read_official_ds_key
+from backend.core.agents.policy import load_config as load_agent_config, select_ds_route, read_ds_key
 from backend.core.services.launcher import run_quiet, run_quiet_inherited_console_tree_safe
 from backend.core.settings import ROOT_DIR, get_settings
 
@@ -46,8 +46,8 @@ DEEPSEEK_MODELS = (DEEPSEEK_DEFAULT_MODEL,)
 # DS is the logical Flash resource; backing provider is selected at execution.
 DS_RESOURCE_ID = "ds"
 OPENCODE_GO_PROVIDER_ID = "opencode-go"
-OPENCODE_GO_BASE_URL = DEEPSEEK_DEFAULT_BASE_URL  # Legacy public alias.
-OPENCODE_GO_DEFAULT_MODEL = load_agent_config()["resources"]["ds"]["primary"]["model"]
+OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1"
+OPENCODE_GO_DEFAULT_MODEL = DEEPSEEK_DEFAULT_MODEL
 OPENCODE_GO_MODELS = (OPENCODE_GO_DEFAULT_MODEL,)
 OPENCODE_GO_TIMEOUT_SECONDS = DEEPSEEK_TIMEOUT_SECONDS
 OPENCODE_GO_USER_AGENT = "codeyun-ai/1.0"
@@ -103,23 +103,24 @@ def _normalize_builtin_provider_id(provider_id: str | None) -> str:
 
 
 def _build_ds_provider() -> AiProviderConfig:
-    api_key = read_official_ds_key()
+    route = load_agent_config()["resources"]["ds"]["primary"]
+    api_key = read_ds_key(route)
     return AiProviderConfig(
         id=DS_RESOURCE_ID,
         label="DS · DeepSeek Flash",
         kind="openai_compatible",
-        base_url=OPENCODE_GO_BASE_URL,
-        default_model=OPENCODE_GO_DEFAULT_MODEL,
+        base_url=route["base_url"],
+        default_model=route["model"],
         timeout_seconds=OPENCODE_GO_TIMEOUT_SECONDS,
         api_key=api_key,
         supports_stream=True,
         supports_vision=False,
         requires_api_key=True,
         configured=bool(api_key),
-        models=OPENCODE_GO_MODELS,
+        models=(route["model"],),
         is_custom=False,
         session_id="",
-        resource="ds", provider="deepseek-official",
+        resource="ds", provider=route["provider"],
     )
 
 
@@ -1208,7 +1209,7 @@ def resolve_ds_chat_provider(provider: AiProviderConfig) -> AiProviderConfig:
     if provider.resource != "ds":
         return provider
     route, _probe = select_ds_route()
-    key = read_official_ds_key()
+    key = read_ds_key(route)
     return replace(provider, base_url=route["base_url"], api_key=key,
                    default_model=route["model"], models=(route["model"],),
                    configured=bool(key), provider=route["provider"], session_id="")

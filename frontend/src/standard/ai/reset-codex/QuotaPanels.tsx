@@ -34,11 +34,9 @@ function normalizeHidden(value: unknown): QuotaCardId[] {
 }
 
 function wholeNumber(value: number) {
-  // Project convention: 万/亿 units with 4 significant digits for large
-  // values; smaller amounts stay whole numbers for a compact reading row.
-  return Math.abs(value) >= 1e4
-    ? formatChineseCompactNumber(value)
-    : Math.trunc(value).toLocaleString('en-US')
+  // Project convention: no thousands separators; use 万/亿 units with four
+  // significant digits when the amount reaches those thresholds.
+  return formatChineseCompactNumber(Math.trunc(value))
 }
 
 function formatUsd(value: number) {

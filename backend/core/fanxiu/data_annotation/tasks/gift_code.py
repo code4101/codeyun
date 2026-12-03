@@ -598,13 +598,16 @@ class GiftCodeTaskMixin:
 
 
     def _settle_after_submit(self, ctx: dict[str, Any], code: str, is_last: bool, stop_event: threading.Event) -> dict[str, Any] | None:
-        deadline = time.time() + 16.0
+        # 单帧的弹层、设置页及输入区 OCR 在实机上可能耗时十余秒。
+        # 为连续两帧确认留出时间；整个观察期只读取这次提交的结果。
+        deadline = time.monotonic() + 60.0
         plain_gift_since = 0.0
         last_seen = ""
         accepted_result_seen = False
         settings_reads = 0
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             self._raise_if_stopped(stop_event)
+            self._clear_tick_frame(ctx)
             frame = self._screencap(ctx)
             overlay = self._detect_overlay(ctx, frame)
             if overlay == "duplicated":
@@ -617,6 +620,7 @@ class GiftCodeTaskMixin:
             if overlay == "reward":
                 last_seen = "reward"
                 accepted_result_seen = True
+                settings_reads = 0
                 self._clear_tick_frame(ctx)
                 time.sleep(0.8)
                 continue
@@ -647,12 +651,8 @@ class GiftCodeTaskMixin:
             ) or gift_ready:
                 last_seen = "gift"
                 if plain_gift_since <= 0:
-                    plain_gift_since = time.time()
-                if time.time() - plain_gift_since >= 4.0:
-                    if not accepted_result_seen:
-                        raise RuntimeError(
-                            f"{code}：提交后仅停留 #78，未检测到奖励或已领取结果，拒绝计为成功"
-                        )
+                    plain_gift_since = time.monotonic()
+                if accepted_result_seen and time.monotonic() - plain_gift_since >= 4.0:
                     if is_last:
                         self._log("info", f"{code}：奖励结果已确认，回到 #78 后关闭窗口")
                         self._close_gift_to_settings(ctx, stop_event)

@@ -119,6 +119,13 @@ def execute_youli_natural_daily_job(runner, context, payload, stop_event):
         snapshot = read_daily_task_snapshot(YOULI_DAILY_TASK_ID)
         return youli_daily_target_complete(snapshot), snapshot
 
+    # 上次快速游历可能已扣真元并打开结算页。先确认已有结果，再读任务进度。
+    start = yield from context.wait_scene([34, 69, 237, 236, 228], wait=5.0, required=False)
+    if start is not None and start.scene_id == 237:
+        yield from context.wait_click_then_scene(
+            237, "确定", 236, 228, 34, 121, 614, timeout=25, label="确认上次游历结果",
+        )
+    yield from context.go_scene(34)
     met, before = observe_daily_target()
     after = before
     operation = "not_needed"
@@ -707,7 +714,8 @@ class DailyYouliTaskMixin:
         candidates = context.ocr_centers_in_shape(228, "检索区域", include=())
         if not candidates:
             raise RuntimeError("日常_游历：#228「检索区域」内未识别到可点击 OCR 文本")
-        x, y, text = candidates[-1]
+        # 区域卡横向排列。同行文字基线可差几个像素，按横坐标取最右侧卡名。
+        x, y, text = max(candidates, key=lambda item: item[0])
         with self._lock:
             self._set_status_locked(
                 "running",
@@ -718,6 +726,17 @@ class DailyYouliTaskMixin:
             self._log_locked("action", f"{task_label}：点击 #228 检索区域最后一个 OCR「{text}」")
         context.click_frame_point(228, x, y)
         yield from context.wait_action_settle(float(payload.get("region_click_settle_seconds") or 2.0))
+        # 边缘卡首次点击可只将卡片移到中央。只在仍为主页、同名卡唯一且
+        # 确实横移时，用新位置打开一次；详情页的快速游历由后续流程执行。
+        landing = yield from context.wait_scene([236, 228], wait=5.0, required=False)
+        if landing is not None and landing.scene_id == 228:
+            visible = context.ocr_centers_in_shape(
+                228, "检索区域", include=(), frame_data_url=landing.frame_data_url,
+            )
+            same_card = [(cx, cy) for cx, cy, name in visible if name == text]
+            if len(same_card) == 1 and abs(same_card[0][0] - x) > image228["width"] * 0.1:
+                self._log("action", f"{task_label}：区域「{text}」已移位，点击同名卡打开详情")
+                context.click_frame_point(228, *same_card[0])
         yield from self._wait_daily_youli_region_detail(
             ctx,
             stop_event,
@@ -770,6 +789,7 @@ class DailyYouliTaskMixin:
         self._log("success", f"{task_label}：已点击快速游历")
         result = yield from context.wait_any(
             {
+                "result_scene": context.scene_visible(237),
                 "result": context.ocr_matches(
                     self._daily_youli_text_is_quick_result,
                     label=f"{task_label}：等待游历结果 #237 OCR",

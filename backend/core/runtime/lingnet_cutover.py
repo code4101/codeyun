@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from hashlib import sha256
+from math import ceil
 import os
 import re
 from secrets import token_hex
@@ -10,6 +11,7 @@ import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import time
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
@@ -71,6 +73,7 @@ LEGACY_DISPATCH_RESOURCE = 'lingnet:cutover:legacy-dispatch'
 FOLDER_DEFAULTS_REPAIR = 'folder-defaults-repair.json'
 LIVE_WEB_SEAL = 'live-web.json'
 LIVE_WEB_DIR = 'live-web'
+LIVE_WEB_MIN_INTERVAL_SECONDS = 60
 NODE_TRANSPORT_DIR = 'live-node-transport'
 NODE_TRANSPORT_SEAL = 'transport.json'
 NODE_TRANSPORT_ENTRY = 'entry.json'
@@ -406,6 +409,11 @@ def stage_live_web() -> dict:
         current = candidate_web_directory(directory, selection)
         if current is not None and _web_bundle_digest(current) == digest:
             return {'staged': False, 'webSha256': digest}
+        live_seal = directory / LIVE_WEB_SEAL
+        if live_seal.exists():
+            retry_after = ceil(live_seal.stat().st_mtime + LIVE_WEB_MIN_INTERVAL_SECONDS - time())
+            if retry_after > 0:
+                return {'staged': False, 'retryAfterSeconds': retry_after}
         if current is not None:
             # Leave the serving bundle in place until its replacement has loaded.
             with httpx.Client(base_url=CANDIDATE_ORIGIN + MOUNT, trust_env=False, timeout=8) as client:
@@ -440,7 +448,7 @@ def stage_live_web() -> dict:
             (path / 'assets').rmdir()
             path.rmdir()
         evidence = {'preparedSha256': selection['preparedSha256'], 'webSha256': digest}
-        _publish(directory / LIVE_WEB_SEAL, json.dumps(evidence).encode('ascii'))
+        _publish(live_seal, json.dumps(evidence).encode('ascii'))
         return {'staged': True, 'webSha256': digest}
 
 

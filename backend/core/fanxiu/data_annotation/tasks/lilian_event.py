@@ -491,9 +491,15 @@ def execute_lilian_event_task(
             428,
             "前往",
             434,
+            429,
             timeout=float(payload.get("lilian_go_event_timeout") or 20.0),
+            allow_already_at_target=True,
         )
-        if _view_id(landed) != 434:
+        scene_id = _view_id(landed)
+        # 限时事件可在看到列表后过期；空列表只证明当前无事件。
+        if scene_id == 429:
+            break
+        if scene_id != 434:
             raise LilianEventFlowError("历练_事件：#428 前往后未进入 #434")
 
         prompt = context.ocr_text_in_shapes(
