@@ -127,6 +127,23 @@ export function quotaChartOptions(data: LineChartData | null) {
       tooltip: { show: false },
       data: segment.data,
     })
+    // A short window keeps part of the shared monthly allowance, so its
+    // reference has a non-zero floor. Draw that floor as the horizontal leg of
+    // the triangle: it makes the cycle's time span and remaining allowance
+    // visible without relying on the diagonal alone.
+    const [startPoint, endPoint] = segment.data
+    if (endPoint[1] !== 0) {
+      paceSeries.push({
+        type: 'line',
+        silent: true,
+        showSymbol: false,
+        smooth: false,
+        lineStyle: { color, width: 1 },
+        itemStyle: { color },
+        tooltip: { show: false },
+        data: [[startPoint[0], endPoint[1]], endPoint],
+      })
+    }
     if (segment.data[0]![0] === Date.parse(segment.pace.startAt)) {
       paceStartDots.push({
         type: 'scatter',

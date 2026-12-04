@@ -1,1382 +1,447 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>列表模式图谱 · 界面设计模式 5.4</title>
-  <style>
-    :root {
-      --paper: #f1eee6;
-      --paper-deep: #e8e2d5;
-      --surface: #fbf9f3;
-      --surface-strong: #fffefa;
-      --ink: #1a2621;
-      --ink-soft: #35443e;
-      --muted: #6d7771;
-      --faint: #989f9a;
-      --line: rgba(26, 38, 33, .13);
-      --line-strong: rgba(26, 38, 33, .23);
-      --accent: #08745b;
-      --accent-soft: #dcece5;
-      --accent-bright: #12a37e;
-      --warm: #b95c2f;
-      --warm-soft: #f4dfd3;
-      --violet: #675b88;
-      --violet-soft: #e6e1ef;
-      --shadow: 0 20px 50px rgba(39, 45, 36, .08);
-      --shadow-strong: 0 30px 80px rgba(25, 29, 23, .18);
-      --sans: "Avenir Next", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei", sans-serif;
-      --serif: "Iowan Old Style", "Baskerville", "Songti SC", "STSong", "SimSun", serif;
-      --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
-      color-scheme: light;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.4 模式 · 界面设计模式</title>
+<style>
+  :root {
+    --paper: #fbfaf7;
+    --ink: #1f221f;
+    --muted: #727771;
+    --line: #ded9cf;
+    --accent: #9a4b2f;
+    --serif: "Songti SC", "STSong", "SimSun", serif;
+    --sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .masthead {
+    border-bottom: 1px solid var(--line);
+    padding: 30px clamp(20px, 5vw, 64px) 26px;
+  }
+  .masthead-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .book {
+    margin: 0;
+    font-size: 12px;
+    letter-spacing: .18em;
+    color: var(--muted);
+  }
+  .masthead h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 30px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+  .chapter {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .layout {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: clamp(28px, 5vw, 72px);
+    padding: 38px clamp(20px, 5vw, 64px) 96px;
+  }
+  .toc {
+    position: sticky;
+    top: 28px;
+    align-self: start;
+  }
+  .toc-title {
+    margin: 0 0 14px;
+    font-size: 11px;
+    letter-spacing: .2em;
+    color: var(--muted);
+  }
+  .toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .toc li {
+    border-top: 1px solid var(--line);
+  }
+  .toc li:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  .toc a {
+    display: flex;
+    gap: 10px;
+    padding: 9px 0;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .toc a:hover,
+  .toc a[aria-current="page"] {
+    color: var(--accent);
+  }
+  .toc .no {
+    flex: none;
+    padding-top: 2px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .toc .en {
+    display: block;
+    margin-top: 2px;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: .02em;
+  }
+  .article {
+    max-width: 700px;
+    min-width: 0;
+    scroll-margin-top: 20px;
+  }
+  .pattern-head {
+    padding-bottom: 22px;
+    margin-bottom: 30px;
+    border-bottom: 1px solid var(--line);
+  }
+  .pattern-no {
+    margin: 0 0 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .12em;
+    color: var(--accent);
+  }
+  .article h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 36px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -.03em;
+  }
+  .pattern-en {
+    margin: 7px 0 0;
+    font-size: 12px;
+    letter-spacing: .06em;
+    color: var(--muted);
+  }
+  .pattern-page {
+    margin: 12px 0 0;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .article section {
+    margin: 0 0 28px;
+  }
+  .article h2 {
+    margin: 0 0 9px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    color: var(--accent);
+  }
+  .article p {
+    margin: 0 0 10px;
+    font-size: 15px;
+    line-height: 1.95;
+    text-align: justify;
+    overflow-wrap: anywhere;
+  }
+  .article ul {
+    margin: 0 0 10px;
+    padding-left: 1.2em;
+  }
+  .article li {
+    margin-bottom: 5px;
+    font-size: 15px;
+    line-height: 1.95;
+    text-align: justify;
+  }
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: 1fr;
+      padding-top: 26px;
     }
-
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      min-width: 320px;
-      color: var(--ink);
-      background:
-        radial-gradient(circle at 14% 8%, rgba(8, 116, 91, .08), transparent 25rem),
-        radial-gradient(circle at 90% 25%, rgba(185, 92, 47, .07), transparent 30rem),
-        var(--paper);
-      font-family: var(--sans);
-      -webkit-font-smoothing: antialiased;
+    .toc {
+      position: static;
     }
-    button, input, select { font: inherit; }
-    button { color: inherit; }
-    button, [role="button"] { -webkit-tap-highlight-color: transparent; }
-    button:focus-visible, [role="button"]:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 2px solid var(--accent-bright);
-      outline-offset: 2px;
-    }
-    ::selection { background: #cce7dc; color: #10251e; }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      height: 68px;
-      display: flex;
-      align-items: center;
-      gap: 24px;
-      padding: 0 clamp(20px, 4vw, 64px);
-      border-bottom: 1px solid var(--line);
-      background: rgba(245, 242, 234, .86);
-      backdrop-filter: blur(18px);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      color: var(--ink);
-      text-decoration: none;
-      font-weight: 680;
-      letter-spacing: -.02em;
-      white-space: nowrap;
-    }
-    .brand-mark {
-      width: 27px;
-      height: 27px;
+    .toc ol {
       display: grid;
-      place-items: center;
-      border-radius: 8px;
-      color: #f8f6f0;
-      background: var(--ink);
-      font-family: var(--serif);
-      font-size: 16px;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.15);
+      grid-template-columns: 1fr 1fr;
+      column-gap: 22px;
     }
-    .topbar-divider { width: 1px; height: 24px; background: var(--line); }
-    .chapter-mark { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
-    .chapter-mark b { color: var(--ink); font-weight: 650; }
-    .chapter-mark .slash { color: var(--faint); }
-    .topbar-meta {
-      margin-left: auto;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      font-family: var(--mono);
-      font-size: 10px;
-      letter-spacing: .08em;
-      color: var(--muted);
-      text-transform: uppercase;
+    .toc .en {
+      display: none;
     }
-    .topbar-meta span { padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.42); }
-    .topbar-meta span:first-child { border-color: rgba(8,116,91,.25); color: var(--accent); background: var(--accent-soft); }
-
-    .shell {
-      width: min(1540px, calc(100% - 48px));
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 274px minmax(0, 1fr);
-      gap: clamp(28px, 4vw, 68px);
-      align-items: start;
+    .article {
+      max-width: none;
     }
-    .index {
-      position: sticky;
-      top: 92px;
-      padding: 30px 0 28px;
-      max-height: calc(100vh - 108px);
-      overflow: auto;
-      scrollbar-width: thin;
+    .article h1 {
+      font-size: 30px;
     }
-    .index-heading { padding: 0 2px 24px; }
-    .eyebrow {
-      margin: 0 0 12px;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      font-family: var(--mono);
-      font-size: 10px;
-      letter-spacing: .14em;
-      text-transform: uppercase;
-      color: var(--accent);
-    }
-    .eyebrow::before { content: ""; width: 24px; height: 1px; background: currentColor; }
-    .index h1 {
-      margin: 0;
-      font-family: var(--serif);
-      font-size: clamp(32px, 3vw, 43px);
-      line-height: 1.06;
-      letter-spacing: -.055em;
-      font-weight: 600;
-    }
-    .index h1 em { color: var(--accent); font-style: normal; }
-    .index-intro { margin: 15px 0 0; font-size: 13px; line-height: 1.75; color: var(--muted); max-width: 230px; }
-    .index nav { border-top: 1px solid var(--line); }
-    .index-group { padding: 19px 0 2px; }
-    .index-group h2 {
-      margin: 0 2px 9px;
-      display: flex;
-      justify-content: space-between;
-      gap: 14px;
-      font-family: var(--mono);
-      font-size: 9px;
-      font-weight: 600;
-      letter-spacing: .13em;
-      text-transform: uppercase;
-      color: var(--faint);
-    }
-    .index-link {
-      width: 100%;
-      display: grid;
-      grid-template-columns: 26px minmax(0, 1fr);
-      gap: 8px;
-      align-items: start;
-      padding: 8px 9px;
-      border: 0;
-      border-radius: 9px;
-      background: transparent;
-      text-align: left;
-      cursor: pointer;
-      transition: background .18s ease, color .18s ease;
-    }
-    .index-link:hover { background: rgba(255,255,255,.56); }
-    .index-link[aria-current="true"] { background: var(--surface-strong); box-shadow: inset 2px 0 0 var(--accent), 0 1px 0 var(--line); }
-    .index-link .num { padding-top: 2px; font-family: var(--mono); font-size: 9px; color: var(--faint); }
-    .index-link[aria-current="true"] .num { color: var(--accent); }
-    .index-link b { display: block; font-size: 12.5px; font-weight: 620; line-height: 1.35; }
-    .index-link small { display: block; margin-top: 3px; font-family: var(--mono); font-size: 8.5px; letter-spacing: .02em; color: var(--faint); line-height: 1.3; }
-    .index-foot { margin: 20px 2px 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.7; color: var(--faint); }
-
-    main { min-width: 0; padding: 46px 0 96px; }
-    .hero {
-      display: grid;
-      grid-template-columns: minmax(0, 1.2fr) minmax(330px, .8fr);
-      gap: clamp(24px, 4vw, 64px);
-      align-items: stretch;
-      margin-bottom: 58px;
-    }
-    .hero-copy { padding: 24px 0 14px; }
-    .hero-copy .eyebrow { margin-bottom: 18px; }
-    .hero-copy h2 {
-      margin: 0;
-      max-width: 720px;
-      font-family: var(--serif);
-      font-size: clamp(40px, 5vw, 72px);
-      font-weight: 500;
-      line-height: 1.02;
-      letter-spacing: -.065em;
-      text-wrap: balance;
-    }
-    .hero-copy h2 span { color: var(--accent); }
-    .hero-lede {
-      max-width: 600px;
-      margin: 24px 0 0;
-      font-size: 15px;
-      line-height: 1.8;
-      color: var(--ink-soft);
-    }
-    .hero-lede strong { color: var(--ink); font-weight: 650; }
-    .hero-note {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 24px;
-    }
-    .hero-note span { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 10px; color: var(--muted); background: rgba(255,255,255,.35); }
-
-    .model-card {
-      position: relative;
-      overflow: hidden;
-      min-height: 340px;
-      display: flex;
-      flex-direction: column;
-      padding: 26px;
-      border-radius: 22px;
-      color: #f4f2eb;
-      background:
-        radial-gradient(circle at 100% 0%, rgba(18, 163, 126, .28), transparent 18rem),
-        linear-gradient(145deg, #17251f, #1f3029 65%, #15221d);
-      box-shadow: var(--shadow);
-    }
-    .model-card::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      opacity: .18;
-      background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
-      background-size: 38px 38px;
-      mask-image: linear-gradient(to bottom, black, transparent 82%);
-    }
-    .model-top { position: relative; z-index: 1; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-    .model-top span:first-child { font-family: var(--mono); font-size: 9px; letter-spacing: .13em; color: #8eb9a9; }
-    .model-top span:last-child { padding: 5px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; color: #b7c8c0; font-size: 9px; }
-    .model-card h3 { position: relative; z-index: 1; margin: 28px 0 0; font-family: var(--serif); font-size: 27px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; }
-    .model-card h3 em { color: #86d0b7; font-style: normal; }
-    .model-flow { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-top: auto; padding-top: 36px; }
-    .model-node { position: relative; min-width: 0; padding-top: 13px; border-top: 1px solid rgba(255,255,255,.22); }
-    .model-node::before { content: ""; position: absolute; top: -3px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: #80cbb2; }
-    .model-node b { display: block; font-size: 10px; font-weight: 650; }
-    .model-node small { display: block; margin-top: 4px; color: #8ea49a; font-size: 8px; line-height: 1.3; }
-    .model-node i { display: block; margin-top: 8px; font-family: var(--mono); font-size: 8px; color: #6d877b; font-style: normal; }
-    .model-foot { position: relative; z-index: 1; margin: 24px 0 0; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.11); color: #9bb0a6; font-size: 10px; line-height: 1.65; }
-
-    .board-head { display: flex; align-items: end; justify-content: space-between; gap: 28px; margin-bottom: 28px; padding-bottom: 17px; border-bottom: 1px solid var(--line-strong); }
-    .board-head p { margin: 0 0 8px; font-family: var(--mono); font-size: 9px; letter-spacing: .15em; color: var(--accent); }
-    .board-head h2 { margin: 0; font-family: var(--serif); font-size: clamp(28px, 3vw, 40px); font-weight: 500; letter-spacing: -.045em; }
-    .board-head span { display: block; max-width: 380px; color: var(--muted); font-size: 12px; line-height: 1.7; text-align: right; }
-    .family { margin: 42px 0 0; }
-    .family-head { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 14px; align-items: start; margin-bottom: 17px; }
-    .family-no { width: 31px; height: 31px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; font-family: var(--mono); font-size: 9px; color: var(--muted); }
-    .family-head h3 { margin: 1px 0 4px; font-family: var(--serif); font-size: 24px; font-weight: 500; letter-spacing: -.03em; }
-    .family-head p { margin: 0; max-width: 680px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
-    .family-range { padding-top: 7px; font-family: var(--mono); font-size: 9px; color: var(--faint); }
-    .family-detail .family-no { color: var(--accent); border-color: rgba(8,116,91,.35); background: var(--accent-soft); }
-    .family-browse .family-no { color: var(--warm); border-color: rgba(185,92,47,.35); background: var(--warm-soft); }
-    .family-structure .family-no { color: var(--violet); border-color: rgba(103,91,136,.35); background: var(--violet-soft); }
-    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
-
-    .pattern-card {
-      position: relative;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: rgba(251, 249, 243, .78);
-      box-shadow: 0 1px 0 rgba(255,255,255,.8);
-      cursor: pointer;
-      transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease, background .22s ease;
-    }
-    .pattern-card:hover { transform: translateY(-3px); border-color: rgba(8,116,91,.32); background: var(--surface-strong); box-shadow: 0 16px 34px rgba(39, 45, 36, .1); }
-    .pattern-card:focus-visible { outline-offset: 3px; }
-    .card-copy { padding: 15px 16px 12px; }
-    .card-kicker { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--mono); font-size: 8.5px; letter-spacing: .08em; color: var(--faint); }
-    .card-kicker b { color: var(--accent); font-weight: 700; }
-    .family-browse .card-kicker b { color: var(--warm); }
-    .family-structure .card-kicker b { color: var(--violet); }
-    .card-copy h4 { margin: 11px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; letter-spacing: -.035em; }
-    .card-copy .en { display: block; margin-top: 2px; font-family: var(--mono); font-size: 8px; letter-spacing: .03em; color: var(--faint); }
-    .card-copy p { margin: 10px 0 0; min-height: 35px; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
-    .card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 11px; }
-    .card-tags span { padding: 4px 7px; border-radius: 999px; background: var(--paper-deep); color: #5f6b64; font-size: 8.5px; }
-    .card-preview { order: 2; height: 166px; margin: 0 10px 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #f4f1ea; }
-    .card-preview > * { pointer-events: none; }
-
-    @media (max-width: 1280px) {
-      .shell { grid-template-columns: 244px minmax(0, 1fr); gap: 34px; }
-      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .hero { grid-template-columns: minmax(0, 1fr) minmax(300px, .8fr); }
-    }
-    @media (max-width: 940px) {
-      .shell { width: min(100% - 32px, 820px); display: block; }
-      .index { position: relative; top: auto; max-height: none; padding: 24px 0 12px; }
-      .index-heading { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 18px; }
-      .index-intro { grid-column: 1 / -1; max-width: 540px; }
-      .index nav { display: none; }
-      .index-foot { display: none; }
-      main { padding-top: 20px; }
-      .hero { grid-template-columns: 1fr; }
-      .model-card { min-height: 300px; }
-    }
-    @media (max-width: 680px) {
-      .topbar { height: 58px; padding: 0 16px; gap: 12px; }
-      .chapter-mark, .topbar-divider, .topbar-meta span:last-child { display: none; }
-      .topbar-meta { margin-left: auto; }
-      .shell { width: calc(100% - 24px); }
-      .hero-copy { padding-top: 8px; }
-      .hero-copy h2 { font-size: 42px; }
-      .cards { grid-template-columns: 1fr; }
-      .board-head { display: block; }
-      .board-head span { margin-top: 10px; text-align: left; }
-      .family-head { grid-template-columns: 38px minmax(0, 1fr); }
-      .family-range { display: none; }
-      .model-flow { grid-template-columns: repeat(2, 1fr); }
-      .model-node:last-child { display: none; }
-    }
-
-    .overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      display: grid;
-      place-items: center;
-      padding: 22px;
-      background: rgba(20, 28, 24, .48);
-      backdrop-filter: blur(9px);
-    }
-    .overlay[hidden] { display: none; }
-    .dialog {
-      width: min(1280px, 100%);
-      max-height: calc(100vh - 44px);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      border: 1px solid rgba(255,255,255,.45);
-      border-radius: 22px;
-      background: var(--surface);
-      box-shadow: var(--shadow-strong);
-      animation: dialog-in .24s cubic-bezier(.2,.7,.2,1) both;
-    }
-    @keyframes dialog-in { from { opacity: 0; transform: translateY(12px) scale(.987); } to { opacity: 1; transform: none; } }
-    .dialog-head {
-      flex: none;
-      min-height: 92px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      padding: 18px 22px 17px 26px;
-      border-bottom: 1px solid var(--line);
-      background: rgba(255,254,250,.78);
-    }
-    .dialog-identity { display: flex; align-items: center; gap: 17px; min-width: 0; }
-    .dialog-no { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--ink); color: #f8f6ef; font-family: var(--mono); font-size: 12px; }
-    .dialog-identity p { margin: 0 0 3px; font-family: var(--mono); font-size: 8.5px; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; }
-    .dialog-identity h2 { display: inline; margin: 0; font-family: var(--serif); font-size: clamp(25px, 3vw, 36px); font-weight: 550; letter-spacing: -.045em; }
-    .dialog-identity > div > span { margin-left: 11px; color: var(--faint); font-family: var(--mono); font-size: 9px; }
-    .dialog-actions { display: flex; align-items: center; gap: 6px; }
-    .icon-button { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: transparent; cursor: pointer; font-size: 14px; transition: background .18s ease, border-color .18s ease; }
-    .icon-button:hover { border-color: var(--line-strong); background: var(--paper); }
-    .close-button { margin-left: 5px; background: var(--ink); border-color: var(--ink); color: #fff; }
-    .close-button:hover { background: #34453d; border-color: #34453d; }
-    .dialog-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(330px, .62fr); }
-    .specimen { min-width: 0; overflow: auto; padding: 26px 28px 28px; border-right: 1px solid var(--line); }
-    .specimen-head { display: flex; justify-content: space-between; gap: 18px; align-items: center; margin-bottom: 12px; }
-    .specimen-head span:first-child { font-family: var(--mono); font-size: 9px; letter-spacing: .14em; color: var(--accent); }
-    .specimen-head span:last-child { font-size: 10px; color: var(--faint); }
-    .stage {
-      min-height: 505px;
-      display: flex;
-      align-items: stretch;
-      padding: 18px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background:
-        linear-gradient(rgba(255,255,255,.42), rgba(255,255,255,.42)),
-        radial-gradient(circle at 15% 15%, rgba(8,116,91,.08), transparent 18rem),
-        var(--paper-deep);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,.7);
-    }
-    .stage > .demo-root { width: 100%; }
-    .stage-caption { min-height: 34px; margin-top: 12px; display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
-    .stage-caption::before { content: "↳"; color: var(--accent); font-family: var(--mono); }
-    .analysis { min-width: 0; overflow: auto; padding: 25px 25px 32px; background: #f7f3ea; }
-    .analysis-block { padding: 0 0 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
-    .analysis-block:last-child { margin-bottom: 0; }
-    .analysis-block h3 { margin: 0 0 10px; font-family: var(--mono); font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
-    .analysis-block > p { margin: 0; font-size: 12px; line-height: 1.75; color: var(--ink-soft); }
-    .axis-list { display: grid; gap: 7px; }
-    .axis-row { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px dashed rgba(26,38,33,.09); }
-    .axis-row:last-child { border-bottom: 0; }
-    .axis-row b { font-family: var(--mono); font-size: 8.5px; letter-spacing: .04em; color: var(--accent); font-weight: 650; }
-    .axis-row span { font-size: 10.5px; line-height: 1.45; color: var(--muted); }
-    .code-head { display: flex; justify-content: space-between; align-items: center; }
-    .code-head span { font-family: var(--mono); font-size: 8px; color: var(--faint); }
-    .code-block { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #19241f; }
-    .code-block h3, .code-block .code-head span { color: #769286; }
-    .code-block pre { margin: 0; max-height: 218px; overflow: auto; scrollbar-width: thin; }
-    .code-block code { color: #d5e5dc; font-family: var(--mono); font-size: 9.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .book-source { padding-bottom: 0; border-bottom: 0; }
-    .book-source summary { display: flex; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; font-family: var(--mono); font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
-    .book-source summary::-webkit-details-marker { display: none; }
-    .book-source summary span { color: var(--faint); letter-spacing: 0; text-transform: none; }
-    .book-field { padding: 10px 0; border-top: 1px dashed rgba(26,38,33,.09); }
-    .book-field b { display: block; margin-bottom: 4px; font-size: 10px; color: var(--accent); }
-    .book-field p { margin: 0; font-size: 10.5px; line-height: 1.72; color: var(--muted); }
-    .good, .avoid { display: grid; grid-template-columns: 36px minmax(0,1fr); gap: 7px; }
-    .good + .avoid { margin-top: 10px !important; }
-    .good b, .avoid b { font-size: 9px; line-height: 1.75; font-weight: 700; }
-    .good b { color: var(--accent); }
-    .avoid b { color: var(--warm); }
-    .good span, .avoid span { font-size: 10.5px !important; line-height: 1.65 !important; color: var(--muted); }
-
-    /* Shared sample primitives */
-    .demo-root { min-height: 100%; color: var(--ink); }
-    .demo-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-strong); }
-    .demo-row {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 11px 12px;
-      border: 0;
-      border-bottom: 1px solid rgba(26,38,33,.08);
-      background: transparent;
-      text-align: left;
-      cursor: pointer;
-    }
-    .demo-row:last-child { border-bottom: 0; }
-    .demo-row:hover { background: rgba(8,116,91,.045); }
-    .demo-row[aria-selected="true"], .demo-row.is-selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-    .demo-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--paper-deep); color: var(--accent); font-size: 12px; font-weight: 750; }
-    .demo-row-main { min-width: 0; flex: 1; }
-    .demo-row-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 650; }
-    .demo-row-main small { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 9px; }
-    .demo-meta { flex: none; color: var(--faint); font-family: var(--mono); font-size: 8px; }
-    .status-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent-bright); box-shadow: 0 0 0 3px rgba(18,163,126,.12); }
-    .status-dot.warn { background: #d08a31; box-shadow: 0 0 0 3px rgba(208,138,49,.13); }
-    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; background: var(--paper-deep); color: var(--muted); font-size: 8px; white-space: nowrap; }
-    .chip.accent { background: var(--accent-soft); color: var(--accent); }
-    .demo-button { min-height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-strong); cursor: pointer; font-size: 10px; font-weight: 620; }
-    .demo-button:hover { border-color: var(--accent); color: var(--accent); }
-    .demo-button.primary { border-color: var(--ink); background: var(--ink); color: #fff; }
-    .demo-button.primary:hover { background: #33453c; color: #fff; }
-    .demo-label { font-family: var(--mono); font-size: 8px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
-
-    /* Two-panel */
-    .two-panel { min-height: 470px; display: grid; grid-template-columns: minmax(180px, .75fr) minmax(0, 1.25fr); overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .two-list { border-right: 1px solid var(--line); background: #f6f2e9; }
-    .two-list-head { padding: 13px 13px 9px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
-    .two-detail { padding: clamp(22px, 4vw, 38px); display: flex; flex-direction: column; justify-content: center; }
-    .two-detail .detail-index { margin-bottom: 18px; color: var(--accent); font-family: var(--mono); font-size: 9px; letter-spacing: .1em; }
-    .two-detail h3 { margin: 0; font-family: var(--serif); font-size: clamp(25px, 3.5vw, 38px); line-height: 1.15; font-weight: 550; letter-spacing: -.045em; }
-    .two-detail p { max-width: 440px; margin: 16px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.8; }
-    .two-detail .detail-footer { display: flex; align-items: center; gap: 8px; margin-top: 25px; }
-
-    /* One-window drilldown */
-    .drill-root { position: relative; min-height: 470px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .drill-view { min-height: 468px; transition: transform .28s cubic-bezier(.2,.7,.2,1), opacity .22s ease; }
-    .drill-view.list { padding: 13px; }
-    .drill-view.detail { position: absolute; inset: 0; transform: translateX(102%); opacity: 0; padding: clamp(24px, 4vw, 44px); background: var(--surface-strong); }
-    .drill-root.is-detail .list { transform: translateX(-25%); opacity: .35; }
-    .drill-root.is-detail .detail { transform: none; opacity: 1; }
-    .drill-back { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 10px; cursor: pointer; }
-    .drill-detail-body { max-width: 520px; margin-top: 42px; }
-    .drill-detail-body .demo-label { color: var(--accent); }
-    .drill-detail-body h3 { margin: 14px 0 0; font-family: var(--serif); font-size: clamp(28px, 4vw, 44px); line-height: 1.12; font-weight: 550; letter-spacing: -.05em; }
-    .drill-detail-body p { margin: 18px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.8; }
-    .drill-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 30px; }
-    .drill-facts div { padding-top: 10px; border-top: 1px solid var(--line); }
-    .drill-facts b { display: block; font-size: 11px; }
-    .drill-facts span { display: block; margin-top: 4px; color: var(--faint); font-size: 8px; }
-
-    /* List inlay */
-    .inlay-panel { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .inlay-item { border-bottom: 1px solid rgba(26,38,33,.08); }
-    .inlay-item:last-child { border-bottom: 0; }
-    .inlay-toggle { width: 100%; display: grid; grid-template-columns: 32px minmax(0,1fr) 22px; gap: 11px; align-items: center; padding: 16px 17px; border: 0; background: transparent; text-align: left; cursor: pointer; }
-    .inlay-toggle:hover { background: rgba(8,116,91,.04); }
-    .inlay-toggle[aria-expanded="true"] { background: rgba(8,116,91,.055); }
-    .inlay-plus { width: 20px; height: 20px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: 12px; transition: transform .2s ease; }
-    .inlay-toggle[aria-expanded="true"] .inlay-plus { transform: rotate(45deg); background: var(--ink); border-color: var(--ink); color: white; }
-    .inlay-detail { padding: 0 17px 18px 60px; color: var(--muted); font-size: 10.5px; line-height: 1.75; }
-    .inlay-detail[hidden] { display: none; }
-    .inlay-detail p { margin: 0 0 9px; }
-    .inlay-detail .mini-actions { display: flex; gap: 6px; }
-
-    /* Thumbnail grid */
-    .thumb-wrap { display: flex; flex-direction: column; gap: 13px; }
-    .thumb-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
-    .thumb-tile { position: relative; overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-strong); text-align: left; cursor: pointer; }
-    .thumb-tile .visual { aspect-ratio: 1.4; display: grid; place-items: center; color: rgba(255,255,255,.9); font-family: var(--serif); font-size: 24px; background: linear-gradient(145deg, var(--c1), var(--c2)); }
-    .thumb-tile .label { display: block; padding: 8px 9px; font-size: 9px; font-weight: 650; }
-    .thumb-tile[aria-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-    .thumb-tile[aria-selected="true"]::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: white; font-size: 10px; }
-    .thumb-caption { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-strong); }
-    .thumb-caption b { font-family: var(--serif); font-size: 20px; font-weight: 550; }
-    .thumb-caption span { color: var(--muted); font-size: 9.5px; }
-
-    /* Carousel */
-    .carousel-root { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 470px; }
-    .carousel-window { overflow: hidden; border-radius: 13px; }
-    .carousel-track { display: flex; gap: 12px; transition: transform .32s cubic-bezier(.2,.7,.2,1); }
-    .carousel-card { flex: 0 0 calc((100% - 24px) / 3); min-height: 350px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .carousel-visual { flex: 1; min-height: 210px; display: flex; align-items: end; padding: 18px; color: #fff; background: linear-gradient(150deg, var(--c1), var(--c2)); }
-    .carousel-visual span { font-family: var(--mono); font-size: 8px; letter-spacing: .1em; opacity: .72; }
-    .carousel-copy { padding: 14px; }
-    .carousel-copy h3 { margin: 0; font-family: var(--serif); font-size: 20px; font-weight: 550; }
-    .carousel-copy p { margin: 6px 0 0; color: var(--muted); font-size: 9.5px; line-height: 1.6; }
-    .carousel-controls { display: flex; align-items: center; justify-content: space-between; }
-    .carousel-controls .dots { display: flex; gap: 5px; }
-    .carousel-controls .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
-    .carousel-controls .dots i.active { width: 18px; border-radius: 99px; background: var(--accent); }
-    .carousel-buttons { display: flex; gap: 6px; }
-
-    /* Row striping table */
-    .table-shell { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .demo-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .demo-table th { padding: 11px 13px; border-bottom: 1px solid var(--line); background: #f2eee5; color: var(--faint); font-family: var(--mono); font-size: 8px; font-weight: 500; letter-spacing: .06em; text-align: left; }
-    .demo-table td { padding: 12px 13px; border-bottom: 1px solid rgba(26,38,33,.06); font-size: 10px; color: var(--ink-soft); }
-    .demo-table tr:last-child td { border-bottom: 0; }
-    .demo-table tbody tr:nth-child(even) { background: rgba(232,226,213,.36); }
-    .demo-table tbody tr { cursor: pointer; transition: background .15s ease; }
-    .demo-table tbody tr:hover { background: var(--accent-soft); }
-    .demo-table tbody tr.is-selected { background: #d5ebe2; box-shadow: inset 3px 0 0 var(--accent); }
-    .table-title { display: flex; align-items: center; gap: 8px; font-weight: 620; color: var(--ink); }
-    .table-avatar { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 7px; background: var(--paper-deep); color: var(--accent); font-size: 8px; font-weight: 700; }
-
-    /* Pagination */
-    .pagination-root { min-height: 470px; display: flex; flex-direction: column; gap: 13px; }
-    .page-list { flex: 1; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; background: var(--surface-strong); }
-    .page-item { display: grid; grid-template-columns: 76px minmax(0,1fr) auto; gap: 14px; align-items: center; padding: 14px 15px; border-bottom: 1px solid rgba(26,38,33,.07); }
-    .page-item:last-child { border-bottom: 0; }
-    .page-item time { color: var(--faint); font-family: var(--mono); font-size: 8.5px; }
-    .page-item b { font-size: 11px; }
-    .page-item span { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; }
-    .pager { display: flex; align-items: center; justify-content: space-between; padding-top: 2px; }
-    .pager-buttons { display: flex; gap: 5px; }
-    .pager-buttons button { min-width: 29px; height: 29px; border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; font-family: var(--mono); font-size: 9px; }
-    .pager-buttons button[aria-current="page"] { border-color: var(--ink); background: var(--ink); color: white; }
-    .pager-buttons button:disabled { opacity: .3; cursor: default; }
-
-    /* Jump to item */
-    .jump-root { height: 470px; display: grid; grid-template-columns: 88px minmax(0,1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .jump-rail { padding: 12px 9px; border-right: 1px solid var(--line); background: #f3efe6; }
-    .jump-rail button { width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; text-align: left; color: var(--muted); font-size: 9px; cursor: pointer; }
-    .jump-rail button:hover { background: rgba(255,255,255,.6); }
-    .jump-rail button[aria-current="true"] { background: var(--ink); color: white; }
-    .jump-list { position: relative; overflow: auto; padding: 7px 0; scroll-behavior: smooth; }
-    .jump-item { margin: 2px 10px; padding: 11px 12px; border-radius: 8px; border: 1px solid transparent; transition: background .18s ease, border-color .18s ease; }
-    .jump-item b { display: block; font-size: 10.5px; }
-    .jump-item small { display: block; margin-top: 3px; color: var(--faint); font-size: 8.5px; }
-    .jump-item.is-flash { animation: jump-flash .9s ease; border-color: rgba(8,116,91,.25); }
-    @keyframes jump-flash { 0% { background: var(--accent-soft); } 100% { background: transparent; } }
-
-    /* Alphabet */
-    .alphabet-root { position: relative; height: 470px; display: grid; grid-template-columns: minmax(0,1fr) 27px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .alpha-list { overflow: auto; padding-bottom: 16px; scroll-behavior: smooth; }
-    .alpha-heading { position: sticky; top: 0; z-index: 1; padding: 7px 15px; background: rgba(251,249,243,.93); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); color: var(--accent); font-family: var(--mono); font-size: 9px; font-weight: 700; }
-    .alpha-person { display: flex; align-items: center; gap: 10px; padding: 9px 15px; border-bottom: 1px solid rgba(26,38,33,.055); }
-    .alpha-person .avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--paper-deep); color: var(--muted); font-size: 8px; }
-    .alpha-person b { font-size: 10px; font-weight: 600; }
-    .alpha-rail { position: sticky; top: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding: 7px 0; border-left: 1px solid var(--line); background: #f3efe6; }
-    .alpha-rail button { width: 20px; height: 14px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--faint); font-family: var(--mono); font-size: 7px; cursor: pointer; }
-    .alpha-rail button:hover, .alpha-rail button[aria-current="true"] { background: var(--ink); color: white; }
-
-    /* Cascading */
-    .cascade-root { min-height: 470px; display: flex; flex-direction: column; justify-content: center; gap: 13px; }
-    .cascade-path { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--faint); font-size: 9px; }
-    .cascade-path b { color: var(--ink); font-weight: 620; }
-    .cascade-columns { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--line); }
-    .cascade-column { min-height: 340px; background: var(--surface-strong); }
-    .cascade-column-head { padding: 10px 11px; border-bottom: 1px solid var(--line); color: var(--faint); font-family: var(--mono); font-size: 8px; letter-spacing: .06em; }
-    .cascade-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 10px 11px; border: 0; border-bottom: 1px solid rgba(26,38,33,.055); background: transparent; text-align: left; cursor: pointer; font-size: 10px; }
-    .cascade-option:hover { background: rgba(8,116,91,.045); }
-    .cascade-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 620; box-shadow: inset 3px 0 0 var(--accent); }
-    .cascade-option:disabled { color: var(--faint); cursor: default; background: rgba(232,226,213,.25); }
-    .cascade-option span:last-child { font-size: 8px; color: var(--faint); }
-
-    /* Tree table */
-    .tree-table { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .tree-head, .tree-row { display: grid; grid-template-columns: minmax(0,1.6fr) 80px 80px; gap: 10px; align-items: center; }
-    .tree-head { padding: 10px 12px; border-bottom: 1px solid var(--line); background: #f2eee5; color: var(--faint); font-family: var(--mono); font-size: 8px; }
-    .tree-row { min-height: 42px; padding: 7px 12px; border-bottom: 1px solid rgba(26,38,33,.06); }
-    .tree-row:last-child { border-bottom: 0; }
-    .tree-row.is-child { background: rgba(232,226,213,.22); }
-    .tree-cell { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .tree-toggle { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 5px; background: transparent; cursor: pointer; color: var(--muted); font-size: 10px; }
-    .tree-toggle:hover { background: var(--paper-deep); }
-    .tree-spacer { width: 18px; flex: none; }
-    .tree-cell b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
-    .tree-row[data-depth="1"] .tree-cell:first-child { padding-left: 17px; }
-    .tree-row[data-depth="2"] .tree-cell:first-child { padding-left: 34px; }
-    .tree-row.is-hidden { display: none; }
-    .tree-badge { display: inline-flex; padding: 3px 6px; border-radius: 99px; background: var(--paper-deep); color: var(--muted); font-size: 8px; }
-
-    /* New item */
-    .new-item-root { display: flex; flex-direction: column; gap: 11px; }
-    .new-toolbar { display: flex; align-items: center; justify-content: space-between; }
-    .new-table { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-strong); }
-    .new-row, .new-head { display: grid; grid-template-columns: minmax(0,1.5fr) 90px 72px; gap: 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid rgba(26,38,33,.07); }
-    .new-head { background: #f2eee5; color: var(--faint); font-family: var(--mono); font-size: 8px; }
-    .new-row:last-child { border-bottom: 0; }
-    .new-row b { font-size: 10px; }
-    .new-form { display: grid; grid-template-columns: minmax(0,1fr) 88px auto; gap: 7px; padding: 10px 12px; background: rgba(220,236,229,.32); }
-    .new-form input, .new-form select { min-width: 0; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-strong); color: var(--ink); font-size: 10px; }
-    .new-form input::placeholder { color: var(--faint); }
-    .new-row.is-new { animation: new-row-in .35s ease; }
-    @keyframes new-row-in { from { opacity: 0; transform: translateY(-5px); background: var(--accent-soft); } to { opacity: 1; transform: none; } }
-    .empty-hint { padding: 25px; color: var(--faint); text-align: center; font-size: 10px; }
-
-    /* Mini card previews */
-    .mini-two { height: 100%; display: grid; grid-template-columns: 40% 60%; }
-    .mini-list { padding: 16px 8px 8px 10px; border-right: 1px solid var(--line); background: #f2eee6; }
-    .mini-list i { display: block; height: 6px; margin: 0 0 7px; border-radius: 4px; background: #dcd6c9; }
-    .mini-list i:nth-child(2) { width: 76%; background: var(--accent); }
-    .mini-list i:nth-child(3) { width: 88%; }
-    .mini-list i:nth-child(4) { width: 64%; }
-    .mini-list i:nth-child(5) { width: 82%; }
-    .mini-detail { padding: 22px 16px; }
-    .mini-detail i { display: block; height: 8px; margin-bottom: 8px; border-radius: 5px; background: #d9d4c8; }
-    .mini-detail i:first-child { width: 48%; height: 13px; background: #46574f; }
-    .mini-detail i:nth-child(3) { width: 85%; }
-    .mini-detail i:nth-child(4) { width: 68%; }
-    .mini-detail i:nth-child(5) { width: 76%; }
-    .mini-drill { height: 100%; padding: 11px; }
-    .mini-drill i { display: block; height: 22px; margin-bottom: 6px; border-radius: 5px; background: #eee9df; border: 1px solid var(--line); }
-    .mini-drill i:nth-child(2) { background: var(--accent-soft); border-color: rgba(8,116,91,.2); }
-    .mini-drill .mini-detail-card { position: absolute; }
-    .mini-drill::after { content: "→"; position: absolute; right: 13px; top: 65px; color: var(--accent); font-family: var(--mono); }
-    .mini-inlay { height: 100%; padding: 11px; }
-    .mini-inlay i { display: block; height: 20px; margin-bottom: 5px; border-radius: 5px; background: #ede8de; border: 1px solid var(--line); }
-    .mini-inlay i:nth-child(2) { height: 48px; background: linear-gradient(90deg, var(--accent-soft), #f8f5ee); border-color: rgba(8,116,91,.25); }
-    .mini-grid { height: 100%; display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; padding: 13px; }
-    .mini-grid i { border-radius: 6px; background: linear-gradient(145deg, var(--a), var(--b)); }
-    .mini-carousel { position: relative; height: 100%; display: flex; gap: 6px; align-items: center; padding: 13px 26px; }
-    .mini-carousel i { flex: 1; height: 104px; border-radius: 7px; background: linear-gradient(145deg, var(--a), var(--b)); }
-    .mini-carousel::before, .mini-carousel::after { position: absolute; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 11px; }
-    .mini-carousel::before { content: "‹"; left: 8px; }
-    .mini-carousel::after { content: "›"; right: 8px; }
-    .mini-table { height: 100%; padding: 15px 12px; }
-    .mini-table i { display: block; height: 17px; border-radius: 3px; background: #ede9e0; }
-    .mini-table i:nth-child(even) { background: #e3ddd1; }
-    .mini-table i:nth-child(3) { background: var(--accent-soft); }
-    .mini-page { height: 100%; padding: 12px; }
-    .mini-page i { display: block; height: 18px; margin-bottom: 5px; border-radius: 4px; background: #ede8de; }
-    .mini-page .pager-mini { display: flex; justify-content: center; gap: 4px; margin-top: 10px; }
-    .mini-page .pager-mini b { width: 12px; height: 5px; border-radius: 99px; background: #d5cec0; }
-    .mini-page .pager-mini b:first-child { width: 23px; background: var(--accent); }
-    .mini-jump { position: relative; height: 100%; padding: 12px 38px 12px 12px; }
-    .mini-jump i { display: block; height: 17px; margin-bottom: 6px; border-radius: 4px; background: #ede8de; }
-    .mini-jump i:nth-child(3) { background: var(--accent-soft); }
-    .mini-jump::after { content: "A\A B\A C\A D"; white-space: pre; position: absolute; top: 16px; right: 9px; color: var(--faint); font-family: var(--mono); font-size: 7px; line-height: 1.7; }
-    .mini-alpha { position: relative; height: 100%; padding: 12px 26px 12px 12px; }
-    .mini-alpha i { display: block; height: 16px; margin-bottom: 6px; border-radius: 4px; background: #ede8de; }
-    .mini-alpha::after { content: "A\A B\A C\A D\A E\A F"; white-space: pre; position: absolute; right: 8px; top: 11px; color: var(--accent); font-family: var(--mono); font-size: 6.5px; line-height: 1.55; text-align: center; }
-    .mini-cascade { height: 100%; display: grid; grid-template-columns: repeat(3,1fr); gap: 1px; background: var(--line); padding: 12px; }
-    .mini-cascade div { padding: 7px 5px; background: #f8f5ee; }
-    .mini-cascade i { display: block; height: 11px; margin-bottom: 5px; border-radius: 3px; background: #e5dfd3; }
-    .mini-cascade div:nth-child(2) i:nth-child(2) { background: var(--accent-soft); }
-    .mini-tree { height: 100%; padding: 12px; }
-    .mini-tree i { display: block; height: 15px; margin-bottom: 5px; border-radius: 3px; background: #ede8de; }
-    .mini-tree i:nth-child(2), .mini-tree i:nth-child(4) { width: 78%; margin-left: 22%; background: #e6e0d4; }
-    .mini-tree i:nth-child(3) { background: var(--accent-soft); }
-    .mini-new { height: 100%; padding: 12px; }
-    .mini-new i { display: block; height: 16px; margin-bottom: 5px; border-radius: 3px; background: #ede8de; }
-    .mini-new::after { content: "+  新列表行"; display: grid; place-items: center; height: 31px; margin-top: 8px; border: 1px dashed rgba(8,116,91,.45); border-radius: 5px; color: var(--accent); font-size: 8px; }
-
-    @media (max-width: 1080px) {
-      .dialog-body { grid-template-columns: minmax(0,1.15fr) minmax(300px, .85fr); }
-      .specimen { padding: 20px; }
-      .stage { min-height: 470px; }
-      .carousel-card { flex-basis: calc((100% - 12px) / 2); }
-    }
-    @media (max-width: 860px) {
-      .overlay { padding: 0; place-items: stretch; }
-      .dialog { width: 100%; max-height: 100vh; min-height: 100vh; border-radius: 0; border: 0; }
-      .dialog-body { display: block; overflow: auto; }
-      .specimen { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
-      .analysis { overflow: visible; }
-      .stage { min-height: 430px; }
-    }
-    @media (max-width: 620px) {
-      .dialog-head { padding: 14px; min-height: 80px; }
-      .dialog-identity { gap: 10px; }
-      .dialog-no { width: 38px; height: 38px; border-radius: 11px; }
-      .dialog-identity > div > span { display: none; }
-      .dialog-actions .icon-button:not(.close-button) { display: none; }
-      .specimen, .analysis { padding: 16px; }
-      .stage { min-height: 400px; padding: 9px; }
-      .two-panel { grid-template-columns: 42% 58%; }
-      .two-detail { padding: 17px; }
-      .two-detail h3 { font-size: 23px; }
-      .thumb-grid { grid-template-columns: repeat(2,1fr); }
-      .carousel-card { flex-basis: 100%; }
-      .cascade-column { min-height: 300px; }
-      .demo-table th:nth-child(3), .demo-table td:nth-child(3) { display: none; }
-    }
-  </style>
+  }
+</style>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#top" aria-label="回到页面顶部">
-      <span class="brand-mark">界</span>
-      <span>Pattern Atlas</span>
-    </a>
-    <span class="topbar-divider" aria-hidden="true"></span>
-    <div class="chapter-mark"><span>界面设计模式</span><span class="slash">/</span><b>5.4 模式</b></div>
-    <div class="topbar-meta"><span>12 patterns</span><span>List anatomy</span></div>
-  </header>
-
-  <div class="shell" id="top">
-    <aside class="index" aria-label="12 种列表模式索引">
-      <div class="index-heading">
-        <div>
-          <p class="eyebrow">Section 5.4 · List Patterns</p>
-          <h1>列表模式<br><em>图谱</em></h1>
-        </div>
-        <p class="index-intro">12 个模式共享同一组内容关系。差异来自细节放在哪里、如何移动焦点，以及什么动作最靠近条目。</p>
-      </div>
-      <nav id="patternIndex"></nav>
-      <div class="index-foot">点击任一模式打开可交互样本与语义结构。</div>
-    </aside>
-
-    <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <p class="eyebrow">从“列表控件”到“信息关系”</p>
-          <h2 id="hero-title">一套模型，<br><span>十二种布局策略。</span></h2>
-          <p class="hero-lede">列表不是一排重复的盒子。每条记录都包含<strong>身份</strong>、<strong>状态</strong>和<strong>下一步动作</strong>；模式只是决定这些信息在主界面、侧面板、内嵌详情或层级列中的位置。</p>
-          <div class="hero-note"><span>内容先于容器</span><span>焦点唯一且可见</span><span>动作贴着对象</span><span>层级只在必要时出现</span></div>
-        </div>
-        <div class="model-card" aria-label="统一列表模型">
-          <div class="model-top"><span>ONE CONTENT MODEL</span><span>5 relationships</span></div>
-          <h3>把每个模式还原成<br><em>集合与语境的关系。</em></h3>
-          <div class="model-flow">
-            <div class="model-node"><b>集合</b><small>对象从哪里来</small><i>collection</i></div>
-            <div class="model-node"><b>条目</b><small>一眼识别什么</small><i>item</i></div>
-            <div class="model-node"><b>焦点</b><small>当前是谁</small><i>focus</i></div>
-            <div class="model-node"><b>语境</b><small>详情放哪里</small><i>context</i></div>
-            <div class="model-node"><b>动作</b><small>下一步做什么</small><i>action</i></div>
-          </div>
-          <p class="model-foot">同一事实不在两处重复。选中态、层级路径、页位和新增入口，都是“焦点”与“动作”的不同表达。</p>
-        </div>
-      </section>
-
-      <section class="board" aria-labelledby="board-title">
-        <header class="board-head">
-          <div><p>PATTERN BOARD</p><h2 id="board-title">模式总览</h2></div>
-          <span>先看信息落在哪里，再看控件长什么样。点击卡片进入完整样本。</span>
-        </header>
-        <div id="families"></div>
-      </section>
-    </main>
+<header class="masthead">
+  <div class="masthead-inner">
+    <p class="book">界面设计模式</p>
+    <h1>5.4 模式</h1>
+    <p class="chapter">第 5 章 · 列表</p>
   </div>
-
-  <div class="overlay" id="overlay" hidden>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
-      <header class="dialog-head">
-        <div class="dialog-identity">
-          <span class="dialog-no" id="dialogNo">01</span>
-          <div><p id="dialogFamily">细节承载</p><h2 id="dialogTitle">双面板选择器</h2><span id="dialogEn">Two-Panel Selector</span></div>
-        </div>
-        <div class="dialog-actions">
-          <button type="button" class="icon-button" id="prevPattern" aria-label="上一个模式">←</button>
-          <button type="button" class="icon-button" id="nextPattern" aria-label="下一个模式">→</button>
-          <button type="button" class="icon-button close-button" id="closeDialog" aria-label="关闭样本">✕</button>
-        </div>
-      </header>
-      <div class="dialog-body">
-        <section class="specimen" aria-labelledby="specimenLabel">
-          <div class="specimen-head"><span id="specimenLabel">LIVE SPECIMEN</span><span id="specimenHint">选择一个条目观察焦点如何变化</span></div>
-          <div class="stage" id="demoStage"></div>
-          <div class="stage-caption" id="stageCaption"></div>
-        </section>
-        <aside class="analysis" aria-label="模式结构解析">
-          <section class="analysis-block"><h3>用户任务</h3><p id="dialogTask"></p></section>
-          <section class="analysis-block"><h3>结构映射</h3><div class="axis-list" id="axisList"></div></section>
-          <details class="analysis-block book-source">
-            <summary>原书定义 <span id="dialogPage"></span></summary>
-            <div class="book-field"><b>它是什么</b><p id="dialogWhat"></p></div>
-            <div class="book-field"><b>什么时候使用</b><p id="dialogWhen"></p></div>
-            <div class="book-field"><b>为什么使用</b><p id="dialogWhy"></p></div>
-          </details>
-          <section class="analysis-block code-block"><div class="code-head"><h3>语义 HTML</h3><span>skeleton</span></div><pre><code id="codeSample"></code></pre></section>
-          <section class="analysis-block"><h3>取舍</h3><p class="good"><b>适合</b><span id="dialogGood"></span></p><p class="avoid"><b>避免</b><span id="dialogAvoid"></span></p></section>
-        </aside>
-      </div>
-    </div>
-  </div>
-
-  <script>
-  'use strict';
-  const FAMILIES = [
-    { id: 'detail', no: '01', title: '细节如何出现', range: '01—03', intro: '集合本身不大，真正的问题是详情放在哪里。三种模式分别把详情放到侧边、下一页或行内。' },
-    { id: 'browse', no: '02', title: '集合如何被浏览', range: '04—09', intro: '对象更多、更长，焦点需要靠视觉网格、位置、页位、分类或字母索引来快速移动。' },
-    { id: 'structure', no: '03', title: '层级与写入', range: '10—12', intro: '当对象之间存在真实父子关系，或用户需要在当前位置直接新增对象时，结构本身成为交互。' },
-  ];
-
-  const PATTERNS = [
-    {
-      id: 'two-panel', no: '01', family: 'detail', cn: '双面板选择器', en: 'Two-Panel Selector',
-      short: '集合固定在左侧，选中项详情在右侧展开。',
-      task: '用户一边浏览多个对象，一边持续查看当前对象的完整内容，不丢失集合语境。',
-      axes: { 集合: '常驻主列表', 条目: '名称 + 辅助字段', 焦点: '单选并高亮', 语境: '右侧详情面板', 动作: '选择、打开、处理' },
-      tags: ['主从布局', '常驻语境'], good: '邮件、文件、图片属性、书籍目录等集合与详情都值得同时可见的场景。',
-      avoid: '屏幕过窄，或用户每次只需要看一个对象时；移动端通常改用单窗口深入。',
-      schema: `<section class="two-panel">\n  <div role="listbox" aria-label="对象">\n    <button role="option" aria-selected="true">名称 · 状态</button>\n    <button role="option">名称 · 状态</button>\n  </div>\n  <article aria-live="polite">\n    <h2>当前对象</h2>\n    <p>完整详情与操作</p>\n  </article>\n</section>`
-    },
-    {
-      id: 'drilldown', no: '02', family: 'detail', cn: '单窗口深入', en: 'One-Window Drilldown',
-      short: '先看列表，选中后在同一窗口进入详情，再返回。',
-      task: '在有限宽度里完成“扫描集合 → 深入一个对象 → 返回集合”的单线任务。',
-      axes: { 集合: '单窗口列表', 条目: '只留识别信息', 焦点: '临时进入', 语境: '替换当前窗口', 动作: '进入 / 返回' },
-      tags: ['单线任务', '窄屏优先'], good: '移动端、窄侧栏，或详情很重且不需要与列表并排比较的场景。',
-      avoid: '用户需要频繁来回顾列表与详情；来回返回会打断比较。',
-      schema: `<section class="drilldown" data-view="list">\n  <ol>…</ol>\n  <article hidden aria-live="polite">\n    <button data-action="back">← 返回</button>\n    <h2>对象详情</h2>\n  </article>\n</section>`
-    },
-    {
-      id: 'inlay', no: '03', family: 'detail', cn: '列表嵌入', en: 'List Inlay',
-      short: '详情不长时，直接在当前行下方展开。',
-      task: '比较同一集合中的少量详情，展开后仍保持行位置和周围对象可见。',
-      axes: { 集合: '连续列表', 条目: '摘要行', 焦点: '可多展开或单展开', 语境: '行下方内嵌', 动作: '展开 / 收起' },
-      tags: ['就地展开', '轻详情'], good: 'FAQ、设置项、短说明、可逐行核对的表格。',
-      avoid: '详情包含大量媒体、子列表或复杂编辑；会把列表拉成长短不一的巨块。',
-      schema: `<ul class="inlay-list">\n  <li>\n    <button aria-expanded="true" aria-controls="detail-1">摘要 + 状态</button>\n    <div id="detail-1">行内详情与动作</div>\n  </li>\n</ul>`
-    },
-    {
-      id: 'thumbnail', no: '04', family: 'browse', cn: '缩略图网格', en: 'Thumbnail Grid',
-      short: '让视觉对象自己承担识别，按网格并排比较。',
-      task: '用户主要靠图像、封面或形状辨认对象，需要一次看到多张候选。',
-      axes: { 集合: '二维网格', 条目: '主视觉 + 短标签', 焦点: '单张或批量', 语境: '选择后再显示', 动作: '点选、放大、打开' },
-      tags: ['视觉优先', '二维比较'], good: '图片、封面、幻灯片、视频、商品等主视觉差异明显的对象。',
-      avoid: '对象主要靠长名称、数值或状态区分；网格会浪费密度。',
-      schema: `<ul class="thumbnail-grid">\n  <li><button aria-selected="true">\n    <img src="…" alt="封面描述">\n    <span>对象名称</span>\n  </button></li>\n</ul>`
-    },
-    {
-      id: 'carousel', no: '05', family: 'browse', cn: '传送带', en: 'Carousel',
-      short: '用水平序列展示有限候选，前后移动而不铺满页面。',
-      task: '在首屏有限的纵向空间里展示一小组有顺序或推荐关系的对象。',
-      axes: { 集合: '水平轨道', 条目: '大预览 + 标题', 焦点: '当前序列窗口', 语境: '卡片或详情页', 动作: '前一页 / 后一页 / 打开' },
-      tags: ['水平浏览', '推荐序列'], good: '推荐内容、章节卡片、图片集、相关对象等数量可控的集合。',
-      avoid: '用户必须精确比较很多项，或需要同时看到完整集合；隐藏项会让查找变慢。',
-      schema: `<section class="carousel" aria-roledescription="传送带">\n  <button aria-label="向前">←</button>\n  <ol class="carousel-track">\n    <li>对象卡片</li>\n  </ol>\n  <button aria-label="向后">→</button>\n</section>`
-    },
-    {
-      id: 'striping', no: '06', family: 'browse', cn: '斑马行', en: 'Row Striping',
-      short: '用交替底色保持长表格的横向追踪。',
-      task: '用户需要逐行横向比较多个字段，并快速区分相邻记录。',
-      axes: { 集合: '表格', 条目: '一行多个字段', 焦点: '行选中', 语境: '侧栏或下方详情', 动作: '选择、排序、编辑' },
-      tags: ['密集扫描', '字段对齐'], good: '成员、订单、财务、资源清单等列语义稳定、需要比较的场景。',
-      avoid: '只有两三个字段或行内容高度不等；卡片和留白更清楚。',
-      schema: `<table class="data-table">\n  <thead><tr><th>名称</th><th>状态</th></tr></thead>\n  <tbody>\n    <tr aria-selected="true"><td>…</td><td>…</td></tr>\n  </tbody>\n</table>`
-    },
-    {
-      id: 'pagination', no: '07', family: 'browse', cn: '分页', en: 'Pagination',
-      short: '把长集合切成可控页位，明确当前位置与总量。',
-      task: '在大集合中保留方向感，随时知道当前页、前后页和总规模。',
-      axes: { 集合: '分页切片', 条目: '行或卡片', 焦点: '当前页', 语境: '页内详情', 动作: '上一页 / 下一页 / 跳页' },
-      tags: ['大集合', '页位感'], good: '搜索结果、日志、审计记录、后台清单等总量大且可离散浏览的数据。',
-      avoid: '用户需要连续扫读，或移动端更适合逐步加载；反复换页会打断任务。',
-      schema: `<ol class="page-items">…</ol>\n<nav aria-label="分页">\n  <button aria-label="上一页">←</button>\n  <button aria-current="page">2</button>\n  <button aria-label="下一页">→</button>\n</nav>`
-    },
-    {
-      id: 'jump', no: '08', family: 'browse', cn: '条目跳转', en: 'Jump to Item',
-      short: '先选分类，再直接落到长列表中的目标区段。',
-      task: '用户已经知道目标分类或位置，不想一屏一屏地扫过中间内容。',
-      axes: { 集合: '分组长列表', 条目: '组内记录', 焦点: '目标组', 语境: '组标题或详情', 动作: '跳到组 / 定位条目' },
-      tags: ['按组定位', '长列表'], good: '按月份、类型、地区或状态分组，且用户能说出目标组的列表。',
-      avoid: '分类不稳定、用户不知道分组名称，或组内只有极少数条目。',
-      schema: `<nav aria-label="跳到分组">\n  <button data-target="invoice">发票</button>\n</nav>\n<section id="invoice" tabindex="-1">目标分组</section>`
-    },
-    {
-      id: 'alphabet', no: '09', family: 'browse', cn: '字母表滚动条', en: 'Alphabet Scroller',
-      short: '把排序后的长列表压缩成持续可见的字母索引。',
-      task: '在按名称排序的超长集合里，用首字母快速移动而不离开当前列表。',
-      axes: { 集合: '字母分段长列表', 条目: '名称 + 辅助身份', 焦点: '当前字母段', 语境: '条目详情', 动作: '按字母跳转' },
-      tags: ['名称排序', '连续滚动'], good: '联系人、术语表、曲库、文档索引等有稳定名称排序的数据。',
-      avoid: '对象名称没有可预测首字母，或集合其实很短。',
-      schema: `<div class="alphabet-list" role="region" aria-label="联系人">\n  <section id="group-A"><h3>A</h3>…</section>\n</div>\n<nav aria-label="字母索引">\n  <button aria-current="true">A</button>\n</nav>`
-    },
-    {
-      id: 'cascade', no: '10', family: 'structure', cn: '级联列表', en: 'Cascading Lists',
-      short: '每一列收窄上一列，选择路径就是筛选条件。',
-      task: '从宽泛集合逐级缩小到具体对象，并始终看清自己经过的路径。',
-      axes: { 集合: '多列层级', 条目: '同一层级的选项', 焦点: '每列一个选择', 语境: '路径文本/末级对象', 动作: '逐列选择' },
-      tags: ['逐级收窄', '路径可见'], good: '地区、分类目录、组织架构等层级稳定且每一级都足够小的对象集合。',
-      avoid: '层级很深、每级项很少，或用户需要跨分支比较；多列会挤压空间。',
-      schema: `<div class="cascade" role="group" aria-label="地区选择">\n  <div role="listbox" aria-label="省份">…</div>\n  <div role="listbox" aria-label="城市">…</div>\n  <div role="listbox" aria-label="区县">…</div>\n</div>`
-    },
-    {
-      id: 'tree', no: '11', family: 'structure', cn: '树表', en: 'Tree Table',
-      short: '保留真实父子层级，同时横向保留字段比较。',
-      task: '对象既有层级关系，又需要同时比较状态、数量、所有者等字段。',
-      axes: { 集合: '可折叠层级', 条目: '树节点行', 焦点: '当前节点/行', 语境: '行内字段或侧栏', 动作: '展开、折叠、选择' },
-      tags: ['父子层级', '字段并列'], good: '组织树、目录、任务分解、资源结构等层级和属性都重要的场景。',
-      avoid: '层级只是分类不是对象结构，或列字段很少；普通分组列表更轻。',
-      schema: `<table role="treegrid" aria-label="项目结构">\n  <tr role="row" aria-expanded="true" aria-level="1">\n    <td role="gridcell">▾ 项目</td><td>进行中</td>\n  </tr>\n</table>`
-    },
-    {
-      id: 'new', no: '12', family: 'structure', cn: '新列表行', en: 'New-Item Row',
-      short: '把新增入口放在列表内部，保存后立即回显新行。',
-      task: '用户在浏览集合时直接添加一项，不跳到独立表单，也不丢失当前语境。',
-      axes: { 集合: '现有列表', 条目: '已有行', 焦点: '新行编辑位', 语境: '列表上下文', 动作: '填写、提交、继续' },
-      tags: ['就地新增', '即时回显'], good: '快速录入、协作清单、标签、成员等新增字段少且能立刻验证的场景。',
-      avoid: '新增需要多步向导、复杂校验或大量上下文；独立表单更稳妥。',
-      schema: `<form class="new-item-row">\n  <label>名称<input name="title" required></label>\n  <button type="submit">添加</button>\n</form>\n<ol aria-live="polite">…</ol>`
-    },
-  ];
-
-  const BOOK = {
-    'two-panel': { page: 194, what: '在界面中放置两个并列的面板。在一侧面板显示可选列表，另一侧显示被选择项的内容。', when: '列表中每一项都有值得查看的内容；你想始终保留列表的整体结构，同时便捷浏览各项内容，且不需要同时对照两项以上细节。显示器必须足以并排显示两个面板。', why: '两个面板都可见时，注意力可在整体结构与对象细节之间快速往返，减轻视觉与记忆负担；列表本身成为「你在这里」的路标，也不存在上下文切换。' },
-    drilldown: { page: 198, what: '在一个独立窗口中显示列表或菜单；选择某项后，在该窗口显示细节并替换整个列表。', when: '有列表要显示，但只有很小的空间，不足以放置双面板或列表嵌入；或列表项和内容本身很大，需要整屏展示。', why: '在受限空间里，这也许是唯一可行的方案；每个视图都能「完全展示」，列表与「进入下一级 / 返回」的路径也容易理解。' },
-    inlay: { page: 202, what: '列表在单栏中多行显示；选择某项时就地打开它的细节，各列表项可独立开关。', when: '细节不大，但也没小到能直接放在行内；需要始终保留整个列表，且用户可能同时比较两项或更多内容。列表是纵向单栏结构。', why: '细节留在列表上下文中，周围列表项仍可见，也支持同时展开多项比较；这是双面板和单窗口深入难以做到的。' },
-    thumbnail: { page: 206, what: '把以图形化对象为主的列表放入「小型多行」的缩略图网格，供用户查看或管理一项或多项。', when: '列表项有独特且尺寸风格相近的小图；列表可能很长；希望用户快速扫视全局并找到一个或多个对象。图片应占据主要空间，元信息只做辅助。', why: '对大批量列表项而言，这是密集且有吸引力的呈现；图片通常比文字更易识别和区分，接近方形的缩略图也便于指尖点触。' },
-    carousel: { page: 211, what: '把图形化对象列表放入水平带状区域，允许前后滚动或甩动缩略图，并可放大中央项。', when: '列表项有独特且风格相近的图片，只有一个层级，每项只需少量元信息；用户随意浏览，不查找特定对象，也不需要一眼看到全部。', why: '它提供一种迷人的横向浏览方式，鼓励用户继续查看后续对象；在纵向空间不足、又想让列表显得有趣时尤其有效。' },
-    striping: { page: 215, what: '在表格行上使用两种样式类似但颜色不同的背景，间隔显示数据。', when: '界面用很大的多列表格展示数据，各行难以在视觉上区分，而用户需要在表格中查找特定数据。', why: '柔和色块把相邻行区分成连贯的视觉对象，让眼睛能按行横向读取而不串行，也能看出表格的整体「脚印」；代价是增加视觉干扰。' },
-    pagination: { page: 219, what: '用分页把一个长列表分隔，每次只加载一页，并提供下一页、前一页、首页和末页。', when: '列表可能非常长，多数用户只找特定项或只看开头；技术条件不支持一次加载全部内容或持续滚动，或加载、渲染整表代价过高。', why: '分页把长列表分成区块，避免用户被淹没，并把「是否继续看」的选择权交给用户；网页上常见，容易理解，也容易实现。' },
-    jump: { page: 223, what: '当用户键入列表项名称时，在表格或树中直接跳转到对应项并选中它。', when: '有一个很长的有序列表、表格、下拉框或树，用户更愿意用键盘快速准确地定位特定项。', why: '人并不擅长在长列表中逐项扫视，计算机却可以；用户只需键入少量字符，手不必离开键盘，也无需滚动或点击。' },
-    alphabet: { page: 225, what: '在按字母顺序排序的列表中，沿着滚动条显示字母索引。', when: '长列表、表格或树按字母排序，用户要寻找非常特定的项，你希望定位尽可能便捷。', why: '它把列表内容映射成可交互的字母位置，方法自说明，接近注释滚动条和条目跳转；源自字典、地址簿的字母页签。' },
-    cascade: { page: 227, what: '在每一层级显示可选列表来表示多层级结构；选择某项后显示其子列表。', when: '对象按多层级编排，层级可能很深且每层项很多；树虽然可行，但需要上下滚动，难以从高层获得概览。', why: '多个滚动列表可以一次显示更多项，层级位置固定、可预测，用户更容易追踪自己处在哪一级。' },
-    tree: { page: 229, what: '把列表项的分类字段放进表格列，在第一列用逐级大纲展示树形结构。', when: '对象高度结构化且有值得比较的属性；首要组织方式是层级，用户对界面也较熟悉。它不是入门级用户容易理解的模式。', why: '一个视图同时得到两种好处：统一结构中的层级关系，以及并列字段的比较；代价是图形和编程复杂度更高。' },
-    new: { page: 231, what: '把表格的第一行或最后一行用于就地创建新列表项。', when: '界面用表格、列表或树竖向展示一组对象，用户有时要新增，但没有多余空间放按钮或菜单，且希望创建高效便捷。', why: '在表格末尾或开头直接键入即可立即生效，比跳到另一处创建更直观，占用更少屏幕空间，也减少导航和操作负担。' },
-  };
-
-  const TWO_ITEMS = {
-    inbox: { label: '收件箱', count: 12, title: '一周阅读摘要', meta: '今天 09:24 · 高优先级', body: '把需要持续比较的对象集合放在一侧，把完整语境留在另一侧。用户不需要来回进入和返回。', status: '未读' },
-    review: { label: '待复核', count: 4, title: '界面结构标注', meta: '昨天 18:10 · 编辑中', body: '当详情足以独立阅读时，让列表保持稳定，右侧承担预览、元数据和下一步动作。', status: '进行中' },
-    starred: { label: '已收藏', count: 8, title: '列表模式图谱', meta: '周一 · 设计资料', body: '焦点只在列表中移动，详情区域随选择更新。集合和语境共享同一个阅读平面。', status: '收藏' },
-    archive: { label: '归档', count: 36, title: '信息密度实验', meta: '11 月 28 日 · 已归档', body: '对已经完成的集合保留较轻的访问方式，不再让它们争夺当前任务的注意力。', status: '归档' },
-  };
-
-  const DRILL_ITEMS = {
-    nord: { title: 'Nord 设计手册', kicker: 'DESIGN SYSTEM · 128 PAGES', body: '从色阶、间距到组件状态，完整的约束都放在同一个对象详情中。列表只保留识别信息，进入详情后再展开复杂内容。', facts: [['版本', 'v3.2'], ['维护', '视觉组'], ['状态', '已发布']] },
-    atlas: { title: 'Atlas 运营看板', kicker: 'TEAM WORKSPACE · 26 MEMBERS', body: '这是一个更重的对象：含有成员、权限、历史记录和多个操作。窄屏下不应让详情和列表互相挤压。', facts: [['成员', '26'], ['更新', '2 小时前'], ['权限', '受限']] },
-    field: { title: 'Field Notes 访谈集', kicker: 'RESEARCH · 14 ENTRIES', body: '扫描阶段只展示标题、日期和数量。用户选中后，用完整窗口承载引用、标签和导出操作。', facts: [['记录', '14'], ['标签', '7'], ['状态', '整理中']] },
-  };
-
-  const CAROUSEL_ITEMS = [
-    { title: '材料与表面', tag: 'CHAPTER 02', c1: '#455f57', c2: '#93b9a7' },
-    { title: '布局与节奏', tag: 'CHAPTER 03', c1: '#6e553d', c2: '#d3a47a' },
-    { title: '导航与路径', tag: 'CHAPTER 04', c1: '#474a66', c2: '#8d91bc' },
-    { title: '列表与模式', tag: 'CHAPTER 05', c1: '#745040', c2: '#cc8d70' },
-    { title: '动作与反馈', tag: 'CHAPTER 06', c1: '#3e635b', c2: '#70b7a1' },
-  ];
-
-  const PAGE_ITEMS = [
-    ['09:42', '列表密度复核', '去掉重复状态，保留字段与焦点'], ['09:18', '结构化阅读', '检查标题、段落和跨页衔接'],
-    ['08:56', '模式索引', '12 个模式归入三种信息关系'], ['昨天', '导航路径审计', '路径文本与当前层级保持一致'],
-    ['昨天', '缩略图比例', '统一裁切，但不隐藏主体'], ['周一', '空状态文案', '解释为什么为空，以及下一步'],
-    ['周一', '表格列宽', '由内容决定，不让操作被推远'], ['上周', '分页器状态', '总数、当前页和前后页同时可见'],
-    ['上周', '新增行校验', '就地提示，不移动表单'],
-  ];
-
-  const JUMP_GROUPS = [
-    { id: 'invoice', label: '发票', items: [['报销发票 · 11 月', '12 份 · 待核验'], ['差旅票据 · 上海', '3 份 · 已归档']] },
-    { id: 'contract', label: '合同', items: [['设计顾问协议', '2026.09—2027.08'], ['素材授权补充条款', '等待法务确认']] },
-    { id: 'report', label: '报告', items: [['第三季度体验审计', '42 页 · 已发布'], ['用户访谈摘要', '14 条记录']] },
-    { id: 'asset', label: '素材', items: [['品牌字体包', 'v2.4 · 1.8 GB'], ['图标基线', '284 个图标']] },
-  ];
-
-  const ALPHABET_PEOPLE = [
-    ['A', 'Annie Chen', '产品设计'], ['A', 'Arthur Lin', '前端工程'], ['B', 'Béla Nagy', '内容策略'], ['B', 'Boya Xu', '用户研究'],
-    ['C', 'Chen Yu', '交互设计'], ['C', 'Clara Wu', '品牌设计'], ['D', 'Dana Li', '数据产品'], ['D', 'Derek Zhou', '工程管理'],
-    ['E', 'Elena Sun', '市场'], ['F', 'Fang Rui', '视觉设计'], ['F', 'Frank Ye', '客户成功'],
-  ];
-
-  const CASCADE_DATA = {
-    '华东': { '上海': ['黄浦区', '徐汇区', '静安区'], '杭州': ['西湖区', '滨江区', '余杭区'], '南京': ['玄武区', '鼓楼区', '建邺区'] },
-    '华南': { '广州': ['天河区', '越秀区', '海珠区'], '深圳': ['南山区', '福田区', '罗湖区'] },
-    '华北': { '北京': ['朝阳区', '海淀区', '东城区'], '天津': ['和平区', '南开区', '河西区'] },
-  };
-
-  let currentPattern = 0;
-  let lastFocus = null;
-  const overlay = document.getElementById('overlay');
-
-  function miniMarkup(id) {
-    const marks = {
-      'two-panel': '<div class="mini-two"><div class="mini-list"><i></i><i></i><i></i><i></i><i></i></div><div class="mini-detail"><i></i><i></i><i></i><i></i></div></div>',
-      drilldown: '<div class="mini-drill"><i></i><i></i><i></i><i></i></div>',
-      inlay: '<div class="mini-inlay"><i></i><i></i><i></i><i></i></div>',
-      thumbnail: '<div class="mini-grid"><i style="--a:#4d6e63;--b:#9cbcae"></i><i style="--a:#ae714e;--b:#e0b18d"></i><i style="--a:#62678c;--b:#adb2d0"></i><i style="--a:#7d553f;--b:#c99b79"></i><i style="--a:#446f73;--b:#8dbdc2"></i><i style="--a:#94665f;--b:#d6a19a"></i><i style="--a:#5c6947;--b:#a6b787"></i><i style="--a:#66615b;--b:#b8b0a4"></i></div>',
-      carousel: '<div class="mini-carousel"><i style="--a:#435e55;--b:#9bc2b0"></i><i style="--a:#78604a;--b:#d8ad87"></i><i style="--a:#505473;--b:#9b9fc4"></i></div>',
-      striping: '<div class="mini-table"><i></i><i></i><i></i><i></i><i></i><i></i></div>',
-      pagination: '<div class="mini-page"><i></i><i></i><i></i><i></i><div class="pager-mini"><b></b><b></b><b></b></div></div>',
-      jump: '<div class="mini-jump"><i></i><i></i><i></i><i></i></div>',
-      alphabet: '<div class="mini-alpha"><i></i><i></i><i></i><i></i><i></i></div>',
-      cascade: '<div class="mini-cascade"><div><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div></div>',
-      tree: '<div class="mini-tree"><i></i><i></i><i></i><i></i><i></i></div>',
-      new: '<div class="mini-new"><i></i><i></i><i></i></div>',
-    };
-    return marks[id] || '';
+</header>
+<div class="layout">
+  <nav class="toc" aria-label="5.4 模式目录">
+    <p class="toc-title">目录</p>
+    <ol id="toc"></ol>
+  </nav>
+  <main class="article" id="article" tabindex="-1"></main>
+</div>
+<script>
+const PATTERNS = [
+  {
+    "id": "two-panel",
+    "no": "01",
+    "cn": "双面板选择器",
+    "en": "Two-Panel Selector",
+    "page": 194,
+    "what": "在界面中放置两个并列的面板。在一侧的面板中显示用户可以进行选择的列表，在另一侧的面板中显示被选择项的内容。",
+    "when": "有一个列表需要显示。列表中每一项都有用户感兴趣的内容，例如电子邮件的正文、长文章、完整尺寸的图像或者列表项中还包含有多个对象（例如，列表内容是一组分类或者文件夹)，或关于文件大小或日期等细节信息。你想让用户看到列表的整体结构，并在视图中一直保留列表，与此同时，仍然让用户可以便捷地浏览不同列表项的内容，而且用户并不需要同时查看两项以上列表项的细节信息或内容。在实际中，你所使用的显示器必须足以同时显示两个分离的面板。小尺寸的手机显示屏无法适用这一模式，不过大尺寸的手机屏幕可以适用。",
+    "why": "这种模式是一种需要学习的习惯用法，但它也非常常见，非常有效。人们会立即意识到他们应该在一个面板中选择一个列表项，并在另外一个面板中查看该项的内容。他们或许已经从电子邮件客户端、Windows Explorer或网页中了解了这一模式，无论在什么情形下，人们都会将他们在这些应用程序中所学到的概念运用在其他相似的应用程序中。当两个并列的面板都可见时，用户可以将他们的注意力焦点快速地前进或者后退，即上一刻看到整个列表的整体结构（“我还有多少未读的电子邮件？”)，而此刻看到对象的细节信息(“这封电子邮件说什么？”)。这种高度集成比其他物理结构有更多的优势，例如两个分离的窗体或单窗口深入模式：·减轻了用户的负担。用户的眼睛无须在面板之间长距离移动，而且可以通过一次鼠标单击或击键更改选择对象，而不是先在不同的窗口或页面上转移（会导致额外一次鼠标单击）才能进行选择。减轻了视觉认知负担。当一个窗口弹出到顶层时，或者一个页面的内容完全改变时(例如在单窗口深入模式中)，用户突然需要投入更多的注意力到他所看到的东西上，当窗口的大部分区域基本保持不变时，例如在双面板选择器模式中，用户可以更加关注变化的小部分区域。页面上不存在“上下文切换”。·减轻了用户的记忆负担。再次查看电子邮件的例子：当用户正在查看一封电子邮件的正文，而屏幕上没有任何东西提示他这封电子邮件在其邮箱中所在的位置时，如果用户需要知道这一信息，他需要回忆，或者返回到列表去了解。但如果列表已经在屏幕上显示，他通常并不需要去查看或者回忆这一信息。列表在此已经成为了“你在这里”的指示路标(查看第3章关于指示路标的解释)。可以更快地为每一个列表项加载新页面，与单窗口深入模式一致。",
+    "how": "将可选择的列表放置在最上面或左侧的面板中，而将细节信息面板放置在前一个面板的下方或右侧。这样可以从视觉流中获得好处，因为大多数用户都使用从左往右读的语言（需要为使用从右往左读的语言的用户反置这一模式）。当用户选择某一个列表项时，快速在第二个面板中显示它的内容或细节信息。选择不同的列表项应只需一次单击即可完成。与此同时，还应该为用户提供可以通过键盘来进行选择的方式，尤其是使用方向键——这可以同时减轻用户在浏览时的身体负担和耗时，并且增添了只使用键盘的用户体验（参见第1章中的只支持键盘模式）。用明显的视觉效果来突出所选择的项。大多数图形用户界面工具箱都有特定的方式来显示选择动作（例如，反转被选择的列表项的前景色和背景色)。如果默认的方式看起来不够好，或你所使用的图形用户界面工具箱没有这一功能，可以尝试对被选择对象使用不同的颜色和亮度，与未选择的对象进行区分这样可以突出选中的项。可选择的列表看起来应该是什么样的？这取决于—列表内容的内在结构，又或者是所要执行的任务。例如，大多数文件系统查看器都显示目录的层级结构，因为这就是文件系统的内在结构。动画和视频编辑软件则使用交互时间轴。一个图形用户界面构建器则应该可以简便地使用其自身的布局画布，选择画布上的图形元素对象，并在紧靠画布的一个属性编辑器中显示对象的属性。双面板选择器对它所在的Tab具有一致性的语义：一个区域用于选择器，紧邻的另一个区域用于显示被选择对象的内容。同样的，列表内嵌则像手风琴模式(第4章)，而单窗口深入模式像菜单页面(第3章)。当“选择-显示”概念扩展到多面板，以实现在一个层级化的信息结构中进行导航时，你可以采用级联列表模式。"
+  },
+  {
+    "id": "drilldown",
+    "no": "02",
+    "cn": "单窗口深入",
+    "en": "One-Window Drilldown",
+    "page": 198,
+    "what": "在一个独立窗口中显示一个列表或者列表项的菜单，当用户从列表中选择一个列表项时，在该窗口中显示细节信息或内容，替换整个列表。",
+    "when": "你有一个列表需要显示。每一个列表项都包含有用户感兴趣的内容，例如电子邮件的正文、长文章、完整尺寸的图像，或者列表项中还包含有多个对象（例如，列表内容是一组分类或者文件夹)，或关于文件大小或日期等细节信息。你只有非常小的空间可用—不足以放置双面板选择器或列表嵌入。例如，专门针对小尺寸手机屏幕的设计，或者用在自包含的网页侧边栏或小部件中。又或者，列表的项和内容可能非常大。你需要使用整个屏幕或窗口来显示列表，与此同时还要显示某一项列表项的内容。在线论坛倾向于使用这一方式，使用整个页面的宽度来列出所有对话主题，并使用一个分离的可滚动内嵌页来显示对话本身。",
+    "why": "如果是在一个非常受限的空间里，要显示一个列表及列表项的细节信息，这也许是唯一可行的选择方案。它为每一个视图提供了所有可能的可用空间来在页面上进行“完全展示”。类似于第3章中的菜单页面，这一模式因其简洁性而非常有用。一个列表（或链接列表）非常易于理解：如果需要查看关于某一项的更多信息，你需要单击或触击到该项上，并“进入”下一级，然后你可以通过返回主列表或菜单来访问其他的列表项。",
+    "how": "使用任意你认为最好的布局或格式创建列表——简单文本、带多行格式化文本的“宽行”、树状结构或大纲，缩略图网格或者其他格式都可以。如果需要利用所有可用空间的话，可以采用纵向的滚动条。当用户用鼠标单击、手指触击，或以其他方式选择一个列表项时，显示列表项的细节信息或内容来替换原列表的显示内容，并提供一个“返回”或“取消”按钮，让用户可以返回到列表显示界面(除非硬件平台为此提供物理按钮）。列表项显示界面应提供额外的导航选择，例如，更深入一层进入列表项的细节信息、进入列表项所包含的对象内部(有层级时)，或提供“侧边栏”来导航到列表上一项及下一项（下一段将讨论)。在上述情形中，用新的显示界面替换前一个显示界面，并确定用户可以轻易返回到上一个显示界面。这个模式的一个缺点就是当用户从一个列表项走到另一个列表项时，必须先跳回列表页面然后再跳到另一个列表项页面。这会需要单击或触击很多次来查看更多的项，而且用户显然无法在列表项之间快速切换（如双面板选择器那样），又或是轻易地比较不同项（如列表嵌入那样)。你可以通过提供如“返回”和“下一项”，来让用户可以快速访问列表的上一选项和下一选项）——参考第3章中的金字塔模式。"
+  },
+  {
+    "id": "inlay",
+    "no": "03",
+    "cn": "列表嵌入",
+    "en": "List Inlay",
+    "page": 202,
+    "what": "将列表在一个纵栏中以多行的形式显示。当用户选择某一项时，就地在列表当中打开该项的细节信息。允许各个列表项可以独立地打开和关闭。",
+    "when": "你有一个列表需要显示。每一个列表项都包含有用户感兴趣的内容，例如电子邮件的正文、长文章、完整尺寸的图像，或者列表项中还包含有多个对象（例如，列表内容是一组分类或者文件夹)，或关于文件大小或日期等细节信息。列表项的细节信息不会占用很大的空间，但还没有小到可以在列表当中进行显示。你想让用户看到列表的整体结构，并在视图中一直保留整个列表，与此同时仍然让用户可以便捷地浏览不同列表项的内容。用户有可能需要同时查看两项或更多列表项的内容，以进行比较。列表是纵向的单栏结构。",
+    "why": "一个列表嵌入可以在列表的上下文当中显示列表的细节信息。用户同时还可以看到周围的列表项，也有助于理解或使用列表项的内容。同样，用户可以同时看到多个列表项的细节信息。这是双面板选择器和单窗口深入、滚动窗口或其他显示细节信息的模式所无法实现的。如果你的使用情景涉及两个或更多列表项的频繁比较，这个模式或许是最佳的选择。因为列表嵌入嵌套在一个纵栏中，它可以与双面板选择器有机地组合在一起来展现一个三层的层级结构。例如，考察一个电子邮件客户端或RSS阅读器，邮件或文章列表项可以在一个列表嵌入中显示，列表项容器（邮箱、分组、过滤器，等等）在一旁用双面板选择器显示。",
+    "how": "在一个纵栏中显示列表。当用户单击某个列表项时，就地打开该列表项显示它的细节信息。一个相似的动作可以用来关闭收起该项。当某个列表项打开后，向下放大该列表项的所占空间，将后续的列表项在页面上依势下移。其他项打开时进行同样的处理。在这个频繁变动的纵向结构中很可能出现一个滚动条区域，因为它有可能变得非常长！对于关闭细节面板来说，请使用一个能清晰指示这一意图的控件（例如“关闭”或“X”)。有些列表嵌入的实现方式仅仅将这样的控件放在细节面板的最后，但用户或许在细节面板的最开头也需要一个，因为如果面板会很长的话，用户并不希望移动到面板的最下方来关闭它。可以在紧挨最开始的“打开”控件的地方放置“关闭”控件（或者替换原来的)。这样可以确保如果用户打开一个列表项只是为了扫视一眼并马上关闭，进入下一项的话，鼠标指针不需要移动很长的距离。在列表项打开和关闭时使用一个动画转换，让用户可以保持视线并专注于新打开的列表项。如果你的应用程序允许用户编辑列表项，可以使用列表内嵌打开一个编辑器来替代列表项细节信息（或在列表项细节信息后补充提供）。列表嵌入与手风琴模式的工作方式很相似：所有列表项都位于一个独立的纵栏里，并在列表内打开和关闭面板。同样的，双面板选择器的工作方式类似于一组页签，单窗口深入则类似于菜单页面(第3章)。"
+  },
+  {
+    "id": "thumbnail",
+    "no": "04",
+    "cn": "缩略图网格",
+    "en": "Thumbnail Grid",
+    "page": 206,
+    "what": "将由吸引人的图形化对象组成的列表放入一个由缩略图组成的“小型多行”网格中。让用户可以选择一个或多个缩略图来查看或管理这些列表项。",
+    "when": "列表项拥有小的图形化展现方式，可以独一无二地区分它们：图片、标识(Logo)、屏幕截图、照片缩小图，等等。这些图形化展现方式在尺寸和风格上都很相近。列表可能会很长，也许可以通过带标题的区域的方式进行分隔(第4章)。你也许想要为每一个列表项展示更多的元信息（关于列表项的信息)，例如列表项的名字和日期，但这些元信息不应显示过多—图片本身应尽量占据为它分配的空间。用户想获取整个列表的概览，并且想要快速扫视列表来查找某一个感兴趣的特定对象。用户或许还想要同时选择一个或多个对象来进行移动、删除或查看。",
+    "why": "缩略图网格是对大批量列表项的一种密集、有吸引力的展现方式。相对于对等网格（第4章）而言，这一模式创造了一种图形化层级结构来平等展示列表项，而且这样一个强烈视觉效果的网格形式也可以将眼球吸引到页面上的这一区域来。采用文字形式来显示列表是容易的，但有时候图片更容易识别，也比文字更容易进行区分。大体上方形的缩略图可以更容易用指尖触碰(在触屏设备上)，非直接的指点设备也是如此。这一模式在配置高分辨率触摸屏的移动设备上非常有效，例如iPhone。",
+    "how": "将列表项的缩略图以二维网格进行排列。调整所有缩略图的大小，使它们尽可能接近于相同的尺寸，保持网格的整洁。紧挨着缩略图放置元信息，但应使用小号的字体以突出缩略图的视觉效果。当所有缩略图都使用相同的高宽，会使一些缩略图网格看起来更美观。如果你所处理的图片原本的尺寸或高宽比例（宽度和高度之比）不同，又或者原始尺寸很大，你需要对这些图片进行图像处理来构建缩略图。尝试去找到一个合适所有图片的尺寸和高宽比，即使某些图片需要进行裁剪才能适配。(缩小图片尺寸很容易，合适的裁剪很难。可能的话，应小心选择合适的图片进行展示以保持图片的完整性。)也有一种例外的情况，那就是当你处理的图片自身的尺寸和比例对查看者而言是有用的信息时。例如，一组人物照片会包括有横向格式和肖像（竖向）格式。在这种情形下无须裁剪照片来吻合一个理想化的缩略图——用户想要知道所看的照片是哪张！另一方面，一个产品缩略图库（例如鞋子或衬衫）则应使用相同的高度和宽度，将所有产品在这些照片中一致地进行展示。"
+  },
+  {
+    "id": "carousel",
+    "no": "05",
+    "cn": "传送带",
+    "en": "Carousel",
+    "page": 211,
+    "what": "将由吸引人的图形化对象组成的列表放入一个水平放置的带状或弓形区域中，并允许用户向前/向后滚动或甩动图片缩略图来查看它们。可以放大位于中央的列表项，如果合适的话。",
+    "when": "列表项拥有可以独一无二地识别它们的图形化展现方式：图片、标识、屏幕截图、照片缩小图，等等。这些图形化展现方式在尺寸和风格上都很相近。列表只有一个层级(例如，没有更深一层的类别或容器)。你想要为每一个列表项展示一小部分的元信息(关于列表项的信息)，例如名字和日期，但你并不想展示太多——图片本身应尽量占据为其分配的空间。每一个列表项都具有潜在吸引力。用户会很随意地浏览这些对象，用户通常不会查找特定的对象，或者不需要一眼获得整个列表的整体印象。假如用户确实想寻找一个特定的列表项，他并不介意在许多列表项之间进行移动，直到他找到所寻找的对象。你可以事先用最具吸引力的次序编排列表项，或按时间顺序编排。你没有足够的纵向空间来放置一个缩略图网格，也没有足够多的横向空间，但你仍然想要让列表看起来有趣和具有吸引力。",
+    "why": "传送带为浏览图形化列表项提供了一种迷人的界面，鼓励用户查看视图中的列表对象并看到后续的对象。用户无法轻易地跳到列表的某一位置上，因此用户必须滚动所有的列表项—这一模式确实鼓励用户浏览和探索。传送带是纵向紧凑的，因此对于小空间来说，也许是缩略图网格更好的替代方案。在水平方向上，它们可以同样紧凑或者更加宽松。如果一种特定的实现方式是要重点突出中央或选中的列表对象，例如通过放大的方式，那么这一模式还传达了一种“焦点加上下文”的信息—用户除了获得对象的细节视图外，同时还看到了紧挨着关注对象的其他列表项。查看第7章了解关于这一原则的更多内容。",
+    "how": "首先，为要在传送带上显示的列表项创建缩略图。查看缩略图网格模式一节中关于缩略图尺寸和比例的相关注意事项（需要注意的是，传送带会要求更加严苛的限制——采用不同尺寸和比例的缩略图在传送带中会比在缩略图网格中看起来更加别扭)。紧挨着缩略图放置文本元信息，但应使用小号的字体以突出缩略图的视觉效果。在水平滚动小部件中，水平安排缩略图，随机排列或以某种用户觉得有道理的顺序排列（例如按照日期)。显示一小部分缩略图——少于10项——并隐藏前后两个方向上其他的项。在左右两边放置用于翻页传送带的大箭头，点击一次箭头应移动不止一项。如需更多视觉吸引力可以为滚动增加动画效果。如果用户想要在一个长列表中更快速地移动，而且他们正在寻找某一特定的对象，除了箭头之外，在传送带的下方可以再放置一个滚动条作为补充。你也许会发现用户经常这么做。如果确实是这样，你应该考虑用更传统的纵向列表方式重构这一列表，并增加“查找”功能。你或许会选择在传送带中放大中央对象来引起注意。这可以给传送带带来单一选择语义——被放大的列表项会很明显就是被选中的对象，你随后可以为这一选定动作安排许多动态效果，例如显示细节信息的文本，如果这是视频文件的缩略图的话，还可以提供视频播放控件。有些传送带是直线型的，有些则是弧形或者环形的。这些传送带通常都使用3D立体视角，这样列表项在从中央位置移走时会缩小并部分模糊化。在手机设计空间里，胶片模式(Filmstrip）（第10章）是传送带的一种变体。每次只在小屏幕上显示一个列表项，用户向前/向后甩动或滚动来查看其他列表项。"
+  },
+  {
+    "id": "striping",
+    "no": "06",
+    "cn": "斑马行",
+    "en": "Row Striping",
+    "page": 215,
+    "what": "在表格行上使用两种样式类似但颜色不同的背景，来间隔显示数据。",
+    "when": "你的界面在一个很大的多纵行表格中展示数据，但表格的各行很难在视觉上区分开来，而用户需要在表格中查找特定的数据。",
+    "why": "柔和的色块定义并描绘了它们内部包含的信息，就算你没法使用空白来把数据分成不同部分的时候也是如此。制图师和图形设计师很久以前就已经知道这一点了。(要记住，不同颜色的背景在定义不同的页面段落时也非常有效，并以图形化层级清晰区分。查看第4章了解更多信息。)当某人看到一个单一背景颜色的大表格时，因为相邻性，他们倾向于认为表格的列是连贯的对象—表格每一列上的条目会比同一行上的其他条目更加接近。但你希望查看者在可以按列读取数据的同时也能按行读取。通过为相邻的行加上不同的背景颜色，你把行也变成了连贯的视觉对象。(这样可以利用“格式塔原则”(Gestalt Principles)中关于连续性和封闭性的特点，参见第4章。)具体而言，斑马行可以帮助用户：·从左到右浏览一行的数据，然后再回到另一行的开头，不会在行与行之间混淆数据。·看到表格自己的“脚印”，并将表格从包含它的页面上分离开来。然而，斑马行也给页面带来了更多的视觉干扰。有些用户在某些上下文间会发现这样会让他们的阅读速度变慢，或者让表格更加难以使用。两项关于斑马行的研究显示，在某些情形下这一模式在查看速度和准确性方面具有细微但不可忽略的优势。需要改善查找特性的表格通常很大，并且有很多行和一些很宽的列，而一个很小的表格，无论是否采用条带化效果都差不多。但对于后者，当研究人员问询用户时，用户都会倾向于斑马行！通过后面所列的URL查阅这两篇文章及其讨论，你还可以找到进行这些研究的Formulate Information Design网站的网址列表：http://www.alistapart.com/articles/zebrastripingdoesithelp/http://www.alistapart.com/articles/zebrastripingmoredataforthecase/",
+    "how": "选择一对安静、低饱和，并且相似的两个颜色，但是不能完全相同。(换句话说，其中一个颜色要比另一个深一点点。）不错的选择是浅蓝色和白色、米白色和白色，或者两个程度相近的灰色——无论如何，假设在这些背景上的文字是深色的。通常，其中之一的颜色是你页面的背景色。交替为行间隔使用不同的颜色。如果行的高度非常窄的话，你还可以尝试对行进行分组——头三行为白色，接着三行用浅蓝色，以此类推——但前面提到的研究介绍说用户更倾向于以单行的方式间隔着色。这一模式事实上消除了对表格行间横向分隔线的需要（尽管你仍然可以使用很细而且不起眼的分隔线)。如果所有纵列都是对齐的，那么并不需要使用竖线来分隔，或者表格周围的边框很粗—查看者关于视觉封闭的感觉会起作用，而且行的背景颜色为你定义了表格的边界。当然，如果你的用户觉得斑马行不好的话，你应尝试采用非常细的横向分隔线来替代，因为分隔线同样也有能强制用户的眼睛看到横向分组而不仅仅是纵向分组的效果。"
+  },
+  {
+    "id": "pagination",
+    "no": "07",
+    "cn": "分页",
+    "en": "Pagination",
+    "page": 219,
+    "what": "采用分页的形式将一个长列表进行分隔，每次只加载一个页面。为用户提供访问整个的导航下一页、前一页、首页和末页。",
+    "when": "你要显示一个可能非常非常长的列表。多数用户要查找某一个特定的列表项，或是浏览列表的最开头来寻找合适的东西（例如搜索结果)，在许多情形中，用户并不想查看整个列表。你所使用的技术并不支持在单页面上加载整个列表或不能实现滚动条，例如以下所列出的原因：·加载整个列表将花费很多时间，而你不希望用户等待太久。例如，可能是在使用低速互联网接入或响应很慢的后台服务器。·渲染整个列表需要花费太多时间。·列表显然是“没完没了”的，而且由于某些原因，并不适合采用无限列表或持续滚动列表(两者都可以解决无尽的列表问题）。",
+    "why": "分页模式将一个列表分成区块，用户可以容易访问而不会被长列表淹没。更进一步，它将是否查看更多内容的选择权交到用户手里—“您是否需要加载更多的列表项”或“本页的列表项对您来说是否足够了”？这一模式由于在网页上非常常见，因而很容易被接受，尤其对于搜索结果而言（当然并不仅限搜索结果)。它非常容易实现，而且在某些系统上已经预置了。",
+    "how": "首先，你需要决定每一页上显示多少条目。基于该数目每一个条目可分得的空间、用户通常所使用屏幕的尺寸（不要忘记考虑手机屏幕）、加载页面或显示条目所需要的时间，以及用户想要在第一页上找到一个或更多期望的条目。这非常重要：第一页应该就足够了！一般用户都会觉得第一页就应该能够找到他们感兴趣的内容，如果还找不到，需要查看后续页面的话，用户通常都会感到失望。（如果你正在处理的是搜索功能，要确保在第一页最开头所显示的结果是高质量的搜索结果。)对于用户可能会多停留的页面，例如产品或者视频列表，可以考虑提供功能让用户通过输入数目来设置每页所显示的条目数。有些人对于只能通过前进和后退功能来查看所有页面以查找感兴趣的内容会非常恼火。下一步，你需要决定如何展现分页控件本身。它们通常会放置在页面的底部，但有些设计也会放置在页面的顶部——如果用户确实需要访问后续页面来查看列表项的话，无须让用户滚动到页面底部才能看到分页控件。在分页控件中考虑这些元素：上一页和下一页，用左右放置的箭头或三角形来强调方向。当位于首页时，将上一页的链接设置为失效；当位于末页时，将下一页的链接设置为失效（如果确实存在末页的话)。·到首页的链接。这一项应总是可见，记住第一页应包含最相关的列表项。一系列以数字编号的后续页面链接。当然不要链接用户当前所在页面；替代的，用强对比色和加大字体来显示当前页面的页码，以给用户一个“当前所在页面”的导航提示。如果有非常多页需要显示的话，在控件上用省略号来割断页面序列—例如超过20页时。同样，保持首页和末页可见，如果列表不是“无限长”的话。在用户当前页码的两边显示紧挨的前后页码序列，隐藏多余的页码。·可以考虑放置总页面数(如果知道的话)。你有多种方式来实现，例如用“第2页共45页”这样的文本，或只是简单地将末页的页码链接显示在控件的末尾。参考下面的示例来获得灵感。"
+  },
+  {
+    "id": "jump",
+    "no": "08",
+    "cn": "条目跳转",
+    "en": "Jump to Item",
+    "page": 223,
+    "what": "当用户键入列表项的名字时，在表格或者树中直接跳转到对应的列表项并选中该项。",
+    "when": "界面上放置一个带滚动条的列表、表格、下拉框、组合框或树，来展示一个很长的列表。这些列表项已经过排序，或以字母表顺序或以数字顺序排序。用户更愿意通过键盘快速和准确地选择某一特定的项。这一模式经常用在文件查找器、很长的姓名列表，以及州或国家的下拉选框中。你同样可以将它用于数字的情形——例如年份或金额——甚至日历时间，例如月份或者星期几。",
+    "why": "人类并不善于在由单词或数字组成的长列表中仔细扫视查找某一特定的列表项，但计算机在这方面可以做得很好！这一技巧还有另外一个妙处就是让用户的手不必离开键盘。当用户在一个表单或对话框中移动时这样会很方便：如果通过键入与所需查找对象名称相关的少量字符就能选中对象——系统会自动选中对象，而用户可以继续下一项动作。无须滚动或单击列表，用户的手不需要离开键盘去使用鼠标。",
+    "how": "当用户键入所查找对象名称的第一个字母或数字时，跳转到第一个开头字符匹配该字母或数字的列表项上：自动滚动列表以让匹配对象显示出来并选中。在用户快速键入更多后续的字符时，将选中焦点移动到第一项准确匹配整串键入字符串的列表项上。如果没有匹配项，将焦点停留在最接近匹配的列表位置上，而不是滚动回列表的开始位置。你或许还可以通过设置警告声来告知用户没有匹配项——有些应用程序或许有此功能。"
+  },
+  {
+    "id": "alphabet",
+    "no": "09",
+    "cn": "字母表滚动条",
+    "en": "Alphabet Scroller",
+    "page": 225,
+    "what": "在一个以字母表顺序排序的列表中沿着滚动条显示字母队列。",
+    "when": "把一个长列表显示为一个可滚动的列表、表格或树，用户想要在其中搜索非常特定的项。你想让用户可以尽可能便捷地找到对应的列表项。",
+    "why": "字母表滚动条并不常见，但它们的使用方法是自说明的。它们为列表的内容提供了一个交互式的映射，与注释滚动条非常接近(第3章)。它们也非常接近于条目跳转—都提供了在排序列表中快速跳转的功能。这一模式或许来自图书（例如字典）和记事本（例如地址簿），它们都可以使用基于字母表顺序的页签来标记位置。",
+    "how": "在一个滚动区域里放置一个基于字母表顺序排序的长列表。沿着滚动条，显示字母表；当用户单击某一个字母时，将列表滚动到该位置（参见图5-32，本模式一开始）。有很多列表示例采用基于字母表顺序排序这一方式，但并不表示不能采用其他排序方式——例如基于数字或日期——也同样能很好地工作。应当考虑将这一模式从字母表排序扩展到其他排序方式!"
+  },
+  {
+    "id": "cascade",
+    "no": "10",
+    "cn": "级联列表",
+    "en": "Cascading Lists",
+    "page": 227,
+    "what": "通过在每一个层级中显示可供选择的列表项来表示一个多层级结构。对任何列表项的选择显示其子列表的可选项。",
+    "when": "列表的项是以多层级方式编排的。层级结构可能很深，而且在每一个层级中都有很多列表项。采用树（大纲）是可行的，但用户往往需要上下滚动整个列表来查看所有项，而且用户无法从较高的层面上对所有列表项获得概览。层级结构或许是基于文字的，例如文件系统，又或是概念性的——这一模式经常用于为用户提供导航并在类别中进行选择，或用于选择一系列相互依赖的选项，例如本模式一开始的图5-34中对字体进行的设置。",
+    "why": "通过多个滚动列表逐级展开层级结构，你可以一次显示更多列表项，非常简单。当你正在处理复杂信息结构时，这一视觉效果非常有用。同样，在多个列表中列出所有的项也组织得更加美观——相比使用大纲格式，用户可以更加容易追踪其正在处理的层级，因为这一层级结构展现在一个组织得更好、可预测，而且能固定层级位置的列表中。",
+    "how": "将第一级别的层级放置在最左边的一个列表中(应该使用单一选择语义)。当用户在其中选择一项时，在右侧的第二个子列表中显示该项的子项，在上述第二个列表中重复这一模式来在右侧的第三个子列表中显示下一级子项。在后续的层级中重复这一模式。一旦用户到达没有子项的对象时——与分支相对的“叶”对象——你应当在界面的最右侧显示最后一个选中对象的细节信息。通常需要为一个图像文件显示一个缩略图；你也可以提供一个用于编辑对象的用户界面，朗读其内容，或其他任何对你的特定应用程序合适的操作。这个模式一个最好的地方就是你可以非常容易地为每一个列表关联按钮：删除当前项、上移或下移，等等。许多工具箱都让你在树形结构控件中直接进行类似的操作，但对于没有内置树形结构控件的场合，这一模式是一个可行的选择。"
+  },
+  {
+    "id": "tree",
+    "no": "11",
+    "cn": "树表",
+    "en": "Tree Table",
+    "page": 229,
+    "what": "将列表项的分类字段按表格的列进行放置，在第一列中用逐级大纲的形式来展示树形结构。",
+    "when": "列表里的项经过高度结构化，并具有用户感兴趣的特定属性。你可以采用多栏列表或表格的形式来显示所有的项。但这些项的首要组织形式是层级结构，所以大多数的情况，你想要采用一个树来展示这些列表项。你的用户对用户界面的使用方式要求相对较高；这不是一个容易被入门级用户理解的模式(其实对于大多数的层级结构视图而言都可以这么说，包括树和级联列表)。",
+    "why": "在一个视图里组合了两种数据展示方式，可以让你得到双重的好处，但代价是需要增加图形化和编程方面的复杂性。你可以在一个统一的结构里展示列表项的层级结构，并且结合一个用来罗列其他数据项或列表项属性的方阵。",
+    "how": "在后面的示例部分给出了所需要做的步骤：将树结构（其实是一个大纲结构）放置在第一个纵列中，并将列表项的属性放置在后续的纵列中。横行——在每一个横行里放置一个列表项——通常是可选中的。顺理成章的，还可以结合可排序表格来形成一个更加易于浏览和交互性良好的结构。对其他纵列进行排序将会打乱第一纵列里的树形顺序，因此你需要提供一个额外的按钮或其他可接受的形式来重置表格回到树形结构所需要的排序顺序。这一技术在电子邮件客户端和新闻阅读器中很常见，在这些应用程序中往来邮件和讨论消息都呈现树形结构。"
+  },
+  {
+    "id": "new",
+    "no": "12",
+    "cn": "新列表行",
+    "en": "New-Item Row",
+    "page": 231,
+    "what": "将表格中第一个或最后一个行用于就地创建一个新的列表项。",
+    "when": "界面包含了一个表格、列表、树状视图或其他竖向展现一组列表项的展现形式（一行一个对象)。用户有时需要添加新的项，但在用户界面上又没有过多的空间来放置额外的按钮或菜单选项，而你又希望新列表项的创建方式是高效和便捷的。",
+    "why": "通过让用户在表格的末尾（或开头）直接键入信息，可以让就地创建的新列表项立即生效。这种方式比在用户界面的其他地方提供创建界面显得更加直观易懂。而且，这也使得界面比提供一种完全不同的新列表项创建界面显得更加美观—占用更少的屏幕空间，减少了不必要的用户导航（即消除了“跳转”到另一个窗口的必要)，可以减少用户操作负担。",
+    "how": "给用户一种更加简洁明了的方式，从紧邻的第一个全新空白的表格行来创建一个新对象。例如，只需要用鼠标单击一次空行就可以立即开始编辑，或者新的行包含有一个“创建新项”的按钮，又或者包含一个样本列表项，如本模式一开始的图5-39所示。与此同时，用户界面应该在该行上创建新的列表项。然后这一行中的每一个纵列单元格（如果这是一个多纵列的表格）才是可编辑的，即此时用户才可以为该列表项设置每一个单元格的值。这些单元格里可以是文本域、下拉选框，或任何可以快速和精确设置其值的方式。与任何表单形式的用户输入控件一样，通过预置一些默认值，良好的默认值（第8章）模式可以帮助用户节省工作量，这样用户无须编辑每一个单元格。当然，还有一些零散的收尾工作需要处理。如果用户在完成整个新项的创建前要丢弃此新项，该怎么办？你可以通过从头建立一个有效的新项——用户可以在任何时刻丢弃所编辑的列表项，该项保持到用户离开编辑该项之时为止，该草稿随即删除。同样，对于有多栏的情形，良好的默认值模式可以再次帮助为新项预置有效的值。取决于具体实现方式，这一模式可以与输入提示模式很相似(第8章)。在两种模式中，都设定了样本值供用户编辑成所需的值，而这些样本就是用来指引用户该如何操作的“提示”。"
   }
+];
 
-  function renderIndex() {
-    document.getElementById('patternIndex').innerHTML = FAMILIES.map(family => `
-      <section class="index-group">
-        <h2><span>${family.title}</span><span>${family.range}</span></h2>
-        ${PATTERNS.filter(pattern => pattern.family === family.id).map(pattern => `
-          <button type="button" class="index-link" data-open="${pattern.id}">
-            <span class="num">${pattern.no}</span><span><b>${pattern.cn}</b><small>${pattern.en}</small></span>
-          </button>`).join('')}
-      </section>`).join('');
-  }
+const toc = document.getElementById('toc');
+const article = document.getElementById('article');
+const links = new Map();
 
-  function renderBoard() {
-    document.getElementById('families').innerHTML = FAMILIES.map(family => `
-      <section class="family family-${family.id}" aria-labelledby="family-${family.id}">
-        <header class="family-head">
-          <span class="family-no">${family.no}</span>
-          <div><h3 id="family-${family.id}">${family.title}</h3><p>${family.intro}</p></div>
-          <span class="family-range">${family.range}</span>
-        </header>
-        <div class="cards">
-          ${PATTERNS.filter(pattern => pattern.family === family.id).map(pattern => `
-            <article class="pattern-card" role="button" tabindex="0" data-open="${pattern.id}" aria-label="打开 ${pattern.cn} 样本">
-              <div class="card-copy">
-                <div class="card-kicker"><b>${pattern.no}</b><span>${family.title}</span></div>
-                <h4>${pattern.cn}</h4><span class="en">${pattern.en}</span>
-                <p>${pattern.short}</p>
-                <div class="card-tags">${pattern.tags.map(tag => `<span>${tag}</span>`).join('')}</div>
-              </div>
-              <div class="card-preview" aria-hidden="true">${miniMarkup(pattern.id)}</div>
-            </article>`).join('')}
-        </div>
-      </section>`).join('');
-  }
-
-  function demoMarkup(id) {
-    if (id === 'two-panel') {
-      return `<div class="demo-root" data-demo="two-panel"><div class="two-panel"><div class="two-list" role="listbox" aria-label="对象集合">
-        <div class="two-list-head"><span class="demo-label">COLLECTION</span><span class="chip">4 组</span></div>
-        ${Object.entries(TWO_ITEMS).map(([key, item], index) => `<button type="button" class="demo-row" role="option" data-two-item="${key}" aria-selected="${index === 0}"><span class="demo-icon">${item.label.slice(0,1)}</span><span class="demo-row-main"><b>${item.label}</b><small>${item.count} 项 · ${item.status}</small></span><span class="demo-meta">›</span></button>`).join('')}
-      </div><article class="two-detail" aria-live="polite" data-two-detail></article></div></div>`;
-    }
-    if (id === 'drilldown') {
-      return `<div class="demo-root" data-demo="drilldown"><div class="drill-root"><section class="drill-view list"><div class="two-list-head"><span class="demo-label">WORKSPACE</span><span class="chip">3 个对象</span></div>
-        ${Object.entries(DRILL_ITEMS).map(([key, item]) => `<button type="button" class="demo-row" data-drill="${key}"><span class="demo-icon">${item.title.slice(0,1)}</span><span class="demo-row-main"><b>${item.title}</b><small>${item.kicker}</small></span><span class="demo-meta">→</span></button>`).join('')}
-      </section><article class="drill-view detail" aria-live="polite"><button type="button" class="drill-back" data-drill-back>← 返回对象列表</button><div class="drill-detail-body" data-drill-detail></div></article></div></div>`;
-    }
-    if (id === 'inlay') {
-      const rows = [
-        ['信息密度', '刚打开时只显示一行的摘要与状态。', '列表可以快速扫读，但不会隐藏关键判断。'],
-        ['焦点与上下文', '焦点是“当前正在操作谁”；上下文是“跟它有关的详情”。', '两者可以同屏，但不应重复同一句话。'],
-        ['可访问性', '展开按钮必须告知当前状态和它控制的内容。', '用 aria-expanded 与 aria-controls 保持语义。'],
-      ];
-      return `<div class="demo-root" data-demo="inlay"><div class="inlay-panel">${rows.map(([title, summary, detail], index) => `<div class="inlay-item"><button type="button" class="inlay-toggle" aria-expanded="${index === 0}" aria-controls="inlay-${index}"><span class="demo-icon">${String(index + 1).padStart(2,'0')}</span><span class="demo-row-main"><b>${title}</b><small>${summary}</small></span><span class="inlay-plus">+</span></button><div class="inlay-detail" id="inlay-${index}" ${index === 0 ? '' : 'hidden'}><p>${detail}</p><div class="mini-actions"><span class="chip accent">就地展开</span><span class="chip">焦点不丢失</span></div></div></div>`).join('')}</div></div>`;
-    }
-    if (id === 'thumbnail') {
-      const tiles = [['材料', '陶土 · 亚麻 · 金属', '#4d6e63', '#9cbcae'], ['表面', '磨砂 · 镜面 · 纸张', '#ae714e', '#e0b18d'], ['节奏', '重复 · 留白 · 密度', '#62678c', '#adb2d0'], ['色彩', '冷暖 · 对比 · 层级', '#7d553f', '#c99b79'], ['构图', '网格 · 偏心 · 对齐', '#446f73', '#8dbdc2'], ['字体', '衬线 · 无衬线 · 字距', '#94665f', '#d6a19a'], ['图标', '轮廓 · 填充 · 尺寸', '#5c6947', '#a6b787'], ['动效', '缓动 · 时长 · 反馈', '#66615b', '#b8b0a4']];
-      return `<div class="demo-root" data-demo="thumbnail"><div class="thumb-wrap"><div class="thumb-grid">${tiles.map((tile, index) => `<button type="button" class="thumb-tile" data-thumb="${index}" aria-selected="${index === 0}" style="--c1:${tile[2]};--c2:${tile[3]}"><span class="visual">${tile[0].slice(0,1)}</span><span class="label">${tile[0]}</span></button>`).join('')}</div><div class="thumb-caption" aria-live="polite" data-thumb-caption></div></div></div>`;
-    }
-    if (id === 'carousel') {
-      return `<div class="demo-root" data-demo="carousel"><div class="carousel-root"><div class="carousel-window"><div class="carousel-track" data-carousel-track>${CAROUSEL_ITEMS.map(item => `<article class="carousel-card"><div class="carousel-visual" style="--c1:${item.c1};--c2:${item.c2}"><span>${item.tag}</span></div><div class="carousel-copy"><h3>${item.title}</h3><p>沿序列移动，当前窗口保留相邻候选。</p></div></article>`).join('')}</div></div><div class="carousel-controls"><div class="dots" data-carousel-dots>${CAROUSEL_ITEMS.map((_, index) => `<i class="${index === 0 ? 'active' : ''}"></i>`).join('')}</div><div class="carousel-buttons"><button type="button" class="icon-button" data-carousel-prev aria-label="向前">←</button><button type="button" class="icon-button" data-carousel-next aria-label="向后">→</button></div></div></div></div>`;
-    }
-    if (id === 'striping') {
-      const people = [['陈屿', '产品设计', '进行中', '今天 09:42'], ['林舟', '前端工程', '待复核', '今天 09:18'], ['周宁', '用户研究', '已完成', '昨天 18:06'], ['许澄', '内容策略', '进行中', '昨天 16:20'], ['叶青', '视觉设计', '已完成', '周一 11:14'], ['顾言', '工程管理', '待复核', '周一 09:32']];
-      return `<div class="demo-root" data-demo="striping"><div class="table-shell"><table class="demo-table"><thead><tr><th style="width:44%">对象</th><th>角色</th><th>状态</th><th>最后更新</th></tr></thead><tbody data-stripe-body>${people.map((person, index) => `<tr data-stripe-row="${index}"><td><span class="table-title"><span class="table-avatar">${person[0].slice(0,1)}</span>${person[0]}</span></td><td>${person[1]}</td><td><span class="chip ${person[2] === '已完成' ? 'accent' : ''}">${person[2]}</span></td><td>${person[3]}</td></tr>`).join('')}</tbody></table></div></div>`;
-    }
-    if (id === 'pagination') {
-      return `<div class="demo-root" data-demo="pagination"><div class="pagination-root"><div class="page-list" data-page-list role="list" aria-live="polite"></div><div class="pager"><span class="demo-label" data-page-status></span><div class="pager-buttons" data-pager></div></div></div></div>`;
-    }
-    if (id === 'jump') {
-      return `<div class="demo-root" data-demo="jump"><div class="jump-root"><nav class="jump-rail" aria-label="跳到分组">${JUMP_GROUPS.map((group, index) => `<button type="button" data-jump="${group.id}" aria-current="${index === 0 ? 'true' : 'false'}">${group.label}</button>`).join('')}</nav><div class="jump-list" data-jump-list>${JUMP_GROUPS.map(group => `<section class="jump-group" id="jump-${group.id}" data-jump-group="${group.id}"><h4 class="alpha-heading">${group.label}</h4>${group.items.map(item => `<div class="jump-item"><b>${item[0]}</b><small>${item[1]}</small></div>`).join('')}</section>`).join('')}</div></div></div>`;
-    }
-    if (id === 'alphabet') {
-      const groups = [...new Set(ALPHABET_PEOPLE.map(person => person[0]))];
-      return `<div class="demo-root" data-demo="alphabet"><div class="alphabet-root"><div class="alpha-list" data-alpha-list>${groups.map(letter => `<section data-alpha-group="${letter}"><h4 class="alpha-heading">${letter}</h4>${ALPHABET_PEOPLE.filter(person => person[0] === letter).map(person => `<div class="alpha-person"><span class="avatar">${person[1].slice(0,1)}</span><b>${person[1]}</b><span class="demo-meta">${person[2]}</span></div>`).join('')}</section>`).join('')}</div><nav class="alpha-rail" aria-label="字母索引">${groups.map((letter, index) => `<button type="button" data-alpha="${letter}" aria-current="${index === 0 ? 'true' : 'false'}">${letter}</button>`).join('')}</nav></div></div>`;
-    }
-    if (id === 'cascade') {
-      return `<div class="demo-root" data-demo="cascade"><div class="cascade-root"><div class="cascade-path" data-cascade-path aria-live="polite"></div><div class="cascade-columns" role="group" aria-label="地区选择"><div class="cascade-column"><div class="cascade-column-head">省份</div><div data-cascade="region"></div></div><div class="cascade-column"><div class="cascade-column-head">城市</div><div data-cascade="city"></div></div><div class="cascade-column"><div class="cascade-column-head">区县</div><div data-cascade="district"></div></div></div></div></div>`;
-    }
-    if (id === 'tree') {
-      const rows = [
-        ['项目 Atlas', '进行中', '26 人', 0, true, ''], ['视觉系统', '进行中', '5 人', 1, true, 0], ['色彩基线', '已完成', '2 人', 2, false, 1], ['组件状态', '进行中', '3 人', 2, false, 1], ['研究归档', '待开始', '0 人', 1, false, 0], ['运营看板', '待复核', '8 人', 0, true, ''], ['数据接入', '已完成', '3 人', 1, false, 5],
-      ];
-      return `<div class="demo-root" data-demo="tree"><div class="tree-table" role="treegrid" aria-label="项目结构"><div class="tree-head"><span>节点</span><span>状态</span><span>规模</span></div>${rows.map((row, index) => `<div class="tree-row ${row[3] ? 'is-child' : ''}" role="row" data-tree-row="${index}" data-depth="${row[3]}" data-parent="${row[5]}"><div class="tree-cell">${row[4] ? `<button type="button" class="tree-toggle" data-tree-toggle="${index}" aria-expanded="true">▾</button>` : '<span class="tree-spacer"></span>'}<b>${row[0]}</b></div><span><span class="tree-badge">${row[1]}</span></span><span class="demo-meta">${row[2]}</span></div>`).join('')}</div></div>`;
-    }
-    if (id === 'new') {
-      return `<div class="demo-root" data-demo="new"><div class="new-item-root"><div class="new-toolbar"><span class="demo-label">团队清单</span><span class="chip" data-new-count>3 项</span></div><div class="new-table"><div class="new-head"><span>名称</span><span>负责人</span><span>状态</span></div><div data-new-rows><div class="new-row"><b>界面模式图谱</b><span>陈屿</span><span class="chip accent">进行中</span></div><div class="new-row"><b>章节结构校对</b><span>林舟</span><span class="chip">待开始</span></div><div class="new-row"><b>样本截图归档</b><span>周宁</span><span class="chip accent">已完成</span></div></div><form class="new-form" data-new-form><input name="title" placeholder="输入新条目…" aria-label="新条目名称" required><select name="status" aria-label="新条目状态"><option>待开始</option><option>进行中</option></select><button type="submit" class="demo-button primary">添加</button></form></div><div class="stage-caption" style="margin-top:0">新行提交后立即成为集合的一部分；焦点留在新增动作附近，不跳走。</div></div></div>`;
-    }
-    return '';
-  }
-
-  function fillDialog(pattern) {
-    document.getElementById('dialogNo').textContent = pattern.no;
-    document.getElementById('dialogFamily').textContent = FAMILIES.find(family => family.id === pattern.family).title;
-    document.getElementById('dialogTitle').textContent = pattern.cn;
-    document.getElementById('dialogEn').textContent = pattern.en;
-    document.getElementById('dialogTask').textContent = pattern.task;
-    const source = BOOK[pattern.id];
-    document.getElementById('dialogPage').textContent = source ? `p.${source.page}` : '';
-    document.getElementById('dialogWhat').textContent = source ? source.what : pattern.short;
-    document.getElementById('dialogWhen').textContent = source ? source.when : '';
-    document.getElementById('dialogWhy').textContent = source ? source.why : '';
-    document.getElementById('axisList').innerHTML = Object.entries(pattern.axes).map(([key, value]) => `<div class="axis-row"><b>${key}</b><span>${value}</span></div>`).join('');
-    document.getElementById('codeSample').textContent = pattern.schema;
-    document.getElementById('dialogGood').textContent = pattern.good;
-    document.getElementById('dialogAvoid').textContent = pattern.avoid;
-    document.getElementById('specimenHint').textContent = pattern.short;
-    const stage = document.getElementById('demoStage');
-    stage.innerHTML = demoMarkup(pattern.id);
-    document.getElementById('stageCaption').textContent = pattern.short;
-    wireDemo(stage, pattern.id);
-  }
-
-  function openPattern(id, push = true) {
-    const index = PATTERNS.findIndex(pattern => pattern.id === id);
-    if (index < 0) return;
-    lastFocus = document.activeElement;
-    currentPattern = index;
-    fillDialog(PATTERNS[index]);
-    overlay.hidden = false;
-    document.body.style.overflow = 'hidden';
-    document.querySelectorAll('.index-link').forEach(link => link.setAttribute('aria-current', link.dataset.open === id ? 'true' : 'false'));
-    if (push) history.replaceState(null, '', `#${id}`);
-    document.getElementById('closeDialog').focus({ preventScroll: true });
-  }
-
-  function closePattern() {
-    overlay.hidden = true;
-    document.body.style.overflow = '';
-    document.querySelectorAll('.index-link').forEach(link => link.setAttribute('aria-current', 'false'));
-    history.replaceState(null, '', location.pathname + location.search);
-    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus({ preventScroll: true });
-  }
-
-  function shiftPattern(offset) {
-    currentPattern = (currentPattern + offset + PATTERNS.length) % PATTERNS.length;
-    fillDialog(PATTERNS[currentPattern]);
-    history.replaceState(null, '', `#${PATTERNS[currentPattern].id}`);
-  }
-
-  renderIndex();
-  renderBoard();
-
-  document.addEventListener('click', event => {
-    const opener = event.target.closest('[data-open]');
-    if (opener) openPattern(opener.dataset.open);
+PATTERNS.forEach(pattern => {
+  const li = document.createElement('li');
+  const a = document.createElement('a');
+  a.href = '#' + pattern.id;
+  a.dataset.id = pattern.id;
+  const no = document.createElement('span');
+  no.className = 'no';
+  no.textContent = pattern.no;
+  const label = document.createElement('span');
+  label.textContent = pattern.cn;
+  const en = document.createElement('span');
+  en.className = 'en';
+  en.textContent = pattern.en;
+  label.appendChild(en);
+  a.append(no, label);
+  a.addEventListener('click', event => {
+    event.preventDefault();
+    render(pattern.id);
+    history.replaceState(null, '', '#' + pattern.id);
+    article.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  document.addEventListener('keydown', event => {
-    const card = event.target.closest('.pattern-card');
-    if (card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openPattern(card.dataset.open); }
-    if (overlay.hidden) return;
-    if (event.key === 'Escape') { closePattern(); return; }
-    if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
-    if (event.key === 'ArrowLeft') shiftPattern(-1);
-    if (event.key === 'ArrowRight') shiftPattern(1);
-  });
-  document.getElementById('closeDialog').addEventListener('click', closePattern);
-  document.getElementById('prevPattern').addEventListener('click', () => shiftPattern(-1));
-  document.getElementById('nextPattern').addEventListener('click', () => shiftPattern(1));
-  overlay.addEventListener('click', event => { if (event.target === overlay) closePattern(); });
-  function wireDemo(root, id) {
-    const caption = document.getElementById('stageCaption');
-    if (id === 'two-panel') {
-      const detail = root.querySelector('[data-two-detail]');
-      const buttons = [...root.querySelectorAll('[data-two-item]')];
-      const render = key => {
-        const item = TWO_ITEMS[key];
-        buttons.forEach(button => button.setAttribute('aria-selected', String(button.dataset.twoItem === key)));
-        detail.innerHTML = `<div class="detail-index">SELECTED / ${item.label.toUpperCase()}</div><h3>${item.title}</h3><p>${item.body}</p><div class="detail-footer"><span class="chip accent">${item.status}</span><span class="chip">${item.meta}</span></div>`;
-        caption.textContent = `焦点：${item.label}。右侧只呈现当前对象的语境，不在列表里重复。`;
-      };
-      buttons.forEach(button => button.addEventListener('click', () => render(button.dataset.twoItem)));
-      render('inbox');
-    }
+  li.appendChild(a);
+  toc.appendChild(li);
+  links.set(pattern.id, a);
+});
 
-    if (id === 'drilldown') {
-      const shell = root.querySelector('.drill-root');
-      const detail = root.querySelector('[data-drill-detail]');
-      const show = key => {
-        const item = DRILL_ITEMS[key];
-        detail.innerHTML = `<span class="demo-label">OBJECT DETAIL</span><h3>${item.title}</h3><p>${item.body}</p><div class="drill-facts">${item.facts.map(fact => `<div><b>${fact[1]}</b><span>${fact[0]}</span></div>`).join('')}</div>`;
-        shell.classList.add('is-detail');
-        caption.textContent = '当前窗口只承载一个任务：阅读这个对象。返回后列表保持原来的位置。';
-      };
-      root.querySelectorAll('[data-drill]').forEach(button => button.addEventListener('click', () => show(button.dataset.drill)));
-      root.querySelector('[data-drill-back]').addEventListener('click', () => {
-        shell.classList.remove('is-detail');
-        caption.textContent = '回到集合，焦点仍停在刚才打开的对象上。';
-      });
-    }
-
-    if (id === 'inlay') {
-      root.querySelectorAll('.inlay-toggle').forEach(button => button.addEventListener('click', () => {
-        const expanded = button.getAttribute('aria-expanded') === 'true';
-        button.setAttribute('aria-expanded', String(!expanded));
-        root.querySelector(`#${button.getAttribute('aria-controls')}`).hidden = expanded;
-        caption.textContent = expanded ? '收起后，周围条目重新回到同一阅读节奏。' : '详情在原位展开，不需要离开当前集合。';
-      }));
-    }
-
-    if (id === 'thumbnail') {
-      const tiles = [...root.querySelectorAll('[data-thumb]')];
-      const labels = [['材料', '陶土、亚麻、金属与纸张，先看纹理再看名称。'], ['表面', '磨砂、镜面、印刷；主视觉承担第一轮辨认。'], ['节奏', '通过重复和留白判断信息密度，而不是读长文本。'], ['色彩', '冷暖、对比和层级都可以在同一网格里比较。'], ['构图', '网格、偏心、对齐，适合一次浏览多张候选。'], ['字体', '衬线、无衬线和字距形成可感知的差异。'], ['图标', '轮廓、填充和尺寸应该在同一基线上比较。'], ['动效', '缓动、时长和反馈属于同一组视觉判断。']];
-      const box = root.querySelector('[data-thumb-caption]');
-      const select = index => {
-        tiles.forEach(tile => tile.setAttribute('aria-selected', String(Number(tile.dataset.thumb) === index)));
-        box.innerHTML = `<div><b>${labels[index][0]}</b><span>${labels[index][1]}</span></div><span class="chip accent">${index + 1} / 8</span>`;
-        caption.textContent = '选中后只补充当前对象的说明，不在每个格子里重复状态。';
-      };
-      tiles.forEach(tile => tile.addEventListener('click', () => select(Number(tile.dataset.thumb))));
-      select(0);
-    }
-
-    if (id === 'carousel') {
-      const track = root.querySelector('[data-carousel-track]');
-      const cards = [...track.children];
-      const dots = [...root.querySelectorAll('[data-carousel-dots] i')];
-      let index = 0;
-      const update = () => {
-        const gap = 12;
-        const width = cards[0].getBoundingClientRect().width || 240;
-        const visible = Math.max(1, Math.floor((track.parentElement.clientWidth + gap) / (width + gap)));
-        const maxIndex = Math.max(0, cards.length - visible);
-        index = Math.max(0, Math.min(index, maxIndex));
-        track.style.transform = `translateX(${-index * (width + gap)}px)`;
-        dots.forEach((dot, dotIndex) => dot.classList.toggle('active', dotIndex === index));
-        caption.textContent = `窗口 ${index + 1} / ${maxIndex + 1}。传送带保留有限候选，不把完整集合一次铺开。`;
-      };
-      root.querySelector('[data-carousel-prev]').addEventListener('click', () => { index -= 1; update(); });
-      root.querySelector('[data-carousel-next]').addEventListener('click', () => { index += 1; update(); });
-      update();
-    }
-
-    if (id === 'striping') {
-      const rows = [...root.querySelectorAll('[data-stripe-row]')];
-      rows.forEach(row => row.addEventListener('click', () => {
-        rows.forEach(item => item.classList.toggle('is-selected', item === row));
-        caption.textContent = `已选择第 ${Number(row.dataset.stripeRow) + 1} 行；交替底色让视线在横向字段间不串行。`;
-      }));
-      caption.textContent = '交替底色只服务横向追踪，不代替选中态、排序或字段对齐。';
-    }
-
-    if (id === 'pagination') {
-      const list = root.querySelector('[data-page-list]');
-      const pager = root.querySelector('[data-pager]');
-      const status = root.querySelector('[data-page-status]');
-      const pageSize = 3;
-      const totalPages = Math.ceil(PAGE_ITEMS.length / pageSize);
-      let page = 1;
-      const render = () => {
-        const start = (page - 1) * pageSize;
-        list.innerHTML = PAGE_ITEMS.slice(start, start + pageSize).map(item => `<div class="page-item" role="listitem"><time>${item[0]}</time><span><b>${item[1]}</b><span>${item[2]}</span></span><span class="chip">详情</span></div>`).join('');
-        status.textContent = `第 ${page} / ${totalPages} 页 · 共 ${PAGE_ITEMS.length} 项`;
-        pager.innerHTML = `<button type="button" data-page="${page - 1}" aria-label="上一页" ${page === 1 ? 'disabled' : ''}>←</button>${Array.from({ length: totalPages }, (_, index) => `<button type="button" data-page="${index + 1}" aria-current="${index + 1 === page ? 'page' : 'false'}">${index + 1}</button>`).join('')}<button type="button" data-page="${page + 1}" aria-label="下一页" ${page === totalPages ? 'disabled' : ''}>→</button>`;
-        pager.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => {
-          page = Math.max(1, Math.min(totalPages, Number(button.dataset.page)));
-          render();
-        }));
-        caption.textContent = `第 ${page} 页只承载 ${pageSize} 条记录；页位、总量和前后页同时可见。`;
-      };
-      render();
-    }
-
-    if (id === 'jump') {
-      const buttons = [...root.querySelectorAll('[data-jump]')];
-      const list = root.querySelector('[data-jump-list]');
-      buttons.forEach(button => button.addEventListener('click', () => {
-        buttons.forEach(item => item.setAttribute('aria-current', String(item === button)));
-        const target = root.querySelector(`[data-jump-group="${button.dataset.jump}"]`);
-        list.scrollTo({ top: target.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop, behavior: 'smooth' });
-        target.querySelector('.jump-item')?.classList.remove('is-flash');
-        requestAnimationFrame(() => target.querySelector('.jump-item')?.classList.add('is-flash'));
-        caption.textContent = `直接到达「${button.textContent}」分组；中间内容不参与这次任务。`;
-      }));
-      caption.textContent = '分组名是定位器，不是额外筛选器；点击后只移动视口和焦点。';
-    }
-
-    if (id === 'alphabet') {
-      const buttons = [...root.querySelectorAll('[data-alpha]')];
-      const list = root.querySelector('[data-alpha-list]');
-      buttons.forEach(button => button.addEventListener('click', () => {
-        buttons.forEach(item => item.setAttribute('aria-current', String(item === button)));
-        const target = root.querySelector(`[data-alpha-group="${button.dataset.alpha}"]`);
-        list.scrollTo({ top: target.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop, behavior: 'smooth' });
-        caption.textContent = `跳到字母 ${button.textContent}；列表方向不变，当前位置持续可见。`;
-      }));
-      caption.textContent = '字母索引是名称排序的空间映射，不是另一套分类体系。';
-    }
-
-    if (id === 'cascade') {
-      const selected = { region: '', city: '', district: '' };
-      const columns = { region: root.querySelector('[data-cascade="region"]'), city: root.querySelector('[data-cascade="city"]'), district: root.querySelector('[data-cascade="district"]') };
-      const path = root.querySelector('[data-cascade-path]');
-      const render = () => {
-        columns.region.innerHTML = Object.keys(CASCADE_DATA).map(value => `<button type="button" class="cascade-option" data-cascade-level="region" data-value="${value}" aria-selected="${selected.region === value}">${value}<span>${Object.keys(CASCADE_DATA[value]).length}</span></button>`).join('');
-        const cities = selected.region ? Object.keys(CASCADE_DATA[selected.region]) : [];
-        columns.city.innerHTML = cities.length ? cities.map(value => `<button type="button" class="cascade-option" data-cascade-level="city" data-value="${value}" aria-selected="${selected.city === value}">${value}<span>${CASCADE_DATA[selected.region][value].length}</span></button>`).join('') : '<div class="empty-hint">先选择省份</div>';
-        const districts = selected.region && selected.city ? CASCADE_DATA[selected.region][selected.city] : [];
-        columns.district.innerHTML = districts.length ? districts.map(value => `<button type="button" class="cascade-option" data-cascade-level="district" data-value="${value}" aria-selected="${selected.district === value}">${value}<span>✓</span></button>`).join('') : '<div class="empty-hint">先选择城市</div>';
-        path.innerHTML = [selected.region, selected.city, selected.district].filter(Boolean).map((value, index, values) => index === values.length - 1 ? `<b>${value}</b>` : `<span>${value}</span><span>→</span>`).join('') || '<span>尚未选择</span>';
-        columns.region.querySelectorAll('[data-cascade-level]').forEach(button => button.addEventListener('click', () => {
-          selected.region = button.dataset.value; selected.city = ''; selected.district = ''; render();
-        }));
-        columns.city.querySelectorAll('[data-cascade-level]').forEach(button => button.addEventListener('click', () => {
-          selected.city = button.dataset.value; selected.district = ''; render();
-        }));
-        columns.district.querySelectorAll('[data-cascade-level]').forEach(button => button.addEventListener('click', () => {
-          selected.district = button.dataset.value; render();
-          caption.textContent = `当前路径：${selected.region} / ${selected.city} / ${selected.district}。选择路径本身就是筛选条件。`;
-        }));
-      };
-      render();
-      caption.textContent = '每一列只回答一个问题；未选中的下一列保持不可用。';
-    }
-
-    if (id === 'tree') {
-      const rows = [...root.querySelectorAll('[data-tree-row]')];
-      const byIndex = new Map(rows.map(row => [row.dataset.treeRow, row]));
-      const apply = () => {
-        rows.forEach(row => {
-          if (row.dataset.depth === '0') { row.classList.remove('is-hidden'); return; }
-          let parentIndex = row.dataset.parent;
-          let hidden = false;
-          while (parentIndex !== '' && parentIndex != null) {
-            const parent = byIndex.get(parentIndex);
-            if (!parent || parent.dataset.collapsed === 'true') { hidden = true; break; }
-            parentIndex = parent.dataset.parent;
-          }
-          row.classList.toggle('is-hidden', hidden);
-        });
-      };
-      root.querySelectorAll('[data-tree-toggle]').forEach(button => button.addEventListener('click', () => {
-        const row = byIndex.get(button.dataset.treeToggle);
-        const collapsed = row.dataset.collapsed !== 'true';
-        row.dataset.collapsed = String(collapsed);
-        button.setAttribute('aria-expanded', String(!collapsed));
-        button.textContent = collapsed ? '▸' : '▾';
-        apply();
-        caption.textContent = collapsed ? '折叠时只隐藏后代节点，父行的字段仍参与比较。' : '展开后恢复真实层级；缩进表达关系，不重复路径文本。';
-      }));
-      caption.textContent = '层级靠缩进与展开控件表达，字段列保持稳定对齐。';
-    }
-
-    if (id === 'new') {
-      const form = root.querySelector('[data-new-form]');
-      const rows = root.querySelector('[data-new-rows]');
-      const count = root.querySelector('[data-new-count]');
-      let total = 3;
-      form.addEventListener('submit', event => {
-        event.preventDefault();
-        const title = form.elements.title.value.trim();
-        if (!title) return;
-        const row = document.createElement('div');
-        row.className = 'new-row is-new';
-        const name = document.createElement('b'); name.textContent = title;
-        const owner = document.createElement('span'); owner.textContent = '我';
-        const status = document.createElement('span'); status.className = 'chip ' + (form.elements.status.value === '进行中' ? 'accent' : ''); status.textContent = form.elements.status.value;
-        row.append(name, owner, status);
-        rows.prepend(row);
-        total += 1;
-        count.textContent = `${total} 项`;
-        form.reset();
-        form.elements.title.focus();
-        caption.textContent = `“${title}”已立即回显在列表中；焦点仍留在新增位置。`;
-      });
-      caption.textContent = '新增入口属于列表本身；提交成功后，新行在当前位置出现。';
-    }
+function textBlock(text) {
+  const chunks = text.split('·').map(part => part.trim()).filter(Boolean);
+  if (chunks.length < 2) {
+    const p = document.createElement('p');
+    p.textContent = text;
+    return p;
   }
+  const fragment = document.createDocumentFragment();
+  const lead = document.createElement('p');
+  lead.textContent = chunks[0];
+  fragment.appendChild(lead);
+  const list = document.createElement('ul');
+  chunks.slice(1).forEach(chunk => {
+    const item = document.createElement('li');
+    item.textContent = chunk;
+    list.appendChild(item);
+  });
+  fragment.appendChild(list);
+  return fragment;
+}
 
-  if (location.hash) openPattern(location.hash.slice(1), false);
-  </script>
+function section(label, text) {
+  const block = document.createElement('section');
+  const heading = document.createElement('h2');
+  heading.textContent = label;
+  block.appendChild(heading);
+  block.appendChild(textBlock(text));
+  return block;
+}
+
+function render(id) {
+  const pattern = PATTERNS.find(item => item.id === id) || PATTERNS[0];
+  links.forEach((link, key) => {
+    if (key === pattern.id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  article.replaceChildren();
+  const head = document.createElement('header');
+  head.className = 'pattern-head';
+  const no = document.createElement('p');
+  no.className = 'pattern-no';
+  no.textContent = pattern.no;
+  const title = document.createElement('h1');
+  title.textContent = pattern.cn;
+  const en = document.createElement('p');
+  en.className = 'pattern-en';
+  en.textContent = pattern.en;
+  const page = document.createElement('p');
+  page.className = 'pattern-page';
+  page.textContent = '原书 p.' + pattern.page;
+  head.append(no, title, en, page);
+  article.appendChild(head);
+  article.appendChild(section('它是什么', pattern.what));
+  article.appendChild(section('什么时候使用', pattern.when));
+  article.appendChild(section('为什么使用', pattern.why));
+  article.appendChild(section('如何使用', pattern.how));
+  document.title = pattern.cn + ' · 5.4 模式';
+}
+
+window.addEventListener('hashchange', () => render(location.hash.slice(1)));
+render(location.hash.slice(1));
+</script>
 </body>
 </html>

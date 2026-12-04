@@ -33,6 +33,7 @@ PUBLIC_CHECKS = {
 PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
+TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
 
 
 def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET') -> tuple[dict, httpx.Response | None]:
@@ -40,8 +41,24 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
     start = monotonic()
     result: dict = {'status': None, 'ok': False}
     response = None
+    phase_starts: dict[str, float] = {}
+    phase_ms: dict[str, int] = {}
+
+    def record_phase(event: str, _info: dict) -> None:
+        # Capture the original sample; a fresh curl connection can be fast after a slow request.
+        operation, _, state = event.rpartition('.')
+        phase = TRANSPORT_PHASES.get(operation.rsplit('.', 1)[-1])
+        if phase is None:
+            return
+        if state == 'started':
+            phase_starts[phase] = monotonic()
+        elif phase in phase_starts and state in ('complete', 'failed'):
+            elapsed = monotonic() - phase_starts.pop(phase)
+            phase_ms[phase] = phase_ms.get(phase, 0) + round(elapsed * 1000)
+
+    extensions = {'trace': record_phase} if url.startswith(PUBLIC + '/') else None
     try:
-        with client.stream(method, url) as response:
+        with client.stream(method, url, extensions=extensions) as response:
             result.update(status=response.status_code, first_byte_ms=round((monotonic() - start) * 1000))
             content_type = response.headers.get('content-type', '').split(';', 1)[0]
             if response.status_code == 200:
@@ -61,6 +78,8 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
     except (httpx.HTTPError, ValueError) as error:
         result['error'] = type(error).__name__
     result['total_ms'] = round((monotonic() - start) * 1000)
+    if phase_ms:
+        result['phase_ms'] = phase_ms
     return result, response
 
 
