@@ -32,6 +32,25 @@ def test_supervised_workspace_replaces_a_drained_child_and_propagates_other_exit
     assert len(children) == len(set(children)) == 2
 
 
+def test_orphan_detection_requires_the_production_listener_and_a_missing_parent(monkeypatch):
+    from scripts.runtime import run_lingnet2 as launcher
+
+    entry = str(Path(launcher.ROOT_DIR).parent / 'lingnet2' / 'server' / 'main.ts')
+    child = SimpleNamespace(pid=42, name=lambda: 'node.exe', parent=lambda: object(), cmdline=lambda: ['node', entry])
+    listener = SimpleNamespace(pid=42, status=launcher.psutil.CONN_LISTEN, laddr=('127.0.0.1', 8795))
+    monkeypatch.setattr(launcher.sys, 'platform', 'win32')
+    monkeypatch.setattr(launcher.psutil, 'net_connections', lambda kind: [listener])
+    monkeypatch.setattr(launcher.psutil, 'Process', lambda pid: child)
+    assert launcher.orphaned_candidate() is None
+    child.parent = lambda: None
+    assert launcher.orphaned_candidate() is child
+    listener.laddr = ('127.0.0.1', 8793)
+    assert launcher.orphaned_candidate() is None
+    listener.laddr = ('127.0.0.1', 8795)
+    child.cmdline = lambda: ['node', 'other.ts']
+    assert launcher.orphaned_candidate() is None
+
+
 def test_scheduled_lingnet_launcher_reloads_until_the_live_workspace_exits(monkeypatch):
     from scripts.runtime import run_lingnet2
 
@@ -667,6 +686,7 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
     monkeypatch.setattr(cutover, 'hold_status', held_status)
     monkeypatch.setattr(cutover, '_recovery', verify)
     monkeypatch.setattr(launcher, 'apply_background_node_env', lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(launcher, 'orphaned_candidate', lambda: None)
     monkeypatch.setattr(launcher, 'shared_codex_quota', lambda *_args: nullcontext({}))
     monkeypatch.setattr(launcher, 'shared_trigger_observations', lambda *_args: nullcontext({}))
     launched = []
@@ -809,9 +829,17 @@ def test_candidate_launcher_and_proxy_switch_reads_before_writes(tmp_path, monke
         assert cutover.hold_live_candidate(live_instance) == second_owner
         assert browser.post(endpoint).status_code == 503
         assert cutover.change_takeover('open', second_owner) == {'state': 'live'}
-        monkeypatch.setattr(sys, 'argv', ['run_lingnet2'])
-        with pytest.raises(SystemExit, match='0'):
-            launcher.main()
+        handover = []
+        orphan = SimpleNamespace(pid=42, wait=lambda timeout: handover.append('exited'))
+        monkeypatch.setattr(launcher, 'orphaned_candidate', lambda: orphan)
+        monkeypatch.setattr(launcher, 'request_live_node_launcher_reload',
+                            lambda *, expected_pid: handover.append(expected_pid))
+        def spawn_after_exit(*args, **kwargs):
+            assert handover == [42, 'exited']
+            return run(*args, **kwargs)
+
+        monkeypatch.setattr(launcher, 'run_quiet', spawn_after_exit)
+        assert launcher.launch_workspace(explicit_candidate=False) == (0, True)
         restarted = launched.pop()
         assert restarted['LINGNET2_DATA_DIR'] == str(workspace)
         assert restarted['LINGNET2_PORT'] == '8795'

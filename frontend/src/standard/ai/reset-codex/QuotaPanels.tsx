@@ -266,8 +266,9 @@ export function QuotaPanels({ snapshots, now }: {
   return <>
     <div className="codex-quota-toolbar">
       <button type="button" className="codex-quota-config-button" aria-pressed={configuring}
+        title={configuring ? '完成布局调整' : '拖拽排序，勾选显示或隐藏卡片'}
         onClick={() => setConfiguring(current => !current)}>
-        {configuring ? '完成' : '自定义'}
+        {configuring ? '完成' : '调整布局'}
       </button>
     </div>
     {orderError && <p className="codex-quota-order-error" role="status">{orderError}</p>}

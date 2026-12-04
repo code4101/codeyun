@@ -188,34 +188,67 @@ def external_connection(url: str) -> dict:
         return {'error': type(error).__name__}
 
 
+def external_recheck_targets(abnormal: list[str]) -> list[str]:
+    """Keep the static control and repeat the affected host and LingNet routes independently."""
+    targets = ['website_html']
+    for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge', 'lingnet_entry_js'),
+                   ('public_host_api', 'website_api')):
+        affected = next((name for name in abnormal if name in routes), None)
+        if affected:
+            targets.append('lingnet_html' if affected == 'lingnet_entry_js' else affected)
+    return targets
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-log', action='store_true', help='print a sample without adding it to history')
     parser.add_argument('--ingress-errors', action='store_true', help='count recent Nginx upstream errors on yun')
     args = parser.parse_args()
-    source = Path(__file__).resolve().parents[3] / 'xlproject' / 'src'
-    sys.path.insert(0, str(source))
+    repository = Path(__file__).resolve().parents[2]
+    for source in (repository, repository.parent / 'xlproject' / 'src'):
+        sys.path.insert(0, str(source))
     import xlproject.loadenv  # noqa: F401
 
-    from backend.core.runtime.lingnet2_service import serving_origin
+    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, serving_origin
     from backend.core.settings import get_settings
 
-    report = run_probe(serving_origin())
+    origin = serving_origin()
+    report = run_probe(origin)
+    if origin == CANDIDATE_ORIGIN and sys.platform == 'win32':
+        import psutil
+        from scripts.runtime.run_lingnet2 import orphaned_candidate
+
+        try:
+            orphan = orphaned_candidate()
+        except psutil.AccessDenied:
+            report['launcher_check'] = {'error': 'AccessDenied'}
+        else:
+            if orphan is not None:
+                report['launcher_check'] = {'error': 'OrphanedDispatcher', 'pid': orphan.pid}
+                report['failed'].append('local_lingnet_launcher')
+    log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
     abnormal = report['failed'] + report['slow']
     compare_edge = bool(abnormal) and all(not name.startswith('local_') for name in abnormal)
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        from scripts.runtime.lingnet_queue_health import check_queues
+
+        queues = pool.submit(check_queues, origin, log)
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge)
                    if args.ingress_errors else None)
         if compare_edge:
-            # Include the actual failed endpoint and a static page for comparison.
-            affected = next((name for name in abnormal if name in PUBLIC_CHECKS and name != 'website_html'), 'lingnet_bridge')
-            checks = {name: pool.submit(external_connection, PUBLIC_CHECKS[name][0]) for name in ('website_html', affected)}
+            checks = {name: pool.submit(external_connection, PUBLIC_CHECKS[name][0])
+                      for name in external_recheck_targets(abnormal)}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()
+        try:
+            report['queue_health'] = queues.result()
+        except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as error:
+            report['queue_health'] = {'error': type(error).__name__}
+        if report['queue_health'].get('error') or report['queue_health'].get('findings'):
+            report['failed'].append('local_lingnet_queues')
     evidence = json.dumps(report, ensure_ascii=False)
     if not args.no_log:
-        log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
         log.parent.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(log, maxBytes=2_000_000, backupCount=1, encoding='utf-8')
         try:

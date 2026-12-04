@@ -588,7 +588,7 @@ def open_live_node_transport() -> dict:
         return {'open': True, 'revision': selection['preparedSha256'][:16]}
 
 
-def request_live_node_launcher_reload() -> dict:
+def request_live_node_launcher_reload(*, expected_pid: int | None = None) -> dict:
     """Ask the selected child to drain and release its launcher after a node settings change."""
     from backend.core.access.auth import create_local_owner_session
     from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT
@@ -611,6 +611,8 @@ def request_live_node_launcher_reload() -> dict:
                 status = client.get('api/runtime/service')
                 status.raise_for_status()
                 current = status.json()
+                if expected_pid is not None and current.get('pid') != expected_pid:
+                    raise RuntimeError('在线进程已变化，取消本次启动器接管')
                 if current.get('restartRequestedAt') is not None:
                     raise RuntimeError('已有灵网进程重启，请等待后重试')
                 requested = client.post('api/runtime/service/reload-launcher', json={'expectedPid': current['pid']},

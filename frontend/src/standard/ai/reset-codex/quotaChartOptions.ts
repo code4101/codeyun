@@ -127,12 +127,12 @@ export function quotaChartOptions(data: LineChartData | null) {
       tooltip: { show: false },
       data: segment.data,
     })
-    // A short window keeps part of the shared monthly allowance, so its
-    // reference has a non-zero floor. Draw that floor as the horizontal leg of
-    // the triangle: it makes the cycle's time span and remaining allowance
-    // visible without relying on the diagonal alone.
+    // Only a partial limit needs a horizontal floor: it shows how far that
+    // local allowance can fall. Whole-window references already end on y=0,
+    // and a clipped whole-window segment must not turn its intermediate value
+    // into a false local floor.
     const [startPoint, endPoint] = segment.data
-    if (endPoint[1] !== 0) {
+    if (segment.pace.showFloor && endPoint[1] !== 0) {
       paceSeries.push({
         type: 'line',
         silent: true,

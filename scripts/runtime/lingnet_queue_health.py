@@ -1,0 +1,172 @@
+"""Observe native message delivery through the same authenticated API as the web client."""
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+import json
+import time
+from urllib.parse import quote
+
+import httpx
+
+
+def previous_sample(log: Path) -> dict:
+    for path in (log, log.with_suffix(log.suffix + '.1')):
+        if not path.is_file():
+            continue
+        # The site-health log is size-rotated. A partial last line may be a concurrent append.
+        for line in reversed(path.read_bytes().splitlines()):
+            try:
+                sample = json.loads(line).get('queue_health', {})
+            except (ValueError, UnicodeError):
+                continue
+            if 'sessions' in sample:
+                return sample
+    return {}
+
+
+def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
+    queue = detail['queue']
+    turn = detail.get('turn') or {}
+    item = next((q for q in queue if q['state'] == 'running'), None)
+    reply = replied_to = None
+    for message in reversed(detail['messages']):
+        if not reply and message['role'] == 'assistant':
+            reply = message['id']
+        elif reply and message['role'] == 'user':
+            replied_to = message['id']
+            break
+    sample = {'count': len(queue), 'last_reply': reply, 'replied_to': replied_to}
+    if turn:
+        trace = turn.get('trace') or []
+        tools = next((m.get('activity') or [] for m in reversed(detail['messages']) if m['id'] == turn['id']), [])
+        progress = [len(turn.get('text') or ''), sum(len(s.get('text') or '') for s in trace),
+                    sum(len(s.get('ids') or []) for s in trace), len(trace),
+                    sum(t['status'] in ('completed', 'failed', 'denied') for t in tools)]
+        waiting = turn.get('approvals') or turn.get('questionRequests')
+        return {**sample, 'item': turn['id'], 'state': 'awaiting_input' if waiting else 'running',
+                'progress': progress, 'activity_at': turn.get('lastActivityAt'), 'reply': turn.get('replyId')}
+    if item:
+        return {**sample, 'item': item['id'], 'state': 'missing_worker'}
+    if not queue:
+        return {**sample, 'state': 'empty'}
+    head = queue[0]
+    plan = detail.get('queuePlan') or {}
+    if readonly_archive or (detail.get('queuePaused') and not head.get('priorityGuide')):
+        state = 'readonly_archive' if readonly_archive else 'paused'
+    elif plan.get('automatic') and plan.get('state') == 'running':
+        state = 'planning'
+    else:
+        # Ordinary future sends can be overtaken. Retries and queue controls retain their position.
+        head = next((q for q in queue if q['state'] != 'pending' or q.get('retryAt') or q.get('control')
+                     or (q.get('notBefore') or 0) <= now), head)
+        control = head.get('control') or {}
+        due = max(head.get('notBefore') or 0, head.get('editingUntil') or 0, control.get('resumeAt') or 0)
+        if head['state'] in ('failed', 'uncertain'):
+            state = head['state']
+        elif control.get('kind') == 'pause' and not control.get('resumeAt'):
+            state = 'paused'
+        elif due > now:
+            state = 'scheduled'
+        elif (head.get('retryAt') or 0) > now:
+            state = 'retry_wait'
+        else:
+            state = 'due'
+        if due:
+            sample['due_at'] = due
+    if head.get('retryAt'):
+        sample['retry_at'] = head['retryAt']
+    return {**sample, 'item': head['id'], 'state': state}
+
+
+def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
+    """A running flag, a moved retry deadline, and unrelated busy sessions cannot prove delivery."""
+    findings = {}
+    advanced = {}
+    old_rows = previous.get('sessions', {})
+    for key, row in after.items():
+        first, old = before.get(key, {}), old_rows.get(key, {})
+        same = row.get('item') is not None and first.get('item') == row['item']
+        prior = row.get('item') is not None and old.get('item') == row['item']
+        state = row['state']
+        if state == 'unobserved':
+            findings[key] = 'queue_read_failed'
+        elif state in ('due', 'missing_worker') and same and first['state'] == state:
+            findings[key] = 'unclaimed' if state == 'due' else 'missing_worker'
+        elif state in ('failed', 'uncertain'):
+            findings[key] = state
+        elif state in ('retry_wait', 'due') and any(
+            v.get('item') == row.get('item') and 0 < v.get('retry_at', 0) <= now
+            and row.get('retry_at', 0) > v['retry_at'] for v in (first, old)
+        ):
+            findings[key] = 'repeated_retry'
+        elif state == 'running' and prior and row.get('reply') and old.get('reply') and old['reply'] != row['reply']:
+            # The runner assigns a fresh reply ID for each launch of the same queued item.
+            findings[key] = 'check_retried_turn'
+        elif state == 'running' and same and first.get('progress') == row['progress']:
+            stale_event = 0 < (row.get('activity_at') or 0) < now - 10 * 60_000
+            unchanged = (prior and old.get('progress') == row['progress']
+                         and previous.get('at', now) <= now - 10 * 60_000)
+            if stale_event or unchanged:
+                findings[key] = 'check_silent_turn'
+        elif state == 'planning' and prior and old['state'] == state and previous.get('at', now) <= now - 10 * 60_000:
+            findings[key] = 'check_planner'
+        for earlier in (old, first):
+            if not earlier.get('item'):
+                continue
+            if earlier['item'] != row.get('item') and row.get('last_reply') and (
+                    earlier.get('reply') == row['last_reply'] or earlier['item'] == row.get('replied_to')):
+                advanced[key] = 'reply_saved'
+            elif earlier['item'] == row.get('item') and state == 'running' and earlier.get('progress') != row['progress']:
+                if any(row['progress']) and (not earlier.get('reply') or earlier['reply'] == row.get('reply')):
+                    advanced.setdefault(key, 'turn_advanced')
+    return {'at': now, 'sessions': after, 'states': dict(Counter(v['state'] for v in after.values())),
+            'findings': findings, 'advanced': advanced}
+
+
+def check_queues(origin: str, log: Path) -> dict:
+    from scripts.runtime.verify_lingnet2_reload import token
+
+    previous = previous_sample(log)
+    with httpx.Client(base_url=origin + '/api/lingnet2/api/', trust_env=False, timeout=8,
+                      headers={'Authorization': 'Bearer ' + token()}) as client:
+        view = client.get('overview').raise_for_status().json()
+        if view.get('mode') != 'native':
+            return {'error': 'NativeDispatcherUnavailable', 'mode': view.get('mode')}
+        folders = {f['id']: f for f in view['folders']}
+        targets = {}
+        page = view
+        offset = 0
+        while True:
+            for s in page['sessions']:
+                key = s['ai'] + '/' + s['id']
+                tracked = previous.get('sessions', {}).get(key, {}).get('count')
+                if s['queueCount'] or s['status'] == 'busy' or tracked:
+                    targets[key] = s
+            following = page.get('nextArchiveOffset' if page is view else 'nextOffset')
+            if following is None:
+                break
+            if following <= offset:
+                raise ValueError('invalid archive cursor')
+            offset = following
+            page = client.get('archive', params={'offset': offset}).raise_for_status().json()
+
+        def sample(key: str) -> dict:
+            session = targets[key]
+            folder = folders.get(session['folder'], {})
+            try:
+                detail = client.get('sessions/' + quote(session['ai'], safe='') + '/' +
+                                    quote(session['id'], safe='')).raise_for_status().json()
+            except (httpx.HTTPError, ValueError) as error:
+                return {'state': 'unobserved', 'error': type(error).__name__}
+            readonly = detail['session']['archived'] and (folder.get('source') or folder.get('writable') is False)
+            return summarize(detail, int(time.time() * 1000), bool(readonly))
+
+        before = {key: sample(key) for key in targets}
+        after = before.copy()
+        recheck = [key for key, row in before.items() if row['state'] in
+                   ('running', 'due', 'missing_worker', 'retry_wait', 'planning', 'unobserved')]
+        if recheck:
+            time.sleep(8)
+            after.update((key, sample(key)) for key in recheck)
+        return compare(before, after, previous, int(time.time() * 1000))

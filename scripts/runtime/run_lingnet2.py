@@ -15,6 +15,7 @@ for source in (_REPOSITORY, _REPOSITORY.parent / "xlproject" / "src"):
     sys.path.insert(0, str(source))
 import xlproject.loadenv  # noqa: F401
 from filelock import FileLock
+import psutil
 
 from backend.core.ai.providers.opencode_usage import read_opencode_go_key
 from backend.core.runtime.lingnet2_peer_auth import shared_peer_verifier
@@ -24,7 +25,7 @@ from backend.core.runtime.lingnet2_supplier_feed import shared_legacy_suppliers
 from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, PRODUCTION_BINDING
 from backend.core.runtime.lingnet_cutover import (
     candidate_launch_settings, candidate_service_lock, candidate_workspace, hold_marker, live_node_transport_settings,
-    read_takeover_selection,
+    read_takeover_selection, request_live_node_launcher_reload,
 )
 from backend.core.services.launcher import apply_background_node_env, node_script_command, run_quiet
 from backend.core.settings import ROOT_DIR, get_settings
@@ -40,6 +41,25 @@ def supervise_workspace(command, *, cwd, env, output, before_restart):
         if result.returncode != MANAGED_RESTART_EXIT:
             return result.returncode
         before_restart()
+
+
+def orphaned_candidate() -> psutil.Process | None:
+    """Find a Windows production listener whose Python supplier feed died with its parent."""
+    if sys.platform != 'win32':
+        return None
+    origin = urlsplit(CANDIDATE_ORIGIN)
+    listener = next((conn for conn in psutil.net_connections(kind='tcp4')
+                     if conn.status == psutil.CONN_LISTEN and conn.laddr == (origin.hostname, origin.port)), None)
+    if not listener or not listener.pid:
+        return None
+    try:
+        child = psutil.Process(listener.pid)
+        if child.name().lower() != 'node.exe' or child.parent() is not None:
+            return None
+        entry = Path(ROOT_DIR).parent / 'lingnet2' / 'server' / 'main.ts'
+        return child if any(Path(arg) == entry for arg in child.cmdline()[1:]) else None
+    except psutil.NoSuchProcess:
+        return None
 
 
 def main() -> None:
@@ -206,6 +226,13 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
             elif current and current['state'] in ('serving', 'live'):
                 raise RuntimeError('接管入口已换到候选工作区，原二代进程退出')
 
+        if wait_for_publisher:
+            # The launch lock excludes a second supervisor. Let the orphan checkpoint
+            # its work and release the database before spawning the replacement.
+            orphan = orphaned_candidate()
+            if orphan is not None:
+                request_live_node_launcher_reload(expected_pid=orphan.pid)
+                orphan.wait(timeout=15)
         with shared_legacy_suppliers(settings) as suppliers:
             settings.update(suppliers)
             with shared_codex_quota(settings, Path.home() / ".codex") as quota, \

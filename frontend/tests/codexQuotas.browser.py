@@ -171,7 +171,7 @@ async def verify_admin(page, mock):
     await expect(page.locator('.codex-quota-page')).to_be_visible(timeout=25000)
     await expect(page.locator('#quota-codex .codex-quota-row').first).to_contain_text('68%')
     await expect(page.get_by_text('剩余')).to_have_count(0)
-    await expect(page.get_by_role('button', name='自定义', exact=True)).to_be_visible()
+    await expect(page.get_by_role('button', name='调整布局', exact=True)).to_be_visible()
     await expect(page.locator('.codex-quota-grip')).to_have_count(0)
     await expect(page.locator('.codex-quota-visible')).to_have_count(0)
     tip = page.get_by_role('tooltip')
@@ -261,7 +261,7 @@ async def verify_admin(page, mock):
     assert all(panel['border'] == 'rgba(0, 0, 0, 0)' for panel in desktop), desktop
     assert all(method == 'GET' for method, _ in mock.calls)
     cards_js = 'els => els.map(el => el.dataset.quotaCard)'
-    await page.get_by_role('button', name='自定义', exact=True).click()
+    await page.get_by_role('button', name='调整布局', exact=True).click()
     await expect(page.locator('.codex-quota-grip')).to_have_count(5)
     await expect(page.locator('.codex-quota-visible')).to_have_count(5)
     configured_borders = await cards.evaluate_all('els => els.map(el => getComputedStyle(el).borderTopColor)')
@@ -284,7 +284,7 @@ async def verify_admin(page, mock):
     await page.reload(wait_until='commit')
     await expect(page.locator('.codex-quota-grid')).to_be_visible(timeout=25000)
     assert await cards.evaluate_all(cards_js) == [item for item in mock.order if item not in mock.hidden]
-    await page.get_by_role('button', name='自定义', exact=True).click()
+    await page.get_by_role('button', name='调整布局', exact=True).click()
     async with page.expect_request(lambda request: request.method == 'PUT'
                                    and request.url.endswith('/quota-card-order')):
         await page.get_by_role('checkbox', name='显示 DeepSeek 余额').check()

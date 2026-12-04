@@ -98,7 +98,8 @@ export function opencodePaces(value?: OpenCodeUsageResponse | null): LineChartPa
     const capacity = OPENCODE_WINDOW_CAPACITY[id]
     paces.push({ startAt: cycle.startAt, endAt: cycle.endAt,
       startValue: round(anchor), endValue: round(anchor - capacity),
-      label: `${labels.get(id) ?? id}匀速消耗基准（占月 ${capacity}%）`, group: id, color: OPENCODE_PACE_COLORS[id] })
+      label: `${labels.get(id) ?? id}匀速消耗基准（占月 ${capacity}%）`, group: id,
+      color: OPENCODE_PACE_COLORS[id], showFloor: true })
   }
   paces.push({ startAt: monthCycle.startAt, endAt: monthCycle.endAt,
     startValue: OPENCODE_MONTHLY_CAPACITY, endValue: 0,

@@ -1,0 +1,86 @@
+import httpx
+
+from scripts.runtime import lingnet_queue_health as health
+from scripts.runtime.lingnet_queue_health import compare, summarize
+
+
+def detail(queue, **updates):
+    return {'queue': queue, 'messages': [], **updates}
+
+
+def test_due_session_is_detected_even_with_another_session_working():
+    pending = summarize(detail([{'id': 'a', 'state': 'pending'}]), 1000, False)
+    future = summarize(detail([{'id': 'b', 'state': 'pending', 'notBefore': 2000}]), 1000, False)
+    paused = summarize(detail([{'id': 'c', 'state': 'uncertain'}], queuePaused=True), 1000, False)
+    archive = summarize(detail([{'id': 'd', 'state': 'pending'}]), 1000, True)
+    active = summarize(detail([], turn={'id': 'e', 'text': 'hello'}), 1000, False)
+    immediate = summarize(detail([{'id': 'later', 'state': 'pending', 'notBefore': 2000},
+                                  {'id': 'now', 'state': 'pending'}]), 1000, False)
+    assert (future['state'], paused['state'], archive['state'], immediate['item']) == (
+        'scheduled', 'paused', 'readonly_archive', 'now')
+    snapshot = dict(ready=pending, future=future, paused=paused, archive=archive, active=active)
+    assert compare(snapshot, snapshot, {}, 1000)['findings'] == {'ready': 'unclaimed'}
+
+
+def test_retry_deadline_is_respected_and_repeated_failure_is_detected():
+    waiting = {'item': 'a', 'state': 'retry_wait', 'retry_at': 2000}
+    assert not compare({'s': waiting}, {'s': waiting}, {}, 1000)['findings']
+    later = {**waiting, 'retry_at': 7000}
+    result = compare({'s': later}, {'s': later}, {'sessions': {'s': waiting}}, 4000)
+    assert result['findings'] == {'s': 'repeated_retry'}
+
+
+def test_only_meaningful_progress_clears_a_silent_turn_and_input_is_exempt():
+    turn = {'id': 'a', 'text': '', 'trace': [{'kind': 'tools', 'ids': ['command']}]}
+    now = 2_000_000
+    before = summarize(detail([], turn={**turn, 'lastActivityAt': 1000}), now, False)
+    after = summarize(detail([], turn={**turn, 'lastActivityAt': now}), now, False)
+    old = {'sessions': {'s': before}, 'at': now - 1_800_000}
+    assert compare({'s': before}, {'s': after}, old, now)['findings'] == {'s': 'check_silent_turn'}
+    advanced = summarize(detail([], turn={**turn, 'text': 'ok'}), now, False)
+    assert compare({'s': before}, {'s': advanced}, old, now)['advanced'] == {'s': 'turn_advanced'}
+    waiting = summarize(detail([], turn={**turn, 'approvals': [{'id': 'p'}]}), now, False)
+    assert not compare({'s': waiting}, {'s': waiting}, old, now)['findings']
+    unrelated = summarize(detail([], messages=[{'role': 'assistant', 'id': 'unrelated'}]), now, False)
+    assert not compare({'s': before}, {'s': unrelated}, old, now)['advanced']
+    done = summarize(detail([], messages=[{'role': 'user', 'id': 'a'}, {'role': 'assistant', 'id': 'answer'}]), now, False)
+    assert compare({'s': before}, {'s': done}, old, now)['advanced'] == {'s': 'reply_saved'}
+
+
+def test_a_fresh_worker_for_the_same_item_is_distinguished_from_turn_progress():
+    original = {'item': 'a', 'reply': 'first', 'state': 'running', 'progress': [4]}
+    retried = {**original, 'reply': 'second', 'progress': [1]}
+    report = compare({'s': retried}, {'s': retried}, {'sessions': {'s': original}}, 5000)
+    assert report['findings'] == {'s': 'check_retried_turn'} and not report['advanced']
+    claimed = {**original, 'progress': [0]}
+    assert not compare({'s': {'item': 'a', 'state': 'due'}}, {'s': claimed}, {}, 5000)['advanced']
+
+
+def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_failure(tmp_path, monkeypatch):
+    from scripts.runtime import verify_lingnet2_reload
+
+    session = {'ai': 'codex', 'id': 'active', 'folder': 'f', 'status': 'busy', 'queueCount': 0}
+    archived = {**session, 'id': 'archived', 'status': 'idle', 'queueCount': 1}
+    reads = []
+
+    def handle(request):
+        assert request.method == 'GET'
+        path = request.url.path.rsplit('/', 1)[-1]
+        reads.append(path)
+        if path == 'overview':
+            data = {'mode': 'native', 'folders': [{'id': 'f', 'writable': True}], 'sessions': [session], 'nextArchiveOffset': 60}
+        elif path == 'archive':
+            data = {'sessions': [archived], 'nextOffset': None}
+        elif path == 'active':
+            return httpx.Response(503)
+        else:
+            data = detail([{'id': 'head', 'state': 'pending'}], session={'archived': True})
+        return httpx.Response(200, json=data)
+
+    client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
+    monkeypatch.setattr(verify_lingnet2_reload, 'token', lambda: 'test')
+    monkeypatch.setattr(health.time, 'sleep', lambda _: None)
+    report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    assert reads.count('active') == reads.count('archived') == 2
+    assert report['findings'] == {'codex/active': 'queue_read_failed', 'codex/archived': 'unclaimed'}

@@ -67,4 +67,5 @@ test('short-window envelopes start on the monthly line and fall by their share',
   assert.deepEqual([monthly.startValue, monthly.endValue], [100, 0])
   assert.equal(Date.parse(weekly.endAt), Date.parse(WEEK_END))
   assert.equal(Date.parse(rolling.endAt), Date.parse(ROLL_END))
+  assert.deepEqual([rolling.showFloor, weekly.showFloor, monthly.showFloor], [true, true, undefined])
 })
