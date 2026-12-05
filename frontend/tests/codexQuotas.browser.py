@@ -194,12 +194,12 @@ async def verify_admin(page, mock):
     await expect(tip.locator('.codex-quota-tooltip-line')).to_have_count(1)
     await balance.press('Escape')
     await expect(page.get_by_role('tooltip')).to_have_count(0)
-    origin_panel = page.locator('.codex-quota-panel').filter(has=page.get_by_role('link', name='OriginCoder 余额'))
+    origin_panel = page.locator('.codex-quota-panel').filter(has=page.get_by_role('link', name='OriginCoder'))
     await expect(origin_panel.get_by_text('余额', exact=True)).to_be_visible()
-    await expect(origin_panel.get_by_text('$15 / $9800', exact=True)).to_be_visible()
+    await expect(origin_panel.get_by_text('$15 / 9800', exact=True)).to_be_visible()
     await expect(origin_panel.get_by_text('每周理论预算', exact=True)).to_be_visible()
     await expect(origin_panel.get_by_text('$200', exact=True)).to_be_visible()
-    origin_value = page.get_by_role('button', name='余额 $15 / $9800')
+    origin_value = page.get_by_role('button', name='余额 $15 / 9800')
     await origin_value.hover()
     await expect(tip).to_contain_text('重置')
     await expect(tip).not_to_contain_text('每周匀速消耗基准')
@@ -228,7 +228,7 @@ async def verify_admin(page, mock):
     assert right_gap < 1, right_gap
     await expect(page.get_by_text('美元钱包', exact=True)).to_have_count(0)
     await expect(page.get_by_text('数据停在', exact=False)).to_be_visible()
-    for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek 余额']:
+    for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek']:
         graph = page.get_by_role('img', name=f'{name}走势图')
         await expect(graph.locator('canvas')).to_be_visible()
     haha_panel = page.locator('[data-quota-card=hahamodel]')
@@ -236,7 +236,7 @@ async def verify_admin(page, mock):
     await expect(haha_panel.get_by_text('累计已用', exact=True)).to_be_visible()
     await expect(haha_panel.get_by_text('$5307', exact=True)).to_be_visible()
     await expect(haha_panel.get_by_text('$1.469万', exact=True)).to_be_visible()
-    await expect(page.get_by_role('img', name='HahaModel 余额消耗图').locator('canvas')).to_be_visible()
+    await expect(page.get_by_role('img', name='HahaModel消耗图').locator('canvas')).to_be_visible()
     openai_subject = page.locator('[data-quota-card=openai]')
     await expect(openai_subject.locator('#quota-codex')).to_be_visible()
     await expect(openai_subject.locator('#quota-openai-api')).to_be_visible()
@@ -274,7 +274,7 @@ async def verify_admin(page, mock):
     assert await cards.evaluate_all(cards_js) == mock.order, mock.order
     async with page.expect_request(lambda request: request.method == 'PUT'
                                    and request.url.endswith('/quota-card-order')):
-        await page.get_by_role('checkbox', name='显示 DeepSeek 余额').uncheck()
+        await page.get_by_role('checkbox', name='显示 DeepSeek').uncheck()
     assert mock.hidden == ['deepseek'], mock.hidden
     assert await cards.evaluate_all(cards_js) == mock.order, mock.order
     await page.get_by_role('button', name='完成', exact=True).click()
@@ -287,7 +287,7 @@ async def verify_admin(page, mock):
     await page.get_by_role('button', name='调整布局', exact=True).click()
     async with page.expect_request(lambda request: request.method == 'PUT'
                                    and request.url.endswith('/quota-card-order')):
-        await page.get_by_role('checkbox', name='显示 DeepSeek 余额').check()
+        await page.get_by_role('checkbox', name='显示 DeepSeek').check()
     assert mock.hidden == [], mock.hidden
     await page.get_by_role('button', name='完成', exact=True).click()
     await expect(page.locator('[data-quota-card=deepseek]')).to_be_visible()
@@ -353,7 +353,7 @@ async def main():
             await install_policy(compare, context, True)
             await comparison.attach(compare)
             await compare.goto(BASE + PATH, wait_until='commit')
-            await expect(compare.locator('.codex-quota-page').get_by_text('$15 / $9800')).to_be_visible()
+            await expect(compare.locator('.codex-quota-page').get_by_text('$15 / 9800')).to_be_visible()
             await expect(compare.get_by_role('link', name='切换到旧版 Vue')).to_have_count(0)
             await expect(compare.get_by_text('美元钱包', exact=True)).to_have_count(0)
             assert all(method == 'GET' for method, _ in comparison.calls)

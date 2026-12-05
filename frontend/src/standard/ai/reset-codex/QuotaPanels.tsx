@@ -13,8 +13,8 @@ import type { useQuotaSnapshots } from './useQuotaSnapshots'
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
 const HahaModelDailyChart = lazy(() => import('./HahaModelDailyChart'))
 const titles = {
-  openai: 'OpenAI', codex: 'Codex 账号额度', openaiApi: 'OpenAI API', origin: 'OriginCoder 余额',
-  opencode: 'OpenCode Go', deepseek: 'DeepSeek 余额', hahamodel: 'HahaModel 余额',
+  openai: 'OpenAI', codex: '账号', openaiApi: 'API', origin: 'OriginCoder',
+  opencode: 'OpenCode Go', deepseek: 'DeepSeek', hahamodel: 'HahaModel',
 }
 const QUOTA_CARDS = ['openai', 'origin', 'opencode', 'deepseek', 'hahamodel'] as const
 type QuotaCardId = typeof QUOTA_CARDS[number]
@@ -92,7 +92,9 @@ export function QuotaPanels({ snapshots, now }: {
   const origin = snapshots.origin?.value
   const originAmount = parseMoney(origin?.text)
   const originBalance = origin?.text
-    ? `${originAmount != null ? formatUsd(originAmount) : origin.text}${origin.total_budget != null ? ` / ${formatUsd(origin.total_budget)}` : ''}`
+    ? originAmount != null
+      ? `$${wholeNumber(originAmount)}${origin.total_budget != null ? ` / ${wholeNumber(origin.total_budget)}` : ''}`
+      : origin.text
     : undefined
   const opencode = snapshots.opencode?.value
   const deepseek = snapshots.deepseek?.value
@@ -187,7 +189,7 @@ export function QuotaPanels({ snapshots, now }: {
           {codex?.groups.length ? <div className="codex-quota-rows">{codex.groups.map(group => <div key={group.id} className="codex-quota-row">
             <span>余额</span><Windows windows={group.windows} notes={codexNotes} />
           </div>)}</div> : <p>{codexError || (snapshots.codex ? '暂无余额数据' : '正在读取余额')}</p>}
-          <Chart data={codexGraph} label={titles.codex} />
+          <Chart data={codexGraph} label="Codex 账号额度" />
         </div>
         <div className="codex-quota-subsection" id="quota-openai-api">
           <h3 className="codex-quota-subheading">
@@ -199,7 +201,7 @@ export function QuotaPanels({ snapshots, now }: {
               {openaiBalance}
             </QuotaHint>
           </div></div> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
-          <Chart data={openaiGraph} label={titles.openaiApi} />
+          <Chart data={openaiGraph} label="OpenAI API" />
         </div>
       </div>
     </section>,

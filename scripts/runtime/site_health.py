@@ -10,10 +10,11 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 from time import monotonic
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -40,6 +41,8 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
     """Check the expected response shape so a proxy error or SPA fallback cannot pass."""
     start = monotonic()
     result: dict = {'status': None, 'ok': False}
+    if kind == 'javascript' and method == 'GET':
+        result['asset_path'] = urlsplit(url).path
     response = None
     phase_starts: dict[str, float] = {}
     phase_ms: dict[str, int] = {}
@@ -63,7 +66,14 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
             content_type = response.headers.get('content-type', '').split(';', 1)[0]
             if response.status_code == 200:
                 if kind == 'javascript':
-                    result['ok'] = content_type in ('text/javascript', 'application/javascript')
+                    if content_type in ('text/javascript', 'application/javascript'):
+                        if method == 'HEAD':
+                            result['ok'] = True
+                        else:
+                            # Read through EOF. A 200 header can precede a truncated or stalled bundle.
+                            size = sum(len(chunk) for chunk in response.iter_bytes())
+                            result['download_bytes'] = response.num_bytes_downloaded
+                            result['ok'] = size > 0
                 elif kind == 'html' and content_type == 'text/html':
                     response.read()
                     result['ok'] = SCRIPT.search(response.text) is not None
@@ -83,6 +93,17 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
     return result, response
 
 
+def resolve_public(family: socket.AddressFamily) -> dict:
+    """Time the system resolver alongside the request, before the DNS cache is warm."""
+    start = monotonic()
+    try:
+        records = socket.getaddrinfo(urlsplit(PUBLIC).hostname, 443, family, socket.SOCK_STREAM)
+        result = {'addresses': len({r[4][0] for r in records})}
+    except OSError as error:
+        result = {'resolver_error': error.errno}
+    return {**result, 'ms': round((monotonic() - start) * 1000)}
+
+
 def run_probe(lingnet_origin: str) -> dict:
     checks = {
         **PUBLIC_CHECKS,
@@ -92,8 +113,10 @@ def run_probe(lingnet_origin: str) -> dict:
         'local_lingnet_api': (lingnet_origin + LINGNET_HEALTH, 'json'),
     }
     with (httpx.Client(trust_env=False, timeout=6, headers={'User-Agent': 'CodeYun-site-health/1'}) as client,
-          ThreadPoolExecutor(max_workers=len(checks)) as pool):
+          ThreadPoolExecutor(max_workers=len(checks) + 2) as pool):
         probes = {name: pool.submit(probe, client, *args) for name, args in checks.items()}
+        dns = {label: pool.submit(resolve_public, family) for label, family in
+               (('ipv4', socket.AF_INET), ('ipv6', socket.AF_INET6))}
         measured = {name: job.result() for name, job in probes.items()}
         assets = {}
         for name in ('website_html', 'lingnet_html'):
@@ -102,19 +125,29 @@ def run_probe(lingnet_origin: str) -> dict:
                 match = SCRIPT.search(response.text)
                 assert match is not None
                 asset = urljoin(checks[name][0], match[1])
-                assets[name.replace('_html', '_entry_js')] = pool.submit(probe, client, asset, 'javascript', 'HEAD')
+                assets[name.replace('_html', '_entry_js')] = pool.submit(probe, client, asset, 'javascript')
         measured.update((name, job.result()) for name, job in assets.items())
     results = {name: item for name, (item, _) in measured.items()}
     return {
         'at': datetime.now().astimezone().isoformat(timespec='seconds'),
         'checks': results,
+        'public_dns': {name: job.result() for name, job in dns.items()},
         'failed': [name for name, item in results.items() if not item['ok']],
-        'slow': [name for name, item in results.items() if item['ok'] and item['first_byte_ms'] > (
+        'slow': [name for name, item in results.items() if item['ok'] and
+                 item['total_ms' if 'download_bytes' in item else 'first_byte_ms'] > (
             LOCAL_FIRST_BYTE_MS if name.startswith('local_') else PUBLIC_FIRST_BYTE_MS)],
     }
 
 
 def recent_ingress_errors(now: datetime, *, check_edge: bool = False) -> dict:
+    """Retry a timed-out read once, preserving the window and the first failure."""
+    result = _read_ingress_errors(now, check_edge=check_edge)
+    if result.get('error') == 'TimeoutError':
+        result = {**_read_ingress_errors(now, check_edge=check_edge), 'first_error': 'TimeoutError'}
+    return result
+
+
+def _read_ingress_errors(now: datetime, *, check_edge: bool) -> dict:
     """Catch upstream disconnects between samples. Only counts leave the edge host."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
@@ -127,9 +160,9 @@ def recent_ingress_errors(now: datetime, *, check_edge: bool = False) -> dict:
         test -r "$log" || exit 1
         set -- "$log"
         if test -r "$log.1"; then set -- "$log" "$log.1"; fi
-        tac "$@" | awk -v since='{since:%Y/%m/%d %H:%M:%S}' '
+        tac "$@" | awk -v since='{since:%Y/%m/%d %H:%M:%S}' -v until='{now:%Y/%m/%d %H:%M:%S}' '
         /^[0-9][0-9][0-9][0-9]\// && substr($0,1,19) < since {{exit}}
-        substr($0,1,19) >= since && /server: code4101[.]com,/ && /upstream/ {{
+        substr($0,1,19) >= since && substr($0,1,19) <= until && /server: code4101[.]com,/ && /upstream/ {{
             if ($0 ~ /request: "[A-Z]+ \/api\/lingnet/) lingnet++;
             else other++;
         }} END {{print lingnet+0, other+0}}' '''
@@ -173,14 +206,15 @@ def external_connection(url: str) -> dict:
 
     command = ['curl.exe' if sys.platform == 'win32' else 'curl', '--noproxy', '*',
                '--silent', '--connect-timeout', '8', '--max-time', '8', '--output', 'NUL' if sys.platform == 'win32' else '/dev/null',
-               '--write-out', '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}', url]
+               '--header', 'Accept-Encoding: gzip',
+               '--write-out', '%{http_code} %{size_download} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}', url]
     try:
         response = run_quiet(command, capture_output=True, text=True, timeout=10)
-        status, *timings = response.stdout.split()
+        status, size, *timings = response.stdout.split()
         http_status = int(status) or None
         dns, tcp, tls, first_byte, total = (round(float(item) * 1000) for item in timings)
         return {
-            'status': http_status, 'exit_code': response.returncode, 'dns_end_ms': dns,
+            'status': http_status, 'exit_code': response.returncode, 'download_bytes': int(size), 'dns_end_ms': dns,
             'tcp_end_ms': tcp or None, 'tls_end_ms': tls or None,
             'first_byte_ms': first_byte if http_status and first_byte else None, 'total_ms': total,
         }
@@ -188,14 +222,17 @@ def external_connection(url: str) -> dict:
         return {'error': type(error).__name__}
 
 
-def external_recheck_targets(abnormal: list[str]) -> list[str]:
-    """Keep the static control and repeat the affected host and LingNet routes independently."""
-    targets = ['website_html']
-    for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge', 'lingnet_entry_js'),
+def external_recheck_targets(abnormal: list[str], checks: dict) -> dict[str, str]:
+    """Repeat the affected routes and exact versioned bundles alongside the control page."""
+    targets = {'website_html': PUBLIC_CHECKS['website_html'][0]}
+    for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge'),
                    ('public_host_api', 'website_api')):
         affected = next((name for name in abnormal if name in routes), None)
         if affected:
-            targets.append('lingnet_html' if affected == 'lingnet_entry_js' else affected)
+            targets[affected] = PUBLIC_CHECKS[affected][0]
+    for name in abnormal:
+        if name in ('lingnet_entry_js', 'website_entry_js'):
+            targets[name] = PUBLIC + checks[name]['asset_path']
     return targets
 
 
@@ -236,8 +273,8 @@ def main() -> None:
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge)
                    if args.ingress_errors else None)
         if compare_edge:
-            checks = {name: pool.submit(external_connection, PUBLIC_CHECKS[name][0])
-                      for name in external_recheck_targets(abnormal)}
+            targets = external_recheck_targets(abnormal, report['checks'])
+            checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()
