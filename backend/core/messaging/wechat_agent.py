@@ -490,7 +490,7 @@ def _agent_codex_env() -> dict[str, str]:
     current = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
     if (current / 'auth.json').is_file() or os.environ.get('OPENAI_API_KEY'):
         return {}
-    candidates = (get_settings().data_dir / 'lingnet2' / 'runtime' / 'codex', Path.home() / '.codex')
+    candidates = (get_settings().data_dir / 'lingnet' / 'runtime' / 'codex', Path.home() / '.codex')
     for home in candidates:
         if (home / 'auth.json').is_file():
             return {'CODEX_HOME': str(home)}

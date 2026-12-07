@@ -193,12 +193,6 @@ def _new_release_id(now: dt.datetime | None = None) -> str:
     return (now or dt.datetime.now()).strftime("%Y%m%d%H%M%S%f") + "-" + secrets.token_hex(3)
 
 
-def _lingnet_web_dir() -> Path:
-    # 与 frontend/vite.config.ts 的 @lingnet 别名解析一致
-    raw = os.environ.get("CODEYUN_LINGNET_WEB") or "../../lingnet/lingnet/web"
-    return (_frontend_dir() / raw).resolve(strict=False)
-
-
 def _frontend_input_key(path: Path, frontend_dir: Path) -> str:
     try:
         return path.relative_to(frontend_dir).as_posix()
@@ -231,16 +225,6 @@ def _iter_frontend_inputs() -> list[Path]:
     venue_policy = frontend_dir.parent / "backend/core/paper_research/data/venue-ranks.json"
     if venue_policy.is_file():
         files.append(venue_policy)
-    lingnet_web = _lingnet_web_dir()
-    if lingnet_web.is_dir():
-        for directory, subdirs, names in os.walk(lingnet_web):
-            root = Path(directory)
-            excluded = {"node_modules", "__pycache__"}
-            if root == lingnet_web:
-                # Vite aliases the standalone fallback entry points to host components.
-                excluded.add("standalone")
-            subdirs[:] = [name for name in subdirs if name not in excluded]
-            files.extend(path for name in names if name not in excluded and (path := root / name).is_file())
     return sorted(set(files), key=lambda item: _frontend_input_key(item, frontend_dir))
 
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import mermaid from 'mermaid'
-import { normalizeMermaidSource } from '@lingnet/chat/mermaidSource'
+import { normalizeMermaidSource } from '@/lib/lingnet/chat/mermaidSource'
 import { copyTextToClipboard } from '@/utils/codeyunLinks'
 import './LingnetMermaidDiagram.css'
 

@@ -13,28 +13,6 @@ from sqlmodel import Session, create_engine
 from backend.core.ai import resource_service
 
 
-def test_lingnet_host_delegates_to_the_same_resource_provider(monkeypatch):
-    from backend.plugins.modules import lingnet
-
-    calls = []
-    for method in ("list_model_resources", "get_model_resource", "save_model_resource",
-                   "delete_model_resource", "reorder_model_resources", "list_ai_apps", "save_ai_app"):
-        def call(*args, _method=method):
-            calls.append((_method, args))
-            return {"owner": _method}
-        monkeypatch.setattr(resource_service, method, call)
-    host = lingnet.CodeYunHost()
-    assert host.list_resources() == {"owner": "list_model_resources"}
-    assert host.get_resource("r") == {"owner": "get_model_resource"}
-    assert host.save_resource("r", {"models": []}) == {"owner": "save_model_resource"}
-    assert host.delete_resource("r") == {"owner": "delete_model_resource"}
-    assert host.reorder_resources(["r"]) == {"owner": "reorder_model_resources"}
-    assert host.list_apps() == {"owner": "list_ai_apps"}
-    host.save_app("app", {"resource": "r"})
-    assert len(calls) == 7
-    assert lingnet.provider_api_key is resource_service.provider_api_key
-
-
 def test_balance_job_uses_the_core_key_provider(monkeypatch):
     from backend.core.ai import quota_refresh as ai_quota_refresh
     from backend.core.ai.providers import balances as provider_balances

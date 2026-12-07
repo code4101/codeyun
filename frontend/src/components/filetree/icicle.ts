@@ -6,8 +6,8 @@
  */
 import { hierarchy, partition, type HierarchyNode } from 'd3-hierarchy'
 
-export * from '@lingnet/filetree/tree'
-import { DEFAULTS, visibleChildren, type Tree, type Options } from '@lingnet/filetree/tree'
+export * from '@/lib/lingnet/filetree/tree'
+import { DEFAULTS, visibleChildren, type Tree, type Options } from '@/lib/lingnet/filetree/tree'
 
 export interface Rect { node: HierarchyNode<Tree>; x: number; y: number; w: number; h: number }
 export const isDir = (t: Tree) => !!t.children

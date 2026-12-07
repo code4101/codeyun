@@ -60,7 +60,7 @@ const compiled = await build({
     export { control } from 'editor-mock';
     export { portableCalls, docs, listCalls } from './storage';`,resolveDir:frontend},
   bundle:true,write:false,format:'esm',platform:'node',
-  alias: { '@': path.join(frontend, 'src'), '@lingnet': path.resolve(frontend, '../../lingnet/lingnet/web') },
+  alias: { '@': path.join(frontend, 'src') },
   plugins:[{name:'graph-test',setup(builder){
     builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/}, args=>({path:pathToFileURL(require.resolve(args.path)).href,external:true}))
     builder.onResolve({filter:/^(?:editor-mock|\.\/(?:ProjectGraphCanvas|graphCanvasController))$/},()=>({namespace:'mock',path:'editor'}))

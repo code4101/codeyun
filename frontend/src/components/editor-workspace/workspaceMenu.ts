@@ -19,7 +19,7 @@
  * - 本目录 WorkspaceMenuView.tsx / EditorTabsView.tsx：顶层菜单与中央标签。
  * - ../docking/WorkbenchDock.tsx / workbenchDockState.ts：活动栏、工具停靠与分栏布局。
  * - ../resource-explorer/ResourceExplorerView.tsx：可复用资源目录树。
- * - 布局模型与几何计算来自 ../lingnet/lingnet/web/workbench/ 的共享实现
+ * - 布局模型与几何计算来自 @/lib/lingnet/workbench 的共享实现
  *   （路径相对 CodeYun 仓库根目录）。独立灵网的 Vue 停靠视图保存在其 standalone/workbench。
  * - ../../standard/library/library/ReaderWorkspace.tsx：图书馆的业务装配入口。
  * - ../../plugins/modules/project-graph/GraphWorkspace.tsx：PG 的业务装配入口。
@@ -28,7 +28,7 @@
  * 现有 Editor/Reader/Workspace 命名兼容保留，不代表另有一套 UI；工作台也不是仓库/目录工作区。
  */
 import { dockSides, dockSideLabels, type DockLayout } from '@/components/docking/dockLayout'
-import type { WorkbenchDockState } from '@lingnet/workbench/dockStore'
+import type { WorkbenchDockState } from '@/lib/lingnet/workbench/dockStore'
 
 /** 工作台菜单描述；命令由业务装配层或当前内容视图执行。 */
 export interface WorkspaceMenuItem {

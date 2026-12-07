@@ -13,10 +13,7 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
   let shared: Set<string> | undefined
   let assignments: Map<string, string> | undefined
   const root = entry.replaceAll('\\', '/').replace(/\/[^/]+$/, '/')
-  const logicalKey = (id: string) => {
-    const sharedRoot = id.indexOf('/lingnet/lingnet/web/')
-    return id.startsWith(root) ? id.slice(root.length) : sharedRoot >= 0 ? id.slice(sharedRoot) : id
-  }
+  const logicalKey = (id: string) => id.startsWith(root) ? id.slice(root.length) : id
   const named = (prefix: string, id: string) => prefix + createHash('sha256').update(logicalKey(id)).digest('hex').slice(0, 10)
   return (id, { getModuleInfo, getModuleIds }) => {
     if (!id.includes('?') && /\.(?:css|scss|sass|less)$/.test(id)) {
@@ -61,7 +58,7 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
         if (volatile.has(module) || !info?.isIncluded || info.isEntry || info.dynamicImporters.length) return false
         const core = /\/node_modules\/(?:vue\/|@vue\/(?:runtime-core|runtime-dom|reactivity|shared)\/|vue-demi\/|axios\/)/.test(module)
         const helper = module.startsWith('\0') && /(?:vite\/preload-helper|commonjsHelpers|plugin-vue:export-helper)/.test(module)
-        const source = (module.startsWith(root) || module.includes('/lingnet/lingnet/web/'))
+        const source = module.startsWith(root)
           && !module.includes('/node_modules/') && /\.(?:tsx?|js|json)$/.test(module)
         return core || helper || source
       }))
@@ -112,16 +109,8 @@ export function stableSharedChunks(entry: string, mainApp?: string, nativeApp?: 
           continue
         }
         // The React message metrics and the Vue conversation host use the same formatter.
-        if (logicalKey(module) === '/lingnet/lingnet/web/numberFormat.ts') {
+        if (logicalKey(module) === 'src/lib/lingnet/numberFormat.ts') {
           assignments.set(module, 'lingnet-number-format')
-          continue
-        }
-        // Conversation controls also use these helpers from React-only pages.
-        // Keep their chunk separate from Vue's message and conversation adapters.
-        if (['overflowTitle.ts', 'longPress.ts', 'chat/modelConfiguration.ts', 'chat/time.ts', 'chat/toolSummary.ts',
-          'chat/subagents.ts', 'chat/turnStyle.ts']
-          .some(file => logicalKey(module) === '/lingnet/lingnet/web/' + file)) {
-          assignments.set(module, 'lingnet-conversation-helpers')
           continue
         }
         if (['src/layout/AppGate.tsx', 'src/layout/renderMainFrame.ts'].some(file => module === root + file)) {

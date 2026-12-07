@@ -1,1 +1,1 @@
-export * from '../../../../lingnet/lingnet/web/workbench/contextMenu.ts'
+export * from '@/lib/lingnet/workbench/contextMenu'

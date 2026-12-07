@@ -395,7 +395,7 @@ def test_generated_notes_match_high_weight_anchor_and_legacy_repair_keeps_entrie
 def test_scheduler_refreshes_partial_day_then_skips_completed_day(session, monkeypatch):
     user, _, _ = setup_user_and_reports(session)
     state = {'partial': True}
-    monkeypatch.setattr('lingnet.diary.diary_owners', lambda *a, **kw: {str(user.id)})
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_owners', lambda *a, **kw: {str(user.id)})
     monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_source',
                         lambda *a, **kw: {**source(), 'partial_day': state['partial'], 'snapshot_at': 1794530000})
     monkeypatch.setattr(notes, '_draft_codex_diary_blocks_in_batches', draft)

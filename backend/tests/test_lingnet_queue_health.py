@@ -30,6 +30,31 @@ def test_retry_deadline_is_respected_and_repeated_failure_is_detected():
     assert result['findings'] == {'s': 'repeated_retry'}
 
 
+def test_imminent_retry_is_observed_after_its_deadline_in_the_same_probe(tmp_path, monkeypatch):
+    from backend.core.access import auth
+
+    clock = [1000.]
+    session = {'ai': 'claude-code', 'id': 'cc', 'folder': 'f', 'archived': False, 'queueCount': 2}
+
+    def sleep(delay):
+        clock[0] += delay
+
+    def handle(request):
+        if request.url.path.endswith('/overview'):
+            return httpx.Response(200, json={'mode': 'native', 'folders': [], 'sessions': [session]})
+        deadline = 1_030_000 if clock[0] < 1030 else 1_090_000
+        return httpx.Response(200, json=detail([{'id': 'original', 'state': 'pending', 'retryAt': deadline},
+                                                {'id': 'next', 'state': 'pending'}], session=session))
+
+    client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
+    monkeypatch.setattr(health.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(health.time, 'sleep', sleep)
+    report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    assert report['findings'] == {'claude-code/cc': 'repeated_retry'}
+
+
 def test_only_meaningful_progress_clears_a_silent_turn_and_input_is_exempt():
     turn = {'id': 'a', 'text': '', 'trace': [{'kind': 'tools', 'ids': ['command']}]}
     now = 2_000_000
@@ -58,7 +83,7 @@ def test_a_fresh_worker_for_the_same_item_is_distinguished_from_turn_progress():
 
 
 def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_failure(tmp_path, monkeypatch):
-    from scripts.runtime import verify_lingnet2_reload
+    from backend.core.access import auth
 
     session = {'ai': 'codex', 'id': 'active', 'folder': 'f', 'status': 'busy', 'queueCount': 0}
     archived = {**session, 'id': 'archived', 'status': 'idle', 'queueCount': 1}
@@ -80,7 +105,7 @@ def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_
 
     client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
     monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
-    monkeypatch.setattr(verify_lingnet2_reload, 'token', lambda: 'test')
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
     monkeypatch.setattr(health.time, 'sleep', lambda _: None)
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
     assert reads.count('active') == reads.count('archived') == 2
@@ -88,7 +113,7 @@ def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_
 
 
 def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_row(tmp_path, monkeypatch):
-    from scripts.runtime import verify_lingnet2_reload
+    from backend.core.access import auth
 
     running = {'item': 'original', 'reply': 'expected', 'state': 'running', 'count': 0}
     sessions = {f'claude-code/{name}': running for name in ('saved', 'missing')}
@@ -105,7 +130,7 @@ def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_
 
     client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
     monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
-    monkeypatch.setattr(verify_lingnet2_reload, 'token', lambda: 'test')
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
     monkeypatch.setattr(health.time, 'sleep', lambda _: None)
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
     assert report['advanced'] == {'claude-code/saved': 'reply_saved'}
@@ -118,3 +143,14 @@ def test_reorder_and_queue_controls_do_not_require_an_assistant_receipt():
     queue = [{'id': 'higher-priority', 'state': 'pending'}, {'id': 'a', 'state': 'pending'}]
     assert not health.delivery_receipts(detail(queue), (pending,))
     assert not health.delivery_receipts(detail([]), ({**pending, 'control': True},))
+
+
+def test_next_message_claim_or_saved_reply_is_verified_after_a_long_turn():
+    queue = [{'id': 'a', 'state': 'running'}, {'id': 'b', 'state': 'pending'}]
+    old = summarize(detail(queue, turn={'id': 'a'}), 1000, False)
+    assert old['next_item'] == 'b'
+    assert not health.following_receipts(detail(queue, turn={'id': 'a'}), (old,))
+    assert health.following_receipts(detail([{'id': 'b', 'state': 'running'}], turn={'id': 'b'}), (old,)) == {'b': 'claimed'}
+    saved = detail([], messages=[{'id': 'b', 'role': 'user'}, {'id': 'reply-b', 'role': 'assistant'}])
+    assert health.following_receipts(saved, (old,)) == {'b': 'saved'}
+    assert not health.following_receipts(detail([]), (old,))

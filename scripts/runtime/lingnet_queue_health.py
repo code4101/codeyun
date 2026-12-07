@@ -53,6 +53,25 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
     return receipts
 
 
+def following_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
+    """A long-running head may finish between checks along with the ordinary message behind it."""
+    receipts = {}
+    outstanding = {q['id'] for q in detail['queue']}
+    turn_id = (detail.get('turn') or {}).get('id')
+    for row in observed:
+        following = row.get('next_item')
+        if not following or row.get('item') in outstanding or row.get('item') == turn_id:
+            continue
+        if following == turn_id:
+            receipts[following] = 'claimed'
+        elif following not in outstanding:
+            # A user can withdraw or reorder a pending item. Only record positive delivery evidence.
+            result = delivery_receipts(detail, ({'item': following, 'state': 'due'},))
+            if result.get(following) == 'saved':
+                receipts[following] = 'saved'
+    return receipts
+
+
 def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
     queue = detail['queue']
     turn = detail.get('turn') or {}
@@ -66,6 +85,8 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
             break
     sample = {'count': len(queue), 'last_reply': reply, 'replied_to': replied_to}
     if turn:
+        if len(queue) > 1 and queue[0]['id'] == turn['id'] and queue[1]['state'] == 'pending' and not queue[1].get('control'):
+            sample['next_item'] = queue[1]['id']
         trace = turn.get('trace') or []
         tools = next((m.get('activity') or [] for m in reversed(detail['messages']) if m['id'] == turn['id']), [])
         progress = [len(turn.get('text') or ''), sum(len(s.get('text') or '') for s in trace),
@@ -157,12 +178,13 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
             'findings': findings, 'advanced': advanced}
 
 
-def check_queues(origin: str, log: Path) -> dict:
-    from scripts.runtime.verify_lingnet2_reload import token
+def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
+    from backend.core.access.auth import create_local_owner_session
 
     previous = previous_sample(log)
-    with httpx.Client(base_url=origin + '/api/lingnet2/api/', trust_env=False, timeout=8,
-                      headers={'Authorization': 'Bearer ' + token()}) as client:
+    credential = create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
+    with httpx.Client(base_url=origin + mount + '/api/', trust_env=False, timeout=8,
+                      headers={'Authorization': 'Bearer ' + credential}) as client:
         view = client.get('overview').raise_for_status().json()
         if view.get('mode') != 'native':
             return {'error': 'NativeDispatcherUnavailable', 'mode': view.get('mode')}
@@ -206,6 +228,9 @@ def check_queues(origin: str, log: Path) -> dict:
             receipts = delivery_receipts(detail, (old, first or {}))
             if receipts:
                 row['receipts'] = receipts
+            following = following_receipts(detail, (old, first or {}))
+            if following:
+                row['following_receipts'] = following
             return row
 
         before = {key: sample(key) for key in targets}
@@ -213,6 +238,15 @@ def check_queues(origin: str, log: Path) -> dict:
         recheck = [key for key, row in before.items() if 'unverified' in row.get('receipts', {}).values()
                    or row['state'] in ('running', 'due', 'missing_worker', 'retry_wait', 'planning', 'unobserved')]
         if recheck:
-            time.sleep(8)
+            # A failed pre-launch can reschedule every minute without ever starting a worker.
+            # Sample just after an imminent retry so both reads do not fall inside the same wait.
+            now = time.time()
+            wait = 8
+            for key in recheck:
+                if before[key]['state'] == 'retry_wait':
+                    delay = before[key]['retry_at'] / 1000 - now
+                    if 0 < delay <= 60:
+                        wait = max(wait, delay + 2)
+            time.sleep(wait)
             after.update((key, sample(key, before[key])) for key in recheck)
         return compare(before, after, previous, int(time.time() * 1000))

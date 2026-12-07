@@ -18,7 +18,6 @@ const compiled = await build({
   loader: { '.css': 'empty' },
   plugins: [{ name: 'tabs-test', setup(builder) {
     builder.onResolve({ filter: /^(react|react-dom\/client)$/ }, args => ({ path: pathToFileURL(resolvePackage(args.path)).href, external: true }))
-    builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', `${args.path.slice(9)}.ts`) }))
   } }],
 })
 const { EditorTabsView } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)

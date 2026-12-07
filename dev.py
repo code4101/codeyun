@@ -47,7 +47,7 @@ BACKEND_RELOAD_MODE_ENV = "CODEYUN_DEV_BACKEND_RELOAD_MODE"
 CHECK_INTERVAL_ENV = "CODEYUN_DEV_CHECK_INTERVAL_SECONDS"
 BACKEND_RELOAD_COOLDOWN_ENV = "CODEYUN_DEV_BACKEND_RELOAD_COOLDOWN_SECONDS"
 BACKEND_RELOAD_MAX_WAIT_ENV = "CODEYUN_DEV_BACKEND_RELOAD_MAX_WAIT_SECONDS"
-LINGNET2_RELOAD_ENV = "CODEYUN_DEV_LINGNET2_RELOAD"
+LINGNET_RELOAD_ENV = "CODEYUN_DEV_LINGNET_RELOAD"
 DEV_CONSOLE_HOST_ENV = "CODEYUN_DEV_CONSOLE_HOST"
 
 DEFAULT_BACKEND_RELOAD_MODE = "outer"
@@ -220,7 +220,7 @@ class SupervisorConfig:
     check_interval_seconds: float
     backend_reload_cooldown_seconds: float
     backend_reload_max_wait_seconds: float
-    lingnet2_reload: bool
+    lingnet_reload: bool
 
 
 def get_npm_path():
@@ -747,7 +747,7 @@ def load_config(args):
             default=DEFAULT_BACKEND_RELOAD_MAX_WAIT_SECONDS,
             minimum=1.0,
         ),
-        lingnet2_reload=read_env_choice((LINGNET2_RELOAD_ENV,), default="auto", choices=("auto", "off")) != "off",
+        lingnet_reload=read_env_choice((LINGNET_RELOAD_ENV,), default="auto", choices=("auto", "off")) != "off",
     )
 
 
@@ -1221,23 +1221,8 @@ FORCED_RESTART_IDLE_WAIT_MAX_SECONDS = 1200.0
 
 
 def lingnet_busy_count():
-    try:
-        from backend.core.runtime.lingnet_service import runtime_health
-        if runtime_health():
-            return 0  # 独立核心不属于宿主的重启边界。
-
-        import importlib
-
-        import lingnet.store
-
-        from backend.core.settings import get_settings
-
-        # Reload each time so lingnet updates take effect without restarting the supervisor.
-        store = importlib.reload(lingnet.store)
-        return store.busy_in(get_settings().data_dir / "lingnet")
-    except Exception as exc:
-        log(f"Lingnet busy check failed; treating as idle: {exc!r}")
-        return 0
+    # 灵网是独立核心，不属于宿主的 Web 重启边界。
+    return 0
 
 
 def should_defer_backend_reload(*, busy_count, deferred_since, now, max_defer_seconds=LINGNET_RELOAD_DEFER_MAX_SECONDS):
@@ -1348,7 +1333,7 @@ def main():
     log(f"Resolved npm: {npm_exec}")
     log(f"Backend bind: {backend_host}:{backend_port}")
     log(f"Backend reload mode: {config.backend_reload_mode}")
-    log(f"Lingnet2 source reload: {'auto' if config.lingnet2_reload else 'off'}")
+    log(f"Lingnet source reload: {'auto' if config.lingnet_reload else 'off'}")
     log(f"Supervisor check interval: {config.check_interval_seconds:.1f}s")
     if config.backend_reload_mode == "outer":
         log(f"Backend reload cooldown: {config.backend_reload_cooldown_seconds:.1f}s")
@@ -1364,7 +1349,7 @@ def main():
     backend_proc = None
     frontend_proc = None
     backend_watcher = None
-    lingnet2_watcher = None
+    lingnet_watcher = None
     from scripts.deploy.backend_release_state import ReleaseState
     release = ReleaseState(root_dir, iter_backend_watch_files) if config.backend_reload_mode == "staged" else None
     backend_pending_change = False
@@ -1406,19 +1391,19 @@ def main():
             backend_watcher = BackendChangeWatcher(root_dir, config.check_interval_seconds)
             log(f"Outer backend watcher: {backend_watcher.strategy}")
 
-        if config.lingnet2_reload:
-            lingnet2_root = os.path.join(os.path.dirname(root_dir), "lingnet2")
-            if os.path.isdir(lingnet2_root):
-                from backend.core.runtime.lingnet2_source_watch import Lingnet2SourceWatcher
+        if config.lingnet_reload:
+            lingnet_root = os.path.join(os.path.dirname(root_dir), "lingnet-native")
+            if os.path.isdir(lingnet_root):
+                from backend.core.runtime.lingnet_source_watch import LingnetSourceWatcher
 
-                lingnet2_watcher = Lingnet2SourceWatcher(
-                    lingnet2_root,
-                    log=lambda message: log(f"Lingnet2: {message}"),
+                lingnet_watcher = LingnetSourceWatcher(
+                    lingnet_root,
+                    log=lambda message: log(f"Lingnet: {message}"),
                     env=env,
                     npm_executable=npm_exec,
                 )
-                lingnet2_watcher.start()
-                log(f"Lingnet2 source watcher: {lingnet2_root} (quiet {lingnet2_watcher.quiet_seconds:.0f}s)")
+                lingnet_watcher.start()
+                log(f"Lingnet source watcher: {lingnet_root} (quiet {lingnet_watcher.quiet_seconds:.0f}s)")
 
         ensure_frontend_deps(frontend_dir, env, npm_exec)
         log(f"Waiting for backend port {backend_port} before launching frontend ...")
@@ -1666,8 +1651,8 @@ def main():
     except PortInUseError as exc:
         log(f"Cannot start backend: {exc}")
     finally:
-        if lingnet2_watcher is not None:
-            lingnet2_watcher.close()
+        if lingnet_watcher is not None:
+            lingnet_watcher.close()
         if backend_watcher is not None:
             backend_watcher.close()
         stop_process(frontend_proc, process_guard=process_guard)

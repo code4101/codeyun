@@ -2,7 +2,7 @@
 
 节点目录由灵网自己维护：`node.json` 保存本机身份与接待设置，`peers.json`
 保存已配对设备。宿主只读取其中的连接信息（地址和令牌），不复制、不改写。
-灵网改用原生工作区后，目录快照写在 `lingnet2/host-peers.json`；这里优先读它。
+灵网改用原生工作区后，目录快照写在 `lingnet/host-peers.json`；这里优先读它。
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def snapshot() -> Path | None:
     """原生工作区交给宿主的节点快照；没有快照时返回 None。"""
     from backend.core.settings import get_settings
 
-    path = get_settings().data_dir / 'lingnet2' / 'host-peers.json'
+    path = get_settings().data_dir / 'lingnet' / 'host-peers.json'
     return path if path.is_file() else None
 
 

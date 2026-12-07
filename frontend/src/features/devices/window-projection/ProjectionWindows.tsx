@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { TabRecency } from '@lingnet/workbench/tabRecency'
+import { TabRecency } from '@/lib/lingnet/workbench/tabRecency'
 import { NavigationIcon } from '@/layout/components/NavigationIcon'
 import type { ProjectionControl } from './WindowProjectionWorkspace'
 import type { NativeWindow, ProjectionView } from './windowProjectionController'

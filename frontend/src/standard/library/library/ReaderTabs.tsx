@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react'
-import { TabRecency } from '@lingnet/workbench/tabRecency'
+import { TabRecency } from '@/lib/lingnet/workbench/tabRecency'
 import { EditorTabsView } from '@/components/editor-workspace/EditorTabsView'
 import { readerFileTitle } from './readerFileTitle'
 import { readerTabKey } from './readerWorkspaceState'

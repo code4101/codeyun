@@ -1,4 +1,4 @@
-import { RESOURCE_MODEL_ALIASES } from '@lingnet/modelAliases'
+import { RESOURCE_MODEL_ALIASES } from '@/lib/lingnet/modelAliases'
 
 export interface ResourceChannel {
   providerId: string

@@ -18,7 +18,6 @@ from backend.core.ai.chat_user_config import (
 )
 from backend.core.ai.provider_key_merge import migrate_hahamodel_split_providers
 from backend.models import AppSetting, User
-from backend.plugins.modules.lingnet import CodeYunHost
 
 
 @pytest.fixture
@@ -139,24 +138,3 @@ def test_hahamodel_migration_is_idempotent(engine):
         snapshot = session.get(AppSetting, "user:1:ai_chat_provider_configs").value
         assert migrate_hahamodel_split_providers(session) == []
         assert session.get(AppSetting, "user:1:ai_chat_provider_configs").value == snapshot
-
-
-def test_lingnet_resources_expand_key_level_models(engine):
-    with Session(engine) as session:
-        _split_cards(session)
-        migrate_hahamodel_split_providers(session)
-        save_user_ai_chat_provider_config(session, 1, "openrouter", preferred_models=["x"], api_key="sk-or-plain-0005")
-
-    host = CodeYunHost()
-    items = {item["id"]: item for item in host.list_resources()}
-    assert set(items) == {
-        "custom-hahamodel-claude", "custom-hahamodel-gpt", "custom-hahamodel-gemini", "custom-hahamodel-qwen", "openrouter",
-    }
-    assert "plain" not in str(items)
-    assert all(not key.startswith("_") for item in items.values() for key in item)
-    assert items["custom-hahamodel-qwen"]["models"] == ["qwen3.8-max-0902", "qwen3.7-plus"]
-    assert items["custom-hahamodel-qwen"]["base_url"] == "https://hahamodel.com/v1"
-    assert host.get_resource("custom-hahamodel-gemini")["api_key"] == "sk-haha-gemini-0003"
-    assert host.get_resource("custom-hahamodel-claude")["api_key"] == "sk-haha-claude-0001"
-    assert host.get_resource("openrouter")["api_key"] == "sk-or-plain-0005"
-    assert host.get_resource("custom-hahamodel") is None

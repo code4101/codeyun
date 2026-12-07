@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import httpx
@@ -8,26 +9,10 @@ import httpx
 from backend.core.access import auth
 from backend.plugins.modules import lingnet as plugin
 from backend.core.runtime import lingnet_service as runtime
-from backend.core.runtime.lingnet2_peer_auth import shared_peer_verifier
+from backend.core.runtime.lingnet_peer_auth import shared_peer_verifier
 
 
-def test_lingnet_host_preserves_codeyun_identity_and_peer_auth(monkeypatch) -> None:
-    def validate(token):
-        if token != "device-token":
-            raise HTTPException(status_code=401, detail="Invalid authentication token")
-
-    monkeypatch.setattr('backend.core.devices.device.get_device_id', lambda: 'codeyun-device')
-    monkeypatch.setattr(plugin, "_legacy_device_agent_config", lambda: {"enabled": True, "display_name": "旧节点名"})
-    monkeypatch.setattr(auth, "validate_api_token_value", validate)
-
-    host = plugin.CodeYunHost()
-    assert host.node_id() == 'codeyun-device'
-    assert host.node_defaults()['display_name'] == '旧节点名'
-    assert host.verify_peer_token('device-token') is True
-    assert host.verify_peer_token('wrong') is False
-
-
-def test_lingnet2_peer_verifier_uses_live_codeyun_device_auth(monkeypatch) -> None:
+def test_lingnet_peer_verifier_uses_live_codeyun_device_auth(monkeypatch) -> None:
     current = 'first-device-token'
     calls = []
 
@@ -39,9 +24,9 @@ def test_lingnet2_peer_verifier_uses_live_codeyun_device_auth(monkeypatch) -> No
             raise HTTPException(401, 'Invalid authentication token')
 
     monkeypatch.setattr(auth, 'validate_api_token_value', validate)
-    with shared_peer_verifier(plugin.CodeYunHost().verify_peer_token) as settings, httpx.Client(trust_env=False) as client:
-        url = settings['LINGNET2_HOST_PEER_VERIFY_URL']
-        headers = {'Authorization': 'Bearer ' + settings['LINGNET2_HOST_PEER_VERIFY_TOKEN']}
+    with shared_peer_verifier(plugin.verify_peer_token) as settings, httpx.Client(trust_env=False) as client:
+        url = settings['LINGNET_HOST_PEER_VERIFY_URL']
+        headers = {'Authorization': 'Bearer ' + settings['LINGNET_HOST_PEER_VERIFY_TOKEN']}
 
         def status(value):
             reply = client.get(url, headers={**headers, 'X-Device-Token': value})
@@ -73,7 +58,6 @@ def test_lingnet_plugin_registers_both_proxy_prefixes_without_real_runtime(monke
             return httpx.Response(401, stream=Stream({'detail': 'Unauthorized'}))
         return httpx.Response(200, stream=Stream({'device_id': 'codeyun-device', 'enabled': True, 'display_name': '旧节点名'}))
     client_type = httpx.AsyncClient
-    monkeypatch.setattr(runtime, 'ensure_runtime', lambda: {'pid': 123, 'mode': 'isolated-test'})
     monkeypatch.setattr(runtime.httpx, 'AsyncClient',
                         lambda **kwargs: client_type(transport=httpx.MockTransport(upstream)))
     app = FastAPI()
@@ -88,4 +72,4 @@ def test_lingnet_plugin_registers_both_proxy_prefixes_without_real_runtime(monke
     # 管理接口走 CodeYun 管理员登录。
     assert client.get("/api/lingnet/admin/node").status_code == 401
     assert [request.url.path for request in calls] == [
-        '/api/device-agent/manifest', '/api/lingnet/manifest', '/api/lingnet/admin/node']
+        '/lingnet/api/device-agent/manifest', '/lingnet/api/lingnet/manifest', '/lingnet/api/lingnet/admin/node']

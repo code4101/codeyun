@@ -1,4 +1,0 @@
-.lingnet-session-queue-host { display: contents; }
-.lingnet-session-queue { display: flex; flex-direction: column; gap: 2px; max-height: 30vh; overflow-y: auto; }
-.lingnet-session-queue .queue-rows { display: flex; flex-direction: column; gap: 2px; }
-.lingnet-queue-retry p { margin: 0; }

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { TabRecency } from '@lingnet/workbench/tabRecency'
+import { TabRecency } from '@/lib/lingnet/workbench/tabRecency'
 import './editorTabs.css'
 
 export interface EditorTab { id: string; title: string; closable?: boolean }

@@ -11,8 +11,8 @@ import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
-import { fixCjkEmphasis } from '@lingnet/chat/cjkEmphasis'
-import { localPath } from '@lingnet/chat/localFiles'
+import { fixCjkEmphasis } from '@/lib/lingnet/chat/cjkEmphasis'
+import { localPath } from '@/lib/lingnet/chat/localFiles'
 
 const inlineImage = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[a-z0-9+/=]+$/i
 const schema = {

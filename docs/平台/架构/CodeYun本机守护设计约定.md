@@ -10,7 +10,7 @@
 | `scripts/runtime/codeyun_watchdog.py` | 独立健康观测和故障恢复 | 主控心跳新鲜时退让；没有主控且服务失效才恢复主控 |
 | `backend/core/services/monitor.py` | 常驻命令服务观测与恢复 | 由 Web lifespan 启停监控；不占 Local Job 队列 |
 | `backend/core/services/task_runtime.py` | 命令服务调度、状态广播和设备调用 | 共享调度器由 Web lifespan 启停；导入 API 不启动它 |
-| `backend/services/lingnet_daemon.py` | 灵网独立核心及托管者 | Web 只代理请求，Web 退出不终止独立核心和会话 worker |
+| `scripts/runtime/run_lingnet.py` | 灵网原生 Node 服务及其托管者 | Web 只代理请求，Web 退出不终止独立核心和会话 worker |
 | Local Job Worker、凡修 Kernel/Scheduler、OCR 等独立服务 | 各自执行及运行状态 | 按提供方生命周期更新，不由 HTTP handler 替换重建 |
 
 守护不依赖后端 API 管理自己，后端启动时可以确保守护存在。守护已有跨进程锁；launcher 父进程与真正持锁的 active 进程要分别识别，不能仅凭进程数判定双开。

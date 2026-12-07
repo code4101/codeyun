@@ -55,47 +55,27 @@ def _failures(report: dict) -> dict[str, str]:
 def _wake_git_maintenance(reason: str) -> None:
     import httpx
     from backend.core.access.auth import create_local_owner_session
-    from backend.core.runtime.lingnet_service import BASE, runtime_health
-    from backend.core.runtime.lingnet_cutover import read_takeover_selection
-    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, MOUNT, ORIGIN, release_mode
+    from backend.core.runtime.lingnet_service import MOUNT, ORIGIN
 
     data = get_settings().data_dir
-    mode, selection = release_mode(), read_takeover_selection(data)
-    legacy = (BASE + '/api/lingnet/admin/', 'chat/{ai}/sessions/{sid}')
-    native_path = 'sessions/{ai}/{sid}'
-    if selection:
-        if mode != 'primary' or selection['state'] != 'live':
-            raise RuntimeError('灵网正在切换，Git 维护事件仍待派发')
-        endpoints = ((CANDIDATE_ORIGIN + MOUNT + '/api/', native_path),)
-    elif mode == 'primary':
-        # The original rule can still belong to legacy while the native slot is a preview.
-        endpoints = ((ORIGIN + MOUNT + '/api/', native_path), legacy)
-    else:
-        endpoints = (legacy,)
     config_path = data / 'git-maintenance' / 'notification.json'
     config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     grant = create_local_owner_session(username=config.get('owner_username'), expires_minutes=5)
     headers = {'Authorization': 'Bearer ' + grant['access_token']}
+    endpoint = ORIGIN + MOUNT + '/api/'
     with httpx.Client(headers=headers, timeout=10, trust_env=False) as client:
-        for endpoint, path in endpoints:
-            if endpoint == legacy[0] and not runtime_health(require_identity=True):
-                raise RuntimeError('本机灵网维护入口未就绪')
-            response = client.get(endpoint + 'session-triggers')
-            response.raise_for_status()
-            rule = next((rule for rule in response.json() if rule['name'] == TRIGGER_NAME), None)
-            if rule is None:
-                continue
-            if not rule['enabled'] or rule['schedule']['kind'] != 'event':
-                break
-            if release_mode() != mode or read_takeover_selection(data) != selection:
-                raise RuntimeError('灵网正在切换，Git 维护事件仍待派发')
-            session = path.format(ai=quote(rule['ai'], safe=''), sid=quote(rule['session_id'], safe=''))
-            response = client.post(f'{endpoint}{session}/triggers/{TRIGGER_NAME}/wake', json={'reason': reason})
-            response.raise_for_status()
-            if response.json().get('state') not in {'queued', 'already_queued'}:
-                raise RuntimeError('灵网未接收 Git 维护事件')
-            return
-        raise RuntimeError('Git 维护会话须配置为启用的事件规则')
+        response = client.get(endpoint + 'session-triggers')
+        response.raise_for_status()
+        rule = next((rule for rule in response.json() if rule['name'] == TRIGGER_NAME), None)
+        if rule is None:
+            raise RuntimeError('Git 维护会话须配置为启用的事件规则')
+        if not rule['enabled'] or rule['schedule']['kind'] != 'event':
+            raise RuntimeError('Git 维护会话须配置为启用的事件规则')
+        session = 'sessions/{ai}/{sid}'.format(ai=quote(rule['ai'], safe=''), sid=quote(rule['session_id'], safe=''))
+        response = client.post(f'{endpoint}{session}/triggers/{TRIGGER_NAME}/wake', json={'reason': reason})
+        response.raise_for_status()
+        if response.json().get('state') not in {'queued', 'already_queued'}:
+            raise RuntimeError('灵网未接收 Git 维护事件')
 
 
 def run_scheduled_git_maintenance(*, progress: Callable[[str], None] | None = None) -> dict:

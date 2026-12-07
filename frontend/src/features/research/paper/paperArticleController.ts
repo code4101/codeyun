@@ -1,7 +1,7 @@
 import { errorMessage, http, readStoredToken } from '@/api/httpErrors'
 import type { RouteNavigation } from '@/router/reactRoute'
 import { createWorkspaceState } from '@/utils/workspaceState'
-import { MESSAGE_ACTION_MIME } from '@lingnet/chat/messageActions'
+import { MESSAGE_ACTION_MIME } from '@/lib/lingnet/chat/messageActions'
 import type { ImgOcr } from './PaperImg'
 import type { PaperMeta } from './paperMeta'
 import { createPaperNavigation, findPaperScroller } from './paperNavigation'

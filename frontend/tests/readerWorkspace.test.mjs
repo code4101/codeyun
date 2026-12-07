@@ -73,7 +73,6 @@ const compiled = await build({
       const resolved = [`${base}.ts`, `${base}.tsx`].find(existsSync)
       return resolved ? { path: resolved } : undefined
     })
-    builder.onResolve({ filter: /^@lingnet\// }, args => ({ path: path.resolve(frontend, '../../lingnet/lingnet/web', args.path.slice(9)) + (path.extname(args.path) ? '' : '.ts') }))
     builder.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '' }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], resolveDir: frontend, loader: 'ts' }))
   } }],

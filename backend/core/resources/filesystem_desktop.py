@@ -74,7 +74,7 @@ def reveal_local_path(target_path: Path) -> bool:
     """Dispatch an already authorized path while holding the local desktop lease."""
     from backend.core.runtime.resource_leases import DESKTOP_GUI_RESOURCE, hold_resource
 
-    with hold_resource(DESKTOP_GUI_RESOURCE, 'lingnet2-file-manager', wait_seconds=0) as lease:
+    with hold_resource(DESKTOP_GUI_RESOURCE, 'lingnet-file-manager', wait_seconds=0) as lease:
         info = target_path.lstat()
         if (not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode))
                 or target_path.resolve(strict=True) != target_path

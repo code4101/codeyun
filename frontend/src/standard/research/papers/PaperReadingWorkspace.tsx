@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { bounded, defaultDockSizes, maximumDockSize, minimumDockSizes, type DockTool } from '@/components/docking/dockLayout'
 import { WorkbenchDock } from '@/components/docking/WorkbenchDock'
 import { createWorkbenchDockState } from '@/components/docking/workbenchDockState'
@@ -9,9 +9,8 @@ import { availablePaperTools } from '@/features/research/paper/paperToolDefiniti
 import { RouteLink } from '@/router/RouteLink'
 import type { ReactRouteServices } from '@/router/reactRoute'
 import { compatibilityHref } from '@/router/resolveCompatibility'
-import { PaperChatPanel } from './PaperChatPanel'
 import { papersPath } from './paperDiscoveryData'
-import type { PaperChatControls, PaperChatEvents, PaperChatState, PaperReadingTarget, PaperReadingTargets } from './paperReadingTools'
+import type { PaperReadingTarget, PaperReadingTargets } from './paperReadingTools'
 import type { PaperDetail } from './route'
 import styles from './papers.module.css'
 
@@ -25,7 +24,6 @@ const layoutKey = `${legacyLayoutKey}:dock`
 function createReadingDock(paper: PaperDetail) {
   const tools: DockTool[] = [
     ...(paper.has_html ? [{ id: 'toc', title: '目录', icon: 'outline', position: 'left', open: window.innerWidth >= 1400 } as const] : []),
-    { id: 'chat', title: 'AI 对话', icon: 'chat', position: 'right', open: window.innerWidth >= 1100 },
     ...availablePaperTools(paper.id).map(tool => ({ ...tool, icon: tool.dockIcon ?? 'document', position: 'right' } as const)),
   ]
   const dock = createWorkbenchDockState(layoutKey, tools)
@@ -55,29 +53,17 @@ export default function PaperReadingWorkspace({ paper, services }: { paper: Pape
   const [dock] = useState(() => createReadingDock(paper))
   const { layout, request } = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
   const [targets, setTargets] = useState<PaperReadingTargets>({})
-  const [articleReady, setArticleReady] = useState(!paper.has_html)
-  const [chatState, setChatState] = useState<PaperChatState>({ available: false, threads: [] })
-  const [attachment, setAttachment] = useState<{ draft: FaqDraft; dragging: boolean } | null>(null)
-  const chatControls = useRef<PaperChatControls | null>(null)
   const [faqDraft, setFaqDraft] = useState<FaqDraft | null>(null)
-  const [source, setSource] = useState<FaqSource | null>(null)
   const saveFaq = useCallback((draft: FaqDraft) => { setFaqDraft(draft); dock.open('paper-faq') }, [dock])
   const consumeFaq = useCallback(() => setFaqDraft(null), [])
-  function openSource(value: FaqSource) { setSource({ ...value }); dock.open('chat') }
-  const chatEvents = useMemo<PaperChatEvents>(() => ({
-    onState: setChatState,
-    onOpen(open) { if (open) dock.open('chat'); else dock.close('chat') },
-    onSaveFaq: saveFaq,
-    onAttachment(value) {
-      setAttachment(value)
-      if (value && !value.dragging && window.innerWidth < 900) dock.close('chat')
-    },
-    onAttachmentDragEnd() { setAttachment(value => value?.dragging ? null : value) },
-  }), [dock, saveFaq])
+  function openSource(value: FaqSource) {
+    if (!value.ai || !value.session) return
+    window.location.assign(`/cluster/lingnet#sessions/${value.ai}/${encodeURIComponent(value.session)}`)
+  }
   const scroll = useScrollTail('y')
   const refs = useMemo(() => {
     const result: Partial<Record<PaperReadingTarget, React.RefCallback<HTMLDivElement>>> = {}
-    for (const name of ['toc', 'chat'] as const) {
+    for (const name of ['toc'] as const) {
       result[name] = node => setTargets(previous => previous[name] === node ? previous : { ...previous, [name]: node })
     }
     return result
@@ -107,12 +93,9 @@ export default function PaperReadingWorkspace({ paper, services }: { paper: Pape
         <div className={styles.paperBody} ref={scroll.body}>
           {paper.has_html ? <Suspense fallback={<p role="status">正在加载阅读器…</p>}>
             <PaperArticle paper={paper.id} meta={paper.meta} navigation={navigation} routePath={services.route.path}
-              refBase={`${papersPath}/${encodeURIComponent(paper.id)}`} tocTo={targets.toc ?? null} onReady={() => setArticleReady(true)}
+              refBase={`${papersPath}/${encodeURIComponent(paper.id)}`} tocTo={targets.toc ?? null}
               isCurrentAccount={() => services.account.getGeneration() === generation}
-              canQuote={chatState.available} threads={chatState.threads} attachmentDraft={attachment?.draft} attachmentDragging={attachment?.dragging}
-              onQuote={(text, element) => chatControls.current?.quote(text, element)}
-              onOpenThread={thread => chatControls.current?.openThread(thread)} onOpenSource={openSource}
-              onAttachmentDone={() => setAttachment(null)} />
+              onOpenSource={openSource} />
           </Suspense> : <>
             {paper.meta && <header className={styles.pdfHeading}>
               <h1>{title}</h1>
@@ -123,7 +106,5 @@ export default function PaperReadingWorkspace({ paper, services }: { paper: Pape
         </div>
       </div>
     </WorkbenchDock>
-    {articleReady && targets.chat && <PaperChatPanel paper={paper.id} canAttach={paper.has_html} target={targets.chat} source={source}
-      services={services} events={chatEvents} controls={chatControls} />}
   </div>
 }

@@ -2,7 +2,7 @@ import React, { lazy, memo, Suspense, useId, useLayoutEffect, useMemo, useRef, u
 import { createPortal } from 'react-dom'
 import { copyTextToClipboard } from '@/utils/codeyunLinks'
 import { renderMarkdownBlocks, type MarkdownBlock, type MarkdownCode, type MarkdownResource, type MarkdownResourcePolicy, type MarkdownWidget } from './lingnetMarkdown'
-import '@lingnet/chat/markdown.css'
+import '@/lib/lingnet/chat/markdown.css'
 import 'katex/dist/katex.min.css'
 import './lingnetMarkdownContent.css'
 

@@ -1,1 +1,1 @@
-export { createWorkbenchDockState } from '@lingnet/workbench/dockStore'
+export { createWorkbenchDockState } from '@/lib/lingnet/workbench/dockStore'

@@ -3,8 +3,8 @@ import { init, use, type ECharts } from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { hahaDailyOptions } from '@lingnet/quota/hahaDailyOptions'
-import type { HahaModelDay, HahaModelUsageResponse } from '@lingnet/quota/types'
+import { hahaDailyOptions } from '@/lib/lingnet/quota/hahaDailyOptions'
+import type { HahaModelDay, HahaModelUsageResponse } from '@/lib/lingnet/quota/types'
 
 use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 

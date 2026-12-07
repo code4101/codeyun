@@ -23,7 +23,6 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
-      "@lingnet/*": ["../../lingnet/lingnet/web/*"],
       "echarts/*": ["node_modules/echarts/*"]
     }
   },

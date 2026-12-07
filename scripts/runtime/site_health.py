@@ -1,4 +1,4 @@
-"""Record CodeYun's public, host, and LingNet2 health without changing service state."""
+"""Record CodeYun's public, host, and LingNet health without changing service state."""
 
 from __future__ import annotations
 
@@ -22,17 +22,22 @@ PUBLIC = 'https://code4101.com'
 HOST = 'http://127.0.0.1:8000'
 HOST_RELEASE = '/api/lingnet-host/release'
 ACCESS_CONTEXT = '/api/access/context'
-LINGNET_WEB = '/api/lingnet2/'
-LINGNET_HEALTH = LINGNET_WEB + 'api/health'
-PUBLIC_CHECKS = {
-    'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
-    'website_api': (PUBLIC + '/api/health', 'json'),
-    'public_access_context': (PUBLIC + ACCESS_CONTEXT, 'access_context'),
-    'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
-    'public_lingnet_api': (PUBLIC + LINGNET_HEALTH, 'json'),
-    'lingnet_html': (PUBLIC + LINGNET_WEB, 'html'),
-    'lingnet_bridge': (PUBLIC + LINGNET_WEB + 'host-preview.js', 'javascript', 'HEAD'),
-}
+LINGNET_MOUNT = '/lingnet'
+
+
+def public_checks(mount: str) -> dict:
+    return {
+        'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
+        'website_api': (PUBLIC + '/api/health', 'json'),
+        'public_access_context': (PUBLIC + ACCESS_CONTEXT, 'access_context'),
+        'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
+        'public_lingnet_api': (PUBLIC + mount + '/api/health', 'json'),
+        'lingnet_html': (PUBLIC + mount + '/', 'html'),
+        'lingnet_bridge': (PUBLIC + mount + '/host-preview.js', 'javascript', 'HEAD'),
+    }
+
+
+PUBLIC_CHECKS = public_checks(LINGNET_MOUNT)
 PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
@@ -111,14 +116,33 @@ def resolve_public(family: socket.AddressFamily) -> dict:
     return {**result, 'ms': round((monotonic() - start) * 1000)}
 
 
-def run_probe(lingnet_origin: str) -> dict:
+def orphaned_dispatcher(origin: str):
+    """Identify the production Node listener even while its launcher source is being replaced."""
+    import psutil
+
+    port = urlsplit(origin).port
+    listener = next((c for c in psutil.net_connections(kind='tcp4') if c.status == psutil.CONN_LISTEN
+                     and c.laddr == ('127.0.0.1', port) and c.pid), None)
+    if listener:
+        try:
+            node = psutil.Process(listener.pid)
+            if node.name().lower() == 'node.exe' and node.parent() is None:
+                entry = Path(node.cwd()) / 'server' / 'main.ts'
+                if any(Path(a) == entry for a in node.cmdline()[1:]):
+                    return node.pid
+        except psutil.NoSuchProcess:
+            pass
+    return None
+
+
+def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
     checks = {
-        **PUBLIC_CHECKS,
+        **public_checks(mount),
         'local_host_api': (HOST + '/api/health', 'json'),
         'local_access_context': (HOST + ACCESS_CONTEXT, 'access_context'),
         'local_host_route': (HOST + HOST_RELEASE, 'release'),
-        'local_lingnet_gateway': (HOST + LINGNET_HEALTH, 'json'),
-        'local_lingnet_api': (lingnet_origin + LINGNET_HEALTH, 'json'),
+        'local_lingnet_gateway': (HOST + mount + '/api/health', 'json'),
+        'local_lingnet_api': (lingnet_origin + mount + '/api/health', 'json'),
     }
     with (httpx.Client(trust_env=False, timeout=6, headers={'User-Agent': 'CodeYun-site-health/1'}) as client,
           ThreadPoolExecutor(max_workers=len(checks) + 2) as pool):
@@ -147,15 +171,15 @@ def run_probe(lingnet_origin: str) -> dict:
     }
 
 
-def recent_ingress_errors(now: datetime, *, check_edge: bool = False) -> dict:
+def recent_ingress_errors(now: datetime, *, check_edge: bool = False, mount: str = LINGNET_MOUNT) -> dict:
     """Retry a timed-out read once, preserving the window and the first failure."""
-    result = _read_ingress_errors(now, check_edge=check_edge)
+    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount)
     if result.get('error') == 'TimeoutError':
-        result = {**_read_ingress_errors(now, check_edge=check_edge), 'first_error': 'TimeoutError'}
+        result = {**_read_ingress_errors(now, check_edge=check_edge, mount=mount), 'first_error': 'TimeoutError'}
     return result
 
 
-def _read_ingress_errors(now: datetime, *, check_edge: bool) -> dict:
+def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str) -> dict:
     """Catch upstream disconnects between samples. Only counts leave the edge host."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
@@ -171,13 +195,13 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool) -> dict:
         tac "$@" | awk -v since='{since:%Y/%m/%d %H:%M:%S}' -v until='{now:%Y/%m/%d %H:%M:%S}' '
         /^[0-9][0-9][0-9][0-9]\// && substr($0,1,19) < since {{exit}}
         substr($0,1,19) >= since && substr($0,1,19) <= until && /server: code4101[.]com,/ && /upstream/ {{
-            if ($0 ~ /request: "[A-Z]+ \/api\/lingnet/) lingnet++;
+            if ($0 ~ /request: "[A-Z]+ \/(api\/)?lingnet/) lingnet++;
             else other++;
         }} END {{print lingnet+0, other+0}}' '''
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
         command += r'''
-        for pair in 'website_html /cluster/lingnet' 'lingnet_api /api/lingnet2/api/health' 'access_context /api/access/context'; do
+        for pair in 'website_html /cluster/lingnet' 'lingnet_api /lingnet/api/health' 'access_context /api/access/context'; do
             set -- $pair
             (curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
                 -w "$1 %{http_code} %{time_starttransfer} %{time_total}\n" "https://code4101.com$2" 2>/dev/null || true) &
@@ -230,16 +254,17 @@ def external_connection(url: str) -> dict:
         return {'error': type(error).__name__}
 
 
-def external_recheck_targets(abnormal: list[str], checks: dict) -> dict[str, str]:
+def external_recheck_targets(abnormal: list[str], checks: dict, mount: str = LINGNET_MOUNT) -> dict[str, str]:
     """Repeat the affected routes and exact versioned bundles alongside the control page."""
-    targets = {'website_html': PUBLIC_CHECKS['website_html'][0]}
+    routes_by_name = public_checks(mount)
+    targets = {'website_html': routes_by_name['website_html'][0]}
     if 'public_access_context' in abnormal:
-        targets['public_access_context'] = PUBLIC_CHECKS['public_access_context'][0]
+        targets['public_access_context'] = routes_by_name['public_access_context'][0]
     for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge'),
                    ('public_host_api', 'website_api')):
         affected = next((name for name in abnormal if name in routes), None)
         if affected:
-            targets[affected] = PUBLIC_CHECKS[affected][0]
+            targets[affected] = routes_by_name[affected][0]
     for name in abnormal:
         if name in ('lingnet_entry_js', 'website_entry_js'):
             targets[name] = PUBLIC + checks[name]['asset_path']
@@ -256,22 +281,22 @@ def main() -> None:
         sys.path.insert(0, str(source))
     import xlproject.loadenv  # noqa: F401
 
-    from backend.core.runtime.lingnet2_service import CANDIDATE_ORIGIN, serving_origin
+    from backend.core.runtime.lingnet_service import MOUNT, ORIGIN
     from backend.core.settings import get_settings
 
-    origin = serving_origin()
-    report = run_probe(origin)
-    if origin == CANDIDATE_ORIGIN and sys.platform == 'win32':
+    origin, mount = ORIGIN, MOUNT
+    report = run_probe(origin, mount)
+    report['lingnet_binding'] = {'origin': origin, 'mount': mount}
+    if sys.platform == 'win32':
         import psutil
-        from scripts.runtime.run_lingnet2 import orphaned_candidate
 
         try:
-            orphan = orphaned_candidate()
+            orphan = orphaned_dispatcher(origin)
         except psutil.AccessDenied:
             report['launcher_check'] = {'error': 'AccessDenied'}
         else:
             if orphan is not None:
-                report['launcher_check'] = {'error': 'OrphanedDispatcher', 'pid': orphan.pid}
+                report['launcher_check'] = {'error': 'OrphanedDispatcher', 'pid': orphan}
                 report['failed'].append('local_lingnet_launcher')
     log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
     abnormal = report['failed'] + report['slow']
@@ -279,11 +304,11 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=4) as pool:
         from scripts.runtime.lingnet_queue_health import check_queues
 
-        queues = pool.submit(check_queues, origin, log)
-        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge)
+        queues = pool.submit(check_queues, origin, log, mount)
+        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge, mount=mount)
                    if args.ingress_errors else None)
         if compare_edge:
-            targets = external_recheck_targets(abnormal, report['checks'])
+            targets = external_recheck_targets(abnormal, report['checks'], mount)
             checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:

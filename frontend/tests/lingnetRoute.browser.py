@@ -73,7 +73,7 @@ async def attach(page, *, allowed=True, pause=None, skill_gate=None, collection=
 
 async def expect_frame_hash(page, hash, timeout=10_000):
     await page.wait_for_function("""hash => {
-      const frame = document.querySelector('iframe[title="灵网二代"]');
+      const frame = document.querySelector('iframe[title="灵网"]');
       return frame?.contentDocument?.readyState === 'complete' && frame.contentWindow.location.hash === hash;
     }""", arg=hash, timeout=timeout)
 
@@ -84,7 +84,7 @@ async def check_unsent_legacy_draft(browser, width):
     from email.policy import default
     from json import loads
 
-    dist = Path(__file__).resolve().parents[3] / 'lingnet2' / 'dist'
+    dist = Path(__file__).resolve().parents[3] / 'lingnet-native' / 'dist'
     original = 'unstaged-browser-draft'
     imported = 'legacy-browser-' + original
     prior = f'#sessions/codex/new/{original}'
@@ -136,7 +136,7 @@ async def check_unsent_legacy_draft(browser, width):
             await route.fulfill(status=404)
 
         async def runtime(route):
-            name = urlsplit(route.request.url).path.removeprefix('/api/lingnet2/')
+            name = urlsplit(route.request.url).path.removeprefix('/lingnet/')
             if name == 'api/host-session':
                 return await route.fulfill(status=204)
             if name == 'api/overview':
@@ -176,7 +176,7 @@ async def check_unsent_legacy_draft(browser, width):
                 return await route.fulfill(path=dist / (name or 'index.html'))
             await route.fallback()
 
-        await page.route('**/api/lingnet2/**', runtime)
+        await page.route('**/lingnet/**', runtime)
         await page.route('**/api/lingnet/admin/chat/uploads/file?*', attachment)
         await page.goto(old_url, wait_until='domcontentloaded')
         resume = page.get_by_role('button', name='在二代继续编辑', exact=True)
@@ -194,7 +194,7 @@ async def check_unsent_legacy_draft(browser, width):
         file_ready = True
         await resume.click()
         await expect(page).to_have_url(BASE + PATH + resumed)
-        frame = page.get_by_title('灵网二代', exact=True).content_frame
+        frame = page.get_by_title('灵网', exact=True).content_frame
         composer = frame.get_by_role('textbox', name='消息', exact=True)
         await expect(frame.get_by_role('heading', name=title, exact=True)).to_be_visible()
         await expect(composer).to_have_value(original_text)
@@ -215,7 +215,7 @@ async def check_unsent_legacy_draft(browser, width):
         await expect(composer).to_have_value('在二代接着写')
         assert await page.evaluate('(key) => localStorage.getItem(key)', content_key) == original_text
         assert await page.evaluate('(key) => JSON.parse(localStorage.getItem(key))[0].path', file_key) == 'attached-image'
-        assert await page.evaluate("""() => JSON.parse(localStorage.getItem('lingnet2:session-drafts:native/71/'))[0].parent""") == {
+        assert await page.evaluate("""() => JSON.parse(localStorage.getItem('lingnet:session-drafts:native/71/'))[0].parent""") == {
             'ai': 'codex', 'id': 'draft-parent',
         }
         assert fetched == [False, True] and submitted == []
@@ -274,7 +274,7 @@ async def check_unsent_legacy_draft(browser, width):
         await expect(draft_files.get_by_role('img', name='旧草稿图片.png')).to_have_count(1)
         assert fetched == [False, True, True, True]
 
-        edit_during_download = [f'lingnet2:draft:native/71/codex/{racing}', '下载期间在二代输入']
+        edit_during_download = [f'lingnet:draft:native/71/codex/{racing}', '下载期间在二代输入']
         await page.goto(old(racing), wait_until='domcontentloaded')
         await resume.click()
         await expect(merge).to_be_visible()
@@ -327,7 +327,7 @@ async def check_unsent_legacy_draft(browser, width):
         assert submitted == ['automatic-follow-up']
 
         conflict_id = 'conflicting-follow-up'
-        await page.evaluate('(id) => localStorage.setItem("lingnet2:draft:native/71/codex/legacy-draft-" + id, "二代现存草稿")', conflict_id)
+        await page.evaluate('(id) => localStorage.setItem("lingnet:draft:native/71/codex/legacy-draft-" + id, "二代现存草稿")', conflict_id)
         conflict_url, conflicted = await opening(conflict_id, '旧页等待合并的下一条')
         await expect(merge).to_be_visible(timeout=30_000)
         await expect(page).to_have_url(conflict_url)
@@ -375,7 +375,7 @@ async def check_host_bridge_retry(browser, width):
     try:
         await attach(page)
         await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
-        await page.route('**/api/lingnet2/api/sessions/codex/current', lambda route: route.fulfill(
+        await page.route('**/lingnet/api/sessions/codex/current', lambda route: route.fulfill(
             status=204, headers={'X-LingNet-Session-Probe': '1'}))
 
         async def load_bridge(route):
@@ -384,18 +384,18 @@ async def check_host_bridge_retry(browser, width):
                 return await route.fulfill(status=503)
             await route.fulfill(content_type='text/javascript', body="""
               export const createHostPreview = publish => ({
-                update: async () => publish('/__lingnet2_fixture_frame', ''),
+                update: async () => publish('/__lingnet_fixture_frame', ''),
                 dispose: async () => {},
               })
             """)
 
-        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), load_bridge)
-        await page.route('**/__lingnet2_fixture_frame', lambda route: route.fulfill(
+        await page.route(re.compile(r'/lingnet/host-preview\.js(?:\?|$)'), load_bridge)
+        await page.route('**/__lingnet_fixture_frame', lambda route: route.fulfill(
             content_type='text/html', body='<main>灵网已恢复</main>'))
         address = BASE + PATH + '#sessions/codex/current'
         await page.goto(address, wait_until='commit')
-        frame = page.get_by_title('灵网二代', exact=True)
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
+        frame = page.get_by_title('灵网', exact=True)
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/current')
         await expect(frame.content_frame.get_by_text('灵网已恢复')).to_be_visible()
         await expect(page).to_have_url(address)
         assert len(bridge_urls) == 2 and bridge_urls[0] != bridge_urls[1]
@@ -422,10 +422,10 @@ async def check_primary_handoff(browser, width=1280):
                 return await route.fulfill(status=503)
             return await route.fulfill(json=release)
         await page.route('**/api/lingnet-host/release', read_release)
-        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+        await page.route(re.compile(r'/lingnet/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = (publish, hash) => ({
-              update: async () => publish('/__lingnet2_fixture_frame' + hash, ''),
+              update: async () => publish('/__lingnet_fixture_frame' + hash, ''),
               dispose: async () => {},
             })
             """))
@@ -434,10 +434,10 @@ async def check_primary_handoff(browser, width=1280):
             await route.fulfill(content_type='text/html', body="""
           <input aria-label="待发草稿"><output></output>
           <script>window.addEventListener('message', event => {
-            if (event.data?.type === 'lingnet2:reconnect') document.querySelector('output').textContent = '已重连'
+            if (event.data?.type === 'lingnet:reconnect') document.querySelector('output').textContent = '已重连'
           })</script>
         """)
-        await page.route('**/__lingnet2_fixture_frame', load_frame)
+        await page.route('**/__lingnet_fixture_frame', load_frame)
 
         async def session(route):
             nonlocal retry_probes
@@ -466,17 +466,17 @@ async def check_primary_handoff(browser, width=1280):
                 return await route.fulfill(status=204, headers=probe)
             return await route.fulfill(json={'session_id': path.rsplit('/', 1)[-1]})
 
-        await page.route('**/api/lingnet2/api/sessions/codex/*', session)
+        await page.route('**/lingnet/api/sessions/codex/*', session)
         await page.goto(BASE + PATH + '#sessions/codex/current', wait_until='commit')
-        frame = page.get_by_title('灵网二代', exact=True)
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
+        frame = page.get_by_title('灵网', exact=True)
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/current')
         assert not legacy and not runtime
         content = frame.content_frame
         await content.get_by_role('textbox', name='待发草稿').fill('切换时保留的草稿')
         release['revision'] = '1234567890abcdef'
         await expect(content.locator('output')).to_have_text('已重连', timeout=12_000)
         await expect(content.get_by_role('textbox', name='待发草稿')).to_have_value('切换时保留的草稿')
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/current')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/current')
 
         await page.evaluate("location.hash = '#sessions/codex/retired'")
         await asyncio.wait_for(entered.wait(), timeout=15)
@@ -492,7 +492,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect(page.get_by_role('status').filter(has_text='正在连接灵网')).to_be_visible()
         await expect(page.get_by_role('navigation', name='灵网主导航')).to_have_count(0)
         next_ready.set()
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/next')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/next')
         assert checked == [('current', 'HEAD'), ('current', 'HEAD'), ('retired', 'HEAD'), ('next', 'HEAD'), ('next', 'GET')]
 
         nav = page.get_by_role('navigation', name='灵网主导航')
@@ -508,7 +508,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect_frame_hash(page, '#collection/codex/next')
         await frame.content_frame.locator('body').evaluate("""() => {
           history.replaceState(null, '', '#sessions/codex/selected-from-collection');
-          parent.postMessage({ type: 'lingnet2:route', hash: location.hash }, location.origin);
+          parent.postMessage({ type: 'lingnet:route', hash: location.hash }, location.origin);
         }""")
         await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('aria-current', 'page')
         await expect(page).to_have_url(BASE + PATH + '#sessions/codex/selected-from-collection')
@@ -539,7 +539,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect(search).to_have_value('保留技能检索')
         await frame.content_frame.locator('body').evaluate("""() => {
           history.replaceState(null, '', '#sessions/codex/next-conversation');
-          parent.postMessage({ type: 'lingnet2:route', hash: location.hash }, location.origin);
+          parent.postMessage({ type: 'lingnet:route', hash: location.hash }, location.origin);
         }""")
         await expect(nav.get_by_role('link', name='会话', exact=True)).to_have_attribute('href', PATH + '#sessions/codex/next-conversation')
         await expect(page).to_have_url(BASE + PATH + '#skills')
@@ -570,7 +570,7 @@ async def check_primary_handoff(browser, width=1280):
             await route.fulfill(json={'accepted': request_id in sent or request_id == 'pending-unowned', 'archived': False})
 
         await page.route('**/legacy-browser-submission/pending-*', receipt)
-        await page.route('**/api/lingnet2/api/sessions/codex/permission-session', lambda route: route.fulfill(
+        await page.route('**/lingnet/api/sessions/codex/permission-session', lambda route: route.fulfill(
             json={'continuationPermission': 'read-only'}))
 
         async def submit(route):
@@ -592,7 +592,7 @@ async def check_primary_handoff(browser, width=1280):
             sent.add('pending-permission')
             await route.abort()  # The next receipt check must retire this item without another submission.
 
-        await page.route('**/api/lingnet2/api/submissions', submit)
+        await page.route('**/lingnet/api/submissions', submit)
         await page.evaluate("""() => localStorage.setItem('lingnet:local-outbox', JSON.stringify([{
           id: 'pending-original', owner: '71', ai: 'codex', session_id: 'review-session', text: '旧版待发样本',
           attachments: [], steer: false, options: {}, uncertain: true, created_at: 1,
@@ -629,7 +629,7 @@ async def check_primary_handoff(browser, width=1280):
         await page.wait_for_function("!localStorage.getItem('lingnet:local-outbox').includes('pending-unowned')")
         assert not any(attempts) and attempts
         await original.click()
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/review-session')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/review-session')
         await page.get_by_text('2 条待核对', exact=True).click()
         await uncertain.get_by_role('button', name='核对投递结果').click()
         dialog = page.get_by_role('dialog', name='核对旧消息投递结果')
@@ -659,7 +659,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect(page.get_by_text('灵网暂时无法连接，正在重试', exact=True)).to_be_visible()
         await expect(page.locator('.lingnet-panels')).to_have_count(0)
         await page.evaluate("window.dispatchEvent(new Event('online'))")
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/retry')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/retry')
         assert [method for name, method in checked if name == 'retry'] == ['HEAD', 'HEAD']
         release_down = True
         await page.reload(wait_until='commit')
@@ -667,7 +667,7 @@ async def check_primary_handoff(browser, width=1280):
         await expect(page.locator('.lingnet-panels')).to_have_count(0)
         release_down = False
         await page.evaluate("window.dispatchEvent(new Event('online'))")
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/retry')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/retry')
 
         await page.route('**/legacy-browser-drafts/codex/legacy-draft-style-submission/style-submission',
                          lambda route: route.fulfill(json={'session': {'ai': 'codex', 'id': 'adopted-style'}}))
@@ -680,11 +680,11 @@ async def check_primary_handoff(browser, width=1280):
           localStorage.setItem('lingnet:turn-style:/api:codex:draft/old-style', JSON.stringify({ action: .25, planning: 1 }));
           location.hash = '#sessions/codex/new/old-style';
         }""")
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/codex/adopted-style', timeout=15_000)
-        assert await page.evaluate("JSON.parse(localStorage.getItem('lingnet2:turn-style:native/71/codex/adopted-style'))") == {
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/adopted-style', timeout=15_000)
+        assert await page.evaluate("JSON.parse(localStorage.getItem('lingnet:turn-style:native/71/codex/adopted-style'))") == {
             'action': .25, 'planning': 1,
         }
-        assert await page.evaluate("localStorage.getItem('lingnet2:turn-style:native/72/codex/adopted-style')") is None
+        assert await page.evaluate("localStorage.getItem('lingnet:turn-style:native/72/codex/adopted-style')") is None
 
         peer_probes = []
 
@@ -696,11 +696,11 @@ async def check_primary_handoff(browser, width=1280):
             else:
                 await route.fulfill(status=405)
 
-        await page.route('**/api/lingnet2/api/peer-messages/*', peer_probe)
+        await page.route('**/lingnet/api/peer-messages/*', peer_probe)
         await page.evaluate("location.hash = '#sessions/device/migrated-node'")
-        await expect(frame).to_have_attribute('src', '/__lingnet2_fixture_frame#sessions/device/migrated-node')
+        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/device/migrated-node')
         await frame.content_frame.locator('body').evaluate(
-            "() => parent.postMessage({ type: 'lingnet2:route', hash: '#sessions/device/legacy-node' }, location.origin)")
+            "() => parent.postMessage({ type: 'lingnet:route', hash: '#sessions/device/legacy-node' }, location.origin)")
         await expect(page).to_have_url(BASE + PATH + '#sessions/device/legacy-node')
         await expect(frame).to_have_count(0)
         await page.wait_for_function("() => Boolean(document.querySelector('.lingnet-panels')?.firstElementChild)")
@@ -719,19 +719,19 @@ async def check_native_device_settings(browser, width, *, secondary):
         calls, _chunks = await attach(page, superuser=True)
         await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(
             json={'mode': 'primary', 'nativeNodeTransport': not secondary}))
-        await page.route('**/api/lingnet2/api/sessions/codex/device-return', lambda route: route.fulfill(
+        await page.route('**/lingnet/api/sessions/codex/device-return', lambda route: route.fulfill(
             status=200, headers={'X-LingNet-Session-Probe': '1'}))
-        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+        await page.route(re.compile(r'/lingnet/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = publish => ({
-              update: async () => publish('/__lingnet2_device_frame', ''), dispose: async () => {},
+              update: async () => publish('/__lingnet_device_frame', ''), dispose: async () => {},
             })
             """))
-        await page.route('**/__lingnet2_device_frame', lambda route: route.fulfill(
+        await page.route('**/__lingnet_device_frame', lambda route: route.fulfill(
             content_type='text/html', body='<title>Node settings fixture</title>'))
         await page.goto(BASE + path + '#sessions/codex/device-return', wait_until='commit')
         nav = page.get_by_role('navigation', name='灵网主导航')
-        frame = page.get_by_title('灵网二代', exact=True)
+        frame = page.get_by_title('灵网', exact=True)
         device = nav.get_by_role('link', name='设备设置', exact=True)
         await expect_frame_hash(page, '#sessions/codex/device-return')
         body = frame.content_frame.locator('body')
@@ -795,26 +795,26 @@ async def check_hosted_session_resources(browser, width):
     try:
         await attach(page, superuser=True, collection=resource)
         await page.route('**/api/lingnet-host/release', lambda route: route.fulfill(json={'mode': 'primary'}))
-        await page.route(re.compile(r'/api/lingnet2/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
+        await page.route(re.compile(r'/lingnet/host-preview\.js(?:\?|$)'), lambda route: route.fulfill(
             content_type='text/javascript', body="""
             export const createHostPreview = publish => ({
-              update: async () => publish('/__lingnet2_resource_fixture', ''), dispose: async () => {},
+              update: async () => publish('/__lingnet_resource_fixture', ''), dispose: async () => {},
             })
             """))
-        await page.route('**/__lingnet2_resource_fixture', lambda route: route.fulfill(content_type='text/html; charset=utf-8', body="""
+        await page.route('**/__lingnet_resource_fixture', lambda route: route.fulfill(content_type='text/html; charset=utf-8', body="""
           <input aria-label="会话草稿">
-          <button onclick="parent.postMessage({ type: 'lingnet2:session-resources', ai: 'codex',
+          <button onclick="parent.postMessage({ type: 'lingnet:session-resources', ai: 'codex',
             id: 'alpha', cwd: 'C:/wrong' }, location.origin)">工程资源</button>
         """))
         async def get_session(route):
             assert route.request.headers['authorization'] == 'Bearer lingnet-navigation-fixture'
             await route.fulfill(json={'session': {'ai': 'codex', 'id': 'alpha', 'cwd': 'C:/alpha/src'}})
 
-        await page.route('**/api/lingnet2/api/sessions/codex/alpha', get_session)
+        await page.route('**/lingnet/api/sessions/codex/alpha', get_session)
         await page.goto(BASE + PATH + '#sessions/codex/alpha', wait_until='commit')
-        frame = page.get_by_title('灵网二代', exact=True).content_frame
+        frame = page.get_by_title('灵网', exact=True).content_frame
         await frame.get_by_role('textbox', name='会话草稿').fill('保留草稿')
-        await page.evaluate("""postMessage({ type: 'lingnet2:session-resources', ai: 'codex',
+        await page.evaluate("""postMessage({ type: 'lingnet:session-resources', ai: 'codex',
           id: 'alpha', cwd: 'C:/wrong' }, location.origin)""")
         panel = page.get_by_role('dialog', name='当前会话的工程资源')
         await expect(panel).to_have_count(0)

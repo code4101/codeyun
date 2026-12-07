@@ -9,7 +9,7 @@ from backend.core.access.auth import create_user_access_token, get_current_activ
 from backend.core.access.feature_access import load_feature_access_registry, save_feature_access_policy_overrides
 from backend.db import get_session
 from backend.models import AppSetting, FeatureAccessPolicy, User
-from backend.plugins.modules.lingnet import CodeYunHost
+from backend.plugins.modules.lingnet import PRODUCTION_IDENTITY_PATH, register
 
 
 @pytest.fixture
@@ -26,9 +26,7 @@ def access():
         app = FastAPI()
         app.dependency_overrides[get_session] = lambda: session
 
-        @app.get("/lingnet", dependencies=[Depends(CodeYunHost().admin_dependency())])
-        def lingnet():
-            return {"ok": True}
+        register(app)
 
         @app.get("/website-admin", dependencies=[Depends(get_current_active_superuser)])
         def website_admin():
@@ -60,15 +58,15 @@ def grant(session, user, decision):
 
 def test_delegation_and_revocation_do_not_grant_website_admin(access):
     client, session, user, admin = access
-    assert client.get("/lingnet", headers=headers(user)).status_code == 403
+    assert client.get(PRODUCTION_IDENTITY_PATH, headers=headers(user)).status_code == 403
     grant(session, user, "allow")
-    assert client.get("/lingnet", headers=headers(user)).status_code == 200
+    assert client.get(PRODUCTION_IDENTITY_PATH, headers=headers(user)).status_code == 200
     assert client.get("/website-admin", headers=headers(user)).status_code == 400
     session.refresh(user)
     assert not user.is_superuser
-    assert client.get("/lingnet", headers=headers(admin)).status_code == 200
+    assert client.get(PRODUCTION_IDENTITY_PATH, headers=headers(admin)).status_code == 200
     grant(session, user, "deny")
-    assert client.get("/lingnet", headers=headers(user)).status_code == 403
+    assert client.get(PRODUCTION_IDENTITY_PATH, headers=headers(user)).status_code == 403
 
 
 def test_login_and_active_account_are_required_even_when_feature_is_allowed(access):
@@ -77,8 +75,8 @@ def test_login_and_active_account_are_required_even_when_feature_is_allowed(acce
     save_feature_access_policy_overrides(
         session, subject_type="anonymous", overrides={"cluster.lingnet": "allow"},
     )
-    assert client.get("/lingnet").status_code == 401
+    assert client.get(PRODUCTION_IDENTITY_PATH).status_code == 401
     user.is_active = False
     session.add(user)
     session.commit()
-    assert client.get("/lingnet", headers=headers(user)).status_code == 400
+    assert client.get(PRODUCTION_IDENTITY_PATH, headers=headers(user)).status_code == 400

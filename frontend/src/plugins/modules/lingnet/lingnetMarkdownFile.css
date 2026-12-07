@@ -1,6 +1,0 @@
-.lingnet-markdown-file, .lingnet-markdown-file-preview, .lingnet-markdown-file-editor, .lingnet-markdown-file-editor .plate-body-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.lingnet-markdown-file { margin-top: 8px; }
-.lingnet-markdown-file-preview > .lingnet-markdown { flex: 1; min-height: 0; overflow: auto; }
-.lingnet-markdown-file > [role='alert'] { color: #b02e32; font-size: 13px; }
-.lingnet-markdown-file-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.lingnet-markdown-file-actions button { padding: 3px 8px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; color: #303133; font: inherit; font-size: 12px; }

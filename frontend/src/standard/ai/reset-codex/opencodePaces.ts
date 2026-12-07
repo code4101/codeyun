@@ -1,6 +1,6 @@
-import type { CodexQuotaWindowHistory, OpenCodeUsageResponse } from '../../../../../../lingnet/lingnet/web/quota/types.ts'
-import type { LineChartData, LineChartPace, LineChartPoint } from '../../../../../../lingnet/lingnet/web/quota/chartTypes.ts'
-import { percentWindowToChart } from '../../../../../../lingnet/lingnet/web/quota/view.ts'
+import type { CodexQuotaWindowHistory, OpenCodeUsageResponse } from '@/lib/lingnet/quota/types'
+import type { LineChartData, LineChartPace, LineChartPoint } from '@/lib/lingnet/quota/chartTypes'
+import { percentWindowToChart } from '../../../lib/lingnet/quota/view.ts'
 
 const OPENCODE_PACE_COLORS: Record<string, string> = {
   rolling: '#f59e0b',

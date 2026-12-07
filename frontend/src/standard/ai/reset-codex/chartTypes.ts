@@ -1,1 +1,1 @@
-export type * from '../../../../../../lingnet/lingnet/web/quota/chartTypes.ts'
+export * from '@/lib/lingnet/quota/chartTypes'

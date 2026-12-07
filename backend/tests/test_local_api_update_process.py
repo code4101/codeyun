@@ -2,7 +2,7 @@
 
 The fixture is an isolated Web host, not a second production backend. No real
 robots, databases or schedulers are started. Production runtime ownership is
-covered separately by test_lingnet_service and test_local_job_runtime.
+covered separately by test_local_job_runtime.
 """
 import json
 import os

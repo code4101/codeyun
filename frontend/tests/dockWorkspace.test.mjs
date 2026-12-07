@@ -12,7 +12,6 @@ const compiled = await build({
     contents: "export { WorkbenchDock } from './src/components/docking/WorkbenchDock.tsx'; export { createWorkbenchDockState } from './src/components/docking/workbenchDockState.ts'",
     resolveDir: fileURLToPath(frontend),
   },
-  alias: { '@lingnet': fileURLToPath(new URL('../../lingnet/lingnet/web/', frontend)) },
   loader: { '.module.css': 'empty', '.png': 'dataurl' },
   bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
 })

@@ -1,5 +1,3 @@
-import type { ChatItem } from '@lingnet/apiClient'
-
 /** 引用提问：读论文时选中原文点「引用」再提问，发出去的消息是「> 原文 / > —— 出处」引用块 + 问题（ChatView.quoteBlock）。
  *  从会话记录里认出这样的提问和其后的 AI 回复，正文里按原文找回位置、标上对话图标（PaperHtml）。 */
 export interface QuoteThread { ai: string; session: string; title: string; quotes: { text: string; source: string }[]; question: string; reply: string; ts?: number }
@@ -20,22 +18,6 @@ export function splitQuotes(text: string): { quotes: { text: string; source: str
   }
   flush()
   return quotes.length ? { quotes, question: lines.slice(i).join('\n').trim() } : null
-}
-
-/** 一个会话的全部记录里的引用提问；回复是这条提问之后、下一条提问之前 AI 说的话（不含思考和工具调用） */
-export function threadsOf(ai: string, session: string, title: string, items: ChatItem[]): QuoteThread[] {
-  const out: QuoteThread[] = []
-  let open: QuoteThread | null = null
-  for (const it of items) {
-    if (it.kind === 'user') {
-      const q = splitQuotes(it.text)
-      open = q ? { ai, session, title, ...q, reply: '', ts: it.ts } : null
-      if (open) out.push(open)
-    } else if (it.kind === 'text' && open) {
-      open.reply = open.reply ? `${open.reply}\n\n${it.text}` : it.text
-    }
-  }
-  return out
 }
 
 /** 比对用：去掉空白和常见标点差异 */

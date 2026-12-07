@@ -1,1 +1,1 @@
-export * from '../../../../../../lingnet/lingnet/web/quota/chartPaces.ts'
+export * from '@/lib/lingnet/quota/chartPaces'

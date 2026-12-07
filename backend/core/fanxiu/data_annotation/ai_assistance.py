@@ -62,13 +62,11 @@ def read_ai_assistance_status(*, scheduler_settings_path: Path | None = None) ->
     state = read_data_annotation_json(path.with_name('ai_assistance.json'), {}) or {}
     binding = bound_maintenance_agent(scheduler_settings_path)
     if binding:
-        from backend.core.settings import get_settings
-        from lingnet.store import Store
-        store = Store(get_settings().data_dir / 'lingnet' / 'lingnet.db')
-        owner = store.chat_execution_owner('codex', binding['session_id'])
+        from backend.core.runtime.maintenance_agent import maintenance_running
         return {**state, 'historical_dispatch': state.get('dispatch'), 'status': 'bound',
-                'agent_status': 'running' if owner else 'idle', 'agent_session_id': binding['session_id'],
-                'dispatch': {'provider': 'codex', 'resource': 'lingnet', 'transport': 'lingnet',
+                'agent_status': 'running' if maintenance_running('凡修') else 'idle',
+                'agent_session_id': binding['session_id'],
+                'dispatch': {'provider': binding.get('ai', 'codex'), 'resource': 'lingnet', 'transport': 'lingnet',
                              'session_id': binding['session_id']}, 'maintenance_agent': binding}
     return state
 

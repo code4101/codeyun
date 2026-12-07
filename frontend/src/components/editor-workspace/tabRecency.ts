@@ -1,1 +1,1 @@
-export * from '../../../../../lingnet/lingnet/web/workbench/tabRecency.ts'
+export * from '@/lib/lingnet/workbench/tabRecency'

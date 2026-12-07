@@ -1,0 +1,88 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactRouteServices } from '@/router/reactRoute'
+
+type PreviewBridge = { update: (token: string | null) => Promise<void>; dispose: () => Promise<void> }
+type PreviewModule = {
+  createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
+}
+
+async function loadBridge(suffix: string): Promise<PreviewModule> {
+  const bridge = await import(/* @vite-ignore */ `/lingnet/host-preview.js${suffix}`)
+  if (typeof bridge.createHostPreview !== 'function') throw new Error('灵网连接模块暂不可用')
+  return bridge as PreviewModule
+}
+
+/** The LingNet workspace is its own native app; the host only carries identity and routes. */
+export default function LingnetView({ account, route }: ReactRouteServices) {
+  const iframe = useRef<HTMLIFrameElement>(null)
+  const [frame, setFrame] = useState({ src: '', hash: '', message: '' })
+  const sessionHash = route.hash.startsWith('#sessions') || route.hash === '#collection' || route.hash === '#node'
+    ? route.hash : '#sessions'
+  const frameRoute = useRef(sessionHash)
+  frameRoute.current = sessionHash
+
+  useLayoutEffect(() => {
+    const location = iframe.current?.contentWindow?.location
+    const destination = new URL(frame.src + sessionHash, window.location.origin)
+    try {
+      if (location && location.origin === destination.origin && location.pathname === destination.pathname &&
+          location.search === destination.search && location.hash !== destination.hash) location.replace(destination.href)
+    } catch { /* Wait for the same-origin frame document to finish loading. */ }
+  }, [frame.src, sessionHash])
+
+  useEffect(() => {
+    let stopped = false
+    let bridge: PreviewBridge | undefined
+    let retryTimer: number | undefined
+    let retryDelay = 1000
+    let attempted = false
+    let token = account.getSnapshot().token
+    const update = () => {
+      void bridge?.update(token).then(() => {
+        if (!stopped) iframe.current?.contentWindow?.postMessage({ type: 'lingnet:reconnect' }, window.location.origin)
+      }).catch(() => {
+        if (!stopped) setFrame({ src: '', hash: '', message: '灵网服务不可用' })
+      })
+    }
+    const unsubscribe = account.subscribe(() => {
+      const next = account.getSnapshot().token
+      if (next === token) return
+      token = next
+      setFrame({ src: '', hash: '', message: '' })
+      update()
+    })
+    async function connect() {
+      // The document can cache a failed module load. Retry with a fresh module URL.
+      const suffix = attempted ? `?reconnect=${Date.now()}` : ''
+      attempted = true
+      try {
+        const module = await loadBridge(suffix)
+        if (stopped) return
+        bridge = module.createHostPreview((src, message) => {
+          if (!stopped) setFrame(previous => previous.src === src && previous.message === message ? previous :
+            { src, hash: frameRoute.current, message })
+        }, '')
+        update()
+      } catch {
+        if (stopped) return
+        setFrame({ src: '', hash: '', message: '灵网暂时无法连接，正在重试' })
+        retryTimer = window.setTimeout(connect, retryDelay)
+        retryDelay = Math.min(retryDelay * 2, 15_000)
+      }
+    }
+    void connect()
+    return () => {
+      stopped = true
+      window.clearTimeout(retryTimer)
+      unsubscribe()
+      void bridge?.dispose().catch(() => {})
+    }
+  }, [account])
+
+  return <div style={{ display: 'flex', flex: 1, height: '100%', minHeight: 0 }}>
+    {frame.src ? <iframe ref={iframe} src={frame.src + frame.hash} title="灵网"
+      style={{ flex: 1, width: '100%', border: 0 }} />
+      : frame.message ? <p role="alert">{frame.message}</p>
+        : <p role="status">正在连接灵网</p>}
+  </div>
+}

@@ -6,7 +6,6 @@ const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '../../frontend');
-const lingnetWeb = path.resolve(root, process.env.CODEYUN_LINGNET_WEB || '../../lingnet/lingnet/web');
 const frontendRequire = createRequire(path.join(root, 'package.json'));
 const entryId = '\0project-graph-fixture';
 const entry = `
@@ -74,7 +73,7 @@ async function startWorkspaceFixture(manifest, output) {
       resolveId: id => id.endsWith('virtual:project-graph-fixture') ? entryId : undefined,
       load: id => id === entryId ? entry : undefined,
     }],
-    resolve: { alias: { '@': path.join(root, 'src'), '@lingnet': lingnetWeb } },
+    resolve: { alias: { '@': path.join(root, 'src') } },
     build: { copyPublicDir: false, target: 'esnext', outDir: bundle, emptyOutDir: false,
       rollupOptions: { output: { inlineDynamicImports: true } },
       lib: { entry: 'virtual:project-graph-fixture', formats: ['es'], fileName: 'workspace', cssFileName: 'workspace' } },

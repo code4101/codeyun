@@ -11,7 +11,7 @@ import shlex
 import sys
 import uuid
 
-from scripts.deploy.lingnet2_ingress import PRODUCTION_MOUNT, PRODUCTION_RELEASE, production_route_config
+from scripts.deploy.lingnet_ingress import PRODUCTION_MOUNT, PRODUCTION_RELEASE, production_route_config
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES, ACCOUNT_USAGE_URL,
     AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EBOOK_DETAIL_PROBE_URL, EBOOK_LIST_URL,
@@ -195,7 +195,7 @@ def probe_slot(client, port: int, revision: str, expected: dict[str, HttpProbe])
 def switch_site(client, password: str, original: bytes, updated: bytes,
                 expected: dict[str, tuple[int, ...]], revision: str | None, *, backup_group: str = 'node-web',
                 verify_runtime: bool = True) -> None:
-    if backup_group not in ('node-web', 'lingnet2-web'):
+    if backup_group not in ('node-web', 'lingnet-web'):
         raise ValueError('Unknown CodeYun ingress backup group')
     token = uuid.uuid4().hex
     staged = f'/tmp/codeyun-node-web-{token}.conf'

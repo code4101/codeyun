@@ -1,7 +1,7 @@
-import { balanceWindowToChart, percentWindowToChart, quotaView } from '../../../../../../lingnet/lingnet/web/quota/view.ts'
+import { balanceWindowToChart, percentWindowToChart, quotaView } from '../../../lib/lingnet/quota/view.ts'
 import type {
   BalancePoint, BalanceWindow, CodexQuotaWindowHistory, QuotaData,
-} from '../../../../../../lingnet/lingnet/web/quota/types.ts'
+} from '@/lib/lingnet/quota/types'
 import type { LineChartData, LineChartPace } from './chartTypes'
 import { opencodeMonthlyChart } from './opencodePaces.ts'
 

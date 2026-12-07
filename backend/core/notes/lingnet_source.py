@@ -18,16 +18,16 @@ class LingnetSourceError(RuntimeError):
 
 def active() -> bool:
     """灵网原生工作区已接管会话后，旧版存储只是历史，不再作为数据来源。"""
-    from backend.core.runtime.lingnet2_service import release_mode
+    from backend.core.runtime.lingnet_service import release_mode
     return release_mode() in ('enabled', 'primary')
 
 
 def get_json(path: str, params: dict[str, str], *, timeout: float = 120) -> dict[str, Any]:
     """读取灵网对宿主开放的数据接口；失败时抛出带状态码的异常。"""
     import httpx
-    from backend.core.runtime.lingnet2_service import MOUNT, serving_origin
+    from backend.core.runtime.lingnet_service import MOUNT, ORIGIN
 
-    url = f'{serving_origin()}{MOUNT}{path}'
+    url = f'{ORIGIN}{MOUNT}{path}'
     response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + system_token()},
                          trust_env=False, timeout=timeout)
     if response.status_code == 401:

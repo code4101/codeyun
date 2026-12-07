@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { errorMessage, http } from '@/api/httpErrors'
 import { useScrollTail } from '@/components/useScrollTail'
 import Markdown from '@/components/rich-text/LingnetMarkdownContent'
-import '@lingnet/chat/markdown.css'
+import '@/lib/lingnet/chat/markdown.css'
 import './paperKnowledgeScroll.css'
 import './paperTenQuestions.css'
 

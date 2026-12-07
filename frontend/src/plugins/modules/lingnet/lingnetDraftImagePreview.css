@@ -1,5 +1,0 @@
-.lingnet-draft-preview {
-  display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; cursor: zoom-in;
-}
-.lingnet-draft-preview > img { max-width: 120px; max-height: 48px; border-radius: 4px; object-fit: cover; }
-.image-chip .lingnet-draft-preview > img { width: 28px; height: 28px; }

@@ -1,5 +1,4 @@
-import { createRequire } from 'node:module'
-import { defineConfig, normalizePath } from 'vite'
+import { defineConfig } from 'vite'
 import { fileViewerRenderers } from '@file-viewer/vite-plugin'
 import path from 'path'
 import { offlineLibraryPlugin } from './tooling/offlineLibraryPlugin'
@@ -8,21 +7,6 @@ import { publicViewportFallback } from './tooling/publicViewportFallback'
 import { stableSharedChunks } from './tooling/stableSharedChunks'
 
 const devBackendTarget = process.env.CODEYUN_DEV_BACKEND_TARGET || 'http://127.0.0.1:8000'
-const lingnet2Target = process.env.LINGNET2_PREVIEW_TARGET
-const lingnet2Canonical = process.env.LINGNET2_PREVIEW_CANONICAL === '1'
-if (lingnet2Canonical && !lingnet2Target) throw new Error('正式入口演练需要显式配置灵网二代回环预演目标')
-const explicitLoopback = (value = '') => /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value)
-  && Number(value.split(':').at(-1)) <= 65535
-if (lingnet2Target && (!explicitLoopback(lingnet2Target) || !explicitLoopback(process.env.CODEYUN_DEV_BACKEND_TARGET)
-  || lingnet2Target === devBackendTarget)) {
-  throw new Error('灵网二代预演要求 LINGNET2_PREVIEW_TARGET 和 CODEYUN_DEV_BACKEND_TARGET 使用不同的显式回环 HTTP 端口')
-}
-// 灵网前端是独立仓库里的源码组件，与后端 editable 依赖（backend/pyproject.toml）同一份检出。
-const lingnetWeb = path.resolve(__dirname, process.env.CODEYUN_LINGNET_WEB || '../../lingnet/lingnet/web')
-const lingnetStandalone = normalizePath(path.join(lingnetWeb, 'standalone'))
-
-const { lingnetVersionPlugin } = createRequire(import.meta.url)(path.join(lingnetWeb, 'build-version.cjs'))
-
 const devOptimizedDeps = [
   '@file-viewer/preset-lite',
   '@file-viewer/preset-office',
@@ -55,17 +39,12 @@ const devOptimizedDeps = [
 ]
 
 // https://vitejs.dev/config/
-export default defineConfig(({ command, mode }) => ({
-  define: {
-    __LINGNET2_PREVIEW_ENABLED__: Boolean(command === 'serve' && lingnet2Target),
-    __LINGNET2_PREVIEW_CANONICAL__: command === 'serve' ? lingnet2Canonical : mode === 'lingnet2-release',
-  },
+export default defineConfig(() => ({
   cacheDir: 'node_modules/.vite-codeyun',
   css: { postcss: { plugins: [viewportUnitFallback()] } },
   // Keep classic worker bundles self-contained; administrative data stays off the page's initial bundle.
   worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
-    lingnetVersionPlugin(lingnetWeb, __dirname, { hostMarkdown: true, excludeStandalone: true, reactHost: true }),
     publicViewportFallback(),
     offlineLibraryPlugin(__dirname),
     fileViewerRenderers({
@@ -84,9 +63,7 @@ export default defineConfig(({ command, mode }) => ({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      '@lingnet': lingnetWeb,
     },
-    // 灵网源码在仓库外，第三方依赖一律按宿主的 node_modules 解析。
     dedupe: ['mermaid', 'echarts', 'zrender', 'vue'],
   },
   build: {
@@ -113,14 +90,13 @@ export default defineConfig(({ command, mode }) => ({
   },
   server: {
     // CodeYun is used from other devices on the LAN; keep the dev entry reachable by IPv4.
-    host: lingnet2Target ? '127.0.0.1' : '0.0.0.0',
+    host: '0.0.0.0',
     port: 5173,
     strictPort: true,
     allowedHosts: ['code4101.com'],
-    fs: { allow: [path.resolve(__dirname, '..'), lingnetWeb] },
+    fs: { allow: [path.resolve(__dirname, '..')] },
     watch: {
       ignored: [
-        file => file === lingnetStandalone || file.startsWith(`${lingnetStandalone}/`),
         '**/dist/**',
         '**/node_modules/.vite/**',
         '**/node_modules/.vite-codeyun/**',
@@ -129,7 +105,6 @@ export default defineConfig(({ command, mode }) => ({
       ],
     },
     proxy: {
-      ...(lingnet2Target ? { '^/cluster/lingnet-preview(?:[/?]|$)': { target: lingnet2Target, changeOrigin: true } } : {}),
       '/api': {
         target: devBackendTarget,
         changeOrigin: true,

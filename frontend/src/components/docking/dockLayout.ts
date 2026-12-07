@@ -1,2 +1,2 @@
-// 工作台布局的唯一实现由跨宿主共享层提供。
-export * from '../../../../../lingnet/lingnet/web/workbench/dockLayout.ts'
+// 工作台共享实现由本仓库维护。
+export * from '@/lib/lingnet/workbench/dockLayout'

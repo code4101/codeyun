@@ -139,6 +139,6 @@ def test_lingnet_recovery_requires_a_failed_origin_and_healthy_alternate(monkeyp
         before, after, probes = switched[0]
         assert before == original
         assert after == ingress.production_route_config(node, not direct).encode()
-        assert probes['/api/lingnet2/api/overview'] == (401,)
+        assert probes['/lingnet/api/overview'] == (401,)
     else:
         assert switched == []

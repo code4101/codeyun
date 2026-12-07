@@ -52,11 +52,7 @@ test('React startup supplies its own theme without Element Plus base styles', as
 const graphWorkspace = 'src/plugins/modules/project-graph/GraphWorkspace.tsx'
 const projectGraph = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].dynamicImports?.includes(graphWorkspace)) ?? 'src/plugins/modules/project-graph/route.tsx'
-const lingnetPanels = Object.keys(manifest).find(key => manifest[key].isDynamicEntry && manifest[key].name === 'mountLingnetPanels')
-  ?? 'src/plugins/modules/lingnet/mountLingnetPanels.ts'
-const lingnetSessions = 'src/plugins/modules/lingnet/mountSessionsWorkspace.tsx'
-const lingnet = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
-  && manifest[key].dynamicImports?.includes(lingnetPanels)) ?? 'src/plugins/modules/lingnet/route.tsx'
+const lingnet = 'src/plugins/modules/lingnet/LingnetView.tsx'
 const home = 'src/standard/home/route.ts'
 const auth = 'src/standard/account/authRoutes.ts'
 const myAccount = 'src/standard/admin/my-account/route.tsx'
@@ -71,9 +67,6 @@ const zaohuaGrades = 'src/standard/zaohua/grades/route.tsx'
 const notesPreparation = 'src/standard/notes/preparation/route.tsx'
 const researchAuthors = 'src/standard/research/authors/route.tsx'
 const lingnetMarkdown = 'src/components/rich-text/LingnetMarkdownContent.tsx'
-const lingnetDraftPreview = Object.keys(manifest).find(key => manifest[key].name === 'LingnetDraftImagePreview')
-const paperReading = 'src/standard/research/papers/mountPaperReading.ts'
-const paperSessionPicker = 'src/standard/research/papers/PaperSessionPicker.tsx'
 const paperReadingWorkspace = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
   && manifest[key].name === 'PaperReadingWorkspace') ?? 'src/standard/research/papers/PaperReadingWorkspace.tsx'
 const researchPapers = Object.keys(manifest).find(key => manifest[key].isDynamicEntry
@@ -575,10 +568,8 @@ test('runtime management loads its React operation controls without Vue', () => 
 
 test('React routes with legacy tools load their Vue components separately', () => {
   for (const [page, widget] of [
-    [paperReadingWorkspace, paperReading],
     [diaryCalendarView, diaryCalendar], [chatCalendar, diaryCalendar],
     [dataAnnotation, annotationWorkspace],
-    [lingnet, lingnetPanels],
     [workbookManager, sheetGrid], [sheetEditor, sheetGrid], [sheetResource, sheetGrid], [workbookResource, sheetGrid],
   ]) {
     assert.ok(manifest[widget]?.isDynamicEntry, widget)
@@ -787,7 +778,7 @@ test('production entries and dependencies exclude Vue Router and Pinia', async (
 })
 
 test('no page loads Vue, and opt-in tools stay on demand', () => {
-  const tools = new Set([lingnetPanels, paperReading])
+  const tools = new Set()
   for (const [key, chunk] of Object.entries(manifest)) {
     assert.doesNotMatch(`${key} ${chunk.file}`, /VuePlateEditor(?:Host|Harness)/)
   }
@@ -900,86 +891,11 @@ test('diary and chat calendar load their shared controller on demand, without Vu
   }
 })
 
-test('Lingnet native tabs and help do not need Vue or the legacy panel adapter', () => {
-  const collection = 'src/plugins/modules/lingnet/LingnetCollection.tsx'
-  const memory = 'src/plugins/modules/lingnet/LingnetMemory.tsx'
-  const skills = 'src/plugins/modules/lingnet/LingnetSkills.tsx'
-  const device = 'src/plugins/modules/lingnet/LingnetDeviceSettings.tsx'
-  const help = 'src/plugins/modules/lingnet/LingnetHelpContent.tsx'
-  const combos = 'src/plugins/modules/lingnet/LingnetCombos.tsx'
-  for (const entry of [collection, memory, skills, device, help, combos]) {
-    assert.ok(manifest[lingnet].dynamicImports?.includes(entry), entry)
-  }
-  for (const file of staticFiles([lingnet, collection, memory, skills, device, help, combos])) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
-  }
-})
-
 test('production has one application router', () => {
   assert.ok(!Object.keys(manifest).some(key => /startMainApp|mountLegacyApp|LegacyRouteOutlet|src\/router\/index\.ts/.test(key)))
   const routerChunks = Object.values(manifest).filter(chunk =>
     /(?:^|\/)vue-(?:router|route-registry)[-.]/.test(chunk.file))
   assert.deepEqual(routerChunks, [])
-})
-
-test('Lingnet device messages load on demand without Vue dependencies', () => {
-  const messages = 'src/plugins/modules/lingnet/LingnetDeviceMessages.tsx'
-  assert.ok(manifest[messages]?.isDynamicEntry)
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(manifest[messages].file))
-  for (const file of staticFiles([messages])) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
-  }
-})
-
-test('Lingnet native session features load on demand without Vue dependencies', () => {
-  const dialogs = ['LingnetFolderPermissions', 'LingnetFolderDirectory', 'LingnetSessionPlacement', 'LingnetSessionDocuments',
-    'LingnetSidebarSettings', 'LingnetQueuedMessage', 'LingnetTranscriptNavigation', 'LingnetExecutionStep']
-    .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
-  const tools = [...dialogs, lingnetMarkdown]
-  for (const tool of tools) assert.ok(manifest[tool]?.isDynamicEntry, tool)
-  assert.ok(lingnetDraftPreview, 'draft preview shared by the conversation and terminal composers')
-  const preview = manifest[lingnetDraftPreview].file
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(preview))
-  assert.ok(!staticFiles([lingnetPanels]).has(preview))
-  for (const file of staticFiles([...tools, lingnetDraftPreview])) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|\/el-(?:message|utils|base|components)[-.]|mountLingnetPanels/i)
-  }
-})
-
-test('Lingnet session panels load React and exclude their standalone Vue implementations', () => {
-  const panels = ['SessionDocuments', 'Skills', 'Memory', 'SessionMemos', 'SessionExcerpts',
-    'SessionInfo', 'SideQuestions', 'DeviceMessages']
-  const deferred = staticFiles([lingnetPanels], { includeDynamic: true })
-  const immediate = staticFiles([lingnetPanels])
-  for (const name of panels) {
-    const entry = Object.keys(manifest).find(key => manifest[key].name === `Lingnet${name}` && manifest[key].isDynamicEntry)
-    assert.ok(entry, name)
-    assert.ok(deferred.has(manifest[entry].file), name)
-    assert.ok(!immediate.has(manifest[entry].file), name)
-    for (const file of staticFiles([entry], { includeDynamic: true })) {
-      assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i, name)
-    }
-  }
-  const archived = /\/(?:SessionDocumentsPanel|SkillsPanel|MemoryPanel|SessionMemosPanel|SessionExcerptsPanel|SessionContextPanel|SessionAgentsPanel|BtwPanel|MessagesPanel|DirectoryBrowser|MarkdownDoc|MarkdownOutline|DirTree)(?:-[^/]+)?\.(?:vue|js)$/
-  for (const [key, asset] of Object.entries(manifest)) {
-    assert.doesNotMatch(key, /\/standalone\/session-panels\//)
-    assert.doesNotMatch(key, archived)
-    assert.doesNotMatch(asset.file, archived)
-  }
-})
-
-test('CodeYun embeds React conversation feedback without shipping Element Plus', async () => {
-  for (const [key, asset] of Object.entries(manifest)) {
-    assert.doesNotMatch([key, asset.name, asset.file].join(' '), /element-plus|(?:^|[\s/_])el-[^/\s]+\.js/i)
-  }
-  const { runtime_dependencies } = JSON.parse(await readFile(new URL('lingnet-version.json', dist), 'utf8'))
-  assert.ok(!Object.hasOwn(runtime_dependencies, 'element-plus'))
-  assert.ok(!Object.hasOwn(runtime_dependencies, 'vue'))
-  for (const entry of [lingnetPanels, paperReading]) {
-    const css = [...staticFiles([entry])].filter(file => file.endsWith('.css'))
-    const styles = await Promise.all(css.map(file => readFile(new URL(file, dist), 'utf8')))
-    assert.ok(styles.some(style => style.includes('.lingnet-feedback-notice')), entry)
-  }
 })
 
 test('the runtime page mounts the React temperature panel on demand', () => {
@@ -1005,9 +921,7 @@ test('the PDF reading workbench stays Vue-free with the article and side tools o
   const catalog = staticFiles([researchPapers])
   const workspace = staticFiles([paperReadingWorkspace, paperPdf])
   assert.ok(!catalog.has(manifest[paperReadingWorkspace].file))
-  assert.ok(!workspace.has(manifest[paperReading].file))
   assert.ok(!workspace.has(manifest[researchPapers].file))
-  assert.ok(!staticFiles([paperReading]).has(manifest[paperReadingWorkspace].file))
   const knowledgePanels = ['PaperFaq', 'PaperTenQuestions'].map(name => {
     const entry = manifest[paperReadingWorkspace]?.dynamicImports?.find(key => manifest[key].name === name)
     assert.ok(entry && manifest[entry]?.isDynamicEntry, name)
@@ -1024,153 +938,21 @@ test('the paper article and its reading tools load without the conversation work
   const entry = workspace.dynamicImports.find(key => manifest[key].name === 'PaperArticle')
   assert.ok(entry && manifest[entry]?.isDynamicEntry)
   assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[entry].file))
-  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(manifest[entry].file))
   for (const file of staticFiles([entry], { includeDynamic: true })) {
     assert.doesNotMatch(file, /app-shared|vue-route-registry|(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i, file)
   }
 })
 
-test('paper chat shares the Lingnet React conversation without Vue dependencies', () => {
-  assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperReading))
-  const chat = staticFiles([paperReading], { includeDynamic: true })
-  const immediate = staticFiles([paperReading])
-  // Queue controls also import this component, so Rollup may emit a shared dynamic chunk.
-  const modelConfiguration = Object.keys(manifest).find(key => manifest[key].name === 'LingnetModelConfiguration'
-    && manifest[key].isDynamicEntry)
-  assert.ok(modelConfiguration)
-  const components = ['LingnetTranscriptNavigation', 'LingnetExecutionStep', 'LingnetQueuedMessage',
-    'LingnetTurnStyle', 'LingnetPermissionCard', 'LingnetConversationDirectory', 'LingnetContextMeter', 'LingnetPermissionMode',
-    'LingnetComposerActions', 'LingnetComposerField', 'LingnetComposerDraft', 'LingnetSessionTriggers',
-    'LingnetConversationStatus', 'LingnetSessionQueue', 'LingnetMessageMetrics', 'LingnetMessageFeedback', 'LingnetMessageMenu',
-    'LingnetMessageImagePreview', 'LingnetMessageImageViewer', 'LingnetTranscriptChrome']
-    .map(name => `src/plugins/modules/lingnet/${name}.tsx`)
-  for (const component of [lingnetMarkdown, modelConfiguration, ...components]) {
-    const entry = manifest[component]
-    assert.ok(entry?.isDynamicEntry && chat.has(entry.file), component)
-    assert.ok(!immediate.has(entry.file), component)
-  }
-  assert.ok(lingnetDraftPreview)
-  assert.ok(chat.has(manifest[lingnetDraftPreview].file))
-  assert.ok(!immediate.has(manifest[lingnetDraftPreview].file))
-  for (const file of staticFiles(['src/plugins/modules/lingnet/LingnetPermissionCard.tsx',
-    'src/plugins/modules/lingnet/LingnetConversationDirectory.tsx', 'src/plugins/modules/lingnet/LingnetContextMeter.tsx',
-    'src/plugins/modules/lingnet/LingnetPermissionMode.tsx', 'src/plugins/modules/lingnet/LingnetComposerActions.tsx',
-    'src/plugins/modules/lingnet/LingnetComposerField.tsx', 'src/plugins/modules/lingnet/LingnetComposerDraft.tsx',
-    'src/plugins/modules/lingnet/LingnetSessionTriggers.tsx', 'src/plugins/modules/lingnet/LingnetConversationStatus.tsx',
-    'src/plugins/modules/lingnet/LingnetSessionQueue.tsx'])) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
-  }
-  for (const file of staticFiles([modelConfiguration,
-    'src/plugins/modules/lingnet/LingnetSessionQueue.tsx', 'src/plugins/modules/lingnet/LingnetMessageMetrics.tsx',
-    'src/plugins/modules/lingnet/LingnetMessageFeedback.tsx', 'src/plugins/modules/lingnet/LingnetMessageMenu.tsx',
-    lingnetDraftPreview, 'src/plugins/modules/lingnet/LingnetMessageImagePreview.tsx',
-    'src/plugins/modules/lingnet/LingnetMessageImageViewer.tsx',
-    'src/plugins/modules/lingnet/LingnetTranscriptChrome.tsx'], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-(?:message|utils|base|components)[-.]/i)
-  }
-  assert.ok(![...chat].some(file => /(?:^|\/)PaperChat[-.]/.test(file)))
-  for (const file of chat) assert.doesNotMatch(file,
-    /(?:^|[/_-])(?:vue|pinia)(?:[-_.]|$)|userStore|element-plus|mountChatWorkspace|\/el-[^/]+\.js$/i)
-  assert.ok(!Object.keys(manifest).some(key => /features\/research\/paper\/PaperChat\.vue$/.test(key)))
-})
-
-test('production ships no Vue components and excludes standalone Lingnet views', () => {
-  const archived = /\/(?:SessionTriggers|TurnStyleControl|PermissionCard|DirectoryPicker|ContextMeter|ModelConfiguration|ChannelPicker|SupplierQuota|ToolGroup|ToolCard|ThinkingBlock|ToolIcon|DraftImagePreview|PromptRail|StickyPrompt)(?:-[^/]+)?\.(?:vue|js)$/
+test('production ships no Vue components', () => {
   for (const [key, asset] of Object.entries(manifest)) {
     assert.doesNotMatch(key, /\/standalone\//)
     assert.doesNotMatch(key, /\.vue(?:\?|$)/)
     assert.doesNotMatch(key, /\/(?:mountChatWorkspace|chatSessionVue)[-.]/)
-    assert.doesNotMatch(key, archived)
-    assert.doesNotMatch(asset.file, archived)
+    assert.doesNotMatch(asset.file, /\/(?:mountChatWorkspace|chatSessionVue)[-.]/)
   }
-  for (const file of staticFiles([lingnetPanels, paperReading], { includeDynamic: true })) {
+  for (const file of staticFiles([lingnet], { includeDynamic: true })) {
     assert.doesNotMatch(file, /\/el-(?:alert|loading)[-.]/)
   }
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(manifest[lingnetSessions]?.file))
-  assert.ok([...staticFiles([lingnetSessions])].some(file => /\/reader-dock-[^/]+\.js$/.test(file)))
-})
-
-test('web and paper conversations load the React workspace and message card styles', async () => {
-  for (const surface of [lingnetPanels, paperReading]) {
-    const graph = staticFiles([surface], { includeDynamic: true })
-    const styles = await Promise.all([...graph].filter(file => file.endsWith('.css'))
-      .map(file => readFile(new URL(file, dist), 'utf8')))
-    assert.ok(styles.some(style => style.includes('.lingnet-message-item')), surface)
-    assert.ok(styles.some(style => style.includes('.lingnet-chat .composer-editor')), surface)
-  }
-})
-
-test('conversation folding and terminal confirmation use the React transcript controls', async () => {
-  for (const surface of [lingnetPanels, paperReading]) {
-    const graph = staticFiles([surface], { includeDynamic: true })
-    const styles = await Promise.all([...graph].filter(file => file.endsWith('.css'))
-      .map(file => readFile(new URL(file, dist), 'utf8')))
-    assert.ok(styles.some(style => style.includes('.lingnet-transcript-process')), surface)
-  }
-  const terminalApproval = 'src/plugins/modules/lingnet/LingnetTerminalApproval.tsx'
-  const terminal = manifest[terminalApproval]
-  assert.ok(terminal?.isDynamicEntry)
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(terminal.file))
-  assert.ok(!staticFiles([lingnetPanels]).has(terminal.file))
-  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(terminal.file))
-  for (const file of staticFiles([terminalApproval])) assert.doesNotMatch(file, /\/(?:vue-runtime|pinia|element-plus)-/)
-})
-
-test('Lingnet sidebar dialogs load React without the standalone Vue dialogs', () => {
-  const routeFiles = staticFiles([lingnetPanels], { includeDynamic: true })
-  for (const name of ['FolderDirectory', 'FolderPermissions', 'SessionPlacement', 'SidebarSettings']) {
-    const component = `src/plugins/modules/lingnet/Lingnet${name}.tsx`
-    const entry = manifest[component]
-    assert.ok(entry?.isDynamicEntry, component)
-    assert.ok(routeFiles.has(entry.file), component)
-    for (const file of staticFiles([component], { includeDynamic: true })) {
-      assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
-    }
-  }
-  for (const key of Object.keys(manifest)) {
-    assert.doesNotMatch(key, /\/(?:FolderDirectoryDialog|FolderPermissionsDialog|PermissionMembers|SessionPlacementDialog|SidebarSettingsDialog)\.vue$/)
-  }
-})
-
-test('Lingnet terminal composer loads React without the standalone Vue composer', () => {
-  const composer = 'src/plugins/modules/lingnet/LingnetTerminalComposer.tsx'
-  const entry = manifest[composer]
-  assert.ok(entry?.isDynamicEntry)
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(entry.file))
-  assert.ok(!staticFiles([lingnet]).has(entry.file))
-  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(entry.file))
-  for (const file of staticFiles([composer], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
-  }
-  assert.ok(!Object.keys(manifest).some(key => /\/standalone\/conversation\/TerminalComposer\.vue$/.test(key)))
-})
-
-test('Lingnet sidebar menus load on demand without the standalone Vue menus', () => {
-  const menu = 'src/plugins/modules/lingnet/LingnetSidebarMenu.tsx'
-  const entry = manifest[menu]
-  assert.ok(entry?.isDynamicEntry)
-  assert.ok(staticFiles([lingnetPanels], { includeDynamic: true }).has(entry.file))
-  assert.ok(!staticFiles([lingnet]).has(entry.file))
-  for (const file of staticFiles([menu], { includeDynamic: true })) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
-  }
-  assert.ok(!Object.keys(manifest).some(key => /\/(?:ContextSubmenu|SidebarMenu)\.vue$/.test(key)))
-})
-
-test('Lingnet and paper share a Vue-free new-session control', async () => {
-  const pickerFiles = staticFiles([paperSessionPicker])
-  const workspaceFiles = staticFiles([lingnetSessions])
-  const sharedScripts = [...pickerFiles].filter(file => file.endsWith('.js') && workspaceFiles.has(file))
-  const controls = await Promise.all(sharedScripts.map(async file => ({
-    file, code: await readFile(new URL(file, dist), 'utf8'),
-  })))
-  const control = controls.find(({ code }) => code.includes('lingnet-new-session-popup'))
-  assert.ok(control, 'both entry points load the same new-session control')
-  assert.ok(!staticFiles([lingnet]).has(control.file))
-  for (const file of workspaceFiles) {
-    assert.doesNotMatch(file, /vue-runtime|vue-router|pinia|element-plus|\/el-[^/]+\.js$/i)
-  }
-  assert.ok(!Object.keys(manifest).some(key => /\/NewSessionButton\.vue$/.test(key)))
 })
 
 test('CodeYun excludes the standalone Lingnet message image views', () => {
@@ -1205,39 +987,6 @@ test('CodeYun excludes the standalone Lingnet message menu', () => {
   for (const [key, asset] of Object.entries(manifest)) {
     assert.doesNotMatch(key, /\/standalone\/message-menu\/|\/MessageMenu\.vue$/)
     assert.doesNotMatch(asset.file, /\/MessageMenu-[^/]+\.js$/)
-  }
-})
-
-test('the shared conversation hosts omit the retired bubble and standalone Markdown runtimes', async () => {
-  const conversationAssets = staticFiles([lingnetPanels, paperReading], { includeDynamic: true })
-  const styles = await Promise.all([...conversationAssets].filter(file => file.endsWith('.css')).map(async file => {
-    const css = await readFile(new URL(file, dist), 'utf8')
-    assert.doesNotMatch(css, /\.elx-bubble\b/, file)
-    return css
-  }))
-  assert.ok(styles.some(css => /\.user-bubble\b/.test(css)), 'Missing user message styles')
-  const { runtime_dependencies } = JSON.parse(await readFile(new URL('lingnet-version.json', dist), 'utf8'))
-  assert.ok(!Object.hasOwn(runtime_dependencies, 'vue-element-plus-x'))
-  assert.ok(!Object.hasOwn(runtime_dependencies, 'x-sender'))
-  assert.ok(!Object.hasOwn(runtime_dependencies, 'x-markdown-vue'))
-  assert.ok(!Object.keys(manifest).some(key => /(?:StandaloneMarkdown|MermaidBlock)\.vue$/.test(key)))
-})
-
-test('the paper conversation picker loads separately from the shared React conversation', () => {
-  assert.ok(manifest[paperSessionPicker]?.isDynamicEntry)
-  assert.ok(manifest[paperReadingWorkspace]?.dynamicImports?.includes(paperSessionPicker))
-  assert.ok(!staticFiles([paperReadingWorkspace]).has(manifest[paperSessionPicker].file))
-  const selectorChunk = manifest[paperSessionPicker].file
-  const sessionState = Object.keys(manifest).find(key => manifest[key].name === 'LingnetSessionState')
-  assert.ok(manifest[sessionState]?.file)
-  assert.ok(staticFiles([paperSessionPicker]).has(manifest[sessionState].file))
-  const workspace = 'src/plugins/modules/lingnet/mountSessionsWorkspace.tsx'
-  assert.ok(manifest[lingnetPanels].dynamicImports?.includes(workspace))
-  assert.ok(staticFiles([workspace]).has(manifest[sessionState].file))
-  assert.ok(!staticFiles([paperReading], { includeDynamic: true }).has(selectorChunk))
-  for (const file of [...staticFiles([paperReadingWorkspace]), ...staticFiles([paperSessionPicker], { includeDynamic: true })]) {
-    assert.doesNotMatch(file, /(?:^|[/_-])vue(?:[-_.]|$)|pinia|element-plus|\/el-[^/]+\.js$/i)
-    assert.notEqual(file, manifest[paperReading].file)
   }
 })
 
