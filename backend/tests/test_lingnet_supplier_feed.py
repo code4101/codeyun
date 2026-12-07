@@ -166,6 +166,28 @@ def test_claude_mcp_uses_the_native_tool_entrypoint(tmp_path, monkeypatch):
         assert client.get(url).raise_for_status().json() == {'lingnet': server}
 
 
+def test_native_owner_probe_uses_the_registered_account_with_multiple_admins(monkeypatch):
+    from backend.core.access import auth
+    from backend.core.notes import lingnet_source
+
+    monkeypatch.setattr(lingnet_source, 'system_token', lambda: 'another-admin')
+
+    def owner(*, username, expires_minutes):
+        assert username == 'code4101'
+        return {'user_id': 7, 'access_token': 'registered-owner'}
+
+    def get(url, *, headers, params, **kwargs):
+        assert headers['Authorization'] == 'Bearer registered-owner'
+        return httpx.Response(200, json={'id': params['id']})
+
+    monkeypatch.setattr(auth, 'create_local_owner_session', owner)
+    monkeypatch.setattr(httpx, 'get', get)
+    assert lingnet_source.get_json('/api/host/native-owner', {'id': '7'}) == {'id': '7'}
+    with pytest.raises(lingnet_source.LingnetSourceError) as error:
+        lingnet_source.get_json('/api/host/native-owner', {'id': '8'})
+    assert error.value.status == 403
+
+
 def test_original_native_execution_rechecks_owner_role_before_dispatch(tmp_path, monkeypatch):
     from backend.core.notes import lingnet_source
 

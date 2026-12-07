@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -42,6 +43,50 @@ def main() -> None:
     raise SystemExit(launch_workspace())
 
 
+def workspace_directory(data: Path, settings: dict[str, str]) -> Path:
+    """Keep an existing installation on its verified workspace across directory renames."""
+    configured = settings.get('LINGNET_DATA_DIR')
+    if not configured:
+        if (data / 'takeover.json').exists():
+            raise ValueError('迁移前须登记正在提供服务的工作区')
+        return data / 'workspace'
+    workspace = (data / configured).resolve(strict=True)
+    if not workspace.is_relative_to(data.resolve(strict=True)) or not (workspace / 'native.sqlite').is_file():
+        raise ValueError('已登记的灵网工作区不可用')
+    return workspace
+
+
+def apply_workspace_identity(data: Path, workspace: Path, settings: dict[str, str]) -> None:
+    """Restore the registered host and node identities before opening an existing workspace."""
+    hosted = (workspace / 'legacy-hosted-takeover.json').is_file()
+    if hosted and (settings.get('LINGNET_LEGACY_HOSTED_TAKEOVER') != '1'
+                   or settings.get('LINGNET_ACL_REHEARSAL_ISSUER') != PRODUCTION_BINDING['issuer']):
+        raise ValueError('已接管的工作区需要原宿主身份和运行配置')
+    if not hosted and settings.get('LINGNET_LEGACY_HOSTED_TAKEOVER') == '1':
+        raise ValueError('当前目录与登记的宿主工作区不符')
+    settings['LINGNET_DATA_DIR'] = str(workspace)
+    if not hosted:
+        settings['LINGNET_LEGACY_HOSTED_TAKEOVER'] = '0'
+        settings['LINGNET_LEGACY_TERMINAL_HANDOFF'] = '0'
+
+    identity_file = settings.pop('LINGNET_NODE_IDENTITY_FILE', None)
+    fingerprint = settings.pop('LINGNET_NODE_IDENTITY_SHA256', None)
+    if identity_file is not None or fingerprint is not None:
+        if not identity_file or Path(identity_file).is_absolute():
+            raise ValueError('登记的节点凭据路径无效')
+        path = (data / identity_file).resolve(strict=True)
+        if not path.is_relative_to(data.resolve(strict=True)) or path.stat().st_size > 1024 * 1024:
+            raise ValueError('登记的节点凭据不在安装目录内')
+        raw = path.read_bytes()
+        if sha256(raw).hexdigest() != fingerprint:
+            raise ValueError('节点交接凭据与登记摘要不符')
+        identity = json.loads(raw)['identity']
+        token = identity.get('token')
+        if identity.get('nodeId') != settings.get('LINGNET_NODE_ID') or not isinstance(token, str) or not token:
+            raise ValueError('节点交接身份与登记配置不符')
+        settings['LINGNET_NODE_TOKEN'] = token
+
+
 def launch_workspace() -> int:
     root = get_settings().data_dir
     data = root / 'lingnet'
@@ -51,12 +96,14 @@ def launch_workspace() -> int:
         not key.startswith("LINGNET_") or not isinstance(value, str) for key, value in values.items()
     ):
         raise ValueError("灵网运行配置无效")
+    workspace = workspace_directory(data, values)
     settings = {key: value for key, value in os.environ.items() if not key.startswith("LINGNET_")}
     settings.update(values)
-    for stale in ('LINGNET_WEB_DIST', 'LINGNET_LEGACY_FOLDER_DEFAULTS', 'LINGNET_HOST_PEER_VERIFY_URL',
+    for stale in ('LINGNET_WEB_DIST', 'LINGNET_HOST_PEER_VERIFY_URL',
                   'LINGNET_HOST_PEER_VERIFY_TOKEN', 'LINGNET_DESKTOP_REVEAL_COMMAND',
-                  'LINGNET_PEER_NOTIFY_COMMAND', 'LINGNET_PEER_ROSTER_SEED', 'LINGNET_PEER_SPLIT_TRANSPORT'):
+                  'LINGNET_PEER_NOTIFY_COMMAND'):
         settings.pop(stale, None)
+    apply_workspace_identity(data, workspace, settings)
     settings.update(
         LINGNET_NATIVE="1",
         LINGNET_MANAGED_RESTART="1",
@@ -116,11 +163,12 @@ def launch_workspace() -> int:
     apply_background_node_env(settings, root_dir=ROOT_DIR)
     log = root / 'logs' / 'lingnet.log'
     log.parent.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(data / 'service.lock'), timeout=0), log.open('ab') as output:
+    # During a rename both launchers must arbitrate the same active workspace.
+    lock = data / ('candidate-service.lock' if (data / 'takeover.json').is_file() else 'service.lock')
+    with FileLock(str(lock), timeout=0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import maintenance_observation, verify_peer_token
 
         claude_dir = Path.home() / '.claude'
-        workspace = data / 'workspace'
         previous_workdir = data / 'work'
         default_workdir = previous_workdir
         if settings.get('LINGNET_NODE_ID'):
@@ -140,9 +188,6 @@ def launch_workspace() -> int:
             if str(previous_workdir) not in workdirs:
                 settings['LINGNET_WORKDIRS'] = json.dumps([*workdirs, str(previous_workdir)])
         settings['LINGNET_LEGACY_AUTOMATIC_SESSIONS'] = '1'
-        settings['LINGNET_DATA_DIR'] = str(workspace)
-        settings['LINGNET_LEGACY_HOSTED_TAKEOVER'] = '0'
-        settings['LINGNET_LEGACY_TERMINAL_HANDOFF'] = '0'
         settings['LINGNET_SHARED_AGENT_HOME'] = str(Path.home())
         with shared_legacy_suppliers(settings) as suppliers:
             settings.update(suppliers)

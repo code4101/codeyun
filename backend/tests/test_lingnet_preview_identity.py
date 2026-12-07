@@ -33,27 +33,43 @@ def test_preview_identity_uses_host_login_and_feature_permission(monkeypatch, tm
             regular = User(username="member", nickname="选定名称", hashed_password="fixture")
             denied = User(username="denied", hashed_password="fixture")
             inactive = User(username="inactive-owner", hashed_password="fixture", is_active=False)
-            isolated.add_all([regular, denied, inactive])
+            admin = User(username="admin", hashed_password="fixture", is_superuser=True)
+            isolated.add_all([regular, denied, inactive, admin])
             isolated.commit()
             identity = {"id": str(regular.id), "name": regular.nickname, "superuser": False}
             token = auth.create_user_access_token(regular)
             denied_token = auth.create_user_access_token(denied)
+            admin_token = auth.create_user_access_token(admin)
             owners = f"{regular.id},{denied.id},{inactive.id}"
             names = {str(regular.id): "选定名称", str(denied.id): "denied"}
+            accounts = [
+                {"id": str(denied.id), "name": "denied", "superuser": False},
+                {"id": str(regular.id), "name": "选定名称", "superuser": False},
+                {"id": str(admin.id), "name": "admin", "superuser": True},
+            ]
         with TestClient(app) as browser:
             headers = {"Authorization": f"Bearer {token}", "X-User-Id": "spoofed"}
+            admin_headers = {"Authorization": f"Bearer {admin_token}"}
             route = lingnet.PREVIEW_IDENTITY_PATH
             assert browser.get(route, headers=headers).status_code == 404
+            assert browser.get(route + "/accounts", headers=admin_headers).status_code == 404
             monkeypatch.setenv("LINGNET_PREVIEW_IDENTITY", "1")
             assert browser.get(route, headers={"X-User-Id": "spoofed"}).status_code == 401
             assert browser.get(route, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
             response = browser.get(route, headers=headers)
             assert response.json() == {**identity, "issuer": "codeyun"}
             assert response.headers["Cache-Control"] == "no-store"
+            listed = browser.get(route + "/accounts", headers=admin_headers)
+            assert listed.json() == {"issuer": "codeyun", "accounts": accounts}
+            assert listed.headers["Cache-Control"] == "no-store"
+            assert browser.get(route + "/accounts", headers=headers).status_code == 403
+            assert browser.get(route + "/accounts").status_code == 401
             production = lingnet.PRODUCTION_IDENTITY_PATH
             assert browser.get(production).status_code == 401
             assert browser.get(production, headers=headers).json() == {**identity, "issuer": "codeyun"}
             assert browser.get(production, headers={"Authorization": f"Bearer {denied_token}"}).status_code == 403
+            assert browser.get(production + "/accounts", headers=admin_headers).json() == {
+                "issuer": "codeyun", "accounts": accounts}
             owner_route = production + "/folder-owners"
             assert browser.get(owner_route, params={"ids": owners}).status_code == 401
             assert browser.get(owner_route, params={"ids": "1,invalid"}, headers=headers).status_code == 422

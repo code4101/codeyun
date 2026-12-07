@@ -1,5 +1,5 @@
-import type { CodexQuotaWindowHistory, OpenCodeUsageResponse } from '@/lib/lingnet/quota/types'
-import type { LineChartData, LineChartPace, LineChartPoint } from '@/lib/lingnet/quota/chartTypes'
+import type { CodexQuotaWindowHistory, OpenCodeUsageResponse } from '../../../lib/lingnet/quota/types.ts'
+import type { LineChartData, LineChartPace, LineChartPoint } from '../../../lib/lingnet/quota/chartTypes.ts'
 import { percentWindowToChart } from '../../../lib/lingnet/quota/view.ts'
 
 const OPENCODE_PACE_COLORS: Record<string, string> = {

@@ -34,6 +34,7 @@ def public_checks(mount: str) -> dict:
         'public_lingnet_api': (PUBLIC + mount + '/api/health', 'json'),
         'lingnet_html': (PUBLIC + mount + '/', 'html'),
         'lingnet_bridge': (PUBLIC + mount + '/host-preview.js', 'javascript', 'HEAD'),
+        'website_lingnet_bridge': (PUBLIC + LINGNET_MOUNT + '/host-preview.js', 'bridge'),
     }
 
 
@@ -42,6 +43,41 @@ PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
 TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
+
+
+def live_binding(client: httpx.Client, log: Path, origin: str, mount: str) -> tuple[str, str]:
+    """A staged checkout may describe the next release. Prefer the mount registered on the running host."""
+    try:
+        response = client.get(HOST + mount + '/api/health')
+        if response.is_success:
+            health = response.json()
+            if isinstance(health, dict) and (health.get('ok') is True or health.get('status') == 'ok'):
+                return origin, mount
+        elif response.status_code != 404:
+            # A registered but unhealthy mount must still produce an incident.
+            release = client.get(HOST + HOST_RELEASE)
+            if release.is_success:
+                return origin, mount
+    except (httpx.HTTPError, ValueError):
+        pass
+    # The live binding was measured by this probe. Retain it while the host is unavailable or
+    # still serves the earlier release. Never route the monitoring credential off loopback.
+    for path in (log, log.with_suffix(log.suffix + '.1')):
+        if not path.is_file():
+            continue
+        for line in reversed(path.read_bytes().splitlines()):
+            try:
+                sample = json.loads(line)
+            except ValueError:
+                continue
+            binding = sample.get('lingnet_binding') or {}
+            old_origin, old_mount = binding.get('origin'), binding.get('mount')
+            if ('sessions' in (sample.get('queue_health') or {}) and isinstance(old_origin, str)
+                    and re.fullmatch(r'http://127\.0\.0\.1:[1-9][0-9]{0,4}', old_origin)
+                    and int(old_origin.rsplit(':', 1)[1]) <= 65535 and isinstance(old_mount, str)
+                    and re.fullmatch(r'(?:/[a-zA-Z0-9_-]+)+', old_mount)):
+                return old_origin, old_mount
+    return origin, mount
 
 
 def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET') -> tuple[dict, httpx.Response | None]:
@@ -68,11 +104,15 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
 
     extensions = {'trace': record_phase} if url.startswith(PUBLIC + '/') else None
     try:
-        with client.stream(method, url, extensions=extensions) as response:
+        with client.stream(method, url, extensions=extensions, follow_redirects=kind == 'bridge') as response:
             result.update(status=response.status_code, first_byte_ms=round((monotonic() - start) * 1000))
             content_type = response.headers.get('content-type', '').split(';', 1)[0]
             if response.status_code == 200:
-                if kind == 'javascript':
+                if kind == 'bridge' and content_type in ('text/javascript', 'application/javascript'):
+                    response.read()
+                    result['ok'] = (response.url.copy_with(path='/', query=None, fragment=None) == PUBLIC + '/'
+                                    and 'createHostPreview' in response.text)
+                elif kind == 'javascript':
                     if content_type in ('text/javascript', 'application/javascript'):
                         if method == 'HEAD':
                             result['ok'] = True
@@ -201,12 +241,12 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str) -> dict
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
         command += r'''
-        for pair in 'website_html /cluster/lingnet' 'lingnet_api /lingnet/api/health' 'access_context /api/access/context'; do
+        for pair in 'website_html /cluster/lingnet' 'lingnet_api MOUNT/api/health' 'access_context /api/access/context'; do
             set -- $pair
             (curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
                 -w "$1 %{http_code} %{time_starttransfer} %{time_total}\n" "https://code4101.com$2" 2>/dev/null || true) &
         done
-        wait'''
+        wait'''.replace('MOUNT', mount)
     try:
         link = XlHosts.find_link('xlpr0')
         password = XlHosts.find_passwd('xlpr0', 'ssh', 'chenkunze')
@@ -284,7 +324,9 @@ def main() -> None:
     from backend.core.runtime.lingnet_service import MOUNT, ORIGIN
     from backend.core.settings import get_settings
 
-    origin, mount = ORIGIN, MOUNT
+    log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
+    with httpx.Client(trust_env=False, timeout=3) as client:
+        origin, mount = live_binding(client, log, ORIGIN, MOUNT)
     report = run_probe(origin, mount)
     report['lingnet_binding'] = {'origin': origin, 'mount': mount}
     if sys.platform == 'win32':
@@ -298,13 +340,14 @@ def main() -> None:
             if orphan is not None:
                 report['launcher_check'] = {'error': 'OrphanedDispatcher', 'pid': orphan}
                 report['failed'].append('local_lingnet_launcher')
-    log = get_settings().data_dir / 'logs' / 'site-health.jsonl'
     abnormal = report['failed'] + report['slow']
     compare_edge = bool(abnormal) and all(not name.startswith('local_') for name in abnormal)
     with ThreadPoolExecutor(max_workers=4) as pool:
         from scripts.runtime.lingnet_queue_health import check_queues
 
-        queues = pool.submit(check_queues, origin, log, mount)
+        # Inspect the queue selected by the live host. During a gateway outage inspect the worker directly.
+        queue_origin = HOST if report['checks']['local_lingnet_gateway']['ok'] else origin
+        queues = pool.submit(check_queues, queue_origin, log, mount)
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge, mount=mount)
                    if args.ingress_errors else None)
         if compare_edge:

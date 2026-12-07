@@ -1,7 +1,33 @@
+import json
+
 import httpx
 import pytest
 
-from scripts.runtime.site_health import PUBLIC, PUBLIC_CHECKS, external_recheck_targets, probe
+from scripts.runtime.site_health import PUBLIC, PUBLIC_CHECKS, external_recheck_targets, live_binding, probe
+
+
+def test_staged_release_probes_the_last_observed_queue(tmp_path):
+    log = tmp_path / 'log'
+    previous = {'origin': 'http://127.0.0.1:8901', 'mount': '/serving'}
+    log.write_text(json.dumps({'lingnet_binding': previous, 'queue_health': {'sessions': {}}}) + '\n'
+                   + json.dumps({'lingnet_binding': {}, 'queue_health': {'error': 'ConnectError'}}))
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404))) as client:
+        assert live_binding(client, log, 'http://127.0.0.1:8793', '/lingnet') == tuple(previous.values())
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'ok': True}))) as client:
+        assert live_binding(client, log, 'http://127.0.0.1:8793', '/lingnet') == ('http://127.0.0.1:8793', '/lingnet')
+
+
+def test_shell_bootstrap_follows_the_serving_bridge_and_rejects_html():
+    def route(request):
+        if request.url.path == '/new':
+            return httpx.Response(307, headers={'location': '/serving'})
+        if request.url.path == '/serving':
+            return httpx.Response(200, headers={'content-type': 'text/javascript'}, text='export function createHostPreview() {}')
+        return httpx.Response(200, headers={'content-type': 'text/html'}, text='<html></html>')
+
+    with httpx.Client(transport=httpx.MockTransport(route)) as client:
+        assert probe(client, PUBLIC + '/new', 'bridge')[0]['ok']
+        assert not probe(client, PUBLIC + '/missing', 'bridge')[0]['ok']
 
 
 def test_public_lingnet_checks_follow_the_native_mount():

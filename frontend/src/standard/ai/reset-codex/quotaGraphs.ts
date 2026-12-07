@@ -1,8 +1,8 @@
 import { balanceWindowToChart, percentWindowToChart, quotaView } from '../../../lib/lingnet/quota/view.ts'
 import type {
   BalancePoint, BalanceWindow, CodexQuotaWindowHistory, QuotaData,
-} from '@/lib/lingnet/quota/types'
-import type { LineChartData, LineChartPace } from './chartTypes'
+} from '../../../lib/lingnet/quota/types.ts'
+import type { LineChartData, LineChartPace } from './chartTypes.ts'
 import { opencodeMonthlyChart } from './opencodePaces.ts'
 
 /** 卡片与灵网供应详情共用同一份图表构建，避免两边窗口或基准线不一致。 */

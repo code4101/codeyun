@@ -57,7 +57,8 @@ def test_server_closure_follows_local_imports_into_shared_sources(tmp_path: Path
 def test_a_burst_of_edits_builds_once_after_the_quiet_period(tmp_path: Path):
     write(tmp_path, "src/App.tsx")
     builds: list[int] = []
-    watcher_ = watcher(tmp_path, build=lambda: (builds.append(1) or True, ""))
+    watcher_ = watcher(tmp_path, min_build_interval_seconds=1,
+                       build=lambda: (builds.append(1) or True, ""))
 
     write(tmp_path, "src/App.tsx", "export const a = 1\n")
     assert "changed" in watcher_.poll_once(100)
@@ -81,6 +82,26 @@ def test_build_failure_keeps_the_previous_bundle(tmp_path: Path):
 
     assert result == {"built": False}
     assert published == []
+
+
+def test_failed_build_cancels_pending_restart_until_sources_pass(tmp_path: Path):
+    write(tmp_path, 'server/main.ts')
+    builds = iter([(True, ''), (False, 'missing Node import'), (True, '')])
+    restarts = []
+    w = watcher(tmp_path, min_build_interval_seconds=1, build=lambda: next(builds),
+                service_status=lambda: ('local', {'pid': 7, 'activeWork': 1}),
+                request_restart=lambda _, pid: (restarts.append(pid) or True, False))
+    write(tmp_path, 'server/main.ts', 'export const n = 1')
+    w.poll_once(100)
+    assert w.poll_once(109)['restart'] == 'waiting-idle'
+    write(tmp_path, 'server/main.ts', 'import "missing"')
+    w.poll_once(112)
+    assert w.poll_once(121) == {'built': False}
+    assert w.poll_once(300) == {} and not restarts
+    write(tmp_path, 'src/dep.ts')
+    w.poll_once(302)
+    assert w.poll_once(312)['restart'] == 'waiting-idle'
+    assert w.poll_once(450)['restart'] == 'accepted' and restarts == [7]
 
 
 def test_server_change_restarts_only_when_the_service_is_idle(tmp_path: Path):

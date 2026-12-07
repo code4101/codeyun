@@ -36,7 +36,7 @@ IGNORED_DIRS = {"node_modules", "dist", "tests", "test-results", "playwright-rep
 SERVER_ENTRY_FILES = {"package.json", "package-lock.json", "tsconfig.json"}
 IMPORT_PATTERN = re.compile(r"(?:from\s+|import\s*\()\s*['\"](\.{1,2}/[^'\"]+)['\"]")
 DEFAULT_QUIET_SECONDS = 8.0
-DEFAULT_MIN_BUILD_INTERVAL_SECONDS = 20.0
+DEFAULT_MIN_BUILD_INTERVAL_SECONDS = 60.0
 DEFAULT_BUILD_TIMEOUT_SECONDS = 600.0
 DEFAULT_IDLE_RESTART_MAX_WAIT_SECONDS = 120.0
 SERVICE_MOUNT = "/lingnet"
@@ -147,6 +147,7 @@ class LingnetSourceWatcher:
         self._last_change_at = 0.0
         self._last_build_at = 0.0
         self._restart_wanted_at: float | None = None
+        self._unverified_server_change = False
         self._reported_missing_service = False
 
     def start(self) -> None:
@@ -203,12 +204,17 @@ class LingnetSourceWatcher:
         self._pending.clear()
         self._first_change_at = None
         self._last_build_at = now
-        needs_restart = any(server_affecting(path, self._shared) for path in batch)
+        needs_restart = self._unverified_server_change or any(server_affecting(path, self._shared) for path in batch)
         ok, detail = self._run_build()
         if not ok:
+            # A previous batch might still be waiting for an idle worker. Its restart
+            # would now load the latest, unverified files from the same checkout.
+            self._unverified_server_change = needs_restart or self._restart_wanted_at is not None
+            self._restart_wanted_at = None
             self.log(f"build failed; previous bundle keeps serving. {detail}".strip())
             return {'built': False}
         self.log("build succeeded")
+        self._unverified_server_change = False
         if needs_restart:
             # Track the newest module code even if publishing is rate limited.
             self._restart_wanted_at = now

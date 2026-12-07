@@ -80,6 +80,10 @@ def test_a_fresh_worker_for_the_same_item_is_distinguished_from_turn_progress():
     assert report['findings'] == {'s': 'check_retried_turn'} and not report['advanced']
     claimed = {**original, 'progress': [0]}
     assert not compare({'s': {'item': 'a', 'state': 'due'}}, {'s': claimed}, {}, 5000)['advanced']
+    resumed = {**claimed, 'progress': [0, 0, 0, 0, 59]}
+    assert not compare({'s': {'item': 'a', 'state': 'retry_wait'}}, {'s': resumed}, {}, 5000)['advanced']
+    completed_tool = {**resumed, 'progress': [0, 0, 0, 0, 60]}
+    assert compare({'s': resumed}, {'s': completed_tool}, {}, 5000)['advanced'] == {'s': 'turn_advanced'}
 
 
 def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_failure(tmp_path, monkeypatch):
@@ -149,6 +153,8 @@ def test_next_message_claim_or_saved_reply_is_verified_after_a_long_turn():
     queue = [{'id': 'a', 'state': 'running'}, {'id': 'b', 'state': 'pending'}]
     old = summarize(detail(queue, turn={'id': 'a'}), 1000, False)
     assert old['next_item'] == 'b'
+    between_attempts = summarize(detail([{'id': 'a', 'state': 'pending', 'retryAt': 2000}, queue[1]]), 1000, False)
+    assert between_attempts['state'] == 'retry_wait' and between_attempts['next_item'] == 'b'
     assert not health.following_receipts(detail(queue, turn={'id': 'a'}), (old,))
     assert health.following_receipts(detail([{'id': 'b', 'state': 'running'}], turn={'id': 'b'}), (old,)) == {'b': 'claimed'}
     saved = detail([], messages=[{'id': 'b', 'role': 'user'}, {'id': 'reply-b', 'role': 'assistant'}])

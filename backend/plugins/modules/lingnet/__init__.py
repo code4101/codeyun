@@ -86,19 +86,17 @@ def describe_admin(admin: Any) -> dict[str, Any] | None:
             "superuser": bool(admin.is_superuser)}
 
 
-def list_users() -> list[dict[str, Any]]:
-    from backend.db import engine
-
-    with Session(engine) as session:
-        users = session.exec(select(User).where(User.is_active == True)  # noqa: E712
-                            .order_by(User.is_superuser, User.username)).all()
-    return [{"id": str(user.id), "name": user.nickname or user.username,
-             "superuser": bool(user.is_superuser)} for user in users]
+def list_accounts(session: Session) -> list[dict[str, Any]]:
+    users = session.exec(select(User).where(User.is_active == True)  # noqa: E712
+                         .order_by(User.is_superuser, User.username)).all()
+    return [account for user in users if (account := describe_admin(user)) is not None]
 
 
 def register(app: FastAPI) -> None:
     from backend.core.runtime import lingnet_service
     app.add_api_route(PREVIEW_IDENTITY_PATH, preview_identity, methods=["GET"],
+                      dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
+    app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts", preview_accounts, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)],
@@ -106,6 +104,8 @@ def register(app: FastAPI) -> None:
     app.add_api_route(PREVIEW_IDENTITY_PATH + "/folder-owners", folder_owner_names, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH, preview_identity, methods=["GET"], include_in_schema=False)
+    app.add_api_route(PRODUCTION_IDENTITY_PATH + "/accounts", preview_accounts, methods=["GET"],
+                      include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH + "/accounts/{account_id}", preview_account_access, methods=["GET"],
                       include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH + "/folder-owners", folder_owner_names, methods=["GET"],
@@ -119,6 +119,15 @@ def preview_identity(response: Response, user: User = Depends(require_lingnet_ad
     return {**(identity or {}), "issuer": "codeyun"}
 
 
+def preview_accounts(response: Response, session: Session = Depends(get_session),
+                     reviewer: User = Depends(get_current_active_user)):
+    """超管切换身份时读取可选账号；只返回活跃账号，权限判断仍在灵网侧取交集。"""
+    if not reviewer.is_superuser:
+        raise HTTPException(403, "仅超管可切换身份")
+    response.headers["Cache-Control"] = "no-store"
+    return {"issuer": "codeyun", "accounts": list_accounts(session)}
+
+
 def preview_account_access(account_id: int, response: Response, session: Session = Depends(get_session),
                            reviewer: User = Depends(get_current_active_user)):
     if not reviewer.is_superuser:
@@ -128,7 +137,8 @@ def preview_account_access(account_id: int, response: Response, session: Session
     if user is None:
         return {"issuer": "codeyun", "id": str(account_id), "exists": False}
     allowed = user.is_active and is_feature_access_allowed(session, feature_key="cluster.lingnet", current_user=user)
-    return {"issuer": "codeyun", "id": str(user.id), "exists": True, "active": bool(user.is_active),
+    return {"issuer": "codeyun", "id": str(user.id), "name": user.nickname or user.username,
+            "exists": True, "active": bool(user.is_active),
             "preview": bool(allowed), "canonical": bool(allowed), "superuser": bool(user.is_superuser)}
 
 

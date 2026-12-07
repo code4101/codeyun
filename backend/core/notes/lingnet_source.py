@@ -28,10 +28,24 @@ def get_json(path: str, params: dict[str, str], *, timeout: float = 120) -> dict
     from backend.core.runtime.lingnet_service import MOUNT, ORIGIN
 
     url = f'{ORIGIN}{MOUNT}{path}'
-    response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + system_token()},
+    def bearer():
+        if path != '/api/host/native-owner':
+            return system_token()
+        # Native permissions are bound to the owner's immutable ID. A different
+        # administrator may read shared reports, but cannot attest this identity.
+        from backend.core.access.auth import create_local_owner_session
+        try:
+            owner = create_local_owner_session(username='code4101', expires_minutes=5)
+        except ValueError as error:
+            raise LingnetSourceError(403, '本机所有者未启用') from error
+        if str(owner['user_id']) != params.get('id'):
+            raise LingnetSourceError(403, '本机所有者身份不匹配')
+        return owner['access_token']
+
+    response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + bearer()},
                          trust_env=False, timeout=timeout)
     if response.status_code == 401:
-        response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + system_token()},
+        response = httpx.get(url, params=params, headers={'Authorization': 'Bearer ' + bearer()},
                              trust_env=False, timeout=timeout)
     if response.status_code >= 400:
         raise LingnetSourceError(response.status_code, response.text)

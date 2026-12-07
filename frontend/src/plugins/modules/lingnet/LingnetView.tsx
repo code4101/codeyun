@@ -44,6 +44,11 @@ export default function LingnetView({ account, route }: ReactRouteServices) {
         if (!stopped) setFrame({ src: '', hash: '', message: '灵网服务不可用' })
       })
     }
+    const reconnect = (event: MessageEvent) => {
+      if (token && event.origin === window.location.origin && iframe.current?.contentWindow === event.source &&
+          event.data?.type === 'lingnet:reconnect-request') update()
+    }
+    window.addEventListener('message', reconnect)
     const unsubscribe = account.subscribe(() => {
       const next = account.getSnapshot().token
       if (next === token) return
@@ -73,6 +78,7 @@ export default function LingnetView({ account, route }: ReactRouteServices) {
     void connect()
     return () => {
       stopped = true
+      window.removeEventListener('message', reconnect)
       window.clearTimeout(retryTimer)
       unsubscribe()
       void bridge?.dispose().catch(() => {})

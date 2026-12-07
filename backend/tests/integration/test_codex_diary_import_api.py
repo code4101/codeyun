@@ -1368,7 +1368,7 @@ def test_diary_auto_import_job_uses_owned_lingnet_tasks_and_skips_duplicates(
 ):
     entries = _create_device_entries(session, auth_user.id)
     collected_dates: list[str] = []
-    monkeypatch.setattr('lingnet.diary.diary_owners', lambda *a, **kw: {str(auth_user.id)})
+    monkeypatch.setattr('backend.core.notes.lingnet_diary.collect_owners', lambda date: {str(auth_user.id)})
     monkeypatch.setattr('backend.core.notes.diary_management.resolve_ai_app_runtime_config', lambda **kw: {'provider': 'test', 'model': 'test'})
 
     def fake_collect_source(entry_specs, root_identity, target_date_text, *, user_id, session):

@@ -84,9 +84,10 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
             replied_to = message['id']
             break
     sample = {'count': len(queue), 'last_reply': reply, 'replied_to': replied_to}
+    if (len(queue) > 1 and queue[1]['state'] == 'pending' and not queue[1].get('control') and
+            (queue[0]['id'] == turn.get('id') or queue[0]['state'] == 'running' or queue[0].get('retryAt'))):
+        sample['next_item'] = queue[1]['id']
     if turn:
-        if len(queue) > 1 and queue[0]['id'] == turn['id'] and queue[1]['state'] == 'pending' and not queue[1].get('control'):
-            sample['next_item'] = queue[1]['id']
         trace = turn.get('trace') or []
         tools = next((m.get('activity') or [] for m in reversed(detail['messages']) if m['id'] == turn['id']), [])
         progress = [len(turn.get('text') or ''), sum(len(s.get('text') or '') for s in trace),
@@ -171,9 +172,15 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
         for earlier in (old, first):
             if not earlier.get('item'):
                 continue
-            if earlier['item'] == row.get('item') and state == 'running' and earlier.get('progress') != row['progress']:
-                if any(row['progress']) and (not earlier.get('reply') or earlier['reply'] == row.get('reply')):
-                    advanced.setdefault(key, 'turn_advanced')
+            if earlier['item'] != row.get('item') or state != 'running' or (earlier.get('reply') and earlier['reply'] != row.get('reply')):
+                continue
+            previous_progress = earlier.get('progress')
+            # A resumed turn inherits completed tools in history. Only a measured increase
+            # or output from the new turn itself proves the worker has made progress.
+            progressed = (any(a > b for a, b in zip(row['progress'], previous_progress)) if previous_progress
+                          else any(row['progress'][:4]))
+            if progressed:
+                advanced.setdefault(key, 'turn_advanced')
     return {'at': now, 'sessions': after, 'states': dict(Counter(v['state'] for v in after.values())),
             'findings': findings, 'advanced': advanced}
 

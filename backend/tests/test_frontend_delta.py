@@ -302,7 +302,6 @@ def test_plugin_only_changes_are_synced_without_a_vite_build(tmp_path, monkeypat
     (frontend / 'dist' / 'plugins' / 'pg').mkdir(parents=True); (frontend / 'dist' / 'plugins' / 'pg' / 'old.js').write_text('gone')
     monkeypatch.setattr(deploy, '_frontend_dir', lambda: frontend)
     monkeypatch.setattr(deploy, '_dist_dir', lambda: frontend / 'dist')
-    monkeypatch.setattr(deploy, '_lingnet_web_dir', lambda: tmp_path / 'none')
     source = deploy.compute_frontend_fingerprint(exclude_plugins=True)['fingerprint']
     (frontend / 'public' / 'plugins' / 'pg' / 'a.js').write_text('2')
     assert deploy.compute_frontend_fingerprint(exclude_plugins=True)['fingerprint'] == source, 'plugin products do not count as site sources'
