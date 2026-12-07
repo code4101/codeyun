@@ -148,13 +148,13 @@ def test_daily_collection_keeps_sources_independent(monkeypatch):
 @pytest.mark.parametrize('status', [200, 503])
 def test_codehub_aggregates_and_failure_preservation(monkeypatch, tmp_path, status):
     from types import SimpleNamespace
-    import lingnet.config
+    import backend.core.devices.lingnet_directory as directory
     import requests
     monkeypatch.setattr(errors, 'codehub_history_path', lambda: tmp_path / 'codehub.json')
     previous = {'days': [{'date': '2026-11-03', 'final_errors': 8}], 'observed_at': 'old', 'error': ''}
     errors._save(tmp_path / 'codehub.json', previous)
-    monkeypatch.setattr(lingnet.config, 'ConfigStore', lambda _: SimpleNamespace(peer=lambda _: {
-        'url': 'https://example.com/api/lingnet', 'token': 'test-token'}))
+    monkeypatch.setattr(directory, 'peer', lambda _: {
+        'url': 'https://example.com/api/lingnet', 'token': 'test-token'})
     day = {'date': '2026-11-04', 'requests': 100, 'final_errors': 3, 'retries': 5,
            'by_status': {'499': 3}, 'by_kind': {}, 'by_entrypoint': {}, 'by_model': {},
            'error_total': 8, 'error_categories': {'http_499': 3, 'connection': 5}}

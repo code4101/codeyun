@@ -10,10 +10,11 @@ PLAN = BASE + '/data-platform/skill-dependency/plan'
 def test_local_migration_binding_uses_current_node_and_checks_identity(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace
-    from lingnet.config import ConfigStore
     node_dir = tmp_path / 'node'
     node_dir.mkdir()
-    node = ConfigStore(node_dir).node()
+    # LingNet owns node.json; the test only needs the identity and token it holds.
+    node = {'node_id': 'ln-testnode', 'token': 'test-token'}
+    (node_dir / 'node.json').write_text(json.dumps(node), encoding='utf-8')
     binding = tmp_path / 'skilldep-materials'
     binding.mkdir()
     cfg = {'api_base': 'http://127.0.0.1:3010/api', 'node_config_dir': str(node_dir),

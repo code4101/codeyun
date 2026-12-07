@@ -79,7 +79,7 @@ def test_resource_catalog_refresh_is_cached_and_failure_does_not_fabricate_model
     def discover(*args):
         calls.append(True)
         return ['gpt-6', 'gpt-6.1']
-    monkeypatch.setattr('lingnet.combos.discover_resource_models', discover)
+    monkeypatch.setattr('backend.core.ai.model_catalog.discover_resource_models', discover)
     item = h.save_resource('openai', {'refresh_models': True})
     assert item['model_catalog']['source_status'] == 'api'
     h.save_resource('openai', {'refresh_models': True})
@@ -91,7 +91,7 @@ def test_resource_catalog_refresh_is_cached_and_failure_does_not_fabricate_model
     def denied(*args):
         calls.append(True)
         raise HTTPError('https://api.example/models', 401, 'denied', {}, None)
-    monkeypatch.setattr('lingnet.combos.discover_resource_models', denied)
+    monkeypatch.setattr('backend.core.ai.model_catalog.discover_resource_models', denied)
     failed = h.save_resource('openai', {'refresh_models': True, 'force_refresh': True})
     assert '401' in failed['model_catalog']['error']
     assert failed['model_catalog']['available'] == item['model_catalog']['available']
@@ -128,7 +128,7 @@ def test_public_catalog_fallback_keeps_credential_failure_visible(engine, monkey
         save_user_ai_chat_provider_config(session, user.id, '302ai', api_key='fake-key')
     def denied(*args):
         raise HTTPError('https://api.302.ai/v1/models', 401, 'denied', {}, None)
-    monkeypatch.setattr('lingnet.combos.discover_resource_models', denied)
+    monkeypatch.setattr('backend.core.ai.model_catalog.discover_resource_models', denied)
     monkeypatch.setattr('backend.core.ai.resource_model_sources.discover_public_model_catalog',
         lambda item: {'models': ['gpt-5.4', 'claude-sonnet-4-6'], 'source_url': 'https://price.302.ai/pricing/'})
     item = CodeYunHost().save_resource('302ai', {'refresh_models': True, 'force_refresh': True})
@@ -377,7 +377,7 @@ def test_resource_order_follows_ai_config_page_and_reorder_persists(engine):
 
 
 def test_disabled_resource_is_listed_but_never_hands_out_its_key(engine):
-    from lingnet.errors import LingnetError
+    from backend.core.devices.lingnet_directory import LingnetError
 
     from backend.core.ai.chat_user_config import (
         AiChatProviderDisabledError,

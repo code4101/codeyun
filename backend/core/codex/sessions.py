@@ -563,7 +563,7 @@ def read_cached_codex_calendar_days(
     session: Session, *, device_entry_id: str | None, end_at: float,
 ) -> dict[str, float]:
     """Aggregate already cached workload turns without refreshing a Codex source."""
-    from lingnet.workload import workload_days
+    from backend.core.notes.workload import workload_days
 
     root_key = CodexTextCacheTurn.root_key
     if device_entry_id is None:

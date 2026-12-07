@@ -2,7 +2,6 @@
 from datetime import date, datetime
 import logging
 from math import isfinite
-from pathlib import Path
 import time
 from typing import TypedDict
 from zoneinfo import ZoneInfo
@@ -104,10 +103,10 @@ def archive_codex_calendar_workload(
 
 
 def read_calendar_workload_snapshot(
-    session: Session, *, owner_id: int, lingnet_directory: Path,
+    session: Session, *, owner_id: int,
 ) -> CalendarWorkloadSnapshot:
-    """Read daily aggregates for one owner from the archive and Lingnet."""
-    from lingnet.workload import export_workload
+    """Read daily aggregates for one owner from the archive and LingNet."""
+    from backend.core.notes.lingnet_source import get_json
 
     archived = session.get(AppSetting, _archive_key(owner_id))
     codex_days: dict[str, float] = {}
@@ -116,10 +115,10 @@ def read_calendar_workload_snapshot(
             codex_days[day] = codex_days.get(day, 0) + seconds
 
     try:
-        lingnet_days = export_workload(lingnet_directory, owner_id=str(owner_id))["day_seconds"]
+        lingnet_days = get_json('/api/diary/workload', {'owner': str(owner_id)})["day_seconds"]
         lingnet_available = True
     except Exception:
-        logger.exception("Could not read Lingnet calendar workload for owner %s", owner_id)
+        logger.exception("Could not read LingNet calendar workload for owner %s", owner_id)
         lingnet_days = {}
         lingnet_available = False
 
@@ -144,7 +143,5 @@ def project_calendar_workload(snapshot: CalendarWorkloadSnapshot) -> dict:
     }
 
 
-def calendar_workload(session: Session, *, owner_id: int, lingnet_directory: Path) -> dict:
-    return project_calendar_workload(
-        read_calendar_workload_snapshot(session, owner_id=owner_id, lingnet_directory=lingnet_directory),
-    )
+def calendar_workload(session: Session, *, owner_id: int) -> dict:
+    return project_calendar_workload(read_calendar_workload_snapshot(session, owner_id=owner_id))

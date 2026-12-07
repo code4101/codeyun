@@ -26,13 +26,12 @@ from backend.core.settings import get_settings  # noqa: E402
 
 def publish(snapshot: dict, *, peer_name: str, api_path: str) -> dict:
     """Publish once through a paired node's public API; never retry writes blindly."""
-    from lingnet.config import ConfigStore
-    from lingnet.peers import PeerClient
+    from backend.core.devices.lingnet_directory import PeerClient, peer as lingnet_peer
 
     target = urlsplit(api_path)
     if target.scheme or target.netloc or target.query or target.fragment or not api_path.startswith("/api/"):
         raise ValueError("同步地址须为 CodeHub 同源的 /api/ 路径")
-    peer = ConfigStore(get_settings().data_dir / "lingnet").peer(peer_name)
+    peer = lingnet_peer(peer_name)
     origin = urlsplit(peer["url"])
     # Keep the operator's configured network route and certificate validation.
     # A failed POST is never automatically replayed on a different route.

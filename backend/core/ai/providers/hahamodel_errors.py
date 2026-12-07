@@ -205,15 +205,16 @@ def collect_codehub_errors() -> dict:
     every turn. They may overlap provider logs, so never add the two sources.
     """
     import requests
-    from lingnet.config import ConfigStore
     from urllib.parse import urlsplit, urlunsplit
+
+    from backend.core.devices.lingnet_directory import peer as lingnet_peer
 
     path = codehub_history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path.with_suffix('.lock')), timeout=5):
         saved = read_codehub_errors()
         try:
-            peer = ConfigStore(get_settings().data_dir / 'lingnet').peer('CodeHub')
+            peer = lingnet_peer('CodeHub')
             origin = urlsplit(peer['url'])
             url = urlunsplit((origin.scheme, origin.netloc, '/api/model-usage/hahamodel-errors', '', ''))
             with requests.Session() as http:

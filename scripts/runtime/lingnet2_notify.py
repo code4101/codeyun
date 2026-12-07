@@ -1,12 +1,22 @@
-"""Deliver a best-effort local notification through the original LingNet platform adapter."""
+"""Deliver a best-effort local desktop notification on macOS."""
 import json
+import subprocess
 import sys
 
-from lingnet.platform import current_platform
+
+def _applescript_string(text: str) -> str:
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def notify(title: str, body: str) -> None:
+    script = f'display notification {_applescript_string(body[:200])} with title {_applescript_string(title[:80])}'
+    try:
+        subprocess.run(['osascript', '-e', script], capture_output=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def main() -> int:
-    # The original host adapter exposes visible notifications on macOS.
     if sys.platform != 'darwin':
         return 3
     data = sys.stdin.buffer.read(8193)
@@ -20,7 +30,7 @@ def main() -> int:
             or not isinstance(message['title'], str) or len(message['title']) > 80
             or not isinstance(message['body'], str) or len(message['body']) > 200):
         return 4
-    current_platform().notify(message['title'], message['body'])
+    notify(message['title'], message['body'])
     return 0
 
 

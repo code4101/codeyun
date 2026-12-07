@@ -25,7 +25,7 @@ def test_weekend_is_always_base_price():
 def test_status_projection_in_beijing_time():
     peak = opencode_go_phase_status(dt.datetime(2026, 1, 5, 2, 0, tzinfo=UTC))
     offpeak = opencode_go_phase_status(dt.datetime(2026, 1, 5, 5, 0, tzinfo=UTC))
-    assert (peak["phase"], peak["phase_label"]) == ("peak", "忙时 ×2")
+    assert (peak["phase"], peak["phase_label"]) == ("peak", "忙时")
     assert (offpeak["phase"], offpeak["phase_label"]) == ("offpeak", "闲时 5 折")
     assert "09:00–12:00" in peak["phase_title"]
     assert "14:00–18:00" in peak["phase_title"]

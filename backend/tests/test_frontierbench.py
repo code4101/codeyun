@@ -110,15 +110,12 @@ def test_publish_rejects_external_destination_before_loading_credentials():
 
 def test_publish_requires_paired_identity_and_does_not_retry_write(monkeypatch, tmp_path):
     from scripts.paper_research import frontierbench_sync as cli
-    from lingnet import config, peers
+    import backend.core.devices.lingnet_directory as directory
 
     calls = []
-    class Store:
-        def __init__(self, _):
-            pass
-        def peer(self, name):
-            assert name == "CodeHub"
-            return {"url": "https://codehub.example/api/lingnet", "token": "test-token", "node_id": "expected"}
+    def peer(name, directory=None):
+        assert name == "CodeHub"
+        return {"url": "https://codehub.example/api/lingnet", "token": "test-token", "node_id": "expected"}
     class Client:
         node = "wrong"
         def __init__(self, url, token, **kwargs):
@@ -128,8 +125,8 @@ def test_publish_requires_paired_identity_and_does_not_retry_write(monkeypatch, 
         def request(self, method, path, body):
             calls.append((self.url, method, path, body))
             raise TimeoutError("unknown delivery; inspect server before retry")
-    monkeypatch.setattr(config, "ConfigStore", Store)
-    monkeypatch.setattr(peers, "PeerClient", Client)
+    monkeypatch.setattr(directory, "peer", peer)
+    monkeypatch.setattr(directory, "PeerClient", Client)
     monkeypatch.setattr(cli, "get_settings", lambda: type("Settings", (), {"data_dir": tmp_path})())
     monkeypatch.setenv("NO_PROXY", "existing.example")
     monkeypatch.setenv("no_proxy", "existing.example")

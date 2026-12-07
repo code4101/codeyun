@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 
 import pytest
-from lingnet.errors import PeerError
+from backend.core.devices.lingnet_directory import PeerError
 
 from backend.core.agents.lingnet_relay import LingnetRelay
 from backend.core.messaging.wechat_direct.worker import select_relay

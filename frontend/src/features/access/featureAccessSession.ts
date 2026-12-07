@@ -131,6 +131,7 @@ const emptyState: Readonly<FeatureAccessState> = {
 export function createFeatureAccessSession(initialToken: string | null) {
   let token = initialToken
   let state = emptyState
+  let retryInitialContext = false
   let contextRequest: Promise<FeatureAccessContext | null> | undefined
   let revisionRequest: Promise<void> | undefined
   let verificationRequest: Promise<void> | undefined
@@ -146,6 +147,7 @@ export function createFeatureAccessSession(initialToken: string | null) {
 
   function resetSession() {
     stopUpdates?.()
+    retryInitialContext = false
     contextRequest = undefined
     revisionRequest = undefined
     verificationRequest = undefined
@@ -159,11 +161,13 @@ export function createFeatureAccessSession(initialToken: string | null) {
   }
 
   function applyContext(context: FeatureAccessContext, verified: boolean) {
+    retryInitialContext = false
     update({ context, revision: context.navigation_revision ?? null, error: null, verified, stale: false })
   }
 
   function invalidateContext(error: string) {
     clearCachedContext()
+    retryInitialContext = false
     contextRequest = undefined
     revisionRequest = undefined
     update({ ...emptyState, verifying: state.verifying, error })
@@ -192,6 +196,7 @@ export function createFeatureAccessSession(initialToken: string | null) {
       return context
     }).catch((error: unknown) => {
       if (contextRequest === request) {
+        retryInitialContext = !state.context && isRetryableVerificationError(error)
         const failure = error as { response?: { data?: { detail?: unknown } }; message?: string } | null
         const detail = failure?.response?.data?.detail
         const message = (typeof detail === 'string' && detail) || failure?.message || '加载功能权限失败'
@@ -212,7 +217,9 @@ export function createFeatureAccessSession(initialToken: string | null) {
   }
 
   function revalidateContext(contextTimeout?: number): Promise<void> {
-    if (!token || !state.context) return Promise.resolve()
+    if (!token) return Promise.resolve()
+    // After a cold-start outage there is no revision to compare on reconnect.
+    if (!state.context) return retryInitialContext ? ensureVerified() : Promise.resolve()
     if (revisionRequest) return revisionRequest
 
     const request = fetchAccessContextRevision().then(async remote => {

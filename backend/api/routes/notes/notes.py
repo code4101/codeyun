@@ -2205,11 +2205,8 @@ def get_calendar_workload(
 ):
     """展示已归档的 Codex 工时，新增数据由灵网提供。"""
     from backend.core.notes.calendar_workload import project_calendar_workload, read_calendar_workload_snapshot
-    from backend.core.settings import get_settings
 
-    snapshot = read_calendar_workload_snapshot(
-        session, owner_id=current_user.id, lingnet_directory=get_settings().data_dir / "lingnet",
-    )
+    snapshot = read_calendar_workload_snapshot(session, owner_id=current_user.id)
     if _accepts_notes_snapshot(request, CALENDAR_WORKLOAD_MEDIA_TYPE):
         response = _notes_snapshot_response(snapshot, CALENDAR_WORKLOAD_MEDIA_TYPE)
         if response is not None:

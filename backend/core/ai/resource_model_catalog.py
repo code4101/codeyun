@@ -9,7 +9,7 @@ import re
 import time
 from sqlmodel import Session
 from backend.models import AppSetting
-from lingnet.combos import catalog_family_of as family_of, model_generation_key, normalize_catalog_family
+from backend.core.ai.model_catalog import catalog_family_of as family_of, model_generation_key, normalize_catalog_family
 
 
 def read_resource_model_catalog(session: Session, user_id: int, resource: str) -> dict:
@@ -101,7 +101,7 @@ def refresh_resource_model_catalog(resource: str, *, force: bool = False) -> dic
     from filelock import FileLock
     from backend.core.settings import get_settings
     from backend.core.ai import resource_service
-    from lingnet.combos import discover_resource_models
+    from backend.core.ai.model_catalog import discover_resource_models
 
     locks = get_settings().data_dir / 'cache' / 'resource-model-catalog'
     locks.mkdir(parents=True, exist_ok=True)

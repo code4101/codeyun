@@ -98,7 +98,14 @@
   font-weight: 600;
 }
 
+.codex-quota-subheading h3 { margin: 0; font: inherit; }
+
 .codex-quota-subheading a { color: #475569; }
+
+.codex-quota-subheading > .codex-quota-values,
+.codex-quota-subheading > .codex-quota-tooltip {
+  margin-inline-start: auto;
+}
 
 .codex-quota-heading {
   display: flex;
@@ -109,7 +116,9 @@
 
 .codex-quota-heading-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   margin-inline-start: auto;
 }
@@ -217,7 +226,9 @@
 
 .codex-quota-tooltip-line { display: block; }
 
-.codex-quota-row .codex-quota-tooltip-text { inset-inline: auto 0; }
+.codex-quota-row .codex-quota-tooltip-text,
+.codex-quota-heading .codex-quota-tooltip-text,
+.codex-quota-subheading .codex-quota-tooltip-text { inset-inline: auto 0; }
 .codex-quota-chart { margin-top: 8px; }
 .codex-quota-plot { height: 140px; min-width: 0; width: 100%; }
 .codex-quota-daily { height: 236px; margin-top: 8px; min-width: 0; width: 100%; }

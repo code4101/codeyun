@@ -65,11 +65,9 @@ def save_pay(config, stream, items, cursor):
 
 
 def run(config, folder):
-    from lingnet.config import ConfigStore
-    from lingnet.errors import PeerError
-    from lingnet.peers import PeerClient
+    from backend.core.devices.lingnet_directory import PeerClient, PeerError, peer as lingnet_peer
 
-    peer = ConfigStore(Path(config['lingnet_config'])).peer(config['peer'])
+    peer = lingnet_peer(config['peer'], Path(config['lingnet_config']))
     base = peer['url'].rstrip('/')
     if base != config['peer_url'].rstrip('/') or not base.startswith('https://') or not base.endswith('/api/lingnet'):
         raise ValueError('Incorrect peer destination')

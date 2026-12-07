@@ -49,14 +49,14 @@ def test_refresh_uses_core_without_a_plugin_host(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from backend.core.ai import resource_model_catalog
     from backend.core import settings
-    import lingnet.combos
+    import backend.core.ai.model_catalog as model_catalog
 
     item = {"id": "provider", "model_catalog": {}, "disabled": False}
     calls = []
     monkeypatch.setattr(settings, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(resource_service, "list_model_resources", lambda: [item])
     monkeypatch.setattr(resource_service, "get_model_resource", lambda resource: {"api_key": "synthetic"})
-    monkeypatch.setattr(lingnet.combos, "discover_resource_models", lambda item, key: ["model"])
+    monkeypatch.setattr(model_catalog, "discover_resource_models", lambda item, key: ["model"])
     monkeypatch.setattr(resource_service, "save_model_resource",
                         lambda resource, fields: calls.append((resource, fields)) or fields)
     assert resource_model_catalog.refresh_resource_model_catalog("provider") == {"discovered_models": ["model"]}
@@ -116,7 +116,7 @@ def resource_engine(monkeypatch):
 
 def test_application_projection_uses_current_policy_and_preserves_reset(resource_engine):
     from backend.core.ai import app_config
-    from lingnet.errors import LingnetError
+    from backend.core.devices.lingnet_directory import LingnetError
 
     app_id = app_config.AI_APP_LIBRARY_QA
     before = next(item for item in resource_service.list_ai_apps() if item["id"] == app_id)

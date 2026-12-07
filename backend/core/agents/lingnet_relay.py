@@ -20,16 +20,15 @@ POLL_SECONDS = 10  # 单次长等待；期间仍可响应停止
 
 
 def _peer_client(peer_id: str):
-    from lingnet.peers import PeerClient
+    from backend.core.devices.lingnet_directory import PeerClient
     from backend.core.messaging.wechat_lingnet import LingnetWechatClient
     url, headers, _ = LingnetWechatClient(peer_id).connection()
     return PeerClient(url, headers['X-Device-Token'], retry_seconds=300)
 
 
 def _requester() -> dict:
-    from lingnet.config import ConfigStore
-    from backend.core.settings import get_settings
-    node = ConfigStore(get_settings().data_dir / 'lingnet').node()
+    from backend.core.devices.lingnet_directory import node as lingnet_node
+    node = lingnet_node()
     return {'kind': 'device', 'id': node['node_id'], 'display_name': node.get('display_name') or node['node_id'],
             'session': 'wechat-bot'}
 
@@ -75,8 +74,7 @@ class BoundLingnetRelay:
     def run(self, *, cwd, session_id: str, text: str, images=(), resume=True, fork=False,
             stop_event=None, on_accepted=None, on_event=None, system_prompt_file=None,
             allowed_tools=None, model=None, **options) -> RelayResult:
-        from lingnet.errors import PeerError
-        from lingnet.peers import TERMINAL_STATUSES, transient
+        from backend.core.devices.lingnet_directory import PeerError, TERMINAL_STATUSES, transient
         stop = stop_event or threading.Event()
         accepted = False
 

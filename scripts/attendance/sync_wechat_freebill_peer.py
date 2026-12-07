@@ -137,9 +137,7 @@ def publish(config, folder, today):
 def receive(config, folder, today):
     from backend.core.freebill.core import archive_freebill_raw_bytes, get_freebill_work_dir, import_bill_records
     from backend.core.freebill.wechat_local_db import parse_wechat_local_snapshot_bytes
-    from lingnet.config import ConfigStore
-    from lingnet.errors import PeerError
-    from lingnet.peers import PeerClient
+    from backend.core.devices.lingnet_directory import PeerClient, PeerError, peer as lingnet_peer
 
     state_path = folder / "destination.json"
     state = read(state_path, {"sequence": 0})
@@ -147,7 +145,7 @@ def receive(config, folder, today):
         return {"status": "already_attempted_today", "sequence": state["sequence"]}
     if get_freebill_work_dir().resolve() != Path(config["freebill"]).resolve():
         raise ValueError("Freebill data directory differs from the configured destination")
-    peer = ConfigStore(Path(config["lingnet_config"])).peer(config["peer"])
+    peer = lingnet_peer(config["peer"], Path(config["lingnet_config"]))
     if peer["url"].rstrip("/") != config["peer_url"].rstrip("/") or not peer["url"].startswith("https://"):
         raise ValueError("RMI HTTPS peer does not match this job's configuration")
     client = PeerClient(peer["url"], peer["token"])

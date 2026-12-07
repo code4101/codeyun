@@ -46,10 +46,11 @@ def opencode_go_phase_status(moment: dt.datetime | None = None) -> dict[str, str
     utc_windows = "、".join(f"{start.strftime('%H:%M')}–{end.strftime('%H:%M')}" for start, end in OPENCODE_PEAK_WINDOWS_UTC)
     beijing_windows = "、".join(_beijing_window(start, end) for start, end in OPENCODE_PEAK_WINDOWS_UTC)
     schedule = (
-        f"UTC 周一至周五 {utc_windows}（北京时间 {beijing_windows}）价格 ×{OPENCODE_PEAK_FACTOR:g}，"
-        "其余时段为基础价；只按 UTC 星期判断，不随中国法定节假日调整。"
+        f"UTC 周一至周五 {utc_windows}（北京时间 {beijing_windows}）为忙时，价格是闲时的 2 倍；"
+        f"其余时段为闲时，价格是忙时的 {round(10 / OPENCODE_PEAK_FACTOR, 1):g} 折；"
+        "只按 UTC 星期判断，不随中国法定节假日调整。"
     )
-    current = "当前为忙时，价格是基础价的 2 倍。" if peak else "当前为闲时，价格是基础价的 5 折。"
+    current = "当前为忙时，价格是闲时的 2 倍。" if peak else "当前为闲时，价格是忙时的 5 折。"
     return {
         "phase": "peak" if peak else "offpeak",
         "phase_label": price_phase_label("peak" if peak else "offpeak", OPENCODE_PEAK_FACTOR),

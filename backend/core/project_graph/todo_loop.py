@@ -33,18 +33,16 @@ def lingnet_client(device: str):
     configured peers: CODEYUN_TODO_DEVICE_PEERS='{"mac": "<peer id>", "imac": "<peer id>"}'.
     Tokens are read from the LingNet config and never logged."""
     import json
-    from lingnet.config import ConfigStore
     from backend.core.devices.agent_client import RemoteDeviceAgentClient
-    from backend.core.settings import get_settings
-    store = ConfigStore(get_settings().data_dir / 'lingnet')
+    from backend.core.devices.lingnet_directory import node as lingnet_node, peer as lingnet_peer
     if device == 'mf':
-        node = store.node()
+        node = lingnet_node()
         url, token = f"http://127.0.0.1:{int(node.get('port') or 8790)}", node['token']
     else:
         peer_id = json.loads(os.environ.get('CODEYUN_TODO_DEVICE_PEERS', '{}') or '{}').get(device)
         if not peer_id:
             raise ValueError(f'未配置 {device} 对应的灵网对端')
-        peer = store.peer(peer_id)
+        peer = lingnet_peer(peer_id)
         url, token = peer['url'], peer['token']
     client = RemoteDeviceAgentClient(device)
     client.connection = lambda: (url, {'Authorization': 'Bearer ' + token, 'X-Device-Token': token}, None)

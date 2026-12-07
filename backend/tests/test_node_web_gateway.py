@@ -118,7 +118,6 @@ def http(port, method, path, **kwargs):
 
 def test_calendar_workload_node_projection_matches_python_and_isolates_accounts(monkeypatch):
     monkeypatch.setattr(auth, 'SECRET_KEY', secrets.token_hex(32))
-    from backend.core.settings import get_settings
 
     engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
     User.__table__.create(engine)
@@ -142,13 +141,13 @@ def test_calendar_workload_node_projection_matches_python_and_isolates_accounts(
         with Session(engine) as session:
             yield session
 
-    def export_workload(directory, *, owner_id):
-        assert directory == get_settings().data_dir / 'lingnet'
-        if owner_id == str(member_id):
+    def workload(path, params):
+        assert path == '/api/diary/workload'
+        if params['owner'] == str(member_id):
             return {'day_seconds': {'2026-11-17': 50, '2026-11-18': 200}}
         raise OSError('fixture provider unavailable')
 
-    monkeypatch.setattr('lingnet.workload.export_workload', export_workload)
+    monkeypatch.setattr('backend.core.notes.lingnet_source.get_json', workload)
     app = FastAPI()
     path = '/api/notes/calendar/workload'
     app.add_api_route(path, notes_api.get_calendar_workload)

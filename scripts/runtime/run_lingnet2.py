@@ -160,8 +160,8 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
     wait_for_publisher = candidate and not explicit_candidate
     with FileLock(str(lock), timeout=-1 if wait_for_publisher else 0), log.open('ab') as output:
         from backend.plugins.modules.lingnet import CodeYunHost
-        from lingnet.terminals import CLAUDE_DIR
 
+        claude_dir = Path.home() / '.claude'
         host = CodeYunHost()
         verify_peer = None
         workspace = data / 'workspace'
@@ -174,9 +174,13 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
                 settings.setdefault('LINGNET2_CLAUDE_APPROVALS', '1')
             settings.update(live_node_transport_settings(root))
             if not settings.get('LINGNET2_WORKDIR'):
-                from lingnet.config import ConfigStore
-
-                default_workdir = Path(ConfigStore(host.lingnet_dir()).node()['cwd']).expanduser()
+                # 接管候选沿用旧节点的默认工作目录；文件属于待迁移数据，按原路径只读。
+                try:
+                    node = json.loads((root / 'lingnet' / 'node.json').read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    node = {}
+                if isinstance(node, dict) and isinstance(node.get('cwd'), str) and node['cwd']:
+                    default_workdir = Path(node['cwd']).expanduser()
             if 'LINGNET2_LEGACY_WEB_OWNER' not in settings:
                 from backend.core.access.auth import create_local_owner_session
 
@@ -193,7 +197,7 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
                 if sys.platform == 'darwin':
                     settings['LINGNET2_PEER_NOTIFY_COMMAND'] = json.dumps(
                         [sys.executable, str(_REPOSITORY / 'scripts' / 'runtime' / 'lingnet2_notify.py')])
-            settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(CLAUDE_DIR))
+            settings.setdefault('LINGNET2_TERMINAL_CLAUDE_HOME', str(claude_dir))
         if not settings.get('LINGNET2_WORKDIR'):
             settings['LINGNET2_WORKDIR'] = str(default_workdir)
         # Sessions started with the earlier fallback still resolve their pinned directory.
@@ -206,7 +210,7 @@ def launch_workspace(*, explicit_candidate: bool) -> tuple[int, bool]:
         terminal_home = settings.get('LINGNET2_TERMINAL_CLAUDE_HOME')
         # Original addresses and feature-level access apply only to the same directory as LingNet 1.
         settings['LINGNET2_LEGACY_AUTOMATIC_SESSIONS'] = (
-            '1' if candidate and terminal_home and Path(terminal_home).resolve() == CLAUDE_DIR.resolve() else '0'
+            '1' if candidate and terminal_home and Path(terminal_home).resolve() == claude_dir.resolve() else '0'
         )
         settings['LINGNET2_DATA_DIR'] = str(workspace)
         settings['LINGNET2_LEGACY_HOSTED_TAKEOVER'] = '1' if candidate else '0'

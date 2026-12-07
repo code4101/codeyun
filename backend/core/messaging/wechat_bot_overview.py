@@ -211,9 +211,8 @@ def _valid_group(value) -> bool:
 def lingnet_peers() -> list[dict]:
     """可转交的灵网对端（只含已核验身份的）；不带连接凭据。"""
     try:
-        from lingnet.config import ConfigStore
-        from backend.core.settings import get_settings
-        peers = ConfigStore(get_settings().data_dir / 'lingnet').peers()
+        from backend.core.devices.lingnet_directory import peers as lingnet_peers_of
+        peers = lingnet_peers_of()
     except Exception:
         return []
     return [{'value': p['id'], 'label': p.get('name') or p['id']}

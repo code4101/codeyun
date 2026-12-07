@@ -1,3 +1,7 @@
+import { installDefaultLinkTargets } from './router/defaultLinkTargets'
+
+installDefaultLinkTargets()
+
 const feedbackPath = '/kq5034/feedback'
 const path = window.location.pathname.replace(/\/$/, '').toLowerCase()
 

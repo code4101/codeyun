@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from backend.core.notes.lingnet_source import LingnetSourceError
 from backend.core.runtime.lingnet2_quota import same_codex_account
 from backend.core.runtime.lingnet2_supplier_profiles import LABELS, legacy_supplier_id
 
@@ -23,7 +24,7 @@ _PRICE_COUNTS = {'input', 'output', 'cached_input', 'cache_write_input', 'cache_
 
 
 def _message_prices(rows):
-    from lingnet.chat.pricing import estimate_token_cost
+    from backend.core.ai.providers.message_pricing import estimate_token_cost
     from backend.core.ai.providers.deepseek_pricing import deepseek_phase
     from backend.core.reference_data.china_calendar import CHINA_TZ
 
@@ -111,7 +112,6 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
     runtime_owner = settings.get('LINGNET2_LEGACY_WEB_OWNER')
     lingnet_mcp = agent_home is not None and (bool(runtime_owner) or (
         settings.get('LINGNET2_HOST_TOOL_APPROVALS') == '1' and settings.get('LINGNET2_CLAUDE_APPROVALS') == '1'))
-    node = None
     if agent_home is not None and not agent_home.is_absolute():
         raise ValueError('原运行器共享目录无效')
     if not allowed and agent_home is None:
@@ -119,12 +119,12 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
         return
     if profile_home is not None and (not profile_home.is_absolute() or profile_home.resolve() != profile_home):
         raise ValueError('宿主供应目录无效')
-    if (allowed and resolve is None) or (managed and policies is None) or (managed_quota and quota is None) or lingnet_mcp:
+    if (allowed and resolve is None) or (managed and policies is None) or (managed_quota and quota is None):
         from lingnet import Lingnet
         from backend.plugins.modules.lingnet import CodeYunHost
 
         host = CodeYunHost()
-        if (allowed and resolve is None) or (managed and policies is None) or lingnet_mcp:
+        if (allowed and resolve is None) or (managed and policies is None):
             node = Lingnet(host).node
             combos = node.combos
             if resolve is None:
@@ -209,18 +209,24 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
             if agent_home is not None and url.path in ('/agent-settings/codex', '/agent-settings/claude') and not url.query:
                 self.read_agent_settings(url.path.rsplit('/', 1)[-1])
                 return
-            if lingnet_mcp and node is not None and url.path == '/claude-mcp' and not url.query:
+            if lingnet_mcp and url.path == '/claude-mcp':
                 try:
-                    self.send_json(node.mcp_servers(node.new_trace()), 16 * 1024)
+                    query = parse_qs(url.query, max_num_fields=1)
+                    ref = query.get('local_ref', [''])[0] if query else ''
+                    if set(query) - {'local_ref'} or len(query.get('local_ref', [])) > 1 or len(ref) > 120:
+                        raise ValueError('本机会话编号无效')
+                    self.send_json(self.read_host('/api/host/mcp', {'local_ref': ref} if ref else {}), 16 * 1024)
+                except ValueError:
+                    self.send_error(422)
                 except Exception:
                     self.send_error(503)
                 return
-            if runtime_owner and node is not None and url.path == '/native-owner' and not url.query:
+            if runtime_owner and url.path == '/native-owner' and not url.query:
                 try:
-                    if any(user['id'] == runtime_owner and user['superuser'] for user in node.host.list_users()):
-                        self.send_json({'id': runtime_owner}, 1024)
-                    else:
-                        self.send_error(403)
+                    self.read_host('/api/host/native-owner', {'id': runtime_owner})
+                    self.send_json({'id': runtime_owner}, 1024)
+                except LingnetSourceError as error:
+                    self.send_error(403 if error.status in (401, 403) else 503)
                 except Exception:
                     self.send_error(503)
                 return
@@ -263,14 +269,14 @@ def shared_legacy_suppliers(settings: dict[str, str], resolve=None, policies=Non
             except Exception:
                 self.send_error(503)
 
+        def read_host(self, path, params=None):
+            from backend.core.notes import lingnet_source
+
+            return lingnet_source.get_json(path, params or {})
+
         def read_agent_settings(self, agent):
             try:
-                from lingnet.memories import Memories
-                from lingnet.skills import Skills
-
-                policy = Skills(agent_home).runtime_switches(agent)
-                policy['memory'] = Memories(agent_home).runtime_switches(agent)
-                self.send_json(policy, 128 * 1024)
+                self.send_json(self.read_host(f'/api/host/agent-settings/{agent}'), 128 * 1024)
             except Exception:
                 self.send_error(503)
 

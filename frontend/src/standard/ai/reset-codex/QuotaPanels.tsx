@@ -119,6 +119,12 @@ export function QuotaPanels({ snapshots, now }: {
   const originNotes = chartNotes(originGraph)
   const opencodeNotes = chartNotes(opencodeGraph)
   const originPaceTone = originNotes.paces[0]?.color
+  const originTooltipLines: TooltipLine[] = [
+    ...notesLines(originNotes),
+    ...(origin?.weekly_allowance != null
+      ? [{ text: `每周理论预算 ${formatUsd(origin.weekly_allowance)}`, color: originPaceTone }]
+      : []),
+  ]
   const [order, setOrder] = useState<QuotaCardId[]>(() => [...QUOTA_CARDS])
   const [hidden, setHidden] = useState<QuotaCardId[]>([])
   const [configuring, setConfiguring] = useState(false)
@@ -183,24 +189,24 @@ export function QuotaPanels({ snapshots, now }: {
       </QuotaHeader>
       <div className="codex-quota-columns">
         <div className="codex-quota-subsection" id="quota-codex">
-          <h3 className="codex-quota-subheading">
-            <External href="https://chatgpt.com/codex/cloud/settings/analytics#usage">{titles.codex}</External>
-          </h3>
-          {codex?.groups.length ? <div className="codex-quota-rows">{codex.groups.map(group => <div key={group.id} className="codex-quota-row">
-            <span>余额</span><Windows windows={group.windows} notes={codexNotes} />
-          </div>)}</div> : <p>{codexError || (snapshots.codex ? '暂无余额数据' : '正在读取余额')}</p>}
+          <div className="codex-quota-subheading">
+            <h3><External href="https://chatgpt.com/codex/cloud/settings/analytics#usage">{titles.codex}</External></h3>
+            {!!codex?.groups.length && <div className="codex-quota-values">
+              {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
+            </div>}
+          </div>
+          {!codex?.groups.length && <p>{codexError || (snapshots.codex ? '暂无数据' : '正在读取')}</p>}
           <Chart data={codexGraph} label="Codex 账号额度" />
         </div>
         <div className="codex-quota-subsection" id="quota-openai-api">
-          <h3 className="codex-quota-subheading">
-            <External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External>
-          </h3>
-          {openai?.available ? <div className="codex-quota-rows"><div className="codex-quota-row">
-            <span>余额</span>
-            <QuotaHint text={tooltipLines(notesLines(openaiNotes))} label={`余额 ${openaiBalance}`} className="codex-quota-balance">
+          <div className="codex-quota-subheading">
+            <h3><External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External></h3>
+            {openai?.available && <QuotaHint text={tooltipLines(notesLines(openaiNotes))}
+              label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
               {openaiBalance}
-            </QuotaHint>
-          </div></div> : <p>{openaiError || (snapshots.openai ? '暂无余额数据' : '正在读取余额')}</p>}
+            </QuotaHint>}
+          </div>
+          {!openai?.available && <p>{openaiError || (snapshots.openai ? '暂无数据' : '正在读取')}</p>}
           <Chart data={openaiGraph} label="OpenAI API" />
         </div>
       </div>
@@ -208,56 +214,50 @@ export function QuotaPanels({ snapshots, now }: {
     origin: <section className="codex-quota-panel" data-quota-card="origin">
       <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text}
         configuring={configuring} visible={!hidden.includes('origin')}
-        onVisibleChange={visible => toggleVisible('origin', visible)} />
-      {(origin?.text || origin?.weekly_allowance != null) && <div className="codex-quota-rows">
-        {origin?.text && <div className="codex-quota-row">
-          <span>余额</span>
-          <QuotaHint text={tooltipLines(notesLines(originNotes))} label={`余额 ${originBalance}`} className="codex-quota-value">
+        onVisibleChange={visible => toggleVisible('origin', visible)}>
+        {origin?.text && <QuotaHint text={tooltipLines(originTooltipLines)} label={`${titles.origin} ${originBalance}`}
+          className="codex-quota-value">
             {originBalance}
-          </QuotaHint>
-        </div>}
-        {origin?.weekly_allowance != null && <div className="codex-quota-row">
-          <span style={originPaceTone ? { color: originPaceTone } : undefined}>每周理论预算</span>
-          <span className="codex-quota-value">{formatUsd(origin.weekly_allowance)}</span>
-        </div>}
-      </div>}
-      {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取余额')}</p>}
+        </QuotaHint>}
+      </QuotaHeader>
+      {(originError || !origin?.text) && <p>{originError || (snapshots.origin ? '尚未采集' : '正在读取')}</p>}
       <Chart data={originGraph} label={titles.origin} />
     </section>,
     opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
       <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" error={opencodeError} hasData={!!opencode?.windows.length}
         configuring={configuring} visible={!hidden.includes('opencode')}
-        onVisibleChange={visible => toggleVisible('opencode', visible)} />
-      {opencode?.windows.length ? <div className="codex-quota-rows"><div className="codex-quota-row">
-        <span>余额</span><Windows windows={opencode.windows} stale={stale}
-          lastSuccess={lastOpenCodeAt} notes={opencodeNotes} />
-      </div></div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取余额')}</p>}
+        onVisibleChange={visible => toggleVisible('opencode', visible)}>
+        {!!opencode?.windows.length && <Windows windows={opencode.windows} stale={stale}
+          lastSuccess={lastOpenCodeAt} notes={opencodeNotes} />}
+      </QuotaHeader>
+      {!opencode?.windows.length && <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取')}</p>}
       <Chart data={opencodeGraph} label={titles.opencode} />
     </section>,
     deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length}
         configuring={configuring} visible={!hidden.includes('deepseek')}
-        onVisibleChange={visible => toggleVisible('deepseek', visible)} />
-      {deepseek?.balances.length ? <div className="codex-quota-rows">{deepseek.balances.map(item => <div className="codex-quota-row" key={item.currency}>
-        <span>余额</span><span className="codex-quota-value">{formatCny(item.total_balance)}</span>
-      </div>)}</div> : <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取余额')}</p>}
+        onVisibleChange={visible => toggleVisible('deepseek', visible)}>
+        {!!deepseek?.balances.length && <div className="codex-quota-values">
+          {deepseek.balances.map(item => <span className="codex-quota-value" key={item.currency}>{formatCny(item.total_balance)}</span>)}
+        </div>}
+      </QuotaHeader>
+      {!deepseek?.balances.length && <p>{deepseekError || (snapshots.deepseek ? '未找到可用的 DeepSeek API Key' : '正在读取')}</p>}
       <Chart data={deepseekGraph} label={titles.deepseek} />
     </section>,
     hahamodel: <section className="codex-quota-panel" data-quota-card="hahamodel" id="quota-hahamodel">
       <QuotaHeader title={titles.hahamodel} href="https://hahamodel.com/profile" error={hahaError} hasData={!!haha?.available}
         configuring={configuring} visible={!hidden.includes('hahamodel')}
-        onVisibleChange={visible => toggleVisible('hahamodel', visible)} />
-      {haha?.available ? <div className="codex-quota-rows">
-        {haha.balance != null && <div className="codex-quota-row">
-          <span>余额</span>
-          <QuotaHint text={tooltipLines(hahaLines)} label={`余额 ${hahaBalance}`} className="codex-quota-value">
+        onVisibleChange={visible => toggleVisible('hahamodel', visible)}>
+        {haha?.balance != null && <QuotaHint text={tooltipLines(hahaLines)} label={`${titles.hahamodel} ${hahaBalance}`}
+          className="codex-quota-value">
             {hahaBalance}
-          </QuotaHint>
-        </div>}
+        </QuotaHint>}
+      </QuotaHeader>
+      {haha?.available ? <div className="codex-quota-rows">
         <div className="codex-quota-row">
           <span>累计已用</span><span className="codex-quota-value">{formatUsd(haha.used_total)}</span>
         </div>
-      </div> : <p>{hahaError || (snapshots.hahamodel ? '尚未采集' : '正在读取余额')}</p>}
+      </div> : <p>{hahaError || (snapshots.hahamodel ? '尚未采集' : '正在读取')}</p>}
       {hahaDaily && <Suspense fallback={<p role="status">正在加载走势图</p>}>
         <HahaModelDailyChart days={haha.daily_usage ?? []} codehubErrors={haha.codehub_errors ?? []}
           label={`${titles.hahamodel}消耗图`} />

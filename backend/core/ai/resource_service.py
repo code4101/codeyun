@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any
 
-from lingnet.errors import LingnetError
+from backend.core.devices.lingnet_directory import LingnetError
 
 
 def list_model_resources() -> list[dict[str, Any]]:
@@ -303,7 +303,7 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         elif models is not None and resource_id:
             catalog = {**catalog, 'empty_selection': not models}
             catalog.setdefault('available', list(models))
-            from lingnet.combos import catalog_family_of, normalize_catalog_family
+            from backend.core.ai.model_catalog import catalog_family_of, normalize_catalog_family
             catalog['enabled_families'] = sorted({normalize_catalog_family(f) for f in catalog.get('enabled_families', [])} | {catalog_family_of(m) for m in models})
             # 手工编辑不伪造接口更新时间；下次打开仍会按需发现完整目录。
         if fields.get('catalog_error'):

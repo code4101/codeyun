@@ -19,6 +19,7 @@ from urllib.parse import quote, urlparse
 import requests
 
 from backend.core.devices.http_proxy import REMOTE_DEVICE_DIRECT_PROXIES
+from backend.core.devices.lingnet_directory import node as lingnet_node, peer as lingnet_peer
 from backend.core.settings import get_settings
 
 SKILLDEP_PREFIX = '/data-platform/skill-dependency/plan/materials'
@@ -50,15 +51,9 @@ def _segment(value: str, name: str) -> str:
     return quote(value, safe='')
 
 
-def _lingnet_store():
-    from lingnet.config import ConfigStore
-
-    return ConfigStore(get_settings().data_dir / 'lingnet')
-
-
 def local_device() -> dict[str, str]:
     """This device's LingNet identity, resolved locally (no CodeHub round trip)."""
-    node = _lingnet_store().node()
+    node = lingnet_node()
     if not node.get('node_id'):
         raise CodeHubError('本机灵网节点尚无 node_id')
     return {'device_id': node['node_id'], 'device_name': node.get('display_name') or platform.node() or node['node_id']}
@@ -79,17 +74,16 @@ class CodeHubSkillDep:
         self.timeout, self.retries, self.backoff = timeout, int(retries), backoff
         # A migrated CodeHub can run beside CodeYun without exposing a remote
         # LingNet service. This explicit local binding stores no credential;
-        # ConfigStore remains the owner of its current node token/identity.
+        # LingNet remains the owner of its current node token/identity.
         binding = get_settings().data_dir / 'skilldep-materials' / 'connection.json'
         if binding.exists():
-            from lingnet.config import ConfigStore
             cfg = json.loads(binding.read_text(encoding='utf-8'))
             parsed = urlparse(cfg['api_base'])
             if (parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', '::1')
                     or parsed.username or parsed.password or parsed.path != '/api'
                     or parsed.query or parsed.fragment):
                 raise CodeHubError('本机 CodeHub 连接必须为 loopback HTTP /api')
-            node = ConfigStore(Path(cfg['node_config_dir'])).node()
+            node = lingnet_node(Path(cfg['node_config_dir']))
             if node['node_id'] != cfg['expected_node_id']:
                 raise CodeHubError('本机 CodeHub 节点身份与迁移绑定不符')
             self._peer = {'token': node['token'], 'node_id': node['node_id']}
@@ -98,8 +92,7 @@ class CodeHubSkillDep:
             device = local_device()
             self.device_id, self.device_name = device['device_id'], device['device_name']
             return
-        store = _lingnet_store()
-        peer = store.peer(peer_name)
+        peer = lingnet_peer(peer_name)
         if not peer.get('node_id') or not peer.get('token') or not peer['url'].rstrip('/').endswith('/lingnet'):
             raise CodeHubError('CodeHub 灵网对端未核验或地址不是 .../api/lingnet')
         self._peer = peer

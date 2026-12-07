@@ -60,9 +60,13 @@ def deepseek_phase(now: dt.datetime | None = None) -> DeepSeekPhase:
 
 
 def price_phase_label(phase: str, peak_factor: float = 2.0) -> str:
-    """把闲忙折算成能直接读懂的价格差，例如「忙时 ×2」「闲时 5 折」。"""
+    """以忙时为基准描述价格差：「忙时」「闲时 5 折」，避免同时出现 ×2 和 5 折。
+
+    两个供应都把忙时作为展示基准；闲时价格按忙时折算。这样只出现一个
+    2 倍关系，不会被误读成忙时 2 倍、闲时再 5 折的 4 倍关系。
+    """
     if phase == "peak":
-        return f"忙时 ×{peak_factor:g}"
+        return "忙时"
     discount = round(10 / peak_factor, 1) if peak_factor > 0 else 10
     return f"闲时 {discount:g} 折"
 

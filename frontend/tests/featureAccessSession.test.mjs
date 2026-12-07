@@ -150,6 +150,28 @@ test('account switches isolate pending contexts and cached roles', async t => {
   assert.equal(access().context, null)
   assert.equal(access().isVerificationPending, false)
 
+  // A connected permission socket calls revalidateContext after the host comes back.
+  // A denied session stays denied, while a cold start that hit only 502s can recover.
+  const requestsAfterDenial = requests.length
+  await store.revalidateContext()
+  assert.equal(requests.length, requestsAfterDenial)
+  store.dispose()
+  store = createFeatureAccessSession('cold-start')
+  const coldStart = store.ensureVerified()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await new Promise(resolve => setImmediate(resolve))
+    requests.at(-1)(Promise.reject(networkError))
+  }
+  await assert.rejects(coldStart, /gateway unavailable/)
+  assert.equal(access().isVerified, false)
+  const afterOutage = requests.length
+  const recovery = store.revalidateContext()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests.length, afterOutage + 1, 'fetch a fresh context when the first load never completed')
+  requests.at(-1)(member)
+  await recovery
+  assert.equal(access().isVerified, true)
+
   store.dispose()
   const session = createFeatureAccessSession('original')
   const snapshots = []

@@ -124,76 +124,73 @@ def test_managed_new_provider_allows_enrolled_history_after_removing_it_from_the
                 assert client.get(quota_url, headers=headers).status_code == 410
 
 
-def test_agent_settings_feed_preserves_only_skill_and_memory_switches(tmp_path):
-    codex = tmp_path / '.codex'
-    codex.mkdir()
-    disabled = codex / 'skills' / 'test' / 'SKILL.md'
-    (codex / 'config.toml').write_text('[features]\nmemories = true\n'
-        '[memories]\ngenerate_memories = false\n[[skills.config]]\n'
-        f'path = {json.dumps(str(disabled))}\nenabled = false\n[env]\nDEMO_KEY = "discarded-Codex-secret"\n', encoding='utf-8')
-    claude = tmp_path / '.claude'
-    claude.mkdir()
-    (claude / 'settings.json').write_text(json.dumps({'autoMemoryEnabled': False, 'skillOverrides': {'test': 'off'},
-                                                    'env': {'DEMO_KEY': 'discarded-Claude-secret'}}), encoding='utf-8')
+def test_agent_settings_feed_proxies_the_native_runtime_switch(tmp_path, monkeypatch):
+    from backend.core.notes import lingnet_source
+
+    seen = []
+
+    def get_json(path, params):
+        seen.append((path, params))
+        return {'memory': {'autoMemoryEnabled': False}, 'skillOverrides': {'test': 'off'}}
+
+    monkeypatch.setattr(lingnet_source, 'get_json', get_json)
     settings = {'LINGNET2_CODEX_MODEL': 'gpt-5.5', 'LINGNET2_CODEX_LEGACY_RESOURCE': 'original',
                 'LINGNET2_SHARED_AGENT_HOME': str(tmp_path)}
     with shared_legacy_suppliers(settings, lambda *_: None) as feed, httpx.Client(trust_env=False) as client:
         url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/agent-settings/')
         headers = {'Authorization': 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']}
         assert client.get(url + 'codex').status_code == 403
-        config = client.get(url + 'codex', headers=headers).raise_for_status().json()
-        assert config['memory'] == {'features.memories': True, 'memories.use_memories': True, 'memories.generate_memories': False}
-        assert len(config['disabledSkills']) == 1 and set(config) == {'memory', 'disabledSkills'}
-        assert client.get(url + 'claude', headers=headers).raise_for_status().json() == {
+        assert client.get(url + 'codex', headers=headers).raise_for_status().json() == {
             'memory': {'autoMemoryEnabled': False}, 'skillOverrides': {'test': 'off'},
         }
+        assert seen == [('/api/host/agent-settings/codex', {})]
 
 
-def test_claude_mcp_reuses_the_original_node_with_a_fresh_trace(tmp_path, monkeypatch):
-    from lingnet import ServiceHost
-    from backend.plugins.modules import lingnet as codeyun_lingnet
+def test_claude_mcp_uses_the_native_tool_entrypoint(tmp_path, monkeypatch):
+    from backend.core.notes import lingnet_source
 
-    data = tmp_path / 'legacy'
-    monkeypatch.setattr(codeyun_lingnet, 'CodeYunHost', lambda: ServiceHost(data))
+    server = {'command': 'C:/Program Files/nodejs/node.exe', 'args': ['C:/srv/lingnet2/server/mcp.ts', '--workspace', str(tmp_path)],
+              'env': {'LINGNET_TRACE': '{"origin":"node-a"}', 'LINGNET2_NODE_ID': 'node-a'}}
+
+    def get_json(path, params):
+        assert (path, params) == ('/api/host/mcp', {})
+        return {'lingnet': server}
+
+    monkeypatch.setattr(lingnet_source, 'get_json', get_json)
     settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path), 'LINGNET2_HOST_TOOL_APPROVALS': '1',
                 'LINGNET2_CLAUDE_APPROVALS': '1'}
     with shared_legacy_suppliers(settings) as feed, httpx.Client(trust_env=False) as client:
         url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/claude-mcp')
         assert client.get(url).status_code == 403
         client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
-        first = client.get(url).raise_for_status().json()['lingnet']
-        second = client.get(url).raise_for_status().json()['lingnet']
-        assert first['args'] == ['-m', 'lingnet.mcp', '--data-dir', str(data)]
-        assert first['env']['LINGNET_TRACE'] != second['env']['LINGNET_TRACE']
+        assert client.get(url).raise_for_status().json() == {'lingnet': server}
 
 
 def test_original_native_execution_rechecks_owner_role_before_dispatch(tmp_path, monkeypatch):
-    from lingnet import ServiceHost
-    from backend.plugins.modules import lingnet as codeyun_lingnet
+    from backend.core.notes import lingnet_source
 
-    host = ServiceHost(tmp_path / 'legacy')
-    users = [{'id': '7', 'superuser': True}, {'id': '9', 'superuser': True}]
-    monkeypatch.setattr(host, 'list_users', lambda: users)
-    monkeypatch.setattr(codeyun_lingnet, 'CodeYunHost', lambda: host)
+    allowed = {'ok': True}
+
+    def get_json(path, params):
+        assert (path, params) == ('/api/host/native-owner', {'id': '7'})
+        if allowed['ok']:
+            return {'id': '7'}
+        raise lingnet_source.LingnetSourceError(403, '当前账号不是本机管理员')
+
+    monkeypatch.setattr(lingnet_source, 'get_json', get_json)
     settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path), 'LINGNET2_LEGACY_WEB_OWNER': '7'}
     with shared_legacy_suppliers(settings) as feed, httpx.Client(trust_env=False) as client:
         url = urljoin(feed['LINGNET2_LEGACY_SUPPLIER_URL'], '/native-owner')
         assert client.get(url).status_code == 403
         client.headers['Authorization'] = 'Bearer ' + feed['LINGNET2_LEGACY_SUPPLIER_TOKEN']
         assert client.get(url).raise_for_status().json() == {'id': '7'}
-        users[0]['superuser'] = False
+        allowed['ok'] = False
         assert client.get(url).status_code == 403
 
 
-def test_message_price_feed_uses_the_original_turn_pricing(tmp_path, monkeypatch):
-    from lingnet.chat import pricing_catalog
-    from lingnet.chat.pricing import estimate_token_cost
+def test_message_price_feed_uses_the_host_pricing(tmp_path):
+    from backend.core.ai.providers.message_pricing import estimate_token_cost
 
-    def catalog_lookup(_model, *, request=False):
-        assert not request
-        return None
-
-    monkeypatch.setattr(pricing_catalog, 'model_price', catalog_lookup)
     settings = {'LINGNET2_SHARED_AGENT_HOME': str(tmp_path)}
     tokens = {'input': 280, 'output': 30, 'cached_input': 0,
               'cache_write_input': 50, 'cache_write_long_input': 20, 'scope': 'main-loop'}

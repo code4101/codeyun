@@ -2,7 +2,7 @@ import React, { type ComponentPropsWithoutRef } from 'react'
 import type { RouteNavigation } from './reactRoute'
 
 /** Keep normal anchor behavior for opening route links in a new tab. */
-export function RouteLink({ navigation, to, target, ...props }: Omit<ComponentPropsWithoutRef<'a'>, 'href' | 'onClick'> & {
+export function RouteLink({ navigation, to, target = '_blank', ...props }: Omit<ComponentPropsWithoutRef<'a'>, 'href' | 'onClick'> & {
   to: string
   navigation: Pick<RouteNavigation, 'resolve' | 'push'>
 }) {
