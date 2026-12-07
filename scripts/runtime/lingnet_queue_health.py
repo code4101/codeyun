@@ -10,6 +10,9 @@ from urllib.parse import quote
 import httpx
 
 
+DELIVERY_STATES = {'running', 'awaiting_input', 'missing_worker', 'due', 'retry_wait'}
+
+
 def previous_sample(log: Path) -> dict:
     for path in (log, log.with_suffix(log.suffix + '.1')):
         if not path.is_file():
@@ -23,6 +26,31 @@ def previous_sample(log: Path) -> dict:
             if 'sessions' in sample:
                 return sample
     return {}
+
+
+def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
+    """Reconcile previously observed work with this session's persisted history, even after the next turn finishes."""
+    outstanding = {q['id'] for q in detail['queue']}
+    if detail.get('turn'):
+        outstanding.add(detail['turn']['id'])
+    receipts = {}
+    for row in observed:
+        item = row.get('item')
+        if (not item or item in outstanding or row.get('control')
+                or row.get('observed_state', row.get('state')) not in DELIVERY_STATES):
+            continue
+        # If the runner supplied a reply ID, an adjacent answer from a different attempt is insufficient.
+        previous_user = None
+        saved = False
+        for message in detail['messages']:
+            if message['role'] == 'user':
+                previous_user = message['id']
+            elif message['role'] == 'assistant':
+                saved = message['id'] == row['reply'] if row.get('reply') else previous_user == item
+                if saved:
+                    break
+        receipts[item] = 'saved' if saved else 'unverified'
+    return receipts
 
 
 def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
@@ -76,6 +104,8 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
             sample['due_at'] = due
     if head.get('retryAt'):
         sample['retry_at'] = head['retryAt']
+    if head.get('control'):
+        sample['control'] = True
     return {**sample, 'item': head['id'], 'state': state}
 
 
@@ -91,6 +121,7 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
         state = row['state']
         if state == 'unobserved':
             findings[key] = 'queue_read_failed'
+            continue
         elif state in ('due', 'missing_worker') and same and first['state'] == state:
             findings[key] = 'unclaimed' if state == 'due' else 'missing_worker'
         elif state in ('failed', 'uncertain'):
@@ -111,13 +142,15 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
                 findings[key] = 'check_silent_turn'
         elif state == 'planning' and prior and old['state'] == state and previous.get('at', now) <= now - 10 * 60_000:
             findings[key] = 'check_planner'
+        receipts = row.get('receipts', {})
+        if 'unverified' in receipts.values():
+            findings.setdefault(key, 'check_delivery')
+        if 'saved' in receipts.values():
+            advanced[key] = 'reply_saved'
         for earlier in (old, first):
             if not earlier.get('item'):
                 continue
-            if earlier['item'] != row.get('item') and row.get('last_reply') and (
-                    earlier.get('reply') == row['last_reply'] or earlier['item'] == row.get('replied_to')):
-                advanced[key] = 'reply_saved'
-            elif earlier['item'] == row.get('item') and state == 'running' and earlier.get('progress') != row['progress']:
+            if earlier['item'] == row.get('item') and state == 'running' and earlier.get('progress') != row['progress']:
                 if any(row['progress']) and (not earlier.get('reply') or earlier['reply'] == row.get('reply')):
                     advanced.setdefault(key, 'turn_advanced')
     return {'at': now, 'sessions': after, 'states': dict(Counter(v['state'] for v in after.values())),
@@ -151,22 +184,35 @@ def check_queues(origin: str, log: Path) -> dict:
             offset = following
             page = client.get('archive', params={'offset': offset}).raise_for_status().json()
 
-        def sample(key: str) -> dict:
+        old_rows = previous.get('sessions', {})
+        for key, row in old_rows.items():
+            if row.get('item') and row.get('observed_state', row.get('state')) in DELIVERY_STATES:
+                ai, session_id = key.split('/', 1)
+                targets.setdefault(key, {'ai': ai, 'id': session_id})
+
+        def sample(key: str, first: dict | None = None) -> dict:
             session = targets[key]
-            folder = folders.get(session['folder'], {})
+            old = old_rows.get(key, {})
             try:
                 detail = client.get('sessions/' + quote(session['ai'], safe='') + '/' +
                                     quote(session['id'], safe='')).raise_for_status().json()
             except (httpx.HTTPError, ValueError) as error:
-                return {'state': 'unobserved', 'error': type(error).__name__}
+                observed = first or old
+                return {**observed, 'observed_state': observed.get('observed_state', observed.get('state')),
+                        'state': 'unobserved', 'error': type(error).__name__}
+            folder = folders.get(detail['session'].get('folder', session.get('folder')), {})
             readonly = detail['session']['archived'] and (folder.get('source') or folder.get('writable') is False)
-            return summarize(detail, int(time.time() * 1000), bool(readonly))
+            row = summarize(detail, int(time.time() * 1000), bool(readonly))
+            receipts = delivery_receipts(detail, (old, first or {}))
+            if receipts:
+                row['receipts'] = receipts
+            return row
 
         before = {key: sample(key) for key in targets}
         after = before.copy()
-        recheck = [key for key, row in before.items() if row['state'] in
-                   ('running', 'due', 'missing_worker', 'retry_wait', 'planning', 'unobserved')]
+        recheck = [key for key, row in before.items() if 'unverified' in row.get('receipts', {}).values()
+                   or row['state'] in ('running', 'due', 'missing_worker', 'retry_wait', 'planning', 'unobserved')]
         if recheck:
             time.sleep(8)
-            after.update((key, sample(key)) for key in recheck)
+            after.update((key, sample(key, before[key])) for key in recheck)
         return compare(before, after, previous, int(time.time() * 1000))

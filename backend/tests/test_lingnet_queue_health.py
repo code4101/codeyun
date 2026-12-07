@@ -43,7 +43,8 @@ def test_only_meaningful_progress_clears_a_silent_turn_and_input_is_exempt():
     assert not compare({'s': waiting}, {'s': waiting}, old, now)['findings']
     unrelated = summarize(detail([], messages=[{'role': 'assistant', 'id': 'unrelated'}]), now, False)
     assert not compare({'s': before}, {'s': unrelated}, old, now)['advanced']
-    done = summarize(detail([], messages=[{'role': 'user', 'id': 'a'}, {'role': 'assistant', 'id': 'answer'}]), now, False)
+    history = detail([], messages=[{'role': 'user', 'id': 'a'}, {'role': 'assistant', 'id': 'answer'}])
+    done = {**summarize(history, now, False), 'receipts': health.delivery_receipts(history, (before,))}
     assert compare({'s': before}, {'s': done}, old, now)['advanced'] == {'s': 'reply_saved'}
 
 
@@ -84,3 +85,36 @@ def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
     assert reads.count('active') == reads.count('archived') == 2
     assert report['findings'] == {'codex/active': 'queue_read_failed', 'codex/archived': 'unclaimed'}
+
+
+def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_row(tmp_path, monkeypatch):
+    from scripts.runtime import verify_lingnet2_reload
+
+    running = {'item': 'original', 'reply': 'expected', 'state': 'running', 'count': 0}
+    sessions = {f'claude-code/{name}': running for name in ('saved', 'missing')}
+    monkeypatch.setattr(health, 'previous_sample', lambda _: {'sessions': sessions})
+
+    def handle(request):
+        name = request.url.path.rsplit('/', 1)[-1]
+        if name == 'overview':
+            return httpx.Response(200, json={'mode': 'native', 'folders': [], 'sessions': []})
+        messages = [{'role': 'user', 'id': 'original'},
+                    {'role': 'assistant', 'id': 'expected' if name == 'saved' else 'different-attempt'},
+                    {'role': 'user', 'id': 'later'}, {'role': 'assistant', 'id': 'other-answer'}]
+        return httpx.Response(200, json=detail([], messages=messages, session={'archived': False}))
+
+    client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
+    monkeypatch.setattr(verify_lingnet2_reload, 'token', lambda: 'test')
+    monkeypatch.setattr(health.time, 'sleep', lambda _: None)
+    report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    assert report['advanced'] == {'claude-code/saved': 'reply_saved'}
+    assert report['findings'] == {'claude-code/missing': 'check_delivery'}
+    assert report['sessions']['claude-code/missing']['receipts'] == {'original': 'unverified'}
+
+
+def test_reorder_and_queue_controls_do_not_require_an_assistant_receipt():
+    pending = {'item': 'a', 'state': 'due'}
+    queue = [{'id': 'higher-priority', 'state': 'pending'}, {'id': 'a', 'state': 'pending'}]
+    assert not health.delivery_receipts(detail(queue), (pending,))
+    assert not health.delivery_receipts(detail([]), ({**pending, 'control': True},))
