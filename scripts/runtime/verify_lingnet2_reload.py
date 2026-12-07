@@ -50,8 +50,8 @@ def check_suppliers() -> bool:
     if not codex or codex[0][0] != '@combination':
         log('FAIL codex does not start with 组合供应')
         ok = False
-    if (None, 'ChatGPT 账号') not in codex:
-        log('FAIL codex is missing the ChatGPT 账号 channel')
+    if not any(item_id is None and label in ('gpt', 'ChatGPT 账号') for item_id, label in codex):
+        log('FAIL codex is missing the gpt channel')
         ok = False
     if any(label in ('运行器默认供应', '默认供应') for _, label in codex):
         log('FAIL codex still exposes a runner-default channel')

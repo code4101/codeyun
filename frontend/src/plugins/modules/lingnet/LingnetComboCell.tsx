@@ -20,7 +20,7 @@ export function LingnetComboCell({ view, api, save, pending, model, harness, add
   const drag = useComboReorder()
   const chosen = chosenChannels(view, model, harness.id)
   const opts = view.options[model]?.[harness.id] ?? []
-  const supply = new Map(view.resources.map((row, index) => [row.id, { label: row.label, rank: index }]))
+  const supply = new Map(view.resources.map((row, index) => [row.id, { label: row.supplier_label ?? row.label, rank: index }]))
   const optionRank = (option: ComboOption) => supply.get(option.resource)?.rank ?? supply.size
   const options: ComboOption[] = [...chosen.map(resource => opts.find(option => option.resource === resource) ?? { resource, status: 'missing' as const }),
     ...opts.filter(option => option.status === 'ok' && !chosen.includes(option.resource)).sort((a, b) => optionRank(a) - optionRank(b))]

@@ -27,13 +27,42 @@
 .combo-overflow[data-axis=y]::after { content: ''; display: block; block-size: var(--combo-tail, 0px); }
 .combo-matrix, .combo-supply { width: max-content; border-collapse: separate; border-spacing: 0; }
 .combo-matrix th, .combo-supply th { text-align: start; font-weight: 500; }
-.combo-matrix :is(td, th), .combo-supply :is(td, th) { border-bottom: 1px solid #e7edf3; padding: 4px 8px; }
-.combo-matrix th select { display: block; margin-top: 3px; }
-.combo-matrix [data-family=true] { background: #f0f5fc; }
-.combo-matrix td { min-width: 115px; }
-.combo-matrix button.combo-cell { width: 100%; min-height: 28px; text-align: start; }
-.combo-matrix button[data-inherited=true] { color: #637187; background: #f7f9fc; }
-.combo-cell ol { margin: 0; padding-inline-start: 1.6em; }
+.combo-supply :is(td, th) { border-bottom: 1px solid #e7edf3; padding: 4px 8px; }
+/* 搭配表是 Excel 式网格：列字母、行号各占表头/行首格，数据格之间是细网格线 */
+.combo-matrix { background: #fff; border-block-start: 1px solid #e1e8f1; border-inline-start: 1px solid #e1e8f1; }
+.combo-matrix :is(th, td) { border: 0; border-block-end: 1px solid #e9eef5; border-inline-end: 1px solid #e9eef5; padding: 3px 6px; }
+.combo-matrix thead th { background: #f7f9fc; padding-block: 3px 8px; }
+.combo-matrix .combo-coord-row th { padding-block: 1px; color: #8d9bae; font-size: 11px; font-weight: 600; text-align: center; }
+.combo-matrix .combo-corner { width: 34px; min-width: 34px; padding: 0; }
+.combo-matrix .combo-model-head { white-space: nowrap; }
+.combo-matrix th select { display: block; margin-top: 4px; padding: 2px 6px; border-color: #dde5ef; border-radius: 5px; background: #fff; }
+.combo-matrix tbody [data-family=true] > :is(th, td) { background: #f3f8ff; }
+.combo-matrix td { min-width: 112px; }
+.combo-matrix button.combo-cell {
+  display: block; width: 100%; min-height: 28px; padding: 3px 8px; text-align: start;
+  border: 0; border-radius: 4px; background: none; color: inherit;
+}
+.combo-matrix button.combo-cell:focus-visible { outline: 1px solid #409eff; outline-offset: -1px; }
+.combo-matrix button[data-inherited=true] { color: #6b7c92; }
+.combo-matrix th > button { padding: 0 2px; border: 0; border-radius: 4px; background: none; color: inherit; }
+.combo-matrix th > button:not(.combo-remove):hover:not(:disabled) { color: #3272b2; }
+.combo-cell ol { margin: 0; padding-inline-start: 1.5em; line-height: 1.5; }
+.combo-cell ol li::marker { color: #97a6ba; }
+.combo-cell-add, .combo-cell-none { display: block; text-align: center; }
+.combo-cell-add { color: #b3c1d3; }
+.combo-cell-none { color: #ccd6e2; }
+.combo-matrix button.combo-cell:hover .combo-cell-add { color: #3f7fc4; }
+/* 冻结行号列与模型列：横向滚动时仍能对上坐标 */
+.combo-matrix thead th:first-child { position: sticky; inset-inline-start: 0; z-index: 4; }
+.combo-matrix thead th:nth-child(2) { position: sticky; inset-inline-start: 34px; z-index: 3; }
+.combo-matrix tbody th:first-child { position: sticky; inset-inline-start: 0; z-index: 2; background: #f7f9fc; }
+.combo-matrix tbody th:nth-child(2) { position: sticky; inset-inline-start: 34px; z-index: 2; background: #fff; }
+.combo-matrix .combo-row-number { width: 34px; min-width: 34px; padding-inline: 0; text-align: center; color: #93a1b3; font-size: 12px; font-variant-numeric: tabular-nums; }
+.combo-matrix tbody [data-family=true] > th:first-child,
+.combo-matrix tbody [data-family=true] > th:nth-child(2) { background: #edf4fd; }
+/* 悬停只亮当前格，像 Excel 的当前单元格 */
+.combo-matrix tbody td:hover { background: #e9f2ff; }
+.combo-matrix tbody tr[data-family=true] td:hover { background: #e3eeff; }
 .combo-supply tbody [data-provider=true] { background: #f4f7fa; }
 .combo-supply [data-disabled=true] { color: #66758b; }
 .combo-supply [data-low=true] { color: #9a600f; }
@@ -69,6 +98,11 @@
 .combo-supply .combo-family-tags button[data-other] { color: #909399; }
 .lingnet-combos :disabled, .lingnet-combo-dialog :disabled { opacity: .6; }
 .lingnet-combos button.combo-remove, .lingnet-combo-dialog button.combo-remove { color: #a62824; margin-inline-start: 5px; }
+/* 移除键平时不出现在视觉里，悬停整行或键盘聚焦才显示 */
+.lingnet-combos .combo-matrix button.combo-remove { padding: 0 2px; line-height: 1; font-size: 15px; opacity: 0; transition: opacity .12s ease; }
+.lingnet-combos .combo-matrix tr:hover button.combo-remove,
+.lingnet-combos .combo-matrix button.combo-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .lingnet-combos .combo-matrix button.combo-remove { opacity: .55; } }
 .lingnet-combos select[data-chosen=false] { color: #5b6b80; }
 .lingnet-combos select { max-width: 230px; }
 .lingnet-combo-dialog {

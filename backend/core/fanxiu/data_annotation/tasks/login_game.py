@@ -392,6 +392,8 @@ class LoginGameTaskMixin:
                 yield from context.wait_action_settle(float(payload.get("loading_poll_seconds") or 2.0))
                 continue
             if scene_id == 15:
+                if "短信验证码" in "".join(context.ocr_text(frame).split()):
+                    raise RuntimeError("登录游戏：37手游要求短信验证，请在模拟器内完成验证；不重复点击登录")
                 from ..external_login_handoff import read_external_login_handoff
                 handoff = read_external_login_handoff()
                 if handoff.get("status") in {"waiting", "completed"} and not handoff["blocked"]:

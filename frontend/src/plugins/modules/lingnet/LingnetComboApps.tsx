@@ -16,7 +16,10 @@ export function LingnetComboApps({ view, api, save, pending }: {
   }
   function label(level: AppLevel, id: string) {
     if (level === 'harness') return view.harnesses.find(item => item.id === id)?.label ?? id
-    if (level === 'resource') return view.resources.find(item => item.id === id)?.label ?? id
+    if (level === 'resource') {
+      const resource = view.resources.find(item => item.id === id)
+      return resource?.supplier_label ?? resource?.label ?? id
+    }
     return id
   }
   return <section className="combo-card combo-apps" aria-label="应用">

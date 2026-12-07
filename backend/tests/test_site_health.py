@@ -39,3 +39,15 @@ def test_recheck_uses_the_versioned_assets_even_when_api_is_also_slow():
         'lingnet_entry_js': PUBLIC + '/api/lingnet2/assets/index-first.js',
         'website_entry_js': PUBLIC + '/assets/index-second.js',
     }
+
+
+def test_access_context_rechecks_the_shell_request_and_rejects_a_generic_health_response():
+    url = PUBLIC_CHECKS['public_access_context'][0]
+    targets = external_recheck_targets(['public_host_api', 'public_access_context'], {})
+    assert targets['public_access_context'] == url
+    for body, expected in (({'status': 'ok'}, False),
+                           ({'subject': {}, 'effective_keys': [], 'navigation_revision': 'r'}, True)):
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body))) as client:
+            result, _ = probe(client, url, 'access_context')
+        assert result['ok'] is expected
+        assert 'subject' not in result

@@ -718,7 +718,9 @@ PATTERNS.forEach(pattern => {
     event.preventDefault();
     render(pattern.id);
     history.replaceState(null, '', '#' + pattern.id);
-    article.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (article.getBoundingClientRect().top < 0) {
+      article.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
   li.appendChild(a);
   toc.appendChild(li);

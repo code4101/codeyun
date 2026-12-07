@@ -21,11 +21,13 @@ import httpx
 PUBLIC = 'https://code4101.com'
 HOST = 'http://127.0.0.1:8000'
 HOST_RELEASE = '/api/lingnet-host/release'
+ACCESS_CONTEXT = '/api/access/context'
 LINGNET_WEB = '/api/lingnet2/'
 LINGNET_HEALTH = LINGNET_WEB + 'api/health'
 PUBLIC_CHECKS = {
     'website_html': (PUBLIC + '/cluster/lingnet', 'html'),
     'website_api': (PUBLIC + '/api/health', 'json'),
+    'public_access_context': (PUBLIC + ACCESS_CONTEXT, 'access_context'),
     'public_host_api': (PUBLIC + HOST_RELEASE, 'release'),
     'public_lingnet_api': (PUBLIC + LINGNET_HEALTH, 'json'),
     'lingnet_html': (PUBLIC + LINGNET_WEB, 'html'),
@@ -77,12 +79,17 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
                 elif kind == 'html' and content_type == 'text/html':
                     response.read()
                     result['ok'] = SCRIPT.search(response.text) is not None
-                elif kind in ('json', 'release') and content_type == 'application/json':
+                elif kind in ('json', 'release', 'access_context') and content_type == 'application/json':
                     response.read()
                     data = response.json()
                     if isinstance(data, dict) and kind == 'release':
                         result['ok'] = data.get('mode') in ('enabled', 'primary')
                         result['revision'] = data.get('revision')
+                    elif isinstance(data, dict) and kind == 'access_context':
+                        # The shell reads this before opening a session. Measure a guest read and log no access data.
+                        result['ok'] = (isinstance(data.get('subject'), dict)
+                                        and isinstance(data.get('effective_keys'), list)
+                                        and isinstance(data.get('navigation_revision'), str))
                     elif isinstance(data, dict):
                         result['ok'] = data.get('ok') is True or data.get('status') == 'ok'
     except (httpx.HTTPError, ValueError) as error:
@@ -108,6 +115,7 @@ def run_probe(lingnet_origin: str) -> dict:
     checks = {
         **PUBLIC_CHECKS,
         'local_host_api': (HOST + '/api/health', 'json'),
+        'local_access_context': (HOST + ACCESS_CONTEXT, 'access_context'),
         'local_host_route': (HOST + HOST_RELEASE, 'release'),
         'local_lingnet_gateway': (HOST + LINGNET_HEALTH, 'json'),
         'local_lingnet_api': (lingnet_origin + LINGNET_HEALTH, 'json'),
@@ -169,7 +177,7 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool) -> dict:
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
         command += r'''
-        for pair in 'website_html /cluster/lingnet' 'lingnet_api /api/lingnet2/api/health'; do
+        for pair in 'website_html /cluster/lingnet' 'lingnet_api /api/lingnet2/api/health' 'access_context /api/access/context'; do
             set -- $pair
             (curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
                 -w "$1 %{http_code} %{time_starttransfer} %{time_total}\n" "https://code4101.com$2" 2>/dev/null || true) &
@@ -225,6 +233,8 @@ def external_connection(url: str) -> dict:
 def external_recheck_targets(abnormal: list[str], checks: dict) -> dict[str, str]:
     """Repeat the affected routes and exact versioned bundles alongside the control page."""
     targets = {'website_html': PUBLIC_CHECKS['website_html'][0]}
+    if 'public_access_context' in abnormal:
+        targets['public_access_context'] = PUBLIC_CHECKS['public_access_context'][0]
     for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge'),
                    ('public_host_api', 'website_api')):
         affected = next((name for name in abnormal if name in routes), None)

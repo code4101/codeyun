@@ -222,6 +222,7 @@ class LingquanTaskMixin:
         frame_data_url: str | None,
         transition_timeout: float,
         score_threshold: float,
+        cutoff: datetime,
         question_text: str | None = None,
         previous_matched_question: str = "",
     ):
@@ -252,7 +253,13 @@ class LingquanTaskMixin:
         # 打开的是 MuMu/Android 系统输入法；键盘会改变画面底部，不能把
         # “必须识别成 #390”作为继续输入的前置条件。#390 只提供发送按钮
         # 的宿主 Shape 配置，实际画面和坐标仍以当前业务宿主为准。
-        yield from context.wait_click(389, "输入")
+        remaining = (cutoff - _now()).total_seconds()
+        if remaining <= 0:
+            return {"answered": False}
+        page = yield from context.wait_scene([389], wait=min(remaining, transition_timeout), required=False)
+        if page is None or page.scene_id != 389 or _now() >= cutoff:
+            return {"answered": False}
+        context.click_shape(389, "输入", frame_data_url=page.frame_data_url)
         yield from context.wait_action_settle(0.5)
         input_ready_at = time.perf_counter()
         # The Unicode MuMuManager command can exceed the default 5s while
@@ -374,6 +381,7 @@ class LingquanTaskMixin:
                 score_threshold=score_threshold,
                 question_text=question_text,
                 previous_matched_question=previous_matched_question,
+                cutoff=cutoff,
             )
             answers += int(bool(result.get("answered")))
             if result.get("answered"):
@@ -521,7 +529,10 @@ class LingquanTaskMixin:
             if not rerun_after_cutoff and _now() < exit_time:
                 try:
                     timeout = self._lingquan_timeout(exit_time, transition_timeout)
-                    yield from context.wait_click_then_scene(389, "返回", 388, timeout=timeout)
+                    page = yield from context.wait_scene([389], wait=timeout, required=False)
+                    if page is not None and page.scene_id == 389:
+                        context.click_shape(389, "返回", frame_data_url=page.frame_data_url)
+                        yield from context.wait_action_settle(2.0)
                 except (TimeoutError, _LingquanWindowExpired) as exc:
                     # #389 仍可由多层离场按「返回」消费；这里失败不能直接
                     # 吞掉离场，也不必升级为作业错误。

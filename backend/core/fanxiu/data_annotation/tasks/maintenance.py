@@ -32,12 +32,22 @@ from backend.core.fanxiu.client.mumu_control import (
 class MaintenanceTaskMixin:
     """Own the global maintenance gate and its single recovery job."""
 
-    maintenance_probe_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 47, 415, 546)
+    maintenance_probe_scene_ids = (14, 15, 16, 17, 18, 19, 20, 21, 22, 34, 47, 415, 546, 694, 695, 976)
+    maintenance_sdk_scene_ids = frozenset({15, 16, 17, 694, 695, 976})
     maintenance_recovered_scene_ids = frozenset({19, 20, 21, 22, 34, 47, 49})
 
     @staticmethod
     def _maintenance_scene_proves_available(scene_id: int | None) -> bool:
-        return scene_id is not None and scene_id not in {14, 15, 16, 17, 18, 415, 546}
+        return scene_id is not None and scene_id not in {14, 18, 415, 546} and scene_id not in MaintenanceTaskMixin.maintenance_sdk_scene_ids
+
+    def _recover_via_sdk_login(self, ctx, stop_event, payload):
+        """Keep maintenance gated until the ordinary login action proves a post-login terminal."""
+        result = yield from self._execute_login_game_task(ctx, stop_event, payload)
+        if result != "success":
+            raise RuntimeError("维护恢复：标准登录尚未确认成功")
+        clear_maintenance_gate(self._maintenance_world_facts_path(), evidence={"stage": "verified_sdk_login"})
+        self._persist_scheduler_task_next_time(MAINTENANCE_RECOVERY_TASK_ID, None)
+        return {"result": "success", "message": self._login_game_terminal_message}
 
     def _observe_maintenance_scene(self, context: Any, *, update: bool = True):
         """Observe startup state without invoking the ordinary-job maintenance guard."""
@@ -127,7 +137,7 @@ class MaintenanceTaskMixin:
             self._raise_if_stopped(stop_event)
             scene_id, score, frame, last_text = yield from self._observe_maintenance_scene(context, update=True)
             last_scene_id = scene_id
-            if scene_id in {14, 18, 415, LOGIN_MAINTENANCE_PROMPT_SCENE_ID} or self._maintenance_scene_proves_available(scene_id):
+            if scene_id in self.maintenance_sdk_scene_ids or scene_id in {14, 18, 415, LOGIN_MAINTENANCE_PROMPT_SCENE_ID} or self._maintenance_scene_proves_available(scene_id):
                 return {
                     "ready": True,
                     "scene_id": scene_id,
@@ -185,6 +195,8 @@ class MaintenanceTaskMixin:
             message = f"模拟器启动宽限内画面尚未就绪；维护门闩保持开启，{next_time} 再试"
             context.set_completion_message(message)
             return {"result": "success", "message": message}
+        if scene_id in self.maintenance_sdk_scene_ids:
+            return (yield from self._recover_via_sdk_login(ctx, stop_event, payload))
         if scene_id == 34:
             clear_maintenance_gate(
                 self._maintenance_world_facts_path(),
@@ -246,6 +258,8 @@ class MaintenanceTaskMixin:
                     if scene_id in {415, LOGIN_MAINTENANCE_PROMPT_SCENE_ID}:
                         break
 
+            if scene_id in self.maintenance_sdk_scene_ids:
+                return (yield from self._recover_via_sdk_login(ctx, stop_event, payload))
             if not self._maintenance_scene_proves_available(scene_id):
                 # 维护/停更提示是客户端侧的服务不可用事实：轻点画面无法证明服务
                 # 恢复，只有让客户端真正重新登录一次才算复查。停在维护页时落到
@@ -419,6 +433,8 @@ class MaintenanceTaskMixin:
                 if self._maintenance_scene_proves_available(scene_id):
                     break
 
+        if scene_id in self.maintenance_sdk_scene_ids:
+            return (yield from self._recover_via_sdk_login(ctx, stop_event, payload))
         if not self._maintenance_scene_proves_available(scene_id):
             next_time = self._defer_maintenance_recovery(
                 scene_id=scene_id,

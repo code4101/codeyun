@@ -43,32 +43,42 @@ export function LingnetComboMatrix(props: ComboViewProps & { report: (text: stri
     </button></header>
     <ComboScroll className="combo-scroll" axis="x" label="模型搭配表">
       <table className="combo-matrix">
-        <thead><tr><th scope="col">A · 模型</th>
-          {harnesses.map((harness, column) => {
-            const families = groups.filter(group => (view.served[harness.id] ?? []).some(model => familyOf(model) === group.family))
-            return <th key={harness.id} scope="col" {...drag('harnesses', harness.id, harnesses.map(item => item.id), pending, list => reorder('harnesses', list))}>
-              <span title={[harness.version, harness.path, harness.protocols.map(protocol => protocols[protocol] ?? protocol).join(' / ')].filter(Boolean).join('\n')}>
-                {matrixColumn(column + 1)} · {harness.label}
-              </span>
-              <select aria-label={`${harness.label} 默认家族`} value={view.harness_families[harness.id] ?? ''} disabled={pending || !families.length}
-                onChange={event => {
-                  const family = event.currentTarget.value
-                  void save(async () => { await api.setHarnessFamily(harness.id, family) })
-                }}>
-                <option value="" disabled>选择家族</option>
-                {families.map(group => <option key={group.family} value={group.family}>{group.family}</option>)}
-              </select>
-            </th>
-          })}
-        </tr></thead>
+        <thead>
+          {/* 列字母单独一格，和下面的标题、数据一样落在网格里 */}
+          <tr className="combo-coord-row">
+            <th scope="col" className="combo-corner" aria-hidden="true" />
+            <th scope="col">A</th>
+            {harnesses.map((harness, column) => <th key={harness.id} scope="col">{matrixColumn(column + 1)}</th>)}
+          </tr>
+          <tr>
+            <th scope="col" className="combo-corner" aria-hidden="true" />
+            <th scope="col" className="combo-model-head">模型</th>
+            {harnesses.map((harness, column) => {
+              const families = groups.filter(group => (view.served[harness.id] ?? []).some(model => familyOf(model) === group.family))
+              return <th key={harness.id} scope="col" className="combo-harness-head" {...drag('harnesses', harness.id, harnesses.map(item => item.id), pending, list => reorder('harnesses', list))}>
+                <span title={[harness.version, harness.path, harness.protocols.map(protocol => protocols[protocol] ?? protocol).join(' / ')].filter(Boolean).join('\n')}>
+                  {harness.label}
+                </span>
+                <select aria-label={`${harness.label} 默认家族`} value={view.harness_families[harness.id] ?? ''} disabled={pending || !families.length}
+                  onChange={event => {
+                    const family = event.currentTarget.value
+                    void save(async () => { await api.setHarnessFamily(harness.id, family) })
+                  }}>
+                  <option value="" disabled>选择家族</option>
+                  {families.map(group => <option key={group.family} value={group.family}>{group.family}</option>)}
+                </select>
+              </th>
+            })}
+          </tr>
+        </thead>
         <tbody>
           {groups.flatMap(group => [FAMILY + group.family, ...group.items].map(model => ({ group, model }))).map(({ group, model }, index) => {
             const family = isFamily(model)
             const ids = family ? groups.map(item => FAMILY + item.family) : group.items
-            const row = index + 2
+            const row = index + 1
             return <tr key={model} data-family={family}>
-              <th scope="row" {...drag('rows', model, ids, pending, list => reorder('rows', list))}>
-                <span className="combo-label">{row}</span>{' '}
+              <th scope="row" className="combo-row-number" title="拖动排序" {...drag('rows', model, ids, pending, list => reorder('rows', list))}>{row}</th>
+              <th scope="row" className="combo-model-cell" {...drag('rows', model, ids, pending, list => reorder('rows', list))}>
                 {family ? <button type="button" onClick={() => setPopup({ type: 'catalog', family: group.family })}>{group.family}</button> : model}
                 {(!family || view.routes[model]) && <button type="button" className="combo-remove" aria-label={`移除 ${model}`} disabled={pending} onClick={() => {
                   if (window.confirm(family ? `清空 ${group.family} 家族行的配置？` : `去掉 ${model} 这一行？之后沿用家族配置。`)) {
@@ -82,10 +92,15 @@ export function LingnetComboMatrix(props: ComboViewProps & { report: (text: stri
                 const options = view.options[model]?.[harness.id] ?? []
                 const inherited = !family && !ids.length
                   ? chosenChannels(view, FAMILY + group.family, harness.id).filter(id => options.some(option => option.resource === id)) : []
-                const labels = (ids.length ? ids : inherited).map(id => view.resources.find(resource => resource.id === id)?.label ?? id)
+                const labels = (ids.length ? ids : inherited).map(id => {
+                  const resource = view.resources.find(item => item.id === id)
+                  return resource?.supplier_label ?? resource?.label ?? id
+                })
                 return <td key={harness.id}><button type="button" className="combo-cell" data-inherited={Boolean(inherited.length)}
                   aria-label={`${model} · ${harness.label} · ${address}`} onClick={() => setPopup({ type: 'cell', model, harness, address })}>
-                  {labels.length ? <ol>{labels.map((label, index) => <li key={index}>{label}</li>)}</ol> : options.some(option => option.status === 'ok') ? '+' : '—'}
+                  {labels.length ? <ol>{labels.map((label, index) => <li key={index}>{label}</li>)}</ol>
+                    : options.some(option => option.status === 'ok')
+                      ? <span className="combo-cell-add">+</span> : <span className="combo-cell-none">—</span>}
                 </button></td>
               })}
             </tr>

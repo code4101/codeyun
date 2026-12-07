@@ -1758,14 +1758,28 @@ async def check_device_messages(browser, capture=None):
     await page.close()
 
 
-async def check_combos(browser, width=1280):
+async def check_combos(browser, width=1280, phase=None):
     page = await browser.new_page(viewport={'width': width, 'height': 900}, has_touch=width < 500)
     discoverable = [f'gpt-test-{index:03d}' for index in range(1, 188)]
     channel = {'id': 'fixture-api', 'provider': 'fixture-provider', 'provider_label': '测试供应',
                'label': '测试供应', 'kind': 'openai_compatible', 'protocols': ['openai'],
+               'supplier_group': 'fixture-provider', 'supplier_group_label': '测试供应',
                'models': ['gpt-5', 'gpt-4'], 'default_model': 'gpt-5', 'key_hint': '•••',
                'base_url': 'https://example.invalid/v1', 'model_catalog': {'available': discoverable, 'updated_at': 9999999999},
                'model_families': [{'family': 'GPT', 'enabled': True, 'models': discoverable}]}
+    account = {'id': 'fixture-gpt', 'provider': 'fixture-provider', 'provider_label': '测试供应',
+               'label': 'gpt', 'kind': 'account', 'harness': 'codex', 'protocols': [], 'models': [],
+               'default_model': '', 'key_hint': '', 'base_url': '', 'supplier_group': 'fixture-provider',
+               'supplier_group_label': '测试供应', 'supplier_name': 'gpt', 'supplier_label': '测试供应 gpt'}
+    opencode_go = {'id': 'fixture-go', 'provider': 'fixture-go', 'provider_label': 'OpenCode Go',
+                   'label': 'OpenCode Go', 'kind': 'openai_compatible', 'protocols': ['openai'], 'models': [],
+                   'default_model': '', 'key_hint': '•••', 'base_url': 'https://example.invalid/v1',
+                   'supplier_group': 'fixture-opencode', 'supplier_group_label': 'OpenCode',
+                   'supplier_name': 'go', 'supplier_label': 'OpenCode go'}
+    opencode_free = {'id': 'fixture-free', 'provider': 'fixture-free', 'provider_label': 'OpenCode 免费',
+                     'label': 'OpenCode 免费', 'kind': 'builtin', 'harness': 'opencode', 'protocols': [], 'models': [],
+                     'default_model': '', 'key_hint': '', 'base_url': '', 'supplier_group': 'fixture-opencode',
+                     'supplier_group_label': 'OpenCode', 'supplier_name': '免费', 'supplier_label': 'OpenCode 免费'}
     app = {'id': 'fixture-app', 'label': '应用甲', 'harness': 'codex', 'family': 'GPT', 'model': 'gpt-5',
            'resource': 'fixture-api', 'error': '', 'chosen': {'model': 'gpt-5', 'resource': 'fixture-api'},
            'options': {'harness': ['codex'], 'family': ['GPT'], 'model': ['gpt-5', 'gpt-4'], 'resource': ['fixture-api']}}
@@ -1773,7 +1787,8 @@ async def check_combos(browser, width=1280):
     view = {'apps': [app], 'editable': True, 'source': '测试宿主', 'cli': 'lingnet', 'errors': [],
             'harnesses': [{'id': 'codex', 'label': 'Codex', 'installed': True, 'path': 'fixture', 'version': '1',
                            'group': 'agent', 'protocols': ['openai'], 'account': None}],
-            'resources': [channel], 'models': ['gpt-5', 'gpt-4'], 'families': ['GPT'], 'shown_families': ['GPT'],
+            'resources': [channel, account, opencode_go, opencode_free],
+            'models': ['gpt-5', 'gpt-4'], 'families': ['GPT'], 'shown_families': ['GPT'],
             'all_families': ['GPT'], 'family_models': {'GPT': family}, 'served': {'codex': ['gpt-5', 'gpt-4']},
             'harness_families': {'codex': 'GPT'}, 'defaults': {}, 'tries': {}, 'layout': {},
             'routes': {'@GPT': {'cells': {'codex': ['fixture-api']}}, 'gpt-4': {'cells': {}}},
@@ -1832,6 +1847,33 @@ async def check_combos(browser, width=1280):
       return overflow === (window.innerWidth <= 640) && Math.abs(tail - (overflow ? table.clientWidth * .2 : 0)) < 1;
     }""")
     supply = panel.get_by_role('region', name='供应', exact=True)
+    await expect(supply.locator('h3')).to_have_count(0)
+    await expect(supply.get_by_role('columnheader', name='供应', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('button', name='测试供应 2', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('button', name='api', exact=True)).to_be_visible()
+    await expect(supply.get_by_text('gpt', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('button', name='OpenCode 2', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('button', name='go', exact=True)).to_be_visible()
+    await expect(supply.get_by_text('免费', exact=True)).to_be_visible()
+    # 坐标各占一格：列字母在表头，行号从 1 开始；移除键平时隐藏，悬停这一行才出现。
+    await expect(panel.get_by_role('columnheader', name='A', exact=True)).to_be_visible()
+    await expect(panel.get_by_role('columnheader', name='B', exact=True)).to_be_visible()
+    await expect(panel.locator('.combo-row-number').first).to_have_text('1')
+    remove = panel.get_by_role('button', name='移除 gpt-4')
+    await expect(remove).to_have_css('opacity', '0')
+    if width >= 500:
+        await panel.get_by_role('button', name='gpt-4 · Codex · B2').hover()
+        await expect(remove).to_have_css('opacity', '1')
+    if phase:
+        images = Path(os.environ['TEMP']) / 'codeyun' / 'combos'
+        images.mkdir(parents=True, exist_ok=True)
+        await panel.screenshot(path=images / f'{phase}-hover-{width}.png', animations='disabled')
+        await page.mouse.move(0, 0)
+        await expect(remove).to_have_css('opacity', '0')
+        await panel.screenshot(path=images / f'{phase}-idle-{width}.png', animations='disabled')
+    # 同父节点下的多个独立供应各管各的开关，不能用一个父开关只改到第一项。
+    await expect(supply.get_by_role('switch', name='OpenCode go 启用', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('switch', name='OpenCode 免费 启用', exact=True)).to_be_visible()
     tag = supply.get_by_role('button', name='GPT 187', exact=True)
     preview = page.get_by_role('region', name='GPT 供应型号')
     if width >= 500:
@@ -1863,10 +1905,10 @@ async def check_combos(browser, width=1280):
     await expect(app_model.locator('option:checked')).to_have_text('gpt-5')
     assert ('combos/apps/fixture-app', {}) in writes
 
-    cell = panel.get_by_role('button', name='gpt-4 · Codex · B3')
+    cell = panel.get_by_role('button', name='gpt-4 · Codex · B2')
     await expect(cell).to_have_attribute('data-inherited', 'true')
     await cell.click()
-    editor = page.get_by_role('dialog', name='B3 · gpt-4 · Codex')
+    editor = page.get_by_role('dialog', name='B2 · gpt-4 · Codex')
     checkbox = editor.get_by_role('checkbox', name='测试供应')
     await checkbox.click()
     await expect(editor.get_by_role('alert')).to_have_text('测试供应未通过')
@@ -4420,6 +4462,9 @@ async def main():
                 return
             if capture := os.environ.get('LINGNET_DOCK_CAPTURE'):
                 await check_session_docking(browser, capture)
+                return
+            if capture := os.environ.get('LINGNET_COMBOS_CAPTURE'):
+                await check_combos(browser, phase=capture)
                 return
             for width in (1280, 390):
                 await check_host_bridge_retry(browser, width)

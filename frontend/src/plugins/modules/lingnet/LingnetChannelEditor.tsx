@@ -65,7 +65,7 @@ export function LingnetChannelEditor({ view, api, save, pending, resource, sibli
     if (result) close()
   }
 
-  return <LingnetComboDialog title={resource?.label ?? (sibling ? `${sibling.provider_label} 新 Key` : '新供应')} close={close}>
+  return <LingnetComboDialog title={resource?.supplier_label ?? resource?.label ?? (sibling ? `${sibling.supplier_group_label ?? sibling.provider_label} 新 Key` : '新供应')} close={close}>
     <form className="combo-channel-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <fieldset disabled={!editable}>
         <label>{sibling ? 'Key 名' : '名称'}<input value={label} required onChange={event => setLabel(event.currentTarget.value)} /></label>

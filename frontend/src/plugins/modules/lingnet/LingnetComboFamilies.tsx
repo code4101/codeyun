@@ -41,7 +41,7 @@ export function LingnetFamilyChoice({ view, api, save, pending, close, resourceI
     })
   }
 
-  return <LingnetComboDialog title={resource ? `${resource.label} · 模型家族` : '模型家族'} close={close}>
+  return <LingnetComboDialog title={resource ? `${resource.supplier_label ?? resource.label} · 模型家族` : '模型家族'} close={close}>
     {resource?.model_catalog?.error && <p>{resource.model_catalog.error}{resource.model_catalog.source_url?.startsWith('https://') && <>
       {' '}<a href={resource.model_catalog.source_url} target="_blank" rel="noreferrer">来源</a></>}</p>}
     {rows.length > 16 && <input type="search" aria-label="搜索家族" value={query} onChange={event => setQuery(event.currentTarget.value)} />}
