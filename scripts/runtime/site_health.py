@@ -184,11 +184,13 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
         'local_lingnet_gateway': (HOST + mount + '/api/health', 'json'),
         'local_lingnet_api': (lingnet_origin + mount + '/api/health', 'json'),
     }
+    # Time the same dual-stack lookup used by new HTTP connections. On Windows
+    # it can take seconds even when a cached IPv4-only lookup is immediate.
+    families = {'system': socket.AF_UNSPEC, 'ipv4': socket.AF_INET, 'ipv6': socket.AF_INET6}
     with (httpx.Client(trust_env=False, timeout=6, headers={'User-Agent': 'CodeYun-site-health/1'}) as client,
-          ThreadPoolExecutor(max_workers=len(checks) + 2) as pool):
+          ThreadPoolExecutor(max_workers=len(checks) + len(families)) as pool):
         probes = {name: pool.submit(probe, client, *args) for name, args in checks.items()}
-        dns = {label: pool.submit(resolve_public, family) for label, family in
-               (('ipv4', socket.AF_INET), ('ipv6', socket.AF_INET6))}
+        dns = {label: pool.submit(resolve_public, family) for label, family in families.items()}
         measured = {name: job.result() for name, job in probes.items()}
         assets = {}
         for name in ('website_html', 'lingnet_html'):

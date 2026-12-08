@@ -11,7 +11,7 @@ import shlex
 import sys
 import uuid
 
-from scripts.deploy.lingnet_ingress import PRODUCTION_MOUNT, PRODUCTION_RELEASE, production_route_config
+from scripts.deploy.lingnet_ingress import PRODUCTION_BLOCK, PRODUCTION_MOUNT, PRODUCTION_RELEASE, production_route_config
 from scripts.deploy.node_web_release import (
     ACCESS_EVENTS_URL, ACCESS_EVENT_UPGRADE_HEADERS, ACCESS_REVISION_URL, ACCESS_ROUTES, ACCOUNT_USAGE_URL,
     AUDIO_ENTRY_PATTERN, AUDIO_ENTRY_ROUTE, AUDIO_URL, DEFAULT_API_PROBES, EBOOK_DETAIL_PROBE_URL, EBOOK_LIST_URL,
@@ -300,11 +300,11 @@ changed=0
             pass
 
 
-def lingnet_origin_ready(client, port: int) -> bool:
+def lingnet_origin_ready(client, port: int, mount: str = PRODUCTION_MOUNT) -> bool:
     """Test the tunnel from yun, where public Nginx connects to it."""
     origin = f'http://127.0.0.1:{port}'
-    probes = ((PRODUCTION_RELEASE, 200), (PRODUCTION_MOUNT + '/api/health', 200),
-              (PRODUCTION_MOUNT + '/api/overview', 401))
+    probes = ((PRODUCTION_RELEASE, 200), (mount + '/api/health', 200),
+              (mount + '/api/overview', 401))
     curl = "curl -sS --noproxy '*' --connect-timeout 3 --max-time 5 -H 'Host: code4101.com' -H 'X-Forwarded-Proto: https'"
     commands = (f'''test "$({curl} -o /dev/null -w '%{{http_code}}' {shlex.quote(origin + path)} 2>/dev/null || true)" = {status}'''
                 for path, status in probes)
@@ -322,15 +322,23 @@ def deploy(client, password: str, command: str) -> dict:
     current_routes = active_routes(config)
     lingnet_origin = production_route_config(config, False) != config
     if command == 'recover-lingnet-origin':
+        managed = PRODUCTION_BLOCK.search(config)
+        bridge_only = bool(managed and 'return 307 /api/lingnet2/host-preview.js' in managed[0]
+                           and f'location {PRODUCTION_MOUNT}/ {{' not in managed[0])
         origin = 'python-tunnel' if lingnet_origin else 'default'
-        if not current_default or current is None:
+        if bridge_only:
+            origin = 'legacy-bridge'
+        if not bridge_only and (not current_default or current is None):
             return {'lingnet_origin': origin, 'changed': False, 'reason': 'no-independent-node-tunnel'}
-        serving, alternate = (PYTHON_PORT, current) if lingnet_origin else (current, PYTHON_PORT)
-        if lingnet_origin_ready(client, serving) or lingnet_origin_ready(client, serving):
+        default_port = current if current_default else PYTHON_PORT
+        use_python = lingnet_origin and not bridge_only
+        serving, alternate = (PYTHON_PORT, default_port) if use_python else (default_port, PYTHON_PORT)
+        mount = '/api/lingnet2' if bridge_only else PRODUCTION_MOUNT
+        if lingnet_origin_ready(client, serving, mount) or lingnet_origin_ready(client, serving, mount):
             return {'lingnet_origin': origin, 'changed': False, 'reason': 'serving-origin-available'}
         if not lingnet_origin_ready(client, alternate) or not lingnet_origin_ready(client, alternate):
             return {'lingnet_origin': origin, 'changed': False, 'reason': 'no-confirmed-healthy-alternate'}
-        command = 'disable-lingnet-origin' if lingnet_origin else 'deploy-lingnet-origin'
+        command = 'disable-lingnet-origin' if use_python else 'deploy-lingnet-origin'
     if command in ('deploy-lingnet-origin', 'disable-lingnet-origin'):
         enabled = command == 'deploy-lingnet-origin'
         updated = production_route_config(config, enabled, port=PYTHON_PORT).encode('utf-8')

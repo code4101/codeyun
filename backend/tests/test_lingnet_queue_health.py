@@ -142,6 +142,30 @@ def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_
     assert report['sessions']['claude-code/missing']['receipts'] == {'original': 'unverified'}
 
 
+def test_resumed_delivery_needs_new_settlement_evidence_on_the_original_prompt():
+    prompt = {'role': 'user', 'id': 'original', 'activity': [{'status': 'completed'}]}
+    turn = {'id': 'original', 'replyId': 'first-attempt', 'trace': [{'kind': 'thinking', 'text': 'live'}]}
+
+    def sample(messages):
+        return summarize(detail([], messages=messages, turn=turn), 1000, False)
+
+    observed = sample([prompt])
+    settled = {**prompt, 'trace': turn['trace']}
+    answer = {'role': 'assistant', 'id': 'resumed-attempt', 'text': 'done'}
+
+    def receipt(messages, *observations):
+        return health.delivery_receipts(detail([], messages=messages), observations)['original']
+
+    assert receipt([settled, answer], observed) == 'saved'
+    assert receipt([settled, answer], observed, sample([settled])) == 'saved'
+    assert receipt([prompt, answer], observed) == 'unverified'
+    assert receipt([settled, {**answer, 'text': ''}], observed) == 'unverified'
+    assert receipt([settled, {**prompt, 'id': 'later'}, answer], observed) == 'unverified'
+    for incomplete in (sample([]), sample([settled]), sample([prompt, answer]),
+                       {'item': 'original', 'reply': 'first-attempt', 'state': 'running'}):
+        assert receipt([settled, answer], incomplete) == 'unverified'
+
+
 def test_reorder_and_queue_controls_do_not_require_an_assistant_receipt():
     pending = {'item': 'a', 'state': 'due'}
     queue = [{'id': 'higher-priority', 'state': 'pending'}, {'id': 'a', 'state': 'pending'}]

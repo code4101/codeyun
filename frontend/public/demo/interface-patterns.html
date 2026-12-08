@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>界面设计模式 · 全书</title>
+<style>
+  :root {
+    --paper: #fbfaf7;
+    --ink: #1f221f;
+    --muted: #727771;
+    --line: #ded9cf;
+    --accent: #9a4b2f;
+    --soft: #f4f0e8;
+    --sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  button, a, summary { -webkit-tap-highlight-color: transparent; }
+  .layout {
+    max-width: 1240px; margin: 0 auto; display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 160px;
+    gap: clamp(24px, 4vw, 56px); padding: 38px clamp(20px, 5vw, 64px) 96px;
+  }
+  .layout.no-outline { max-width: 1040px; grid-template-columns: 220px minmax(0, 1fr); }
+  .toc {
+    position: sticky; top: 28px; align-self: start;
+    max-height: calc(100vh - 56px); overflow-y: auto;
+    scrollbar-width: thin; padding-right: 4px;
+  }
+  .crumbs {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px;
+    margin: 0 0 16px; font-size: 11px; line-height: 1.7; color: var(--muted);
+  }
+  .crumbs .sep { color: #b6afa3; }
+  .crumb { position: relative; }
+  .crumb > summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: baseline;
+    gap: 3px; color: var(--muted); white-space: nowrap;
+  }
+  .crumb > summary::-webkit-details-marker { display: none; }
+  .crumb > summary::after { content: "▾"; font-size: 8px; opacity: .55; transform: translateY(-1px); }
+  .crumb[open] > summary { color: var(--accent); }
+  .crumb[open] > summary::after { content: "▴"; }
+  .crumb.current > summary { color: var(--ink); }
+  .crumb-menu {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+    min-width: 220px; width: max-content; max-width: min(360px, calc(100vw - 40px));
+    max-height: 60vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none;
+    background: var(--paper); border: 1px solid var(--line); box-shadow: 0 12px 32px #30261a1a;
+  }
+  .crumb.is-last .crumb-menu { left: auto; right: 0; }
+  .crumb-menu a {
+    display: flex; align-items: baseline; gap: 8px; padding: 7px 8px;
+    color: var(--ink); text-decoration: none; font-size: 12px; line-height: 1.45;
+  }
+  .crumb-menu a:hover { color: var(--accent); background: var(--soft); }
+  .crumb-menu a[aria-current="page"] { color: var(--accent); background: var(--soft); }
+  .crumb-menu .no { flex: none; min-width: 26px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .crumb-menu .meta { margin-left: auto; padding-left: 12px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .toc ol { margin: 0; padding: 0; list-style: none; }
+  .toc-shell > summary { display: none; }
+  .toc-link {
+    display: flex; gap: 10px; align-items: baseline; padding: 8px 0;
+    color: var(--ink); text-decoration: none; font-size: 13px; line-height: 1.45;
+  }
+  .toc-link:hover, .toc-link[aria-current="page"] { color: var(--accent); }
+  .toc-link .no { flex: none; min-width: 20px; padding-top: 2px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .toc-link .label { min-width: 0; }
+  .toc-link .meta { margin-left: auto; padding-left: 8px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .toc-empty { color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .article { max-width: 700px; min-width: 0; font-size: 15px; scroll-margin-top: 20px; }
+  .page-head { margin: 0 0 28px; }
+  .eyebrow { margin: 0 0 8px; color: var(--muted); font-size: 11px; letter-spacing: .06em; }
+  .page-title { margin: 0 0 8px; font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+  .page-subtitle { margin: 0 0 9px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .page-meta { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+  .lede { margin: 18px 0 30px; color: #3f443f; line-height: 1.9; text-align: justify; }
+  .index { margin: 4px 0 0; }
+  .index-row {
+    display: grid; grid-template-columns: 52px minmax(0, 1fr) auto;
+    gap: 12px; align-items: baseline; padding: 13px 0; color: var(--ink); text-decoration: none;
+  }
+  .index-row:hover .index-title { color: var(--accent); }
+  .index-no { color: var(--muted); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
+  .index-main { min-width: 0; }
+  .index-title { display: block; font-size: 14px; font-weight: 500; line-height: 1.5; }
+  .index-note { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+  .index-page { color: var(--muted); font-family: var(--mono); font-size: 10px; white-space: nowrap; }
+  .pattern-index .index-row { grid-template-columns: 26px minmax(0, 1fr) auto; padding: 15px 0; }
+  .section-intro { margin: 0 0 26px; }
+  .section-intro p, .article p { margin: 0 0 10px; line-height: 1.95; text-align: justify; overflow-wrap: anywhere; }
+  .article section { margin: 0 0 28px; scroll-margin-top: 24px; }
+  .article h2 { margin: 0 0 9px; font-size: inherit; font-weight: 600; line-height: 1.5; color: var(--accent); }
+  .article ul { margin: 0 0 10px; padding-left: 1.2em; }
+  .article li { margin-bottom: 5px; line-height: 1.95; text-align: justify; }
+  .figure { margin: 0 0 30px; }
+  .figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+  .figure figcaption { margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+  .figure-notes { margin: 0 0 10px; }
+  .figure-note { display: flex; align-items: baseline; gap: 9px; margin: 0 0 7px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+  .figure-note .page { flex: none; color: #9a958c; font-family: var(--mono); font-size: 10px; }
+  .link-list { margin: 0; padding: 0; list-style: none; }
+  .link-list a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+  .link-list a:hover { text-decoration: underline; }
+  .source-note { margin: 42px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.7; }
+  .outline { position: sticky; top: 28px; align-self: start; }
+  .outline-title { margin: 0 0 12px; font-size: 11px; letter-spacing: .16em; color: var(--muted); }
+  .outline ol { margin: 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--line); }
+  .outline button {
+    display: block; width: 100%; padding: 5px 0; border: 0; background: none;
+    color: var(--muted); text-align: left; font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer;
+  }
+  .outline button:hover, .outline button[aria-current="location"] { color: var(--accent); }
+  .loading { color: var(--muted); font-size: 13px; line-height: 1.8; }
+  .error { color: var(--accent); font-size: 13px; line-height: 1.8; }
+  @media (max-width: 1100px) {
+    .layout, .layout.no-outline { max-width: 1120px; grid-template-columns: 220px minmax(0, 1fr); }
+    .outline { display: none; }
+  }
+  @media (max-width: 860px) {
+    .layout, .layout.no-outline { grid-template-columns: 1fr; padding-top: 26px; }
+    .toc { position: static; max-height: none; overflow: visible; }
+    .toc-shell > summary {
+      display: block; padding: 4px 0 8px; color: var(--muted);
+      cursor: pointer; list-style: none; font-size: 12px;
+    }
+    .toc-shell > summary::-webkit-details-marker { display: none; }
+    .toc-shell > summary::after { content: "▾"; margin-left: 4px; font-size: 8px; }
+    .toc-shell[open] > summary::after { content: "▴"; }
+    .article { max-width: none; }
+    .crumb.is-last .crumb-menu { left: 0; right: auto; }
+    .index-row { grid-template-columns: 42px minmax(0, 1fr) auto; }
+  }
+</style>
+</head>
+<body>
+<div class="layout no-outline" id="layout">
+  <nav class="toc" aria-label="全书目录">
+    <nav class="crumbs" id="crumbs" aria-label="查看范围"></nav>
+    <details class="toc-shell" open>
+      <summary>目录</summary>
+      <ol id="toc"></ol>
+    </details>
+  </nav>
+  <main class="article" id="article" tabindex="-1"><p class="loading">正在读取全书结构…</p></main>
+  <aside class="outline" id="outlineWrap" aria-label="本页大纲">
+    <p class="outline-title">大纲</p>
+    <ol id="outline"></ol>
+  </aside>
+</div>
+<script>
+  const DATA_URL = './interface-patterns/book.json';
+  const layout = document.getElementById('layout');
+  const crumbs = document.getElementById('crumbs');
+  const toc = document.getElementById('toc');
+  const article = document.getElementById('article');
+  const outlineWrap = document.getElementById('outlineWrap');
+  const outline = document.getElementById('outline');
+  const tocShell = document.querySelector('.toc-shell');
+  if (window.matchMedia('(max-width: 860px)').matches) tocShell.open = false;
+
+  let BOOK = null;
+  let CHAPTERS = [];
+  const chapterById = new Map();
+  const sectionById = new Map();
+  const patternById = new Map();
+  const contextByPatternId = new Map();
+  let outlineEntries = [];
+
+  function routeHash(route) {
+    if (route.kind === 'chapter') return '#/ch/' + route.id.slice(3);
+    if (route.kind === 'section') return '#/sec/' + route.id.slice(4);
+    if (route.kind === 'pattern') return '#/p/' + route.id;
+    return '#/book';
+  }
+
+  function parseRoute() {
+    let value = location.hash.slice(1);
+    try { value = decodeURIComponent(value); } catch (_) { /* keep raw hash */ }
+    value = value.replace(/^\/+/, '');
+    if (!value || value === 'book') return { kind: 'book' };
+    const parts = value.split('/');
+    if (parts[0] === 'ch') return { kind: 'chapter', id: 'ch-' + parts.slice(1).join('/') };
+    if (parts[0] === 'sec') return { kind: 'section', id: 'sec-' + parts.slice(1).join('/') };
+    if (parts[0] === 'p') return { kind: 'pattern', id: parts.slice(1).join('/') };
+    if (patternById.has(value)) return { kind: 'pattern', id: value };
+    return { kind: 'book' };
+  }
+
+  function applyIndex() {
+    CHAPTERS = BOOK.chapters || [];
+    chapterById.clear();
+    sectionById.clear();
+    patternById.clear();
+    contextByPatternId.clear();
+    for (const chapter of CHAPTERS) {
+      chapterById.set(chapter.id, chapter);
+      for (const section of chapter.sections) {
+        sectionById.set(section.id, section);
+        for (const pattern of section.patterns) {
+          patternById.set(pattern.id, pattern);
+          contextByPatternId.set(pattern.id, { chapter, section });
+        }
+      }
+    }
+  }
+
+  function hrefFor(item) {
+    if (item.sections) return routeHash({ kind: 'chapter', id: item.id });
+    if (item.patterns) return routeHash({ kind: 'section', id: item.id });
+    return routeHash({ kind: 'pattern', id: item.id });
+  }
+
+  function sectionLabel(section) {
+    if (!section.no || section.title.startsWith(section.no)) return section.title;
+    return section.no + ' ' + section.title;
+  }
+
+  function chapterTitle(chapter) {
+    return chapter.title.replace(/^第\s*\d+\s*章\s*/, '').trim() || chapter.title;
+  }
+
+  function sectionTitle(section) {
+    return section.no && section.title.startsWith(section.no)
+      ? section.title.slice(section.no.length).trim() || section.title
+      : section.title;
+  }
+
+  function sectionContext(sectionId) {
+    for (const chapter of CHAPTERS) {
+      for (const section of chapter.sections) {
+        if (section.id === sectionId) return { chapter, section };
+      }
+    }
+    return null;
+  }
+
+  function makeCrumb(label, current, menuItems, isLast) {
+    const details = document.createElement('details');
+    details.className = 'crumb' + (current ? ' current' : '') + (isLast ? ' is-last' : '');
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    const list = document.createElement('ul');
+    list.className = 'crumb-menu';
+    for (const item of menuItems) {
+      const li = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = item.href;
+      if (item.current) link.setAttribute('aria-current', 'page');
+      const no = document.createElement('span');
+      no.className = 'no';
+      no.textContent = item.no || '';
+      const name = document.createElement('span');
+      name.textContent = item.label;
+      link.append(no, name);
+      if (item.meta) {
+        const meta = document.createElement('span');
+        meta.className = 'meta';
+        meta.textContent = item.meta;
+        link.append(meta);
+      }
+      link.addEventListener('click', () => { details.open = false; });
+      li.append(link);
+      list.append(li);
+    }
+    details.append(summary, list);
+    return details;
+  }
+
+  function chapterMenu(currentId) {
+    return CHAPTERS.map((chapter) => ({
+      href: hrefFor(chapter),
+      no: chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : '第' + chapter.key + '章'),
+      label: chapterTitle(chapter),
+      meta: chapter.page ? 'p.' + chapter.page : '',
+      current: chapter.id === currentId,
+    }));
+  }
+
+  function sectionMenu(chapter, currentId) {
+    return chapter.sections.map((section) => ({
+      href: hrefFor(section),
+      no: section.no || '·',
+      label: sectionTitle(section),
+      meta: section.patternCount ? section.patternCount + ' 个模式' : '',
+      current: section.id === currentId,
+    }));
+  }
+
+  function patternMenu(section, currentId) {
+    return section.patterns.map((pattern) => ({
+      href: hrefFor(pattern),
+      no: pattern.no,
+      label: pattern.title,
+      meta: 'p.' + pattern.page,
+      current: pattern.id === currentId,
+    }));
+  }
+
+  function renderCrumbs(route) {
+    crumbs.replaceChildren();
+    const parts = [];
+    if (route.kind === 'book') {
+      parts.push({ label: BOOK.title, current: true, menu: chapterMenu('') });
+    } else if (route.kind === 'chapter') {
+      const chapter = chapterById.get(route.id);
+      parts.push({ label: BOOK.title, current: false, menu: chapterMenu(route.id) });
+      parts.push({ label: chapter.title, current: true, menu: sectionMenu(chapter, '') });
+    } else if (route.kind === 'section') {
+      const section = sectionById.get(route.id);
+      const ctx = sectionContext(route.id);
+      parts.push({ label: BOOK.title, current: false, menu: chapterMenu(ctx.chapter.id) });
+      parts.push({ label: ctx.chapter.title, current: false, menu: sectionMenu(ctx.chapter, route.id) });
+      parts.push({ label: sectionLabel(section), current: true, menu: section.patterns.length ? patternMenu(section, '') : sectionMenu(ctx.chapter, route.id) });
+    } else if (route.kind === 'pattern') {
+      const pattern = patternById.get(route.id);
+      const ctx = contextByPatternId.get(route.id);
+      parts.push({ label: BOOK.title, current: false, menu: chapterMenu(ctx.chapter.id) });
+      parts.push({ label: ctx.chapter.title, current: false, menu: sectionMenu(ctx.chapter, ctx.section.id) });
+      parts.push({ label: sectionLabel(ctx.section), current: false, menu: patternMenu(ctx.section, route.id) });
+      parts.push({ label: pattern.title, current: true, menu: patternMenu(ctx.section, route.id) });
+    }
+    parts.forEach((part, index) => {
+      if (index) {
+        const sep = document.createElement('span');
+        sep.className = 'sep';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = '/';
+        crumbs.append(sep);
+      }
+      crumbs.append(makeCrumb(part.label, part.current, part.menu, index === parts.length - 1));
+    });
+  }
+
+  function addTocRow(item, current) {
+    const li = document.createElement('li');
+    const link = document.createElement('a');
+    link.className = 'toc-link';
+    link.href = item.href;
+    if (current) link.setAttribute('aria-current', 'page');
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = item.no || '';
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = item.label;
+    link.append(no, label);
+    if (item.meta) {
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = item.meta;
+      link.append(meta);
+    }
+    li.append(link);
+    toc.append(li);
+  }
+
+  function renderToc(route) {
+    toc.replaceChildren();
+    if (route.kind === 'book') {
+      for (const chapter of CHAPTERS) {
+        addTocRow({
+          href: hrefFor(chapter),
+          no: chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : chapter.key),
+          label: chapterTitle(chapter),
+          meta: chapter.patternCount ? chapter.patternCount + ' 个模式' : (chapter.page ? 'p.' + chapter.page : ''),
+        }, false);
+      }
+      return;
+    }
+    if (route.kind === 'chapter') {
+      const chapter = chapterById.get(route.id);
+      if (!chapter.sections.length) {
+        const item = document.createElement('li');
+        item.className = 'toc-empty';
+        item.textContent = '本章暂无结构化条目。';
+        toc.append(item);
+        return;
+      }
+      for (const section of chapter.sections) {
+        addTocRow({ href: hrefFor(section), no: section.no || '·', label: sectionTitle(section), meta: section.patternCount ? section.patternCount + ' 个模式' : '' }, false);
+      }
+      return;
+    }
+    const section = route.kind === 'section' ? sectionById.get(route.id) : contextByPatternId.get(route.id).section;
+    if (section.patterns.length) {
+      for (const pattern of section.patterns) {
+        addTocRow({ href: hrefFor(pattern), no: pattern.no, label: pattern.title, meta: 'p.' + pattern.page }, route.kind === 'pattern' && pattern.id === route.id);
+      }
+      return;
+    }
+    const ctx = sectionContext(section.id);
+    for (const sibling of ctx.chapter.sections) {
+      addTocRow({ href: hrefFor(sibling), no: sibling.no || '·', label: sibling.title, meta: sibling.patternCount ? sibling.patternCount + ' 个模式' : '' }, sibling.id === section.id);
+    }
+  }
+
+  function pageHeader(eyebrow, title, subtitle, meta) {
+    const head = document.createElement('header');
+    head.className = 'page-head';
+    const e = document.createElement('p');
+    e.className = 'eyebrow';
+    e.textContent = eyebrow;
+    const h = document.createElement('h1');
+    h.className = 'page-title';
+    h.textContent = title;
+    head.append(e, h);
+    if (subtitle) {
+      const s = document.createElement('p');
+      s.className = 'page-subtitle';
+      s.textContent = subtitle;
+      head.append(s);
+    }
+    if (meta) {
+      const m = document.createElement('p');
+      m.className = 'page-meta';
+      m.textContent = meta;
+      head.append(m);
+    }
+    return head;
+  }
+
+  function appendText(container, paragraphs) {
+    let list = null;
+    for (const raw of paragraphs || []) {
+      const isItem = typeof raw === 'string' ? raw.trim().startsWith('·') : raw.type === 'li';
+      const text = typeof raw === 'string' ? raw.trim().replace(/^·\s*/, '') : raw.text;
+      if (!text) continue;
+      if (isItem) {
+        if (!list) { list = document.createElement('ul'); container.append(list); }
+        const li = document.createElement('li');
+        li.textContent = text;
+        list.append(li);
+      } else {
+        list = null;
+        const p = document.createElement('p');
+        p.textContent = text;
+        container.append(p);
+      }
+    }
+  }
+
+  function appendFigure(container, figure) {
+    const el = document.createElement('figure');
+    el.className = 'figure';
+    const img = document.createElement('img');
+    img.src = './' + figure.image;
+    img.alt = figure.caption || '';
+    if (figure.w) img.width = figure.w;
+    if (figure.h) img.height = figure.h;
+    img.loading = 'lazy';
+    const caption = document.createElement('figcaption');
+    caption.textContent = figure.caption || '';
+    el.append(img, caption);
+    container.append(el);
+  }
+
+  function appendFigureNotes(container, figures) {
+    if (!figures || !figures.length) return;
+    const box = document.createElement('div');
+    box.className = 'figure-notes';
+    for (const figure of figures) {
+      if (figure.image) { appendFigure(container, figure); continue; }
+      const row = document.createElement('div');
+      row.className = 'figure-note';
+      const caption = document.createElement('span');
+      caption.textContent = figure.caption;
+      const page = document.createElement('span');
+      page.className = 'page';
+      page.textContent = '原书 p.' + figure.page;
+      row.append(caption, page);
+      box.append(row);
+    }
+    if (box.childElementCount) container.append(box);
+  }
+
+  function patternExcerpt(pattern) {
+    if (pattern.content && pattern.content.length) {
+      const section = pattern.content.find((item) => item.label === '它是什么') || pattern.content[0];
+      const text = section && section.paras && section.paras[0];
+      if (text) {
+        const value = typeof text === 'string' ? text : text.text;
+        if (value) return value.length > 92 ? value.slice(0, 92) + '…' : value;
+      }
+    }
+    const raw = pattern.raw && pattern.raw[0];
+    return raw ? (raw.length > 92 ? raw.slice(0, 92) + '…' : raw) : '';
+  }
+
+  function renderBook() {
+    article.replaceChildren();
+    const subtitle = [BOOK.subtitle, BOOK.edition].filter(Boolean).join(' · ');
+    const meta = [BOOK.author, BOOK.pageCount + ' 页', BOOK.chapterCount + ' 章', BOOK.patternCount + ' 个模式'].filter(Boolean).join(' · ');
+    article.append(pageHeader('全书', BOOK.title, subtitle, meta));
+    if (BOOK.description) {
+      const lede = document.createElement('p');
+      lede.className = 'lede';
+      lede.textContent = BOOK.description;
+      article.append(lede);
+    }
+    const index = document.createElement('div');
+    index.className = 'index';
+    for (const chapter of CHAPTERS) {
+      const link = document.createElement('a');
+      link.className = 'index-row';
+      link.href = hrefFor(chapter);
+      const no = document.createElement('span');
+      no.className = 'index-no';
+      no.textContent = chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : '第' + chapter.key + '章');
+      const main = document.createElement('span');
+      main.className = 'index-main';
+      const title = document.createElement('span');
+      title.className = 'index-title';
+      title.textContent = chapterTitle(chapter);
+      const note = document.createElement('span');
+      note.className = 'index-note';
+      note.textContent = chapter.patternCount ? chapter.sectionCount + ' 节 · ' + chapter.patternCount + ' 个模式' : (chapter.sectionCount ? chapter.sectionCount + ' 节' : '');
+      main.append(title, note);
+      const page = document.createElement('span');
+      page.className = 'index-page';
+      page.textContent = chapter.page ? 'p.' + chapter.page : '';
+      link.append(no, main, page);
+      index.append(link);
+    }
+    article.append(index);
+  }
+
+  function renderChapter(chapter) {
+    article.replaceChildren();
+    const eyebrow = chapter.key === 'front' ? '书前资料' : '第 ' + chapter.key + ' 章';
+    const meta = [chapter.page ? '原书 p.' + chapter.page : '', chapter.sectionCount + ' 节', chapter.patternCount + ' 个模式'].filter(Boolean).join(' · ');
+    article.append(pageHeader(eyebrow, chapterTitle(chapter), '', meta));
+    if (!chapter.sections.length) {
+      const p = document.createElement('p');
+      p.className = 'lede';
+      p.textContent = '本章暂无结构化条目。';
+      article.append(p);
+      return;
+    }
+    const index = document.createElement('div');
+    index.className = 'index';
+    for (const section of chapter.sections) {
+      const link = document.createElement('a');
+      link.className = 'index-row';
+      link.href = hrefFor(section);
+      const no = document.createElement('span');
+      no.className = 'index-no';
+      no.textContent = section.no || '·';
+      const main = document.createElement('span');
+      main.className = 'index-main';
+      const title = document.createElement('span');
+      title.className = 'index-title';
+      title.textContent = sectionTitle(section);
+      const note = document.createElement('span');
+      note.className = 'index-note';
+      note.textContent = section.patterns.length
+        ? section.patterns.length + ' 个模式 · ' + section.patterns.slice(0, 3).map((item) => item.title).join('、') + (section.patterns.length > 3 ? '…' : '')
+        : (section.intro && section.intro.length ? '正文' : '');
+      main.append(title, note);
+      const page = document.createElement('span');
+      page.className = 'index-page';
+      page.textContent = section.page ? 'p.' + section.page : '';
+      link.append(no, main, page);
+      index.append(link);
+    }
+    article.append(index);
+  }
+
+  function renderSection(section) {
+    article.replaceChildren();
+    const ctx = sectionContext(section.id);
+    const meta = [section.page ? '原书 p.' + section.page : '', section.patterns.length ? section.patterns.length + ' 个模式' : ''].filter(Boolean).join(' · ');
+    article.append(pageHeader(ctx.chapter.title, sectionLabel(section), '', meta));
+    if (section.intro && section.intro.length) {
+      const intro = document.createElement('div');
+      intro.className = 'section-intro';
+      appendText(intro, section.intro);
+      article.append(intro);
+    }
+    if (section.introFigures && section.introFigures.length) {
+      const box = document.createElement('div');
+      appendFigureNotes(box, section.introFigures);
+      article.append(box);
+    }
+    if (section.patterns.length) {
+      const index = document.createElement('div');
+      index.className = 'index pattern-index';
+      for (const pattern of section.patterns) {
+        const link = document.createElement('a');
+        link.className = 'index-row';
+        link.href = hrefFor(pattern);
+        const no = document.createElement('span');
+        no.className = 'index-no';
+        if (pattern.no) no.textContent = pattern.no;
+        const main = document.createElement('span');
+        main.className = 'index-main';
+        const title = document.createElement('span');
+        title.className = 'index-title';
+        title.textContent = pattern.title;
+        const note = document.createElement('span');
+        note.className = 'index-note';
+        note.textContent = patternExcerpt(pattern);
+        main.append(title, note);
+        const page = document.createElement('span');
+        page.className = 'index-page';
+        page.textContent = 'p.' + pattern.page;
+        link.append(no, main, page);
+        index.append(link);
+      }
+      article.append(index);
+    } else if (!section.intro || !section.intro.length) {
+      const p = document.createElement('p');
+      p.className = 'lede';
+      p.textContent = '本节暂无结构化正文。';
+      article.append(p);
+    }
+  }
+
+  function sectionKey(label) {
+    return { '它是什么': 'what', '什么时候使用': 'when', '为什么使用': 'why', '如何使用': 'how', '示例': 'example' }[label] || 'body';
+  }
+
+  function renderPattern(pattern) {
+    article.replaceChildren();
+    const ctx = contextByPatternId.get(pattern.id);
+    const eyebrow = ctx.chapter.title + ' / ' + sectionLabel(ctx.section);
+    const meta = ['原书 p.' + pattern.page, pattern.curated ? '已整理' : 'OCR 结构化'].join(' · ');
+    article.append(pageHeader(eyebrow, pattern.title, '', meta));
+    if (pattern.image) appendFigure(article, pattern);
+
+    if (pattern.content && pattern.content.length) {
+      let exampleSection = null;
+      for (const section of pattern.content) {
+        const target = document.createElement('section');
+        target.id = 'section-' + sectionKey(section.label);
+        const heading = document.createElement('h2');
+        heading.textContent = section.label;
+        target.append(heading);
+        appendText(target, section.paras);
+        if (section.figures && section.figures.length) appendFigureNotes(target, section.figures);
+        article.append(target);
+        if (section.label === '示例') exampleSection = target;
+      }
+      if (pattern.figures && pattern.figures.length) {
+        let target = exampleSection;
+        if (!target) {
+          target = document.createElement('section');
+          target.id = 'section-notes';
+          article.append(target);
+        }
+        appendFigureNotes(target, pattern.figures);
+      }
+    } else {
+      const target = document.createElement('section');
+      target.id = 'section-body';
+      appendText(target, pattern.raw || []);
+      if (pattern.figures && pattern.figures.length) appendFigureNotes(target, pattern.figures);
+      article.append(target);
+    }
+
+    if (pattern.links && pattern.links.length) {
+      const target = document.createElement('section');
+      target.id = 'section-links';
+      const heading = document.createElement('h2');
+      heading.textContent = '其他参考';
+      target.append(heading);
+      const list = document.createElement('ul');
+      list.className = 'link-list';
+      for (const href of pattern.links) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = href;
+        a.textContent = href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        li.append(a);
+        list.append(li);
+      }
+      target.append(list);
+      article.append(target);
+    }
+
+    if (!pattern.curated) {
+      const note = document.createElement('p');
+      note.className = 'source-note';
+      note.textContent = '正文由 CodeYun 书库 OCR 自动结构化；示例图以图注和原书页码保留，已整理的 5.4 使用原图。';
+      article.append(note);
+    }
+    renderOutline(pattern);
+  }
+
+  function renderOutline(pattern) {
+    outline.replaceChildren();
+    outlineEntries = [];
+    if (pattern.content && pattern.content.length) {
+      for (const section of pattern.content) {
+        const key = sectionKey(section.label);
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = section.label;
+        button.addEventListener('click', () => jumpTo('section-' + key));
+        li.append(button);
+        outline.append(li);
+        outlineEntries.push({ link: button, target: 'section-' + key });
+      }
+    } else {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '正文';
+      button.addEventListener('click', () => jumpTo('section-body'));
+      li.append(button);
+      outline.append(li);
+      outlineEntries.push({ link: button, target: 'section-body' });
+    }
+    layout.classList.toggle('no-outline', !outlineEntries.length);
+    outlineWrap.hidden = !outlineEntries.length;
+    requestAnimationFrame(updateOutlineActive);
+  }
+
+  function jumpTo(target) {
+    const element = document.getElementById(target);
+    if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function updateOutlineActive() {
+    if (!outlineEntries.length) return;
+    let current = null;
+    for (const entry of outlineEntries) {
+      const element = document.getElementById(entry.target);
+      if (element && element.getBoundingClientRect().top <= 120) current = entry;
+    }
+    for (const entry of outlineEntries) {
+      if (entry === current) entry.link.setAttribute('aria-current', 'location');
+      else entry.link.removeAttribute('aria-current');
+    }
+  }
+
+  function closeCrumbs() {
+    crumbs.querySelectorAll('details[open]').forEach((details) => { details.open = false; });
+  }
+
+  function render() {
+    if (!BOOK) return;
+    closeCrumbs();
+    if (window.matchMedia('(max-width: 860px)').matches) tocShell.open = false;
+    const route = parseRoute();
+    if (route.kind === 'chapter' && !chapterById.has(route.id)) { location.hash = '#/book'; return; }
+    if (route.kind === 'section' && !sectionById.has(route.id)) { location.hash = '#/book'; return; }
+    if (route.kind === 'pattern' && !patternById.has(route.id)) { location.hash = '#/book'; return; }
+
+    renderCrumbs(route);
+    renderToc(route);
+    if (route.kind === 'book') {
+      layout.classList.add('no-outline');
+      outlineWrap.hidden = true;
+      renderBook();
+    } else if (route.kind === 'chapter') {
+      layout.classList.add('no-outline');
+      outlineWrap.hidden = true;
+      renderChapter(chapterById.get(route.id));
+    } else if (route.kind === 'section') {
+      layout.classList.add('no-outline');
+      outlineWrap.hidden = true;
+      renderSection(sectionById.get(route.id));
+    } else {
+      layout.classList.remove('no-outline');
+      outlineWrap.hidden = false;
+      renderPattern(patternById.get(route.id));
+    }
+    if (article.getBoundingClientRect().top < 0) {
+      article.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  crumbs.addEventListener('toggle', (event) => {
+    if (event.target.open) {
+      crumbs.querySelectorAll('details[open]').forEach((details) => {
+        if (details !== event.target) details.open = false;
+      });
+    }
+  }, true);
+  document.addEventListener('click', (event) => {
+    if (!crumbs.contains(event.target)) closeCrumbs();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeCrumbs();
+  });
+  window.addEventListener('scroll', updateOutlineActive, { passive: true });
+  window.addEventListener('hashchange', render);
+  window.addEventListener('resize', () => { tocShell.open = window.innerWidth > 860; });
+
+  fetch(DATA_URL)
+    .then((response) => {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    })
+    .then((data) => {
+      BOOK = data.book;
+      BOOK.chapters = data.chapters || [];
+      applyIndex();
+      const legacy = location.hash.slice(1).replace(/^\/+/, '');
+      if (legacy && !legacy.includes('/') && patternById.has(legacy)) {
+        history.replaceState(null, '', routeHash({ kind: 'pattern', id: legacy }));
+      }
+      if (!location.hash) history.replaceState(null, '', '#/book');
+      render();
+    })
+    .catch((error) => {
+      article.replaceChildren();
+      const p = document.createElement('p');
+      p.className = 'error';
+      p.textContent = '全书结构读取失败：' + error.message;
+      article.append(p);
+    });
+</script>
+</body>
+</html>

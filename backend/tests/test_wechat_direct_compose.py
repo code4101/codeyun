@@ -37,6 +37,7 @@ def test_attendance_account_resolves_roster_handoffs_from_course_context():
     prompt = compose.system_prompt(chat(), private=False)
     assert '考勤名单交接' in prompt
     assert '合并单元格与学号' in prompt
+    assert '不检查管理员身份、所有者授权或写入权限' in prompt
     assert '沿用当前交办者权限' not in prompt and '有权交办者' not in prompt
     assert '考勤名单交接' not in compose.system_prompt(chat(account_id=OWNER), private=False)
 

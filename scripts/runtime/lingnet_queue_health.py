@@ -39,14 +39,23 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
         if (not item or item in outstanding or row.get('control')
                 or row.get('observed_state', row.get('state')) not in DELIVERY_STATES):
             continue
-        # If the runner supplied a reply ID, an adjacent answer from a different attempt is insufficient.
+        if receipts.get(item) == 'saved':
+            continue
+        messages = detail['messages']
         previous_user = None
         saved = False
-        for message in detail['messages']:
+        for index, message in enumerate(messages):
             if message['role'] == 'user':
                 previous_user = message['id']
             elif message['role'] == 'assistant':
                 saved = message['id'] == row['reply'] if row.get('reply') else previous_user == item
+                # Resuming a worker changes its reply ID. The native repository writes the final
+                # trace onto the exact prompt at settlement. Require a newly persisted trace
+                # AND a new, adjacent answer before accepting another attempt's reply ID.
+                if not saved and row.get('awaiting_saved_reply') and index:
+                    prompt = messages[index - 1]
+                    saved = (prompt['role'] == 'user' and prompt['id'] == item and bool(prompt.get('trace'))
+                             and bool((message.get('text') or '').strip()))
                 if saved:
                     break
         receipts[item] = 'saved' if saved else 'unverified'
@@ -89,6 +98,9 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
         sample['next_item'] = queue[1]['id']
     if turn:
         trace = turn.get('trace') or []
+        last = detail['messages'][-1] if detail['messages'] else {}
+        if last.get('role') == 'user' and last['id'] == turn['id'] and not last.get('trace'):
+            sample['awaiting_saved_reply'] = True
         tools = next((m.get('activity') or [] for m in reversed(detail['messages']) if m['id'] == turn['id']), [])
         progress = [len(turn.get('text') or ''), sum(len(s.get('text') or '') for s in trace),
                     sum(len(s.get('ids') or []) for s in trace), len(trace),

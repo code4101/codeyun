@@ -124,7 +124,8 @@ def test_lingnet_recovery_requires_a_failed_origin_and_healthy_alternate(monkeyp
     visits, switched = [], []
     results = iter(outcomes)
 
-    def ready(_, port):
+    def ready(_, port, mount='/lingnet'):
+        assert mount == '/lingnet'
         visits.append(port)
         return next(results)
 
@@ -142,3 +143,23 @@ def test_lingnet_recovery_requires_a_failed_origin_and_healthy_alternate(monkeyp
         assert probes['/lingnet/api/overview'] == (401,)
     else:
         assert switched == []
+
+
+def test_recovery_checks_the_mount_used_by_the_published_bridge(monkeypatch):
+    bridge = SITE.replace('    location /api {', '''    # BEGIN codeyun-lingnet-origin
+    location = /lingnet/host-preview.js { return 307 /api/lingnet2/host-preview.js$is_args$args; }
+    # END codeyun-lingnet-origin
+
+    location /api {''')
+    checked, switched = [], []
+
+    def ready(_, port, mount='/lingnet'):
+        checked.append((port, mount))
+        return mount == '/lingnet'
+
+    monkeypatch.setattr(ingress, 'read_site', lambda _: bridge.encode())
+    monkeypatch.setattr(ingress, 'lingnet_origin_ready', ready)
+    monkeypatch.setattr(ingress, 'switch_site', lambda *args, **kwargs: switched.append(args[3]))
+    assert ingress.deploy(None, 'fixture', 'recover-lingnet-origin')['changed']
+    assert checked == [(8000, '/api/lingnet2')] * 2 + [(8000, '/lingnet')] * 2
+    assert switched == [ingress.production_route_config(bridge, True).encode()]
