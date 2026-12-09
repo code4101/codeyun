@@ -417,6 +417,29 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "guixu",
+      "title": "归墟行",
+      "node_type": "group",
+      "parent_key": "game-tools",
+      "sort_order": 29,
+      "route_paths": [],
+      "menu_paths": [],
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
+      "key": "guixu.wuxing-dan",
+      "title": "悟性丹效益",
+      "node_type": "feature",
+      "parent_key": "guixu",
+      "sort_order": 10,
+      "route_paths": ["/guixu/wuxing-dan"],
+      "menu_paths": ["/guixu/wuxing-dan"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",

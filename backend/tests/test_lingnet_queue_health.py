@@ -1,3 +1,5 @@
+import json
+
 import httpx
 
 from scripts.runtime import lingnet_queue_health as health
@@ -73,6 +75,19 @@ def test_only_meaningful_progress_clears_a_silent_turn_and_input_is_exempt():
     assert compare({'s': before}, {'s': done}, old, now)['advanced'] == {'s': 'reply_saved'}
 
 
+def test_silent_worker_with_ready_successor_is_investigated_on_first_visit():
+    now = 2_000_000
+    queue = [{'id': 'a', 'state': 'running'}, {'id': 'b', 'state': 'pending'}]
+    snapshot = detail(queue, turn={'id': 'a', 'text': 'answer', 'lastActivityAt': now - 8 * 60_000})
+    def findings(**changes):
+        row = summarize({**snapshot, **changes}, now, False)
+        return compare({'s': row}, {'s': row}, {}, now)['findings']
+    assert findings() == {'s': 'check_silent_turn'}
+    assert not findings(queuePaused=True)
+    assert not findings(queue=[queue[0], {**queue[1], 'notBefore': now + 1}])
+    assert not findings(turn={**snapshot['turn'], 'approvals': [{'id': 'request'}]})
+
+
 def test_a_fresh_worker_for_the_same_item_is_distinguished_from_turn_progress():
     original = {'item': 'a', 'reply': 'first', 'state': 'running', 'progress': [4]}
     retried = {**original, 'reply': 'second', 'progress': [1]}
@@ -122,24 +137,56 @@ def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_
     running = {'item': 'original', 'reply': 'expected', 'state': 'running', 'count': 0}
     sessions = {f'claude-code/{name}': running for name in ('saved', 'missing')}
     monkeypatch.setattr(health, 'previous_sample', lambda _: {'sessions': sessions})
+    missing_reply = 'different-attempt'
 
     def handle(request):
         name = request.url.path.rsplit('/', 1)[-1]
         if name == 'overview':
             return httpx.Response(200, json={'mode': 'native', 'folders': [], 'sessions': []})
         messages = [{'role': 'user', 'id': 'original'},
-                    {'role': 'assistant', 'id': 'expected' if name == 'saved' else 'different-attempt'},
+                    {'role': 'assistant', 'id': 'expected' if name == 'saved' else missing_reply},
                     {'role': 'user', 'id': 'later'}, {'role': 'assistant', 'id': 'other-answer'}]
         return httpx.Response(200, json=detail([], messages=messages, session={'archived': False}))
 
-    client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
-    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
+    client_type = httpx.Client
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client_type(base_url='http://test/api/', transport=httpx.MockTransport(handle)))
     monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
     monkeypatch.setattr(health.time, 'sleep', lambda _: None)
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
     assert report['advanced'] == {'claude-code/saved': 'reply_saved'}
     assert report['findings'] == {'claude-code/missing': 'check_delivery'}
     assert report['sessions']['claude-code/missing']['receipts'] == {'original': 'unverified'}
+    sessions = report['sessions']
+    again = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    assert again['findings'] == report['findings']
+    assert again['sessions']['claude-code/missing']['pending_receipts'] == sessions['claude-code/missing']['pending_receipts']
+    sessions = again['sessions']
+    missing_reply = 'expected'
+    resolved = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    assert not resolved['findings']
+    assert resolved['advanced'] == {'claude-code/missing': 'reply_saved'}
+    assert 'pending_receipts' not in resolved['sessions']['claude-code/missing']
+
+
+def test_old_unverified_guide_receipt_survives_rotation_and_requires_new_settlement(tmp_path):
+    log = tmp_path / 'site-health.jsonl'
+    key = 'claude-code/test'
+    old = {'item': 'original', 'state': 'running', 'last_reply': 'split', 'reply': 'first'}
+    def entry(at, row):
+        return json.dumps({'queue_health': {'at': at, 'sessions': {key: row}}})
+    log.with_suffix('.jsonl.1').write_text(entry(1000, old))
+    log.write_text(entry(2000, {'count': 0, 'state': 'empty', 'receipts': {'original': 'unverified', 'lost': 'unverified'}}))
+    observations = tuple(health.previous_sample(log)['sessions'][key]['pending_receipts'])
+    original = {'id': 'original', 'role': 'user', 'trace': [{'kind': 'tools', 'at': 1100}]}
+    split = {'id': 'split', 'role': 'assistant', 'createdAt': 800}
+    guide = {'id': 'guide', 'role': 'user', 'createdAt': 900}
+    reply = {'id': 'resumed', 'role': 'assistant', 'model': 'claude', 'createdAt': 1200, 'text': 'done'}
+    def receipts(*messages):
+        return health.delivery_receipts(detail([], messages=messages), observations)
+    assert receipts(original, split, guide, reply) == {'original': 'saved', 'lost': 'unverified'}
+    assert receipts({**original, 'trace': [{'at': 999}]}, split, guide, reply)['original'] == 'unverified'
+    assert receipts(original, split, guide, {**guide, 'id': 'later', 'createdAt': 1190}, reply)['original'] == 'unverified'
+    assert receipts(original, split, guide, {**reply, 'model': None})['original'] == 'unverified'
 
 
 def test_resumed_delivery_needs_new_settlement_evidence_on_the_original_prompt():
@@ -161,6 +208,11 @@ def test_resumed_delivery_needs_new_settlement_evidence_on_the_original_prompt()
     assert receipt([prompt, answer], observed) == 'unverified'
     assert receipt([settled, {**answer, 'text': ''}], observed) == 'unverified'
     assert receipt([settled, {**prompt, 'id': 'later'}, answer], observed) == 'unverified'
+    guide = {'role': 'user', 'id': 'accepted-guide'}
+    split = summarize(detail([], messages=[prompt, guide], turn={**turn, 'textBase': 42}), 1000, False)
+    assert receipt([settled, guide, answer], split) == 'saved'
+    assert receipt([prompt, guide, answer], split) == 'unverified'
+    assert receipt([settled, guide, {**guide, 'id': 'unrelated'}, answer], split) == 'unverified'
     for incomplete in (sample([]), sample([settled]), sample([prompt, answer]),
                        {'item': 'original', 'reply': 'first-attempt', 'state': 'running'}):
         assert receipt([settled, answer], incomplete) == 'unverified'

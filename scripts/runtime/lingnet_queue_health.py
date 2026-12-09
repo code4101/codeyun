@@ -11,9 +11,13 @@ import httpx
 
 
 DELIVERY_STATES = {'running', 'awaiting_input', 'missing_worker', 'due', 'retry_wait'}
+RECEIPT_FIELDS = ('item', 'reply', 'state', 'observed_state', 'awaiting_saved_reply', 'guide_tail',
+                  'last_reply', 'observed_at', 'missing_observation')
 
 
 def previous_sample(log: Path) -> dict:
+    latest = {}
+    missing = set()
     for path in (log, log.with_suffix(log.suffix + '.1')):
         if not path.is_file():
             continue
@@ -23,9 +27,53 @@ def previous_sample(log: Path) -> dict:
                 sample = json.loads(line).get('queue_health', {})
             except (ValueError, UnicodeError):
                 continue
-            if 'sessions' in sample:
-                return sample
-    return {}
+            if 'sessions' not in sample:
+                continue
+            if not latest:
+                latest = sample
+                # Older reports kept the verdict but not the observation needed to verify it.
+                missing = {(key, item) for key, row in sample['sessions'].items()
+                           for item, verdict in row.get('receipts', {}).items() if verdict == 'unverified'
+                           and not any(o['item'] == item for o in row.get('pending_receipts', []))}
+            else:
+                for key, item in tuple(missing):
+                    old = sample['sessions'].get(key, {})
+                    if old.get('item') == item and old.get('observed_state', old.get('state')) in DELIVERY_STATES:
+                        proof = {k: old[k] for k in RECEIPT_FIELDS if k in old}
+                        proof.setdefault('observed_at', sample.get('at'))
+                        latest['sessions'][key].setdefault('pending_receipts', []).append(proof)
+                        missing.remove((key, item))
+            if not missing:
+                return latest
+    for key, item in missing:
+        latest['sessions'][key].setdefault('pending_receipts', []).append(
+            {'item': item, 'state': 'running', 'missing_observation': True})
+    return latest
+
+
+def settled_after_guide(messages: list[dict], row: dict) -> bool:
+    """Match a resumed reply when the original sample predates guide_tail tracking."""
+    observed = row.get('observed_at')
+    if not (observed and row.get('last_reply') and row.get('reply')):
+        return False
+    trace = []
+    after_split = saw_guide = False
+    for message in messages:
+        if message['role'] == 'user' and message['id'] == row['item']:
+            trace = message.get('trace') or []
+        elif message['role'] == 'assistant' and message['id'] == row['last_reply']:
+            after_split = bool(trace) and 0 < (message.get('createdAt') or 0) <= observed
+        elif after_split:
+            created = message.get('createdAt') or 0
+            if message['role'] == 'user' and 0 < created <= observed:
+                saw_guide = True
+                continue
+            # Only successful settlement writes trace onto the original prompt. A subsequent
+            # prompt or split reply cannot certify this delivery. Split replies have no model.
+            return (saw_guide and message['role'] == 'assistant' and bool(message.get('model'))
+                    and bool((message.get('text') or '').strip())
+                    and any(observed < (step.get('at') or 0) <= created for step in trace))
+    return False
 
 
 def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
@@ -41,6 +89,9 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
             continue
         if receipts.get(item) == 'saved':
             continue
+        if row.get('missing_observation'):
+            receipts[item] = 'unverified'
+            continue
         messages = detail['messages']
         previous_user = None
         saved = False
@@ -54,11 +105,14 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
                 # AND a new, adjacent answer before accepting another attempt's reply ID.
                 if not saved and row.get('awaiting_saved_reply') and index:
                     prompt = messages[index - 1]
-                    saved = (prompt['role'] == 'user' and prompt['id'] == item and bool(prompt.get('trace'))
-                             and bool((message.get('text') or '').strip()))
+                    tail = row.get('guide_tail', item)
+                    saved = (prompt['role'] == 'user' and prompt['id'] == tail
+                             and bool((message.get('text') or '').strip()) and
+                             any(m['role'] == 'user' and m['id'] == item and m.get('trace')
+                                 for m in messages[:index]))
                 if saved:
                     break
-        receipts[item] = 'saved' if saved else 'unverified'
+        receipts[item] = 'saved' if saved or settled_after_guide(messages, row) else 'unverified'
     return receipts
 
 
@@ -96,17 +150,26 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
     if (len(queue) > 1 and queue[1]['state'] == 'pending' and not queue[1].get('control') and
             (queue[0]['id'] == turn.get('id') or queue[0]['state'] == 'running' or queue[0].get('retryAt'))):
         sample['next_item'] = queue[1]['id']
+        if (not readonly_archive and not detail.get('queuePaused') and
+                all((queue[1].get(field) or 0) <= now for field in ('notBefore', 'editingUntil', 'retryAt'))):
+            sample['next_ready'] = True
     if turn:
         trace = turn.get('trace') or []
         last = detail['messages'][-1] if detail['messages'] else {}
-        if last.get('role') == 'user' and last['id'] == turn['id'] and not last.get('trace'):
+        prompt = next((m for m in reversed(detail['messages']) if m['id'] == turn['id'] and m['role'] == 'user'), None)
+        if (prompt and not prompt.get('trace') and last.get('role') == 'user' and
+                (last['id'] == turn['id'] or 'textBase' in turn)):
             sample['awaiting_saved_reply'] = True
-        tools = next((m.get('activity') or [] for m in reversed(detail['messages']) if m['id'] == turn['id']), [])
+            # After an accepted guide, settle writes the trace on the original prompt
+            # and the final answer immediately after the last accepted guide.
+            if last['id'] != turn['id']:
+                sample['guide_tail'] = last['id']
+        tools = (prompt or {}).get('activity') or []
         progress = [len(turn.get('text') or ''), sum(len(s.get('text') or '') for s in trace),
                     sum(len(s.get('ids') or []) for s in trace), len(trace),
                     sum(t['status'] in ('completed', 'failed', 'denied') for t in tools)]
         waiting = turn.get('approvals') or turn.get('questionRequests')
-        return {**sample, 'item': turn['id'], 'state': 'awaiting_input' if waiting else 'running',
+        return {**sample, 'item': turn['id'], 'state': 'awaiting_input' if waiting else 'running', 'observed_at': now,
                 'progress': progress, 'activity_at': turn.get('lastActivityAt'), 'reply': turn.get('replyId')}
     if item:
         return {**sample, 'item': item['id'], 'state': 'missing_worker'}
@@ -169,7 +232,10 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
             # The runner assigns a fresh reply ID for each launch of the same queued item.
             findings[key] = 'check_retried_turn'
         elif state == 'running' and same and first.get('progress') == row['progress']:
-            stale_event = 0 < (row.get('activity_at') or 0) < now - 10 * 60_000
+            # With an eligible successor, investigate silence sooner. This finding is
+            # a request to verify the harness, never permission to replay either prompt.
+            silence_ms = (5 if row.get('next_ready') else 10) * 60_000
+            stale_event = 0 < (row.get('activity_at') or 0) < now - silence_ms
             unchanged = (prior and old.get('progress') == row['progress']
                          and previous.get('at', now) <= now - 10 * 60_000)
             if stale_event or unchanged:
@@ -227,7 +293,7 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
 
         old_rows = previous.get('sessions', {})
         for key, row in old_rows.items():
-            if row.get('item') and row.get('observed_state', row.get('state')) in DELIVERY_STATES:
+            if row.get('pending_receipts') or (row.get('item') and row.get('observed_state', row.get('state')) in DELIVERY_STATES):
                 ai, session_id = key.split('/', 1)
                 targets.setdefault(key, {'ai': ai, 'id': session_id})
 
@@ -244,9 +310,18 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
             folder = folders.get(detail['session'].get('folder', session.get('folder')), {})
             readonly = detail['session']['archived'] and (folder.get('source') or folder.get('writable') is False)
             row = summarize(detail, int(time.time() * 1000), bool(readonly))
-            receipts = delivery_receipts(detail, (old, first or {}))
+            observations = (*old.get('pending_receipts', []), old, first or {})
+            receipts = delivery_receipts(detail, observations)
             if receipts:
                 row['receipts'] = receipts
+                pending = []
+                for observed in observations:
+                    if receipts.get(observed.get('item')) == 'unverified':
+                        proof = {k: observed[k] for k in RECEIPT_FIELDS if k in observed}
+                        if proof not in pending:
+                            pending.append(proof)
+                if pending:
+                    row['pending_receipts'] = pending
             following = following_receipts(detail, (old, first or {}))
             if following:
                 row['following_receipts'] = following

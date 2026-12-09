@@ -227,6 +227,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
     react: () => import('./guigubahuang/guide/route'),
   },
   {
+    routeName: 'GuixuWuxingDan',
+    pageLayout: 'workspace',
+    canonicalPath: '/guixu/wuxing-dan',
+    react: () => import('./guixu/wuxing-dan/route'),
+  },
+  {
     routeName: 'FanxiuGongfaAtlas',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/gongfa-atlas',

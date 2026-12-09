@@ -1,0 +1,263 @@
+.page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px clamp(14px, 4vw, 28px) 48px;
+  color: inherit;
+  line-height: 1.6;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.head h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.intro {
+  max-width: 720px;
+  margin: 0;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+}
+
+.reset {
+  flex: none;
+  min-height: 30px;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.baseBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 18px 0 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.baseLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.baseHint {
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.bestLine {
+  margin-left: auto;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
+.bestLine b {
+  color: inherit;
+  font-weight: 650;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.field input {
+  box-sizing: border-box;
+  width: 72px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.field input:focus {
+  outline: 2px solid color-mix(in srgb, currentColor 32%, transparent);
+  outline-offset: 1px;
+}
+
+.suffix {
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+}
+
+.table {
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.table thead th {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.table thead th span {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.computed {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
+.factor {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.percent {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.bestRow {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.sliderBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+.slider {
+  flex: 1;
+  min-width: 120px;
+  accent-color: currentColor;
+  cursor: pointer;
+}
+
+.sliderScale {
+  flex: none;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 48%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.switches {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: color-mix(in srgb, currentColor 68%, transparent);
+}
+
+.switches b {
+  font-weight: 600;
+  color: inherit;
+}
+
+.switchesHint {
+  margin-left: 8px;
+  color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+.formula {
+  max-width: 760px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-size: 13px;
+}
+
+.formula h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.formula p {
+  margin: 2px 0;
+}
+
+.assumption {
+  margin-top: 8px !important;
+  color: color-mix(in srgb, currentColor 58%, transparent);
+  line-height: 1.75;
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 16px 13px 36px;
+  }
+
+  .head {
+    flex-direction: column;
+  }
+
+  .bestLine {
+    margin-left: 0;
+  }
+}
