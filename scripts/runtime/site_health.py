@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 import json
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -118,9 +119,10 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
                             result['ok'] = True
                         else:
                             # Read through EOF. A 200 header can precede a truncated or stalled bundle.
-                            size = sum(len(chunk) for chunk in response.iter_bytes())
-                            result['download_bytes'] = response.num_bytes_downloaded
-                            result['ok'] = size > 0
+                            try:
+                                result['ok'] = sum(len(chunk) for chunk in response.iter_bytes()) > 0
+                            finally:
+                                result['download_bytes'] = response.num_bytes_downloaded
                 elif kind == 'html' and content_type == 'text/html':
                     response.read()
                     result['ok'] = SCRIPT.search(response.text) is not None
@@ -156,6 +158,19 @@ def resolve_public(family: socket.AddressFamily) -> dict:
     return {**result, 'ms': round((monotonic() - start) * 1000)}
 
 
+def compare_dns_resolvers() -> dict:
+    """Compare the configured resolver and an independent public resolver without changing either."""
+    from backend.core.services.launcher import run_quiet
+
+    helper = Path(__file__).with_name('site_dns_compare.mjs')
+    try:
+        response = run_quiet(['node', str(helper), urlsplit(PUBLIC).hostname],
+                             capture_output=True, text=True, check=True, timeout=5)
+        return json.loads(response.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return {'error': type(error).__name__}
+
+
 def orphaned_dispatcher(origin: str):
     """Identify the production Node listener even while its launcher source is being replaced."""
     import psutil
@@ -188,9 +203,12 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
     # it can take seconds even when a cached IPv4-only lookup is immediate.
     families = {'system': socket.AF_UNSPEC, 'ipv4': socket.AF_INET, 'ipv6': socket.AF_INET6}
     with (httpx.Client(trust_env=False, timeout=6, headers={'User-Agent': 'CodeYun-site-health/1'}) as client,
-          ThreadPoolExecutor(max_workers=len(checks) + len(families)) as pool):
+          ThreadPoolExecutor(max_workers=len(checks) + len(families) + 1) as pool):
         probes = {name: pool.submit(probe, client, *args) for name, args in checks.items()}
         dns = {label: pool.submit(resolve_public, family) for label, family in families.items()}
+        # A later recheck often hits a warm cache after a six-second Windows DNS stall.
+        _, pending_dns = wait([dns['system']], timeout=1)
+        wire_dns = pool.submit(compare_dns_resolvers) if pending_dns else None
         measured = {name: job.result() for name, job in probes.items()}
         assets = {}
         for name in ('website_html', 'lingnet_html'):
@@ -206,6 +224,7 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
         'at': datetime.now().astimezone().isoformat(timespec='seconds'),
         'checks': results,
         'public_dns': {name: job.result() for name, job in dns.items()},
+        **({'dns_during_delay': wire_dns.result()} if wire_dns else {}),
         'failed': [name for name, item in results.items() if not item['ok']],
         'slow': [name for name, item in results.items() if item['ok'] and
                  item['total_ms' if 'download_bytes' in item else 'first_byte_ms'] > (
@@ -213,15 +232,17 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
     }
 
 
-def recent_ingress_errors(now: datetime, *, check_edge: bool = False, mount: str = LINGNET_MOUNT) -> dict:
+def recent_ingress_errors(now: datetime, *, check_edge: bool = False, mount: str = LINGNET_MOUNT,
+                          assets: dict[str, str] | None = None) -> dict:
     """Retry a timed-out read once, preserving the window and the first failure."""
-    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount)
+    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets)
     if result.get('error') == 'TimeoutError':
-        result = {**_read_ingress_errors(now, check_edge=check_edge, mount=mount), 'first_error': 'TimeoutError'}
+        result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets)
+        result['first_error'] = 'TimeoutError'
     return result
 
 
-def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str) -> dict:
+def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets: dict[str, str] | None) -> dict:
     """Catch upstream disconnects between samples. Only counts leave the edge host."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
@@ -242,13 +263,17 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str) -> dict
         }} END {{print lingnet+0, other+0}}' '''
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
-        command += r'''
-        for pair in 'website_html /cluster/lingnet' 'lingnet_api MOUNT/api/health' 'access_context /api/access/context'; do
-            set -- $pair
-            (curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
-                -w "$1 %{http_code} %{time_starttransfer} %{time_total}\n" "https://code4101.com$2" 2>/dev/null || true) &
+        # On bundle failures download the same compressed bytes as the public recheck.
+        targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_api': PUBLIC + mount + '/api/health',
+                   'access_context': PUBLIC + ACCESS_CONTEXT, **(assets or {})}
+        command += '\nset -- ' + shlex.join(arg for pair in targets.items() for arg in pair) + r'''
+        while [ "$#" -ge 2 ]; do
+            (metrics=$(curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
+                -H 'Accept-Encoding: gzip' -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' \
+                "$2" 2>/dev/null); printf '%s %s %s\n' "$1" "$?" "$metrics") &
+            shift 2
         done
-        wait'''.replace('MOUNT', mount)
+        wait'''
     try:
         link = XlHosts.find_link('xlpr0')
         password = XlHosts.find_passwd('xlpr0', 'ssh', 'chenkunze')
@@ -264,9 +289,10 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str) -> dict
             if check_edge:
                 edge = {}
                 for line in lines[1:]:
-                    name, code, first_byte, total = line.split()
+                    name, exit_code, code, first_byte, total, size = line.split()
                     status = int(code) or None
-                    edge[name] = {'status': status, 'first_byte_ms': round(float(first_byte) * 1000) if status else None,
+                    edge[name] = {'status': status, 'exit_code': int(exit_code), 'download_bytes': int(size),
+                                  'first_byte_ms': round(float(first_byte) * 1000) if status else None,
                                   'total_ms': round(float(total) * 1000)}
                 result['edge_recheck'] = edge
     except (OSError, ValueError, RuntimeError, KeyError, IndexError, paramiko.SSHException) as error:
@@ -350,10 +376,12 @@ def main() -> None:
         # Inspect the queue selected by the live host. During a gateway outage inspect the worker directly.
         queue_origin = HOST if report['checks']['local_lingnet_gateway']['ok'] else origin
         queues = pool.submit(check_queues, queue_origin, log, mount)
-        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']), check_edge=compare_edge, mount=mount)
+        targets = external_recheck_targets(abnormal, report['checks'], mount) if compare_edge else {}
+        assets = {name: url for name, url in targets.items() if name.endswith('_entry_js')}
+        ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']),
+                               check_edge=compare_edge, mount=mount, assets=assets)
                    if args.ingress_errors else None)
         if compare_edge:
-            targets = external_recheck_targets(abnormal, report['checks'], mount)
             checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:

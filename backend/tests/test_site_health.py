@@ -43,12 +43,12 @@ def script_body(truncated):
     yield b'default 1'
 
 
-@pytest.mark.parametrize('body, expected_ok', [
-    (lambda: script_body(False), True),
-    (lambda: script_body(True), False),
-    (lambda: iter(()), False),
+@pytest.mark.parametrize('body, expected_ok, wire_bytes', [
+    (lambda: script_body(False), True, len(b'export default 1')),
+    (lambda: script_body(True), False, len(b'export ')),
+    (lambda: iter(()), False, 0),
 ])
-def test_javascript_get_checks_whole_body(body, expected_ok):
+def test_javascript_get_checks_whole_body(body, expected_ok, wire_bytes):
     def respond(request):
         return httpx.Response(200, headers={'content-type': 'text/javascript'}, content=body())
 
@@ -57,8 +57,7 @@ def test_javascript_get_checks_whole_body(body, expected_ok):
     assert result['status'] == 200
     assert result['asset_path'] == '/entry.js'
     assert result['ok'] is expected_ok
-    if expected_ok:
-        assert result['download_bytes'] == len(b'export default 1')
+    assert result['download_bytes'] == wire_bytes
 
 
 def test_recheck_uses_the_versioned_assets_even_when_api_is_also_slow():
@@ -83,3 +82,30 @@ def test_access_context_rechecks_the_shell_request_and_rejects_a_generic_health_
             result, _ = probe(client, url, 'access_context')
         assert result['ok'] is expected
         assert 'subject' not in result
+
+
+@pytest.mark.parametrize('slow', [False, True])
+def test_dns_comparison_only_runs_while_system_lookup_is_outstanding(monkeypatch, slow):
+    import socket
+    from threading import Event
+    from scripts.runtime import site_health
+
+    compared = Event()
+    observation = {'configured': [{'server': '192.0.2.53', 'ipv6': {'addresses': 0, 'ms': 25}}]}
+
+    def lookup(family):
+        if slow and family == socket.AF_UNSPEC:
+            assert compared.wait(4)
+        return {'addresses': int(family != socket.AF_INET6), 'ms': 10}
+
+    def compare():
+        compared.set()
+        return observation
+
+    monkeypatch.setattr(site_health, 'resolve_public', lookup)
+    monkeypatch.setattr(site_health, 'compare_dns_resolvers', compare)
+    monkeypatch.setattr(site_health, 'probe', lambda *_: ({'ok': True, 'first_byte_ms': 1}, None))
+    report = site_health.run_probe('http://127.0.0.1:8793')
+    assert compared.is_set() == slow
+    assert report.get('dns_during_delay') == (observation if slow else None)
+    assert report['failed'] == []
