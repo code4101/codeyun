@@ -1,95 +1,286 @@
 .page {
   box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 24px clamp(14px, 4vw, 28px) 48px;
+  padding: 26px clamp(16px, 3.5vw, 36px) 56px;
   color: inherit;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
 .head {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
 }
 
 .head h1 {
-  margin: 0 0 6px;
-  font-size: 20px;
+  margin: 0;
+  font-size: 18px;
   font-weight: 600;
 }
 
-.intro {
-  max-width: 720px;
-  margin: 0;
-  font-size: 13px;
-  color: color-mix(in srgb, currentColor 62%, transparent);
-}
-
 .reset {
-  flex: none;
-  min-height: 30px;
-  padding: 3px 12px;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: color-mix(in srgb, currentColor 55%, transparent);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
 }
 
 .reset:hover {
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
 }
 
-.baseBar {
+.intro {
+  margin: 6px 0 22px;
+  font-size: 12.5px;
+  color: inherit;
+}
+
+.controls {
+  margin-bottom: 14px;
+}
+
+.v0Row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
-  margin: 18px 0 14px;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, currentColor 4%, transparent);
+  gap: 10px;
+  margin-bottom: 4px;
 }
 
-.baseLabel {
+.v0Label {
   font-size: 13px;
   font-weight: 600;
 }
 
-.baseHint {
-  font-size: 12px;
-  color: color-mix(in srgb, currentColor 55%, transparent);
-}
-
-.bestLine {
+.bestNow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
-  font-size: 13px;
+  font-size: 12.5px;
   color: color-mix(in srgb, currentColor 72%, transparent);
+  font-variant-numeric: tabular-nums;
 }
 
-.bestLine b {
-  color: inherit;
-  font-weight: 650;
+.bestDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sliderTrackWrap {
+  position: relative;
+  flex: 1;
+  min-width: 160px;
+  height: 20px;
+}
+
+.sliderTrack {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  left: 8px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.slider {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 20px;
+  border: 0;
+  background: transparent;
+}
+
+.slider::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 3px solid var(--active, currentColor);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  appearance: none;
+}
+
+.slider::-moz-range-track {
+  height: 20px;
+  border: 0;
+  background: transparent;
+}
+
+.slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--active, currentColor);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+
+.slider:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  outline-offset: 2px;
+}
+
+.sliderEnd {
+  flex: none;
+  font-size: 11px;
+  color: color-mix(in srgb, currentColor 42%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 3px 0 0 15px;
+  font-size: 11.5px;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legendDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 9px 6px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+/* 列宽按内容收紧（width 不含左右 padding），避免字段之间出现大片空白。 */
+.table thead th:first-child {
+  width: 56px;
+}
+
+.table thead th:nth-child(2),
+.table thead th:nth-child(3),
+.table thead th:nth-child(4) {
+  width: 62px;
+}
+
+.table thead th:nth-child(5) {
+  width: 74px;
+}
+
+.table thead th {
+  padding-top: 0;
+  padding-bottom: 7px;
+  border-bottom-color: color-mix(in srgb, currentColor 16%, transparent);
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.table thead th span {
+  margin-left: 3px;
+  color: color-mix(in srgb, currentColor 30%, transparent);
+  font-weight: 400;
+}
+
+.table tbody th {
+  font-weight: 500;
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.bestTag {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.v2 {
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .field {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
 }
 
 .field input {
   box-sizing: border-box;
-  width: 72px;
-  min-height: 28px;
-  padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  width: 56px;
+  padding: 3px 5px;
+  border: 0;
   border-radius: 4px;
   background: transparent;
   color: inherit;
@@ -99,165 +290,48 @@
   text-align: right;
 }
 
+.field input:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
 .field input:focus {
-  outline: 2px solid color-mix(in srgb, currentColor 32%, transparent);
-  outline-offset: 1px;
+  outline: none;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
 }
 
 .suffix {
-  font-size: 12px;
-  color: color-mix(in srgb, currentColor 55%, transparent);
-}
-
-.tableWrap {
-  max-width: 100%;
-  overflow: auto;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  border-radius: 8px;
-}
-
-.table {
-  width: max-content;
-  max-width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.table th,
-.table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 9%, transparent);
-  text-align: left;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.table thead th {
-  background: color-mix(in srgb, currentColor 5%, transparent);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.table thead th span {
-  display: block;
+  color: color-mix(in srgb, currentColor 38%, transparent);
   font-size: 11px;
-  font-weight: 400;
-  color: color-mix(in srgb, currentColor 50%, transparent);
-}
-
-.table tbody tr:last-child th,
-.table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.table tbody th {
-  font-weight: 600;
-}
-
-.computed {
-  font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, currentColor 72%, transparent);
-}
-
-.factor {
-  font-size: 15px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.percent {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: color-mix(in srgb, currentColor 50%, transparent);
-}
-
-.bestRow {
-  background: color-mix(in srgb, currentColor 6%, transparent);
-}
-
-.badge {
-  margin-left: 6px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 13%, transparent);
-  font-size: 11px;
-  font-weight: 500;
-  vertical-align: 1px;
-}
-
-.sliderBar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 6px;
-}
-
-.slider {
-  flex: 1;
-  min-width: 120px;
-  accent-color: currentColor;
-  cursor: pointer;
-}
-
-.sliderScale {
-  flex: none;
-  font-size: 12px;
-  color: color-mix(in srgb, currentColor 48%, transparent);
-  font-variant-numeric: tabular-nums;
-}
-
-.switches {
-  margin: 0 0 12px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: color-mix(in srgb, currentColor 68%, transparent);
-}
-
-.switches b {
-  font-weight: 600;
-  color: inherit;
-}
-
-.switchesHint {
-  margin-left: 8px;
-  color: color-mix(in srgb, currentColor 42%, transparent);
 }
 
 .formula {
-  max-width: 760px;
-  margin-top: 18px;
-  padding: 12px 14px;
-  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
-  font-size: 13px;
+  margin: 22px 0 0;
+  color: inherit;
 }
 
-.formula h2 {
-  margin: 0 0 6px;
-  font-size: 14px;
-  font-weight: 600;
+.formula :global(.katex-display) {
+  margin: 0;
+  text-align: left;
 }
 
-.formula p {
-  margin: 2px 0;
+.formula :global(.katex) {
+  font-size: 1.05em;
 }
 
-.assumption {
-  margin-top: 8px !important;
-  color: color-mix(in srgb, currentColor 58%, transparent);
-  line-height: 1.75;
+.note {
+  margin: 20px 0 0;
+  font-size: 11.5px;
+  color: inherit;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 640px) {
   .page {
-    padding: 16px 13px 36px;
+    padding: 18px 14px 40px;
   }
 
-  .head {
-    flex-direction: column;
-  }
-
-  .bestLine {
+  .bestNow {
     margin-left: 0;
+    width: 100%;
   }
 }

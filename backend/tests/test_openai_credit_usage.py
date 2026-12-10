@@ -35,7 +35,7 @@ def test_grants_exclude_paid_future_expired_and_held():
         credits.parse_subscription_credits({'grants': {'data': []}}, now)
 
 
-def test_no_fabricated_balance_and_reset_drops_previous_cycle(tmp_path):
+def test_no_fabricated_balance_and_empty_new_cycle_keeps_last_valid_cycle(tmp_path):
     path = tmp_path / 'credits.json'
     credits.configure_openai_credit_cycle(monthly_allowance=200,
         renewal_at='2026-11-08T17:55:16+08:00', path=path)
@@ -45,9 +45,11 @@ def test_no_fabricated_balance_and_reset_drops_previous_cycle(tmp_path):
         source_id='org-a', path=path)
     assert result['balance'] == 1
     after = credits.get_openai_credit_usage(now=before + dt.timedelta(seconds=1), path=path)
-    assert after['balance'] is None
-    assert after['available'] is False
-    assert after['points'] == []
+    assert after['balance'] == 1
+    assert after['available'] is True
+    assert len(after['points']) == 1
+    assert after['window_start'] == '2026-10-08T17:55:16+08:00'
+    assert after['window_end'] == '2026-11-08T17:55:16+08:00'
 
 
 def test_organization_changes_do_not_mix_history(tmp_path):

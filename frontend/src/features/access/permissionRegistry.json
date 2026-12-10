@@ -440,6 +440,18 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "guixu.jubaopen",
+      "title": "聚宝盆",
+      "node_type": "feature",
+      "parent_key": "guixu",
+      "sort_order": 20,
+      "route_paths": ["/guixu/jubaopen"],
+      "menu_paths": ["/guixu/jubaopen"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",

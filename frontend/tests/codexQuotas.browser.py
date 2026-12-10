@@ -99,7 +99,8 @@ class QuotaMock:
             ], 'general_window': period(), 'error': ''},
             'openai-api-credits': {'available': True, 'balance': 22.0, 'monthly_allowance': 60,
                                   'grant_amount': 46, 'grant_start': WEEK_START.isoformat(), 'observed_at': NOW.isoformat(),
-                                  'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(), 'points': amounts},
+                                  'window_start': WEEK_START.isoformat(), 'window_end': WEEK_END.isoformat(), 'points': amounts,
+                                  'error': 'OpenAI 账单跳转到登录页，需恢复 API Platform 登录；保留上次余额'},
             'origincoder-balance': {'text': '$15.00', 'observed_at': int(NOW.timestamp()),
                                       'weekly_allowance': 200, 'total_budget': 9800,
                                       'weekly_window': {'window_start': WEEK_START.isoformat(),
@@ -176,6 +177,14 @@ async def verify_admin(page, mock):
     await expect(page.locator('.codex-quota-grip')).to_have_count(0)
     await expect(page.locator('.codex-quota-visible')).to_have_count(0)
     tip = page.get_by_role('tooltip')
+    openai_dot = page.locator('[data-quota-card=openai] .codex-quota-status-dot')
+    await expect(openai_dot).to_be_visible()
+    await expect(openai_dot).to_have_css('color', 'rgb(217, 154, 50)')
+    await expect(page.locator('#quota-openai-api').get_by_text('OpenAI 账单跳转', exact=False)).to_have_count(0)
+    await openai_dot.click()
+    await expect(tip).to_contain_text('OpenAI 账单跳转')
+    await openai_dot.press('Escape')
+    await expect(tip).to_have_count(0)
     codex_value = page.get_by_role('button', name='每周 68%')
     assert await codex_value.evaluate('el => getComputedStyle(el).cursor') == 'default'
     await codex_value.hover()
@@ -201,6 +210,7 @@ async def verify_admin(page, mock):
     await expect(origin_panel.get_by_text('每周理论预算', exact=True)).to_have_count(0)
     await expect(origin_panel.get_by_text('$200', exact=True)).to_have_count(0)
     origin_value = page.get_by_role('button', name='OriginCoder $15 / 9800')
+    await expect(origin_value).to_have_css('font-size', '12px')
     await origin_value.scroll_into_view_if_needed()
     await page.wait_for_timeout(400)
     await origin_value.hover()

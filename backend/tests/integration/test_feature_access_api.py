@@ -61,6 +61,7 @@ EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
     "guigubahuang.guide",
     "guixu",
     "guixu.wuxing-dan",
+    "guixu.jubaopen",
     "pokemon-tcg.catalog",
     "tools.globe",
     "tools.units",

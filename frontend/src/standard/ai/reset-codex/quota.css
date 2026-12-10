@@ -181,7 +181,13 @@
 .codex-quota-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
 .codex-quota-row > span:first-child { color: #64748b; }
 .codex-quota-values { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-.codex-quota-value, .codex-quota-balance { color: #334155; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.codex-quota-value, .codex-quota-balance {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .codex-quota-window { margin-inline-end: 4px; color: #94a3b8; }
 .codex-quota-value[data-level="low"] { color: #dc2626; }
 .codex-quota-value[data-level="warn"] { color: #b45309; }
@@ -192,7 +198,8 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font: inherit;
+  font-family: inherit;
+  line-height: inherit;
 }
 
 .codex-quota-status-dot {

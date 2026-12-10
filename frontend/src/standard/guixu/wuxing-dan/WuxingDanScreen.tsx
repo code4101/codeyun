@@ -1,40 +1,35 @@
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import styles from './wuxing-dan.module.css'
 import {
   bestTierRanges,
   computeTier,
   defaultConfig,
-  formatNumber,
   loadConfig,
   saveConfig,
-  type WuxingDanBestRange,
   type WuxingDanConfig,
   type WuxingDanTier,
 } from './wuxingDan'
 
 const tierLabels = ['一品', '二品', '三品', '四品', '五品']
+const tierColors = ['#c25b6b', '#d99a2b', '#2aa889', '#4f7cff', '#8a63d2']
 
-// 悟性跨越 1–10000，滑块用对数刻度：低值段一格约 0.5 点，高值段自动放宽。
+// 5960 以上恒为一品，再高的值没有新的最优区间；滑块到 6000 为止。
 const SLIDER_STEPS = 1000
 const SLIDER_MIN = 1
-const SLIDER_MAX = 10000
+const SLIDER_MAX = 6000
 
+// 平方刻度：低值段留出足够精度，同时让高值段的几个区间仍有可见宽度。
 function sliderPosition(value: number): number {
   if (!Number.isFinite(value) || value <= SLIDER_MIN) return 0
   if (value >= SLIDER_MAX) return SLIDER_STEPS
-  return Math.round(Math.log(value / SLIDER_MIN) / Math.log(SLIDER_MAX / SLIDER_MIN) * SLIDER_STEPS)
+  return Math.round(Math.sqrt((value - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN)) * SLIDER_STEPS)
 }
 
 function sliderValue(position: number): number {
-  return Math.round(SLIDER_MIN * Math.pow(SLIDER_MAX / SLIDER_MIN, position / SLIDER_STEPS))
-}
-
-function describeRange(range: WuxingDanBestRange): string {
-  const label = tierLabels[range.tierIndex]
-  const digits = (value: number) => value >= 1000 ? 0 : 1
-  if (range.from <= 0 && range.to !== null) return `v0 < ${formatNumber(range.to, digits(range.to))}：${label}`
-  if (range.to === null) return `v0 > ${formatNumber(range.from, digits(range.from))}：${label}`
-  return `${formatNumber(range.from, 0)}–${formatNumber(range.to, 0)}：${label}`
+  const ratio = position / SLIDER_STEPS
+  return Math.round(SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * ratio * ratio)
 }
 
 function numberFromInput(raw: string): number {
@@ -83,6 +78,25 @@ export default function WuxingDanScreen() {
     return best
   }, [results])
 
+  const bestRanges = useMemo(() => bestTierRanges(config.tiers), [config.tiers])
+  const best = bestIndex >= 0 ? results[bestIndex] : null
+  const activeColor = bestIndex >= 0 ? tierColors[bestIndex] : undefined
+
+  const segments = useMemo(() => bestRanges.map(range => {
+    const from = sliderPosition(Math.max(SLIDER_MIN, range.from))
+    const to = range.to === null ? SLIDER_STEPS : sliderPosition(range.to)
+    return {
+      tierIndex: range.tierIndex,
+      left: Math.min(from, to) / SLIDER_STEPS * 100,
+      width: Math.max(0, Math.abs(to - from)) / SLIDER_STEPS * 100,
+    }
+  }), [bestRanges])
+
+  const formula = useMemo(() => katex.renderToString(
+    String.raw`v_2 = \frac{n\,m\,(v_0 + v_1)}{t + n\,m}`,
+    { displayMode: true, throwOnError: false },
+  ), [])
+
   function updateTier(index: number, patch: Partial<WuxingDanTier>) {
     setConfig(previous => ({
       ...previous,
@@ -90,79 +104,81 @@ export default function WuxingDanScreen() {
     }))
   }
 
-  const bestRanges = useMemo(() => bestTierRanges(config.tiers), [config.tiers])
-  const best = bestIndex >= 0 ? results[bestIndex] : null
-
   return <main className={styles.page}>
     <header className={styles.head}>
-      <div>
-        <h1>悟性丹效益</h1>
-        <p className={styles.intro}>
-          悟性就是读书速度，平时记作 v0。丹药在 m 天里把速度提到 v0 + v1，但炼一炉要占掉 t 天、这几天读不了书。
-          把炼丹时间摊进整轮，折算出长期实际速度 v2，再和 v0 比就清楚了。
-        </p>
-      </div>
+      <h1>悟性丹效益</h1>
       <button type="button" className={styles.reset} onClick={() => setConfig(defaultConfig())}>恢复默认</button>
     </header>
+    <p className={styles.intro}>
+      悟性就是读书速度。炼丹的 t 天读不了书，摊进整轮后得到长期速度 v2，和 v0 直接比。
+    </p>
 
-    <section className={styles.baseBar} aria-label="基础参数">
-      <span className={styles.baseLabel}>平时速度 v0</span>
-      <NumberField
-        value={config.baseWuxing}
-        label="平时悟性速度"
-        suffix="%"
-        onChange={value => setConfig(previous => ({ ...previous, baseWuxing: value }))}
-      />
-      <span className={styles.baseHint}>不吃药时的读书速度；167 就填 167。</span>
-      {best && best.averageWuxing !== null && <span className={styles.bestLine}>
-        当前最优：<b>{tierLabels[bestIndex]}</b>，折算速度 v2 = {formatNumber(best.averageWuxing)}%
-        （{best.gainPoints! >= 0 ? '+' : ''}{formatNumber(best.gainPoints!, 1)}）
-      </span>}
+    <section className={styles.controls} aria-label="基础参数">
+      <div className={styles.v0Row}>
+        <span className={styles.v0Label}>平时速度 v0</span>
+        <NumberField
+          value={config.baseWuxing}
+          label="平时悟性速度"
+          suffix="%"
+          onChange={value => setConfig(previous => ({ ...previous, baseWuxing: value }))}
+        />
+        {best && best.averageWuxing !== null && <span className={styles.bestNow}>
+          <i className={styles.bestDot} style={{ background: activeColor }} />
+          {tierLabels[bestIndex]} · v2 {Math.round(best.averageWuxing)}%
+        </span>}
+      </div>
+      <div className={styles.sliderRow}>
+        <span className={styles.sliderEnd}>1</span>
+        <div className={styles.sliderTrackWrap}>
+          <div className={styles.sliderTrack} aria-hidden="true">
+            {segments.map((segment, index) => <span
+              key={`segment-${index}`}
+              className={styles.segment}
+              style={{ left: `${segment.left}%`, width: `${segment.width}%`, background: tierColors[segment.tierIndex] }}
+            />)}
+          </div>
+          <input
+            type="range"
+            className={styles.slider}
+            min={0}
+            max={SLIDER_STEPS}
+            step={1}
+            value={sliderPosition(config.baseWuxing)}
+            aria-label="拖动调整平时速度 v0"
+            style={{ '--active': activeColor } as React.CSSProperties}
+            onChange={event => setConfig(previous => ({ ...previous, baseWuxing: sliderValue(Number(event.target.value)) }))}
+          />
+        </div>
+        <span className={styles.sliderEnd}>6000+</span>
+      </div>
+      <div className={styles.legend} aria-label="各品级最优区间">
+        {segments.map((segment, index) => <span key={`legend-${index}`} className={styles.legendItem}>
+          <i className={styles.legendDot} style={{ background: tierColors[segment.tierIndex] }} />
+          {tierLabels[segment.tierIndex]}
+        </span>)}
+      </div>
     </section>
-
-    <section className={styles.sliderBar} aria-label="拖动平时速度">
-      <span className={styles.sliderScale}>1</span>
-      <input
-        type="range"
-        className={styles.slider}
-        min={0}
-        max={SLIDER_STEPS}
-        step={1}
-        value={sliderPosition(config.baseWuxing)}
-        aria-label="拖动调整平时速度 v0"
-        onChange={event => setConfig(previous => ({ ...previous, baseWuxing: sliderValue(Number(event.target.value)) }))}
-      />
-      <span className={styles.sliderScale}>10000</span>
-    </section>
-
-    {bestRanges.length > 0 && <p className={styles.switches}>
-      <b>最优随 v0 变化：</b>{bestRanges.map(describeRange).join('；')}
-      <span className={styles.switchesHint}>切换点按当前数值实时算出</span>
-    </p>}
 
     <div className={styles.tableWrap}>
       <table className={styles.table} aria-label="悟性丹效益计算表">
         <thead>
           <tr>
             <th scope="col">品级</th>
-            <th scope="col">炼制 t<span>天/炉</span></th>
-            <th scope="col">产量 n<span>颗/炉</span></th>
-            <th scope="col">持续 m<span>天/颗</span></th>
-            <th scope="col">额外增速 v1<span>百分点</span></th>
-            <th scope="col">药效覆盖 n·m<span>天</span></th>
-            <th scope="col">一轮耗时 t+n·m<span>天</span></th>
-            <th scope="col">药效期速度 v0+v1</th>
-            <th scope="col">折算速度 v2<span>长期平均</span></th>
+            <th scope="col">炼制 t <span>天</span></th>
+            <th scope="col">产量 n <span>颗</span></th>
+            <th scope="col">持续 m <span>天</span></th>
+            <th scope="col">额外增速 v1 <span>点</span></th>
+            <th scope="col">折算速度 v2</th>
           </tr>
         </thead>
         <tbody>
           {config.tiers.map((tier, index) => {
             const result = results[index]
             const isBest = index === bestIndex
-            return <tr key={tierLabels[index]} className={isBest ? styles.bestRow : undefined}>
+            return <tr key={tierLabels[index]}>
               <th scope="row">
                 {tierLabels[index]}
-                {isBest && <span className={styles.badge}>最优</span>}
+                {isBest && <span className={styles.bestTag}>最优</span>}
               </th>
               <td><NumberField value={tier.craftDays} label={`${tierLabels[index]}炼制天数`}
                 onChange={value => updateTier(index, { craftDays: value })} /></td>
@@ -171,16 +187,9 @@ export default function WuxingDanScreen() {
               <td><NumberField value={tier.effectDays} label={`${tierLabels[index]}每颗持续天数`}
                 onChange={value => updateTier(index, { effectDays: value })} /></td>
               <td><NumberField value={tier.bonusPct} label={`${tierLabels[index]}额外增速`}
-                suffix="%" onChange={value => updateTier(index, { bonusPct: value })} /></td>
-              <td className={styles.computed}>{formatNumber(result.coverageDays)}</td>
-              <td className={styles.computed}>{formatNumber(result.cycleDays)}</td>
-              <td className={styles.computed}>{formatNumber(result.effectiveWuxing)}%</td>
-              <td className={styles.factor}>
-                {result.averageWuxing === null
-                  ? '—'
-                  : <>{formatNumber(result.averageWuxing)}%<span className={styles.percent}>
-                    {result.gainPoints! >= 0 ? '+' : ''}{formatNumber(result.gainPoints!, 1)} 点
-                  </span></>}
+                onChange={value => updateTier(index, { bonusPct: value })} /></td>
+              <td className={styles.v2}>
+                {result.averageWuxing === null ? '—' : `${Math.round(result.averageWuxing)}%`}
               </td>
             </tr>
           })}
@@ -188,15 +197,10 @@ export default function WuxingDanScreen() {
       </table>
     </div>
 
-    <section className={styles.formula} aria-label="计算方式">
-      <h2>怎么算的</h2>
-      <p>药效覆盖天数 = 产量 n × 每颗持续 m</p>
-      <p>一轮总耗时 = 炼制 t + 药效覆盖 n·m（炼丹的 t 天读不了书，速度按 0 计）</p>
-      <p><b>折算速度 v2 = n·m × (v0 + v1) ÷ (t + n·m)</b></p>
-      <p className={styles.assumption}>
-        v2 和 v0 是同一个量纲，直接比大小：v2 越高越好，比 v0 高出多少点就是长期净赚多少。
-        前提是炼完立刻接着读、药效不浪费、每轮之间不空窗。各品级独立计算，改动任何数字都会即时重算，并保存在当前浏览器。
-      </p>
-    </section>
+    <div className={styles.formula} dangerouslySetInnerHTML={{ __html: formula }} />
+    <p className={styles.note}>
+      v<sub>0</sub> 平时速度，t 炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度。
+      前提：炼完即读、药效不浪费、各品级独立。改动即时重算，并保存在当前浏览器。
+    </p>
   </main>
 }

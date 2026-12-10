@@ -182,7 +182,7 @@ export function QuotaPanels({ snapshots, now }: {
   const cards: Record<QuotaCardId, React.ReactNode> = {
     openai: <section className="codex-quota-panel" data-quota-card="openai" id="quota-openai">
       <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
-        error={openaiSubjectError} hasData={!!codex?.groups.length || !!openai?.available}
+        error={openaiSubjectError} hasData={!!codex?.groups.length || !!openai?.available || !!snapshots.openai}
         configuring={configuring} visible={!hidden.includes('openai')}
         onVisibleChange={visible => toggleVisible('openai', visible)}>
         <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
@@ -206,7 +206,7 @@ export function QuotaPanels({ snapshots, now }: {
               {openaiBalance}
             </QuotaHint>}
           </div>
-          {!openai?.available && <p>{openaiError || (snapshots.openai ? '暂无数据' : '正在读取')}</p>}
+          {!openai?.available && <p>{snapshots.openai ? '暂无数据' : '正在读取'}</p>}
           <Chart data={openaiGraph} label="OpenAI API" />
         </div>
       </div>

@@ -75,8 +75,15 @@ def get_openai_credit_usage(*, now: dt.datetime | None = None, path: Path | None
     config = state.get('config', {})
     anchor = dt.datetime.fromisoformat(config.get('renewal_at', '2000-01-08T00:00:00+08:00'))
     start, end = monthly_credit_bounds(now or dt.datetime.now(BEIJING), anchor)
-    points = [p for p in state.get('points', [])
-              if start <= dt.datetime.fromisoformat(p['at']) < end]
+    all_points = state.get('points', [])
+    points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
+    # A new billing cycle starts empty and the next scrape may still be blocked
+    # by login. Keep the last complete cycle visible instead of replacing valid
+    # history with an error-only card.
+    if not points and all_points:
+        latest_any = max(all_points, key=lambda p: dt.datetime.fromisoformat(p['at']))
+        start, end = monthly_credit_bounds(dt.datetime.fromisoformat(latest_any['at']), anchor)
+        points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
     latest = points[-1] if points else None
     grant = state.get('grant', {})
     if grant.get('expires_at') != end.isoformat():
