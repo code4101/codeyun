@@ -1,9 +1,40 @@
 import json
+from pathlib import Path
+import shutil
 
 import httpx
 import pytest
 
-from scripts.runtime.site_health import PUBLIC, PUBLIC_CHECKS, external_recheck_targets, live_binding, probe
+from scripts.runtime.site_health import ACCESS_FAILURE_COUNTS, PUBLIC, PUBLIC_CHECKS, external_recheck_targets, live_binding, probe
+
+
+def test_access_log_failures_cover_completed_http_responses_across_rotation():
+    from backend.core.services.launcher import run_quiet
+
+    awk = shutil.which('awk')
+    if not awk and (git := shutil.which('git')):
+        bundled = Path(git).parents[1] / 'usr/bin/awk.exe'
+        if bundled.is_file():
+            awk = str(bundled)
+    if not awk:
+        pytest.skip('Nginx access log counter requires awk')
+
+    def line(date, method, path, status):
+        return f'127.0.0.1 - - [{date} +0800] "{method} {path} HTTP/1.1" {status} 10 "-" "-"'
+
+    newest_first = [
+        line('01/Jan/2027:00:02:01', 'GET', '/lingnet/api/overview', 503),
+        line('01/Jan/2027:00:02:00', 'GET', '/lingnet/api/overview', 503),
+        line('01/Jan/2027:00:01:52', 'GET', '/lingnet/api/events', 499),
+        line('01/Jan/2027:00:01:50', 'GET', '/lingnet-other/', 502),
+        line('01/Jan/2027:00:00:00', 'POST', '/lingnet/api/submissions', 504),
+        line('31/Dec/2026:23:58:02', 'HEAD', '/lingnet?view=1', 502),
+        line('31/Dec/2026:23:58:01', 'GET', '/lingnet/api/overview', 503),
+    ]
+    result = run_quiet([awk, '-v', 'mount=/lingnet', '-v', 'since=2026-12-31T23:58:02',
+                        '-v', 'until=2027-01-01T00:02:00', ACCESS_FAILURE_COUNTS],
+                       input='\n'.join(newest_first), text=True, capture_output=True, check=True)
+    assert result.stdout.split() == ['2', '1', '1']
 
 
 def test_staged_release_probes_the_last_observed_queue(tmp_path):

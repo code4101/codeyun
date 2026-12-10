@@ -9,6 +9,69 @@ import dev
 from backend.core.services import dev_supervisor_control
 
 
+def test_staged_worker_accepts_one_submission_during_startup(monkeypatch):
+    import asyncio
+    import http.client
+    import socket
+    import sys
+    import threading
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+    import uvicorn
+    from scripts.runtime import serve_uvicorn
+
+    starting, proceed = threading.Event(), threading.Event()
+    submissions = []
+
+    @asynccontextmanager
+    async def lifespan(_):
+        starting.set()
+        assert await asyncio.to_thread(proceed.wait, 10)
+        yield
+
+    async def submit(request):
+        submissions.append(await request.body())
+        return JSONResponse({'ok': True})
+
+    app = Starlette(lifespan=lifespan, routes=[Route('/submission', submit, methods=['POST'])])
+    monkeypatch.setitem(sys.modules, 'staged_fixture', SimpleNamespace(app=app))
+    for key in list(os.environ):
+        if key.startswith('UVICORN_') or key == 'WEB_CONCURRENCY':
+            monkeypatch.delenv(key)
+    monkeypatch.setattr(sys, 'argv', ['serve_uvicorn', 'staged_fixture:app', '--host', '127.0.0.1', '--port', '0'])
+    servers = []
+    original_run = uvicorn.Server.run
+
+    def run(server, sockets):
+        servers.append((server, sockets[0].getsockname()[1]))
+        original_run(server, sockets=sockets)
+
+    monkeypatch.setattr(uvicorn.Server, 'run', run)
+    worker = threading.Thread(target=serve_uvicorn.main, daemon=True)
+    worker.start()
+    try:
+        assert starting.wait(5)
+        with socket.create_connection(('127.0.0.1', servers[0][1]), timeout=5) as connection:
+            connection.sendall(b'POST /submission HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello')
+            assert not submissions
+            proceed.set()
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            assert response.status == 200
+            assert json.loads(response.read()) == {'ok': True}
+        assert submissions == [b'hello']
+    finally:
+        proceed.set()
+        if servers:
+            servers[0][0].should_exit = True
+        worker.join(5)
+    assert not worker.is_alive()
+
+
 def test_dev_supervisor_defaults_to_outer_backend_reload(monkeypatch):
     monkeypatch.delenv(dev.BACKEND_RELOAD_MODE_ENV, raising=False)
 

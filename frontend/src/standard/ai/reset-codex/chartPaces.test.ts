@@ -38,6 +38,17 @@ test('the first point after a reset gap and the latest reading are both marked',
   ])
 })
 
+test('quota charts zoom within the current view without storing a range', () => {
+  const options = quotaChartOptions({
+    windowStart: day(19), windowEnd: day(27), max: 100,
+    points: [{ at: day(20), value: 90 }],
+  })!
+  assert.deepEqual(options.dataZoom, [{
+    type: 'inside', xAxisIndex: 0, filterMode: 'none',
+    zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false,
+  }])
+})
+
 test('early reset clips the old reference without changing its slope or source', () => {
   const original = pace(20, 27)
   const result = buildPaceSegments([pace(22, 29), original])

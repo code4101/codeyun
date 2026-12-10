@@ -177,7 +177,8 @@ async def verify_admin(page, mock):
     await expect(page.locator('.codex-quota-grip')).to_have_count(0)
     await expect(page.locator('.codex-quota-visible')).to_have_count(0)
     tip = page.get_by_role('tooltip')
-    openai_dot = page.locator('[data-quota-card=openai] .codex-quota-status-dot')
+    await expect(page.locator('[data-quota-card=openai] > .codex-quota-heading .codex-quota-status-dot')).to_have_count(0)
+    openai_dot = page.locator('#quota-openai-api .codex-quota-status-dot')
     await expect(openai_dot).to_be_visible()
     await expect(openai_dot).to_have_css('color', 'rgb(217, 154, 50)')
     await expect(page.locator('#quota-openai-api').get_by_text('OpenAI 账单跳转', exact=False)).to_have_count(0)
@@ -226,6 +227,22 @@ async def verify_admin(page, mock):
     window_colors = await window_labels.evaluate_all('els => els.map(el => getComputedStyle(el).color)')
     assert window_colors == ['rgb(245, 158, 11)', 'rgb(59, 130, 246)', 'rgb(148, 163, 184)'], window_colors
     rolling = page.get_by_role('button', name='5 小时 84%')
+    await expect(rolling).to_have_attribute('aria-pressed', 'true')
+    await rolling.click()
+    await expect(rolling).to_have_attribute('aria-pressed', 'false')
+    await expect(window_labels.nth(0)).to_have_css('color', 'rgb(51, 65, 85)')
+    await rolling.click()
+    await expect(rolling).to_have_attribute('aria-pressed', 'true')
+    await expect(window_labels.nth(0)).to_have_css('color', 'rgb(245, 158, 11)')
+    weekly = page.get_by_role('button', name='每周 94%')
+    await expect(weekly).to_have_attribute('aria-pressed', 'true')
+    await weekly.click()
+    await expect(weekly).to_have_attribute('aria-pressed', 'false')
+    await expect(window_labels.nth(1)).to_have_css('color', 'rgb(51, 65, 85)')
+    await weekly.click()
+    await expect(window_labels.nth(1)).to_have_css('color', 'rgb(59, 130, 246)')
+    monthly = page.get_by_role('button', name='每月 97%')
+    assert await monthly.get_attribute('aria-pressed') is None
     await rolling.scroll_into_view_if_needed()
     await page.wait_for_timeout(400)
     await rolling.hover()
@@ -238,12 +255,31 @@ async def verify_admin(page, mock):
         const value = header.querySelector('.codex-quota-heading-actions').getBoundingClientRect();
         return header.getBoundingClientRect().right - value.right;
     }""")
-    assert right_gap < 1, right_gap
+    assert 11 < right_gap < 13, right_gap
     await expect(page.get_by_text('美元钱包', exact=True)).to_have_count(0)
     await expect(page.get_by_text('数据停在', exact=False)).to_be_visible()
     for name in ['Codex 账号额度', 'OpenAI API', 'OpenCode Go', 'DeepSeek']:
         graph = page.get_by_role('img', name=f'{name}走势图')
         await expect(graph.locator('canvas')).to_be_visible()
+    opencode_plot = page.locator('#quota-opencode .codex-quota-plot')
+    await opencode_plot.scroll_into_view_if_needed()
+    await page.wait_for_timeout(400)
+    opencode_canvas = opencode_plot.locator('canvas')
+    initial_chart = await opencode_canvas.evaluate('el => el.toDataURL()')
+    plot_box = await opencode_plot.bounding_box()
+    assert plot_box
+    await page.mouse.move(plot_box['x'] + plot_box['width'] * .55,
+                          plot_box['y'] + plot_box['height'] * .5)
+    await page.mouse.wheel(0, -500)
+    await page.mouse.move(1, 1)
+    await page.wait_for_timeout(400)
+    zoomed_chart = await opencode_canvas.evaluate('el => el.toDataURL()')
+    assert zoomed_chart != initial_chart
+    async with page.expect_request(lambda request: request.method == 'GET'
+                                   and request.url.endswith('/codex-setup/quota')):
+        await page.clock.fast_forward(60000)
+    await page.wait_for_timeout(1200)
+    assert await opencode_canvas.evaluate('el => el.toDataURL()') == zoomed_chart
     haha_panel = page.locator('[data-quota-card=hahamodel]')
     await expect(haha_panel.get_by_text('累计已用', exact=True)).to_be_visible()
     await expect(haha_panel.get_by_text('$5307', exact=True)).to_be_visible()
@@ -295,6 +331,8 @@ async def verify_admin(page, mock):
     await expect(page.locator('[data-quota-card=deepseek]')).to_have_count(0)
     await page.reload(wait_until='commit')
     await expect(page.locator('.codex-quota-grid')).to_be_visible(timeout=25000)
+    await expect(page.locator('#quota-opencode canvas')).to_be_visible()
+    assert await page.locator('#quota-opencode canvas').evaluate('el => el.toDataURL()') == initial_chart
     assert await cards.evaluate_all(cards_js) == [item for item in mock.order if item not in mock.hidden]
     await page.get_by_role('button', name='调整布局', exact=True).click()
     async with page.expect_request(lambda request: request.method == 'PUT'

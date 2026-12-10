@@ -171,6 +171,11 @@ export function quotaChartOptions(data: LineChartData | null) {
     // The reset time lives below the plot, so the top no longer reserves a
     // label band; only the y-axis edge needs a little breathing room.
     grid: { left: 40, right: 8, top: 12, bottom: 22 },
+    // Reading aid only: keep the full range in the option so every page load
+    // starts at the default view. The chart instance retains the user's current
+    // range while live snapshots refresh.
+    dataZoom: [{ type: 'inside', xAxisIndex: 0, filterMode: 'none',
+      zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false }],
     tooltip: {
       trigger: 'axis',
       axisPointer: {

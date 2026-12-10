@@ -42,6 +42,24 @@ def public_checks(mount: str) -> dict:
 PUBLIC_CHECKS = public_checks(LINGNET_MOUNT)
 PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
+
+# Nginx writes a valid upstream HTTP 503 to the access log even when its error log is empty.
+# The combined-log request and status fields suffice; only aggregate counts leave the host.
+ACCESS_FAILURE_COUNTS = r'''
+    BEGIN { months = "JanFebMarAprMayJunJulAugSepOctNovDec" }
+    $4 ~ /^\[[0-9][0-9]\/[A-Za-z][A-Za-z][A-Za-z]\/[0-9][0-9][0-9][0-9]:/ {
+        month = index(months, substr($4,5,3))
+        if (!month) next
+        stamp = substr($4,9,4) sprintf("-%02d-", (month+2)/3) substr($4,2,2) "T" substr($4,14,8)
+        if (stamp < since) exit
+        if (stamp > until || $9 !~ /^5[0-9][0-9]$/) next
+        if ($7 != mount && index($7, mount "/") != 1 && index($7, mount "?") != 1) next
+        if ($6 == "\"GET" || $6 == "\"HEAD") reads++
+        else other_methods++
+        if ($9 == 503) unavailable++
+    }
+    END { print reads+0, other_methods+0, unavailable+0 }
+'''
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
 TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
 
@@ -258,9 +276,24 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
         tac "$@" | awk -v since='{since:%Y/%m/%d %H:%M:%S}' -v until='{now:%Y/%m/%d %H:%M:%S}' '
         /^[0-9][0-9][0-9][0-9]\// && substr($0,1,19) < since {{exit}}
         substr($0,1,19) >= since && substr($0,1,19) <= until && /server: code4101[.]com,/ && /upstream/ {{
-            if ($0 ~ /request: "[A-Z]+ \/(api\/)?lingnet/) lingnet++;
+            if ($0 ~ /request: "[A-Z]+ \/(api\/)?lingnet/) {{
+                lingnet++;
+                if ($0 ~ /while (reading response header from|connecting to) upstream/) {{
+                    if ($0 ~ /request: "(GET|HEAD) /) read_error++;
+                    else other_method_error++;
+                }}
+            }}
             else other++;
-        }} END {{print lingnet+0, other+0}}' '''
+        }} END {{print lingnet+0, other+0, read_error+0, other_method_error+0}}' '''
+    command += f'''
+        log=/var/log/nginx/access.log
+        test -r "$log" || exit 1
+        set -- "$log"
+        if test -r "$log.1"; then set -- "$log" "$log.1"; fi
+        tac "$@" | awk -v mount={shlex.quote(mount)} \
+            -v since="$(date -d @{int(since.timestamp())} +%Y-%m-%dT%H:%M:%S)" \
+            -v until="$(date -d @{int(now.timestamp())} +%Y-%m-%dT%H:%M:%S)" {shlex.quote(ACCESS_FAILURE_COUNTS)}
+    '''
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
         # On bundle failures download the same compressed bytes as the public recheck.
@@ -284,11 +317,14 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
                            password=password, timeout=6, banner_timeout=6, auth_timeout=6,
                            allow_agent=False, look_for_keys=False)
             lines = remote(client, command, password, timeout=9).decode('ascii').splitlines()
-            lingnet, other = map(int, lines[0].split())
-            result = {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other}
+            lingnet, other, reads, other_methods = map(int, lines[0].split())
+            failed_reads, failed_other, unavailable = map(int, lines[1].split())
+            result = {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other,
+                      'before_response_headers': {'reads': reads, 'other_methods': other_methods},
+                      'http_5xx': {'reads': failed_reads, 'other_methods': failed_other, 'status_503': unavailable}}
             if check_edge:
                 edge = {}
-                for line in lines[1:]:
+                for line in lines[2:]:
                     name, exit_code, code, first_byte, total, size = line.split()
                     status = int(code) or None
                     edge[name] = {'status': status, 'exit_code': int(exit_code), 'download_bytes': int(size),
@@ -386,6 +422,11 @@ def main() -> None:
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()
+            if report['ingress_errors'].get('error'):
+                report['failed'].append('recent_ingress_observation')
+            elif (any(report['ingress_errors'].get('before_response_headers', {}).values())
+                    or any(report['ingress_errors'].get('http_5xx', {}).values())):
+                report['failed'].append('recent_lingnet_upstream')
         try:
             report['queue_health'] = queues.result()
         except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as error:

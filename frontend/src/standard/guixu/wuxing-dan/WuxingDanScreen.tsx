@@ -110,7 +110,7 @@ export default function WuxingDanScreen() {
       <button type="button" className={styles.reset} onClick={() => setConfig(defaultConfig())}>恢复默认</button>
     </header>
     <p className={styles.intro}>
-      悟性就是读书速度。炼丹的 t 天读不了书，摊进整轮后得到长期速度 v2，和 v0 直接比。
+      悟性就是读书速度。炼丹的 t 天读不了书，丹药存着按需服用；把一轮的炼制和药效摊平，得到长期速度 v2，和 v0 直接比。
     </p>
 
     <section className={styles.controls} aria-label="基础参数">
@@ -151,12 +151,6 @@ export default function WuxingDanScreen() {
         </div>
         <span className={styles.sliderEnd}>6000+</span>
       </div>
-      <div className={styles.legend} aria-label="各品级最优区间">
-        {segments.map((segment, index) => <span key={`legend-${index}`} className={styles.legendItem}>
-          <i className={styles.legendDot} style={{ background: tierColors[segment.tierIndex] }} />
-          {tierLabels[segment.tierIndex]}
-        </span>)}
-      </div>
     </section>
 
     <div className={styles.tableWrap}>
@@ -177,6 +171,7 @@ export default function WuxingDanScreen() {
             const isBest = index === bestIndex
             return <tr key={tierLabels[index]}>
               <th scope="row">
+                <i className={styles.tierDot} style={{ background: tierColors[index] }} />
                 {tierLabels[index]}
                 {isBest && <span className={styles.bestTag}>最优</span>}
               </th>
@@ -200,7 +195,8 @@ export default function WuxingDanScreen() {
     <div className={styles.formula} dangerouslySetInnerHTML={{ __html: formula }} />
     <p className={styles.note}>
       v<sub>0</sub> 平时速度，t 炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度。
-      前提：炼完即读、药效不浪费、各品级独立。改动即时重算，并保存在当前浏览器。
+      丹药存背包按需服用，不必炼完即吃；但一本书读完时药效可能还没结束，m 越大越容易剩。
+      v<sub>2</sub> 接近时优先选 m 小的品级。各品级独立计算，改动即时重算并保存在当前浏览器。
     </p>
   </main>
 }

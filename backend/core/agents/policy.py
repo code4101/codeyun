@@ -89,6 +89,38 @@ def ds_agent_routes(config: dict, session_provider: str = "") -> list[dict]:
     return [route]
 
 
+def default_codex_ds_launch(config: dict | None = None) -> tuple[list[str], dict[str, str], dict]:
+    """Bind an unattended Codex runner to the shared default DS route.
+
+    Codex is only the execution harness here; the model and billing endpoint must
+    come from the same DS policy used by other automations.  A caller that needs
+    the official endpoint must opt in explicitly instead of inheriting this route.
+    """
+    import hashlib
+    from uuid import uuid4
+
+    config = config or load_config()
+    route, reason = ds_route(config, {}, "")
+    if route["provider"] != "opencode-go":
+        raise ValueError("默认 DS 路由须为 OpenCode Go")
+    key = read_ds_key(route)
+    if not key:
+        raise ValueError("缺少 OpenCode Go 授权")
+    provider_id = "codeyun_ds_" + hashlib.sha256(route["base_url"].encode()).hexdigest()[:16]
+    args = [
+        "-c", f'model_provider="{provider_id}"',
+        "-c", f'model_providers.{provider_id}.name="OpenCode Go"',
+        "-c", f'model_providers.{provider_id}.base_url="{route["base_url"]}"',
+        "-c", f'model_providers.{provider_id}.env_key="CODEYUN_DS_API_KEY"',
+        "-c", f'model_providers.{provider_id}.wire_api="responses"',
+        "-c", f'model_providers.{provider_id}.http_headers.x-opencode-session="{uuid4()}"',
+    ]
+    return args, {"CODEYUN_DS_API_KEY": key}, {
+        "model": route["model"], "models": [route["model"]],
+        "provider": route["provider"], "reason": reason,
+    }
+
+
 def select_ds_route(*, session_provider: str = "") -> tuple[dict, dict]:
     """Select the current DS route without querying third-party quotas."""
     route, reason = ds_route(load_config(), {}, session_provider)

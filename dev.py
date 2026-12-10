@@ -940,7 +940,7 @@ def start_backend(root_dir, env, python_executable, reload_mode, backend_host, b
     cmd = [
         python_executable,
         "-m",
-        "uvicorn",
+        "scripts.runtime.serve_uvicorn" if reload_mode == "staged" else "uvicorn",
         "backend.app:app",
         "--host",
         backend_host,

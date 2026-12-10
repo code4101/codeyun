@@ -10,6 +10,32 @@ def detail(queue, **updates):
     return {'queue': queue, 'messages': [], **updates}
 
 
+def test_head_and_successor_settle_across_history_pages():
+    observed = ({'state': 'running', 'item': 'original', 'reply': 'answer',
+                 'next_item': 'following', 'history_floor': 10},)
+    current = detail([], nextBefore=110, messages=[{'id': 'later', 'role': 'user'}])
+    pages = {
+        110: {'nextBefore': 60, 'messages': [{'id': 'next-answer', 'role': 'assistant'}]},
+        60: {'nextBefore': 10, 'messages': [{'id': 'original', 'role': 'user'},
+                                             {'id': 'answer', 'role': 'assistant'},
+                                             {'id': 'following', 'role': 'user'}]},
+    }
+    calls = []
+    def handle(request):
+        assert request.url.path == '/sessions/codex/s/history'
+        cursor = int(request.url.params['before'])
+        calls.append(cursor)
+        return httpx.Response(200, json=pages[cursor])
+
+    with httpx.Client(base_url='http://test', transport=httpx.MockTransport(handle)) as client:
+        busy = {**current, 'turn': {'id': 'original'}}
+        assert health.receipt_history(client, '/sessions/codex/s', busy, observed) is busy
+        history = health.receipt_history(client, '/sessions/codex/s', current, observed)
+        assert calls == [110, 60]
+        assert health.delivery_receipts(history, observed) == {'original': 'saved'}
+        assert health.following_receipts(history, observed) == {'following': 'saved'}
+
+
 def test_due_session_is_detected_even_with_another_session_working():
     pending = summarize(detail([{'id': 'a', 'state': 'pending'}]), 1000, False)
     future = summarize(detail([{'id': 'b', 'state': 'pending', 'notBefore': 2000}]), 1000, False)
@@ -129,6 +155,66 @@ def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
     assert reads.count('active') == reads.count('archived') == 2
     assert report['findings'] == {'codex/active': 'queue_read_failed', 'codex/archived': 'unclaimed'}
+
+
+def test_catalog_finds_a_single_blocked_message_even_while_another_session_progresses(tmp_path, monkeypatch):
+    from backend.core.access import auth
+
+    def entry(key, **fields):
+        return {'ai': 'codex', 'id': key, 'folder': 'f', 'status': 'idle', 'queueCount': 0,
+                'archived': False, 'updatedAt': 10, **fields}
+
+    clock = [1.]
+    reads = []
+    def handle(request):
+        name = request.url.path.rsplit('/', 1)[-1]
+        reads.append(name)
+        if name == 'overview':
+            data = {'mode': 'native', 'folders': [], 'sessions': [
+                entry('legacy'), entry('busy', queueDepth=1, status='busy'), entry('empty', queueDepth=0)],
+                    'nextArchiveOffset': 60}
+        elif name == 'archive':
+            data = {'sessions': [entry('failed', queueDepth=1, archived=True), entry('old-empty', archived=True)]}
+        elif name == 'busy':
+            data = detail([{'id': name, 'state': 'running'}], session=entry(name),
+                          turn={'id': name, 'text': 'a' * reads.count(name)})
+        else:
+            queue = [] if name == 'old-empty' and clock[0] == 1. else [
+                {'id': name, 'state': 'uncertain' if name == 'legacy' else 'failed'}]
+            data = detail(queue, session=entry(name, archived=name == 'failed'))
+        return httpx.Response(200, json=data)
+
+    client_type = httpx.Client
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client_type(
+        base_url='http://test/api/', transport=httpx.MockTransport(handle)))
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
+    monkeypatch.setattr(health.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(health.time, 'sleep', lambda _: None)
+    log = tmp_path / 'site-health.jsonl'
+    first = health.check_queues('http://test', log)
+    assert first['findings'] == {'codex/legacy': 'uncertain', 'codex/failed': 'failed'}
+    assert first['advanced'] == {'codex/busy': 'turn_advanced'}
+    assert 'empty' not in reads and 'old-empty' in reads and 'codex/old-empty' not in first['sessions']
+    log.write_text(json.dumps({'queue_health': first}))
+    clock[0] += 60
+    reads.clear()
+    second = health.check_queues('http://test', log)
+    # A legacy queue can change without advancing the conversation timestamp.
+    assert second['findings'] == {**first['findings'], 'codex/old-empty': 'failed'}
+    assert second['legacy_detail_reads'] == 1
+
+
+def test_recovered_failed_head_and_following_message_require_new_persisted_answers():
+    observed = summarize(detail([{'id': 'a', 'state': 'failed'}, {'id': 'b', 'state': 'pending'}]), 500, False)
+    assert observed['next_item'] == 'b' and 'next_ready' not in observed
+    prompt = {'id': 'a', 'role': 'user'}
+    answer = {'id': 'reply', 'role': 'assistant', 'text': 'ok', 'model': 'test'}
+    assert health.delivery_receipts(detail([], messages=[prompt, {**answer, 'createdAt': 480}]), (observed,)) == {}
+    assert health.delivery_receipts(detail([]), (observed,)) == {}
+    saved = detail([], messages=[prompt, {**answer, 'createdAt': 510}, {'id': 'b', 'role': 'user'},
+                                  {**answer, 'id': 'next', 'createdAt': 520}])
+    assert health.delivery_receipts(saved, (observed,)) == {'a': 'saved'}
+    assert health.following_receipts(saved, (observed,)) == {'b': 'saved'}
 
 
 def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_row(tmp_path, monkeypatch):

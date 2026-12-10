@@ -105,11 +105,15 @@ class CxRunner:
     ephemeral_fork = True  # /btw 分叉副本用完即删：续流必须重跑分叉，不能续写主会话
 
     def __init__(self, *, spawn=default_spawn, kill=default_kill, extra_args=(), sessions_root: Path | None = None,
-                 instructions_state: Path | None = None):
+                 instructions_state: Path | None = None, env: dict | None = None,
+                 default_model: str | None = None, models=()):
         self.spawn, self.kill = spawn, kill
         self._instructions_state = instructions_state  # {session_id: 已生效背景的摘要}
         self.extra_args = list(extra_args)  # 例如 -c model_providers... 用于故障注入
         self.sessions_root = sessions_root
+        self.env = dict(env or {})
+        self.default_model = default_model
+        self.models = set(models or ())
 
     # ---- provider ----
     def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
@@ -124,6 +128,8 @@ class CxRunner:
              model: str | None) -> list[str]:
         common = ['--json', '--skip-git-repo-check', '-c', f'sandbox_mode="{self.sandbox(allowed_tools)}"',
                   '-c', 'approval_policy="never"']
+        if self.default_model and (not model or (self.models and model not in self.models)):
+            model = self.default_model
         if model:
             common += ['-m', model]
         if system_prompt_file:
@@ -352,7 +358,7 @@ class CxRunner:
             text = BACKGROUND_UPDATE.format(instructions=instructions) + text
         args = self.args(session_id=session_id, resume=resume, fork=fork, allowed_tools=allowed_tools,
                          images=list(images), system_prompt_file=system_prompt_file, model=model)
-        process = self.spawn(args, cwd=str(cwd), env={})
+        process = self.spawn(args, cwd=str(cwd), env=self.env)
         lines: queue.Queue = queue.Queue()
         stderr: list[str] = []
 

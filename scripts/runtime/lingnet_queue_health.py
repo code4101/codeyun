@@ -12,7 +12,7 @@ import httpx
 
 DELIVERY_STATES = {'running', 'awaiting_input', 'missing_worker', 'due', 'retry_wait'}
 RECEIPT_FIELDS = ('item', 'reply', 'state', 'observed_state', 'awaiting_saved_reply', 'guide_tail',
-                  'last_reply', 'observed_at', 'missing_observation')
+                  'last_reply', 'observed_at', 'missing_observation', 'history_floor')
 
 
 def previous_sample(log: Path) -> dict:
@@ -84,8 +84,10 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
     receipts = {}
     for row in observed:
         item = row.get('item')
+        state = row.get('observed_state', row.get('state'))
+        recovered_failure = state in ('failed', 'uncertain') and bool(row.get('observed_at'))
         if (not item or item in outstanding or row.get('control')
-                or row.get('observed_state', row.get('state')) not in DELIVERY_STATES):
+                or (state not in DELIVERY_STATES and not recovered_failure)):
             continue
         if receipts.get(item) == 'saved':
             continue
@@ -100,6 +102,13 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
                 previous_user = message['id']
             elif message['role'] == 'assistant':
                 saved = message['id'] == row['reply'] if row.get('reply') else previous_user == item
+                if recovered_failure:
+                    # Removing a failed item or retaining an old partial reply is not delivery.
+                    if (saved and (message.get('createdAt') or 0) > row['observed_at']
+                            and message.get('model') and (message.get('text') or '').strip()):
+                        receipts[item] = 'saved'
+                        break
+                    continue
                 # Resuming a worker changes its reply ID. The native repository writes the final
                 # trace onto the exact prompt at settlement. Require a newly persisted trace
                 # AND a new, adjacent answer before accepting another attempt's reply ID.
@@ -112,7 +121,8 @@ def delivery_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
                                  for m in messages[:index]))
                 if saved:
                     break
-        receipts[item] = 'saved' if saved or settled_after_guide(messages, row) else 'unverified'
+        if not recovered_failure:
+            receipts[item] = 'saved' if saved or settled_after_guide(messages, row) else 'unverified'
     return receipts
 
 
@@ -135,6 +145,34 @@ def following_receipts(detail: dict, observed: tuple[dict, ...]) -> dict:
     return receipts
 
 
+def receipt_history(client, route: str, detail: dict, observations: tuple[dict, ...]) -> dict:
+    """Look back to the observed page when a tracked prompt has rolled out of the latest snapshot."""
+    cursor = detail.get('nextBefore')
+    outstanding = {q['id'] for q in detail['queue']} | {(detail.get('turn') or {}).get('id')}
+    while cursor is not None:
+        verdicts = delivery_receipts(detail, observations)
+        visible = {m['id'] for m in detail['messages']}
+        needed = False
+        for row in observations:
+            if row.get('history_floor', cursor) >= cursor or row.get('item') in outstanding:
+                continue
+            needs_reply = verdicts.get(row.get('item')) == 'unverified' or row.get('state') in ('failed', 'uncertain')
+            missing_head = needs_reply and row.get('item') not in visible
+            following = row.get('next_item')
+            if missing_head or (following and following not in outstanding and following not in visible):
+                needed = True
+                break
+        if not needed:
+            break
+        page = client.get(route + '/history', params={'before': cursor}).raise_for_status().json()
+        older = page['nextBefore']
+        if older is not None and not 0 <= older < cursor:
+            raise ValueError('invalid history cursor')
+        detail = {**detail, 'messages': page['messages'] + detail['messages']}
+        cursor = older
+    return detail
+
+
 def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
     queue = detail['queue']
     turn = detail.get('turn') or {}
@@ -148,9 +186,9 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
             break
     sample = {'count': len(queue), 'last_reply': reply, 'replied_to': replied_to}
     if (len(queue) > 1 and queue[1]['state'] == 'pending' and not queue[1].get('control') and
-            (queue[0]['id'] == turn.get('id') or queue[0]['state'] == 'running' or queue[0].get('retryAt'))):
+            (queue[0]['id'] == turn.get('id') or queue[0]['state'] in ('running', 'failed', 'uncertain') or queue[0].get('retryAt'))):
         sample['next_item'] = queue[1]['id']
-        if (not readonly_archive and not detail.get('queuePaused') and
+        if (queue[0]['state'] not in ('failed', 'uncertain') and not readonly_archive and not detail.get('queuePaused') and
                 all((queue[1].get(field) or 0) <= now for field in ('notBefore', 'editingUntil', 'retryAt'))):
             sample['next_ready'] = True
     if turn:
@@ -189,6 +227,7 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
         due = max(head.get('notBefore') or 0, head.get('editingUntil') or 0, control.get('resumeAt') or 0)
         if head['state'] in ('failed', 'uncertain'):
             state = head['state']
+            sample['observed_at'] = now
         elif control.get('kind') == 'pause' and not control.get('resumeAt'):
             state = 'paused'
         elif due > now:
@@ -267,6 +306,7 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
     from backend.core.access.auth import create_local_owner_session
 
     previous = previous_sample(log)
+    old_rows = previous.get('sessions', {})
     credential = create_local_owner_session(username='code4101', expires_minutes=5)['access_token']
     with httpx.Client(base_url=origin + mount + '/api/', trust_env=False, timeout=8,
                       headers={'Authorization': 'Bearer ' + credential}) as client:
@@ -275,14 +315,22 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
             return {'error': 'NativeDispatcherUnavailable', 'mode': view.get('mode')}
         folders = {f['id']: f for f in view['folders']}
         targets = {}
+        discovery_only = set()
         page = view
         offset = 0
         while True:
             for s in page['sessions']:
                 key = s['ai'] + '/' + s['id']
-                tracked = previous.get('sessions', {}).get(key, {}).get('count')
-                if s['queueCount'] or s['status'] == 'busy' or tracked:
+                old = old_rows.get(key, {})
+                if (s.get('queueDepth') or s['queueCount'] or s['status'] == 'busy'
+                        or old.get('count') or old.get('state') == 'unobserved'):
                     targets[key] = s
+                elif ('queueDepth' not in s and not s.get('liveTerminal')
+                      and not folders.get(s.get('folder'), {}).get('source')):
+                    # Older catalogs count pending items only. Queue transitions do not always
+                    # update the conversation timestamp, so inspect the actual native queue.
+                    targets[key] = s
+                    discovery_only.add(key)
             following = page.get('nextArchiveOffset' if page is view else 'nextOffset')
             if following is None:
                 break
@@ -291,7 +339,6 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
             offset = following
             page = client.get('archive', params={'offset': offset}).raise_for_status().json()
 
-        old_rows = previous.get('sessions', {})
         for key, row in old_rows.items():
             if row.get('pending_receipts') or (row.get('item') and row.get('observed_state', row.get('state')) in DELIVERY_STATES):
                 ai, session_id = key.split('/', 1)
@@ -300,9 +347,11 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
         def sample(key: str, first: dict | None = None) -> dict:
             session = targets[key]
             old = old_rows.get(key, {})
+            route = 'sessions/' + quote(session['ai'], safe='') + '/' + quote(session['id'], safe='')
+            observations = (*old.get('pending_receipts', []), old, first or {})
             try:
-                detail = client.get('sessions/' + quote(session['ai'], safe='') + '/' +
-                                    quote(session['id'], safe='')).raise_for_status().json()
+                detail = client.get(route).raise_for_status().json()
+                history = receipt_history(client, route, detail, observations)
             except (httpx.HTTPError, ValueError) as error:
                 observed = first or old
                 return {**observed, 'observed_state': observed.get('observed_state', observed.get('state')),
@@ -310,8 +359,11 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
             folder = folders.get(detail['session'].get('folder', session.get('folder')), {})
             readonly = detail['session']['archived'] and (folder.get('source') or folder.get('writable') is False)
             row = summarize(detail, int(time.time() * 1000), bool(readonly))
-            observations = (*old.get('pending_receipts', []), old, first or {})
-            receipts = delivery_receipts(detail, observations)
+            if row.get('item') and 'nextBefore' in detail:
+                row['history_floor'] = detail['nextBefore'] or 0
+                if old.get('item') == row['item'] and 'history_floor' in old:
+                    row['history_floor'] = min(row['history_floor'], old['history_floor'])
+            receipts = delivery_receipts(history, observations)
             if receipts:
                 row['receipts'] = receipts
                 pending = []
@@ -322,7 +374,7 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
                             pending.append(proof)
                 if pending:
                     row['pending_receipts'] = pending
-            following = following_receipts(detail, (old, first or {}))
+            following = following_receipts(history, (old, first or {}))
             if following:
                 row['following_receipts'] = following
             return row
@@ -330,7 +382,8 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
         before = {key: sample(key) for key in targets}
         after = before.copy()
         recheck = [key for key, row in before.items() if 'unverified' in row.get('receipts', {}).values()
-                   or row['state'] in ('running', 'due', 'missing_worker', 'retry_wait', 'planning', 'unobserved')]
+                   or row['state'] in ('running', 'due', 'missing_worker', 'retry_wait', 'planning',
+                                       'failed', 'uncertain', 'unobserved')]
         if recheck:
             # A failed pre-launch can reschedule every minute without ever starting a worker.
             # Sample just after an imminent retry so both reads do not fall inside the same wait.
@@ -343,4 +396,7 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
                         wait = max(wait, delay + 2)
             time.sleep(wait)
             after.update((key, sample(key, before[key])) for key in recheck)
-        return compare(before, after, previous, int(time.time() * 1000))
+        for key in discovery_only:
+            if after[key]['state'] == 'empty' and not after[key].get('receipts') and not after[key].get('following_receipts'):
+                del after[key]
+        return {**compare(before, after, previous, int(time.time() * 1000)), 'legacy_detail_reads': len(discovery_only)}

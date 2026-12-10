@@ -46,6 +46,8 @@ def model_family(agent: str, *, codex: str | None, override: str | None = None) 
     if agent == 'dot':
         return 'Codex Dot（跟随你的 Dot）'
     model = override or codex
+    if model and model.lower().startswith('deepseek'):
+        return f'DS Flash（{model}）'
     return f'GPT（{model}）' if model else 'GPT（跟随 codex 默认）'
 
 
@@ -84,7 +86,8 @@ def _status(code: str | None, error: str | None) -> str:
     return label
 
 
-def build_rows(root: Path, *, codex_config: Path, live_chats: list[dict] = ()) -> list[dict]:
+def build_rows(root: Path, *, codex_config: Path, live_chats: list[dict] = (),
+               default_model: str | None = None) -> list[dict]:
     codex = codex_model(codex_config)
     direct_db = root / 'direct.sqlite'
     rows = []
@@ -109,7 +112,7 @@ def build_rows(root: Path, *, codex_config: Path, live_chats: list[dict] = ()) -
             'status': (_status(live['status'], live.get('last_error')) if live else
                        _status(turn['status'], turn['error']) if turn else ('空闲' if direct_db.exists() else '')),
             'agent': agent,
-            'model': model_family(agent, codex=codex,
+            'model': model_family(agent, codex=default_model or codex,
                                   override=direct.get('model') if agent == 'cx' else None),
             'router': f'跟聊判断 qwen3.5:4b（{minutes} 分钟）' if mode == 'follow' else '无',
             'wake': MODE_LABELS[mode] + (f'（{minutes} 分钟）' if mode == 'follow' else ''),
@@ -139,8 +142,15 @@ def default_rows() -> list[dict]:
     except Exception:
         logger.warning('微信运行状态暂不可读，配置表保留已落盘状态', exc_info=True)
         live_chats = []
+    try:
+        from backend.core.agents.policy import load_config as load_agent_config
+        route = load_agent_config()['resources']['ds']['primary']
+        default_model = route['model'] if route.get('provider') == 'opencode-go' else None
+    except Exception:
+        default_model = None
     return build_rows(agent_root(),
-                      codex_config=codex_home / 'config.toml', live_chats=live_chats)
+                      codex_config=codex_home / 'config.toml', live_chats=live_chats,
+                      default_model=default_model)
 
 
 def default_root() -> Path:

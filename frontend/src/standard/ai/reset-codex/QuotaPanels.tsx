@@ -8,6 +8,7 @@ import {
   chartNotes, notesLines, type TooltipLine,
 } from './quotaGraphs'
 import { QuotaHint, Windows, formatStamp, tooltipLines } from './QuotaWindows'
+import { hiddenWindowLabels, togglePaceVisibility, withoutHiddenWindowPaces } from './paceVisibility'
 import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
@@ -63,6 +64,12 @@ function External({ href, className, children }: { href: string; className?: str
   return <a href={href} className={className} target="_blank" rel="noopener noreferrer">{children}</a>
 }
 
+function QuotaStatusHint({ error, hasData }: { error: string; hasData: boolean }) {
+  return <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
+    <span aria-hidden="true" />
+  </QuotaHint>
+}
+
 function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisibleChange, children }: {
   title: string; href: string; error?: string; hasData?: boolean; configuring: boolean
   visible: boolean; onVisibleChange(visible: boolean): void; children?: React.ReactNode
@@ -71,9 +78,7 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
     {configuring && <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>}
     <h2><External href={href}>{title}</External></h2>
     <div className="codex-quota-heading-actions">
-      {error && <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
-        <span aria-hidden="true" />
-      </QuotaHint>}
+      {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
       {children}
       {configuring && <label className="codex-quota-visible" title="在页面中显示这张卡片">
         <input type="checkbox" checked={visible} aria-label={`显示 ${title}`}
@@ -128,12 +133,21 @@ export function QuotaPanels({ snapshots, now }: {
   const [order, setOrder] = useState<QuotaCardId[]>(() => [...QUOTA_CARDS])
   const [hidden, setHidden] = useState<QuotaCardId[]>([])
   const [configuring, setConfiguring] = useState(false)
+  const [hiddenPaces, setHiddenPaces] = useState<Set<string>>(() => new Set())
   const [orderError, setOrderError] = useState('')
   const gridRef = useRef<HTMLDivElement>(null)
   const hahaVisible = !!haha?.available
   const availableOrder = order.filter(id => id !== 'hahamodel' || hahaVisible)
   const displayOrder = availableOrder.filter(id => !hidden.includes(id))
   const renderedOrder = configuring ? availableOrder : displayOrder
+  const hiddenOpenCodePaces = useMemo(() => hiddenWindowLabels(hiddenPaces, 'opencode'), [hiddenPaces])
+  const opencodeDisplayGraph = useMemo(
+    () => withoutHiddenWindowPaces(opencodeGraph, hiddenOpenCodePaces),
+    [opencodeGraph, hiddenOpenCodePaces])
+  const toggleOpenCodePace = (label: string) => setHiddenPaces(current =>
+    togglePaceVisibility(current, 'opencode', label))
+  const canToggleOpenCodePace = (label: string) =>
+    !!opencodeGraph?.paces?.some(pace => pace.showFloor && pace.label.startsWith(label))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -172,7 +186,6 @@ export function QuotaPanels({ snapshots, now }: {
     '[data-quota-card]', moveCard, 'is-dragging', '.codex-quota-grip')
 
   const openaiBalance = openai?.balance == null ? '—' : formatUsd(openai.balance)
-  const openaiSubjectError = [codexError, openaiError].filter(Boolean).join('\n')
   const hahaBalance = haha?.balance == null ? '—' : formatUsd(haha.balance)
   const hahaLines: TooltipLine[] = haha?.observed_at ? [{
     text: haha.stale ? `数据停在 ${formatStamp(haha.observed_at)}` : `采集于 ${formatStamp(haha.observed_at)}`,
@@ -182,7 +195,6 @@ export function QuotaPanels({ snapshots, now }: {
   const cards: Record<QuotaCardId, React.ReactNode> = {
     openai: <section className="codex-quota-panel" data-quota-card="openai" id="quota-openai">
       <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
-        error={openaiSubjectError} hasData={!!codex?.groups.length || !!openai?.available || !!snapshots.openai}
         configuring={configuring} visible={!hidden.includes('openai')}
         onVisibleChange={visible => toggleVisible('openai', visible)}>
         <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
@@ -191,6 +203,7 @@ export function QuotaPanels({ snapshots, now }: {
         <div className="codex-quota-subsection" id="quota-codex">
           <div className="codex-quota-subheading">
             <h3><External href="https://chatgpt.com/codex/cloud/settings/analytics#usage">{titles.codex}</External></h3>
+            {codexError && <QuotaStatusHint error={codexError} hasData={!!codex?.groups.length || !!snapshots.codex} />}
             {!!codex?.groups.length && <div className="codex-quota-values">
               {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
             </div>}
@@ -201,6 +214,7 @@ export function QuotaPanels({ snapshots, now }: {
         <div className="codex-quota-subsection" id="quota-openai-api">
           <div className="codex-quota-subheading">
             <h3><External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External></h3>
+            {openaiError && <QuotaStatusHint error={openaiError} hasData={!!openai?.available || !!snapshots.openai} />}
             {openai?.available && <QuotaHint text={tooltipLines(notesLines(openaiNotes))}
               label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
               {openaiBalance}
@@ -228,10 +242,12 @@ export function QuotaPanels({ snapshots, now }: {
         configuring={configuring} visible={!hidden.includes('opencode')}
         onVisibleChange={visible => toggleVisible('opencode', visible)}>
         {!!opencode?.windows.length && <Windows windows={opencode.windows} stale={stale}
-          lastSuccess={lastOpenCodeAt} notes={opencodeNotes} />}
+          lastSuccess={lastOpenCodeAt} notes={opencodeNotes}
+          isPaceHidden={label => hiddenOpenCodePaces.has(label)}
+          isPaceToggleable={canToggleOpenCodePace} onTogglePace={toggleOpenCodePace} />}
       </QuotaHeader>
       {!opencode?.windows.length && <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取')}</p>}
-      <Chart data={opencodeGraph} label={titles.opencode} />
+      <Chart data={opencodeDisplayGraph} label={titles.opencode} />
     </section>,
     deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length}

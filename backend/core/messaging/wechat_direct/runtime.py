@@ -51,10 +51,13 @@ class DirectRuntime:
         self.store = store or DirectStore(agent_root() / 'direct.sqlite')
         if relay is None:
             from backend.core.agents.cx_runner import CxRunner
+            from backend.core.agents.policy import default_codex_ds_launch
             from backend.core.agents.dot_relay import DotRelay
             from backend.core.agents.lingnet_relay import LingnetRelay
             root = get_settings().data_dir / 'session-relay'
-            relay = {'cx': session_relay.SessionRelay(CxRunner(), root=root, retry_delay=5),
+            ds_args, ds_env, ds = default_codex_ds_launch()
+            cx = CxRunner(extra_args=ds_args, env=ds_env, default_model=ds['model'], models=ds['models'])
+            relay = {'cx': session_relay.SessionRelay(cx, root=root, retry_delay=5),
                      'dot': DotRelay(root=get_settings().data_dir / 'dot-relay'),
                      'peer': LingnetRelay(root=get_settings().data_dir / 'lingnet-relay')}
         self.relay = relay  # 单个 relay，或 {'cx': ..., 'dot': ...}
