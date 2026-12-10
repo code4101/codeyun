@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FanxiuGongfaLinkedItem } from '@/api/fanxiu/gongfa'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import { FanxiuLinkedItemChip } from '../FanxiuLinkedItemChip'
 import './wikiGongfaControls.css'
 
@@ -163,16 +164,11 @@ function RichBlocks({ sections, prefix }: { sections: RichSection[]; prefix: str
 }
 
 function InheritanceBadge({ badge }: { badge: ProgressionStage['badges'][number] }) {
-  const [open, setOpen] = useState(false)
+  const { open, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 90 })
   const root = useRef<HTMLSpanElement>(null)
   const tooltip = useRef<HTMLDivElement>(null)
-  const timer = useRef<number | undefined>(undefined)
   const id = useId()
-  function schedule(show: boolean) {
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setOpen(show), show ? 120 : 90)
-  }
-  useEffect(() => () => window.clearTimeout(timer.current), [])
   useLayoutEffect(() => {
     if (!open || !root.current || !tooltip.current) return
     const anchor = root.current.getBoundingClientRect()
@@ -181,18 +177,17 @@ function InheritanceBadge({ badge }: { badge: ProgressionStage['badges'][number]
     popup.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - popup.offsetWidth - 8))}px`
     popup.style.top = `${above >= 8 ? above : anchor.bottom + 11}px`
     popup.dataset.side = above >= 8 ? 'top' : 'bottom'
-    const close = () => setOpen(false)
+    const close = closeNow
     window.addEventListener('scroll', close, true)
     window.addEventListener('resize', close)
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
-  }, [open])
+  }, [closeNow, open])
   return <span ref={root} className="inherit-badge" tabIndex={0} aria-describedby={open ? id : undefined}
-    onPointerEnter={() => schedule(true)} onPointerLeave={() => schedule(false)}
-    onFocus={() => schedule(true)} onBlur={() => schedule(false)}
-    onKeyDown={event => { if (event.key === 'Escape') { window.clearTimeout(timer.current); setOpen(false) } }}>
+    {...triggerHandlers} onFocus={openNow} onBlur={closeNow}
+    onKeyDown={event => { if (event.key === 'Escape') closeNow() }}>
     {badge.label}
     {open && createPortal(<div id={id} ref={tooltip} role="tooltip" className="fanxiu-inherit-tooltip gongfa-inherit-popup"
-      onPointerEnter={() => window.clearTimeout(timer.current)} onPointerLeave={() => schedule(false)}>
+      {...overlayHandlers}>
       <div className="inherit-tooltip-content" dangerouslySetInnerHTML={{ __html: badge.html }} />
     </div>, document.body)}
   </span>

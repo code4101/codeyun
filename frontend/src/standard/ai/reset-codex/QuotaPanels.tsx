@@ -123,6 +123,7 @@ export function QuotaPanels({ snapshots, now }: {
   const originGraph = useMemo(() => buildOriginGraph(origin), [origin])
   const codexNotes = chartNotes(codexGraph)
   const openaiNotes = chartNotes(openaiGraph)
+  const openaiTooltipLines = notesLines(openaiNotes)
   const originNotes = chartNotes(originGraph)
   const opencodeNotes = chartNotes(opencodeGraph)
   const originPaceTone = originNotes.paces[0]?.color
@@ -217,10 +218,12 @@ export function QuotaPanels({ snapshots, now }: {
           <div className="codex-quota-subheading">
             <h3><External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External></h3>
             {openaiError && <QuotaStatusHint error={openaiError} hasData={!!openai?.available || !!snapshots.openai} />}
-            {openai?.available && <QuotaHint text={tooltipLines(notesLines(openaiNotes))}
-              label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
-              {openaiBalance}
-            </QuotaHint>}
+            {openai?.available && (openaiTooltipLines.length
+              ? <QuotaHint text={tooltipLines(openaiTooltipLines)}
+                label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
+                {openaiBalance}
+              </QuotaHint>
+              : <span className="codex-quota-balance">{openaiBalance}</span>)}
           </div>
           {!openai?.available && <p>{snapshots.openai ? '暂无数据' : '正在读取'}</p>}
           <Chart data={openaiGraph} label="OpenAI API" />

@@ -49,16 +49,12 @@ def test_collection_attempts_every_provider_and_reports_failure(monkeypatch, fai
         calls.append("hahamodel")
         return {"payload": {"configured": False, "available": False, "error": "未配置"}, "observed_at": "now"}
     monkeypatch.setattr(quota, "collect_hahamodel_usage_snapshot", hahamodel)
-    def openai():
-        calls.append('openai')
-        return {'payload': {'available': True}, 'observed_at': 'now'}
-    monkeypatch.setattr(quota, 'collect_openai_credit_snapshot', openai)
     if failure:
         with pytest.raises(RuntimeError, match="offline"):
             quota.collect_ai_quota_snapshots()
     else:
-        assert len(quota.collect_ai_quota_snapshots()["observed_at"]) == 4
-    assert calls == ["codex", "opencode", "deepseek", 'openai']
+        assert len(quota.collect_ai_quota_snapshots()["observed_at"]) == 3
+    assert calls == ["codex", "opencode", "deepseek"]
 
 
 def test_hahamodel_has_its_own_midnight_schedule_without_retries():

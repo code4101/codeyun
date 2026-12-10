@@ -57,8 +57,10 @@ ACCESS_FAILURE_COUNTS = r'''
         if ($6 == "\"GET" || $6 == "\"HEAD") reads++
         else other_methods++
         if ($9 == 503) unavailable++
+        if (!first_failure || stamp < first_failure) first_failure = stamp
+        if (stamp > last_failure) last_failure = stamp
     }
-    END { print reads+0, other_methods+0, unavailable+0 }
+    END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-") }
 '''
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
 TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
@@ -318,10 +320,13 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
                            allow_agent=False, look_for_keys=False)
             lines = remote(client, command, password, timeout=9).decode('ascii').splitlines()
             lingnet, other, reads, other_methods = map(int, lines[0].split())
-            failed_reads, failed_other, unavailable = map(int, lines[1].split())
+            read_count, other_count, count_503, first_failure, last_failure = lines[1].split()
+            failed_reads, failed_other, unavailable = map(int, (read_count, other_count, count_503))
             result = {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other,
                       'before_response_headers': {'reads': reads, 'other_methods': other_methods},
                       'http_5xx': {'reads': failed_reads, 'other_methods': failed_other, 'status_503': unavailable}}
+            if first_failure != '-':
+                result['http_5xx_window'] = {'first': first_failure, 'last': last_failure}
             if check_edge:
                 edge = {}
                 for line in lines[2:]:

@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState, type ReactNode } from 'react'
 import type { FreebillDataset, FreebillImportSource } from '@/api/freebill'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import { FreebillGuideDialog, type FreebillGuide } from './FreebillGuide'
 import FreebillInterpretRules from './FreebillInterpretRules'
 import type { FreebillInterpretRuleOperations } from './interpretRuleDraft'
@@ -69,6 +70,9 @@ export function FreebillToolbar({ view }: { view: FreebillToolbarView }) {
   const [rulesOpen, setRulesOpen] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const tooltipId = useId()
+  const helpTip = useRef<HTMLSpanElement>(null)
+  const { open: helpOpen, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 220, overlayRef: helpTip })
   async function sync() {
     if (syncing) return
     setSyncing(true)
@@ -78,9 +82,12 @@ export function FreebillToolbar({ view }: { view: FreebillToolbarView }) {
   return <header className="freebill-toolbar">
     <div className="freebill-toolbar-title">
       <h1>Freebill</h1>
-      <span tabIndex={0} className="freebill-toolbar-help" aria-label="Freebill 简介" aria-describedby={tooltipId}>
+      <span tabIndex={0} className="freebill-toolbar-help" aria-label="Freebill 简介"
+        aria-describedby={helpOpen ? tooltipId : undefined} data-open={helpOpen}
+        {...triggerHandlers} onFocus={openNow} onBlur={closeNow} onClick={openNow}
+        onKeyDown={event => { if (event.key === 'Escape') closeNow() }}>
         <FreebillIcon icon="QuestionFilled" />
-        <span id={tooltipId} role="tooltip">
+        <span ref={helpTip} id={tooltipId} role="tooltip" {...overlayHandlers}>
           导入支付宝 CSV、微信支付 Excel 和建行 Excel 后，本页把账单标准化写入本地 SQLite，只在本机做汇总和明细查询。
         </span>
       </span>

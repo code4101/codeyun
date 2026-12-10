@@ -15,6 +15,11 @@ from backend.core.settings import get_settings
 
 JOB_TYPE = 'git.maintenance'
 TRIGGER_NAME = 'git-maintenance'
+DEFAULT_NOTIFICATION_MESSAGE = (
+    '处理 Git 维护报告。读取本轮 latest.json，核验失败原因，'
+    '采取不绕过发布检查、不改写历史的修复；无法安全处理时说明原因。'
+)
+GIT_MAINTENANCE_EVENT_TEMPLATE = '{message}\n\n{reason}'
 
 
 def _signature(label: str, detail: object) -> str:
@@ -52,6 +57,37 @@ def _failures(report: dict) -> dict[str, str]:
     return signatures
 
 
+def _ensure_git_maintenance_rule(client, endpoint: str, config: dict, rule: dict | None) -> dict:
+    """Restore a missing event rule from the durable notification target.
+
+    Older workspaces kept the session and owner separately from the trigger
+    rule. A migration could therefore leave the session intact while silently
+    losing the event subscription. Recreate only that missing rule; existing
+    user configuration is never overwritten here.
+    """
+    if rule is not None:
+        return rule
+    ai = str(config.get('ai') or 'codex').strip()
+    session_id = str(config.get('session_id') or '').strip()
+    if not session_id:
+        raise RuntimeError('Git 维护会话须配置为启用的事件规则，notification.json 缺少 session_id')
+    body = {
+        'label': str(config.get('label') or 'Git 维护'),
+        'message': str(config.get('message') or DEFAULT_NOTIFICATION_MESSAGE),
+        'event_template': GIT_MAINTENANCE_EVENT_TEMPLATE,
+        'enabled': True,
+        'schedule': {'kind': 'event'},
+    }
+    path = 'sessions/{ai}/{sid}/triggers/{name}'.format(
+        ai=quote(ai, safe=''), sid=quote(session_id, safe=''), name=quote(TRIGGER_NAME, safe=''))
+    response = client.put(endpoint + path, json=body)
+    response.raise_for_status()
+    created = response.json()
+    if not isinstance(created, dict) or created.get('name') != TRIGGER_NAME:
+        raise RuntimeError('灵网未返回 Git 维护事件规则')
+    return created
+
+
 def _wake_git_maintenance(reason: str) -> None:
     import httpx
     from backend.core.access.auth import create_local_owner_session
@@ -67,8 +103,7 @@ def _wake_git_maintenance(reason: str) -> None:
         response = client.get(endpoint + 'session-triggers')
         response.raise_for_status()
         rule = next((rule for rule in response.json() if rule['name'] == TRIGGER_NAME), None)
-        if rule is None:
-            raise RuntimeError('Git 维护会话须配置为启用的事件规则')
+        rule = _ensure_git_maintenance_rule(client, endpoint, config, rule)
         if not rule['enabled'] or rule['schedule']['kind'] != 'event':
             raise RuntimeError('Git 维护会话须配置为启用的事件规则')
         session = 'sessions/{ai}/{sid}'.format(ai=quote(rule['ai'], safe=''), sid=quote(rule['session_id'], safe=''))

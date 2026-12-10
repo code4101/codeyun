@@ -213,6 +213,11 @@ async def verify_admin(page, mock):
     await expect(tip).not_to_contain_text('每周匀速消耗基准')
     await expect(tip.locator('.codex-quota-tooltip-line')).to_have_count(1)
     await expect(page.locator('#quota-codex .codex-quota-window')).to_have_css('color', 'rgb(148, 163, 184)')
+    tip_box = await tip.bounding_box()
+    assert tip_box
+    await page.mouse.move(tip_box['x'] + tip_box['width'] / 2, tip_box['y'] + tip_box['height'] / 2, steps=8)
+    await page.wait_for_timeout(300)
+    await expect(tip).to_be_visible()
     await page.mouse.move(1, 1)
     await expect(tip).to_have_count(0)
     balance = page.get_by_role('button', name='API $22')

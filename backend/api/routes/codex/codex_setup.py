@@ -98,6 +98,39 @@ def refresh_origincoder_balance(current_user: Optional[User] = Depends(get_optio
     return collect_origincoder_balance()
 
 
+class OrigincoderBudget(BaseModel):
+    annual_budget: float = Field(gt=0)
+    weekly_allowance: float = Field(gt=0)
+    first_week_start: str
+
+
+@router.get('/origincoder-budget')
+def get_origincoder_budget(current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    """Planning rule drawn as the wallet's total-remaining denominator."""
+    _ensure_codex_setup_access(current_user)
+    from backend.core.ai.providers.origincoder_balance import read_origincoder_budget
+    budget = read_origincoder_budget()
+    return {**budget, 'first_week_start': budget['first_week_start'].isoformat()}
+
+
+@router.put('/origincoder-budget')
+def update_origincoder_budget(body: OrigincoderBudget,
+                              current_user: Optional[User] = Depends(get_optional_current_user_from_token)):
+    _ensure_codex_setup_access(current_user)
+    from backend.core.ai.providers.origincoder_balance import (
+        configure_origincoder_budget,
+        read_origincoder_budget,
+    )
+    try:
+        configure_origincoder_budget(annual_budget=body.annual_budget,
+                                     weekly_allowance=body.weekly_allowance,
+                                     first_week_start=body.first_week_start)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    budget = read_origincoder_budget()
+    return {**budget, 'first_week_start': budget['first_week_start'].isoformat()}
+
+
 QUOTA_CARD_ORDER_KEY = "quota.card_order"
 QUOTA_CARD_HIDDEN_KEY = "quota.card_hidden"
 QUOTA_CARD_IDS = ("openai", "origin", "opencode", "deepseek", "hahamodel")

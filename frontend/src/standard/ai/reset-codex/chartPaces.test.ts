@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildPaceSegmentItems, buildPaceSegments } from './chartPaces.ts'
 import { quotaChartOptions } from './quotaChartOptions.ts'
+import { buildOpenAiGraph } from './quotaGraphs.ts'
 
 const day = (n: number) => `2026-09-${String(n).padStart(2, '0')}T00:00:00Z`
 const pace = (start: number, end: number) => ({
@@ -47,6 +48,19 @@ test('quota charts zoom within the current view without storing a range', () => 
     type: 'inside', xAxisIndex: 0, filterMode: 'none',
     zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false,
   }])
+})
+
+test('an API account without an allowance has no monthly pace or reset', () => {
+  const chart = buildOpenAiGraph({
+    configured: true, available: true, monthly_allowance: 0,
+    window_start: '2026-11-08T18:25:00+08:00', window_end: '2026-12-10T18:05:00+08:00',
+    balance: -1.74, grant_amount: null, grant_start: '', observed_at: '2026-12-10T18:05:00+08:00',
+    points: [{ at: '2026-11-08T18:25:00+08:00', value: 10 }, { at: '2026-12-10T18:05:00+08:00', value: -1.74 }],
+    error: '',
+  })
+  assert.equal(chart?.resetAt, undefined)
+  assert.deepEqual(chart?.paces, [])
+  assert.equal(chart?.max, 10)
 })
 
 test('early reset clips the old reference without changing its slope or source', () => {

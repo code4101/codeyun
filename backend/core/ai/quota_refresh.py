@@ -10,7 +10,6 @@ from backend.core.codex.weekly_quota import collect_codex_quota_snapshot
 from backend.core.ai.providers.deepseek_balance import collect_deepseek_balance_snapshot
 from backend.core.ai.providers.hahamodel_usage import collect_hahamodel_usage_snapshot
 from backend.core.ai.providers.opencode_usage import collect_opencode_usage_snapshot
-from backend.core.ai.providers.openai_credit_usage import collect_openai_credit_snapshot
 from backend.core.ai.system_resources import SystemAiResourceError, resolve_system_ai_resource
 
 AI_QUOTA_REFRESH_TASK_KEY = "ai_quota_refresh"
@@ -60,7 +59,6 @@ def collect_ai_quota_snapshots() -> dict:
         ("Codex", collect_codex_quota_snapshot),
         ("OpenCode Go", collect_opencode_usage_snapshot),
         ("DeepSeek", collect_deepseek),
-        ("OpenAI API", collect_openai_credit_snapshot),
     ):
         try:
             snapshot = collect()

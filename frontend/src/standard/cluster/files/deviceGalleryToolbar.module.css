@@ -212,6 +212,7 @@
 .help button svg { width: 14px; height: 14px; }
 .indexHint {
   visibility: hidden;
+  pointer-events: none;
   left: 50%;
   max-width: min(280px, calc(100vw - 32px));
   padding: 5px 10px;
@@ -222,7 +223,7 @@
   white-space: pre-line;
   box-shadow: 0 4px 12px #0f172a1a;
 }
-.help:is(:hover, :focus-within) .indexHint { visibility: visible; }
+.help[data-open='true'] .indexHint { visibility: visible; }
 
 @media (max-width: 780px) {
   .toolbar,

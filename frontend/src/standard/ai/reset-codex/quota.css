@@ -236,7 +236,7 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
   box-shadow: 0 6px 18px rgba(15, 23, 42, .18);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .codex-quota-tooltip-text::after {

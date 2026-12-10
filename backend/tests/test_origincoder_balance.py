@@ -66,6 +66,56 @@ def test_total_budget_steps_down_by_one_weekly_allowance():
     assert budget('2028-01-01T00:00:00+08:00') == 0
 
 
+def test_persisted_budget_drives_the_denominator_and_weekly_curve(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_origincoder_budget_path', lambda: tmp_path / 'budget.json')
+    saved = origin.configure_origincoder_budget(annual_budget=12_000, weekly_allowance=250,
+                                                first_week_start='2026-11-30T00:00:00+08:00')
+    assert saved == {'annual_budget': 12_000, 'weekly_allowance': 250,
+                     'first_week_start': dt.datetime.fromisoformat('2026-11-30T00:00:00+08:00')}
+    rule = origin.read_origincoder_budget()
+    assert origin.weekly_total_budget(dt.datetime.fromisoformat('2026-11-30T00:00:00+08:00'), budget=rule) == 12_000
+    assert origin.weekly_total_budget(dt.datetime.fromisoformat('2026-12-07T00:00:00+08:00'), budget=rule) == 11_750
+    points = [('2026-12-07T00:00:00+08:00', 100), ('2026-12-08T00:00:00+08:00', 60)]
+    window = {'window_start': points[0][0], 'window_end': '2026-12-14T00:00:00+08:00',
+              'points': [dict(at=at, value=value) for at, value in points]}
+    samples = [dict(observed_at=int(dt.datetime.fromisoformat(at).timestamp()), balance=value)
+               for at, value in points]
+    assert [row['value'] for row in
+            origin.weekly_budget_points(samples, window, allowance=rule['weekly_allowance'])] == [250, 210]
+
+
+def test_snapshot_reports_the_configured_rule(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_origincoder_budget_path', lambda: tmp_path / 'budget.json')
+    monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
+    origin.configure_origincoder_budget(annual_budget=12_000, weekly_allowance=250,
+                                        first_week_start='2026-11-30T00:00:00+08:00')
+    now = dt.datetime.fromisoformat('2026-12-10T12:00:00+08:00')
+    entry = dict(text='$10900.00', observed_at=int(now.timestamp()), error='')
+    monkeypatch.setattr(origin, 'read_recorded_balance', lambda provider: entry)
+    data = origin.get_origincoder_balance_snapshot(now=now)
+    assert data['weekly_allowance'] == 250
+    assert data['annual_budget'] == 12_000
+    assert data['planning_weeks'] == 48
+    assert data['total_budget'] == 11_750
+
+
+def test_budget_setting_rejects_invalid_input(monkeypatch, tmp_path):
+    monkeypatch.setattr(origin, 'get_origincoder_budget_path', lambda: tmp_path / 'budget.json')
+    invalid = [
+        dict(annual_budget=10_000, weekly_allowance=200, first_week_start='2026-11-24T00:00:00+08:00'),
+        dict(annual_budget=10_000, weekly_allowance=200, first_week_start='2026-11-23T01:00:00+08:00'),
+        dict(annual_budget=10_000, weekly_allowance=200, first_week_start='2026-11-23T00:00:00'),
+        dict(annual_budget=100, weekly_allowance=200, first_week_start='2026-11-23T00:00:00+08:00'),
+        dict(annual_budget=0, weekly_allowance=200, first_week_start='2026-11-23T00:00:00+08:00'),
+    ]
+    for kwargs in invalid:
+        try:
+            origin.configure_origincoder_budget(**kwargs)
+        except ValueError:
+            continue
+        raise AssertionError(f'accepted invalid budget: {kwargs}')
+
+
 def test_previous_week_is_estimated_from_grant_and_boundary_samples(monkeypatch, tmp_path):
     monkeypatch.setattr(origin, 'get_origincoder_history_path', lambda: tmp_path / 'history.json')
     samples = [

@@ -17,29 +17,102 @@ from backend.core.ai.providers.balances import (
     record_balance_error,
     read_recorded_balance,
 )
+from backend.core.settings import get_settings
 
 PROVIDER_ID = "origincoder"
 ORIGINCODER_BALANCE_TASK_KEY = "origincoder_daily_balance"
 ORIGINCODER_BALANCE_JOB_TYPE = "ai.origincoder-balance"
 ORIGINCODER_BALANCE_TIME = "00:00"
+BEIJING = dt.timezone(dt.timedelta(hours=8))
 # The chart treats the annual budget as 50 $200 planning weeks and may go below
 # zero while the provider wallet is still usable. The wallet itself is not
-# reset weekly.
+# reset weekly. Those constants are only defaults; the persisted budget file
+# below owns the values actually drawn.
 ORIGINCODER_ANNUAL_BUDGET = 10_000.0
-ORIGINCODER_PLANNING_WEEKS = 50
-ORIGINCODER_WEEKLY_ALLOWANCE = ORIGINCODER_ANNUAL_BUDGET / ORIGINCODER_PLANNING_WEEKS
-# The planning year starts on the first chart Monday. Each completed week
-# releases one weekly allowance from the total, so the display denominator
-# runs 10,000, 9,800, 9,600, ... and never below zero.
+ORIGINCODER_WEEKLY_ALLOWANCE = 200.0
+# Week 1 starts on a Monday. Each completed week releases one weekly allowance
+# from the total, so the display denominator runs 10,000, 9,800, 9,600, ...
+# and never below zero.
 ORIGINCODER_FIRST_WEEK_START = dt.datetime.fromisoformat('2026-11-23T00:00:00+08:00')
 
 
-def weekly_total_budget(week_start: dt.datetime) -> float:
+def get_origincoder_budget_path() -> Path:
+    return get_settings().data_dir / 'codex' / 'origincoder_budget.json'
+
+
+def read_origincoder_budget(path: Path | None = None) -> dict:
+    """Planning budget in force; an invalid persisted field falls back to default.
+
+    ``first_week_start`` anchors week 1 and is always a Beijing Monday 00:00 so
+    the denominator steps once per chart week.
+    """
+    annual, weekly = ORIGINCODER_ANNUAL_BUDGET, ORIGINCODER_WEEKLY_ALLOWANCE
+    anchor = ORIGINCODER_FIRST_WEEK_START
+    try:
+        saved = json.loads((path or get_origincoder_budget_path()).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        saved = {}
+    if isinstance(saved, dict):
+        for key, current in (('annual_budget', annual), ('weekly_allowance', weekly)):
+            try:
+                value = float(saved.get(key))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value) and value > 0:
+                if key == 'annual_budget':
+                    annual = value
+                else:
+                    weekly = value
+        try:
+            value = dt.datetime.fromisoformat(str(saved.get('first_week_start') or ''))
+            if value.tzinfo is not None:
+                anchor = value.astimezone(BEIJING)
+        except ValueError:
+            pass
+    return {'annual_budget': annual, 'weekly_allowance': min(weekly, annual),
+            'first_week_start': anchor}
+
+
+def configure_origincoder_budget(*, annual_budget: float, weekly_allowance: float,
+                                 first_week_start: str, path: Path | None = None) -> dict:
+    """Persist the planning rule behind the total-remaining denominator.
+
+    The denominator is ``annual_budget - weekly_allowance * completed weeks``
+    (floored at zero) for the Monday week being drawn. Measured wallet balances
+    never move it; only changing this configuration does.
+    """
+    if not math.isfinite(annual_budget) or annual_budget <= 0:
+        raise ValueError('年度预算须为正数')
+    if not math.isfinite(weekly_allowance) or weekly_allowance <= 0:
+        raise ValueError('每周额度须为正数')
+    if weekly_allowance > annual_budget:
+        raise ValueError('每周额度不能超过年度预算')
+    anchor = dt.datetime.fromisoformat(first_week_start)
+    if anchor.tzinfo is None:
+        raise ValueError('起始周须含时区')
+    anchor = anchor.astimezone(BEIJING)
+    if anchor.weekday() != 0 or (anchor.hour, anchor.minute, anchor.second) != (0, 0, 0):
+        raise ValueError('起始周须为北京时间周一 00:00')
+    target = path or get_origincoder_budget_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(target) + '.lock', timeout=20):
+        temporary = target.with_suffix('.tmp')
+        temporary.write_text(json.dumps({'annual_budget': annual_budget,
+                                         'weekly_allowance': weekly_allowance,
+                                         'first_week_start': anchor.isoformat()},
+                                        ensure_ascii=False, indent=2), encoding='utf-8')
+        temporary.replace(target)
+    return read_origincoder_budget(target)
+
+
+def weekly_total_budget(week_start: dt.datetime, *, budget: dict | None = None) -> float:
     """Wallet-backed total for the planning week that starts at week_start."""
-    zone = ORIGINCODER_FIRST_WEEK_START.tzinfo
+    budget = budget or read_origincoder_budget()
+    anchor = budget['first_week_start']
+    zone = anchor.tzinfo
     start = week_start if week_start.tzinfo else week_start.replace(tzinfo=zone)
-    week_number = max(1, (start.astimezone(zone) - ORIGINCODER_FIRST_WEEK_START).days // 7 + 1)
-    return round(max(0.0, ORIGINCODER_ANNUAL_BUDGET - ORIGINCODER_WEEKLY_ALLOWANCE * (week_number - 1)), 2)
+    week_number = max(1, (start.astimezone(zone) - anchor).days // 7 + 1)
+    return round(max(0.0, budget['annual_budget'] - budget['weekly_allowance'] * (week_number - 1)), 2)
 
 
 def get_origincoder_history_path() -> Path:
@@ -93,7 +166,7 @@ def build_origincoder_weekly_window(samples: list[dict], *, now: dt.datetime | N
     return dict(window_start=start.isoformat(), window_end=end.isoformat(), points=points)
 
 
-def weekly_budget_points(samples: list[dict], window: dict) -> list[dict]:
+def weekly_budget_points(samples: list[dict], window: dict, *, allowance: float | None = None) -> list[dict]:
     """Convert measured wallet balances into this week's remaining budget.
 
     Only the wallet drop inside this week counts. A previous week's drop must
@@ -101,6 +174,7 @@ def weekly_budget_points(samples: list[dict], window: dict) -> list[dict]:
     from the surrounding samples because the daily probe runs just after
     midnight rather than exactly at it. Wallet top-ups are not negative spend.
     """
+    allowance = ORIGINCODER_WEEKLY_ALLOWANCE if allowance is None else allowance
     start = dt.datetime.fromisoformat(window['window_start'])
     raw_points = sorted(window['points'], key=lambda point: point['at'])
     if not raw_points:
@@ -124,13 +198,15 @@ def weekly_budget_points(samples: list[dict], window: dict) -> list[dict]:
                 spent += drop * min(1.0, max(0.0, share))
             else:
                 spent += drop
-        points.append(dict(at=raw['at'], value=round(ORIGINCODER_WEEKLY_ALLOWANCE - spent, 2)))
+        points.append(dict(at=raw['at'], value=round(allowance - spent, 2)))
         previous = dict(observed_at=int(at.timestamp()), balance=raw['value'])
         previous_at = at
     return points
 
 
-def previous_week_budget_points(samples: list[dict], *, current_start: dt.datetime) -> list[dict]:
+def previous_week_budget_points(samples: list[dict], *, current_start: dt.datetime,
+                                allowance: float | None = None,
+                                annual_budget: float | None = None) -> list[dict]:
     """Estimate the first chart week from the wallet grant and later balances.
 
     The wallet was funded with the annual budget shortly before its first
@@ -139,6 +215,8 @@ def previous_week_budget_points(samples: list[dict], *, current_start: dt.dateti
     final segment proportionally at midnight so the estimate meets the current
     week's first reading instead of inventing an unrelated endpoint.
     """
+    allowance = ORIGINCODER_WEEKLY_ALLOWANCE if allowance is None else allowance
+    annual_budget = ORIGINCODER_ANNUAL_BUDGET if annual_budget is None else annual_budget
     start = current_start - dt.timedelta(days=7)
     end = current_start
     ordered = sorted(samples, key=lambda row: row['observed_at'])
@@ -146,7 +224,7 @@ def previous_week_budget_points(samples: list[dict], *, current_start: dt.dateti
     prior = max((row for row in ordered if row['observed_at'] < start.timestamp()),
                 key=lambda row: row['observed_at'], default=None)
     if prior is None and (not within or within[0]['observed_at'] != int(start.timestamp())):
-        seed = dict(observed_at=int(start.timestamp()), balance=ORIGINCODER_ANNUAL_BUDGET)
+        seed = dict(observed_at=int(start.timestamp()), balance=annual_budget)
         within.insert(0, seed)
         samples = [seed, *samples]
     window = {
@@ -155,11 +233,11 @@ def previous_week_budget_points(samples: list[dict], *, current_start: dt.dateti
         'points': [dict(at=dt.datetime.fromtimestamp(row['observed_at'], start.tzinfo).isoformat(),
                         value=row['balance']) for row in within],
     }
-    points = weekly_budget_points(samples, window)
+    points = weekly_budget_points(samples, window, allowance=allowance)
     if not points:
-        points = [dict(at=start.isoformat(), value=round(ORIGINCODER_WEEKLY_ALLOWANCE, 2))]
+        points = [dict(at=start.isoformat(), value=round(allowance, 2))]
     elif points[0]['at'] != start.isoformat():
-        points.insert(0, dict(at=start.isoformat(), value=round(ORIGINCODER_WEEKLY_ALLOWANCE, 2)))
+        points.insert(0, dict(at=start.isoformat(), value=round(allowance, 2)))
     last = within[-1] if within else prior
     after = min((row for row in ordered if row['observed_at'] >= end.timestamp()),
                 key=lambda row: row['observed_at'], default=None)
@@ -195,16 +273,22 @@ def get_origincoder_balance_snapshot(*, now: dt.datetime | None = None) -> dict:
     except (TypeError, ValueError):
         pass
     sample_rows = list(samples.values())
+    budget = read_origincoder_budget()
     window = build_origincoder_weekly_window(sample_rows, now=now)
-    window['points'] = weekly_budget_points(sample_rows, window)
+    window['points'] = weekly_budget_points(sample_rows, window, allowance=budget['weekly_allowance'])
     if window['points'] and window['points'][0]['at'] != window['window_start']:
         # The opening budget is fixed; we only estimate the change up to the
         # first sample, without fabricating any intermediate measurements.
-        window['points'].insert(0, dict(at=window['window_start'], value=round(ORIGINCODER_WEEKLY_ALLOWANCE, 2)))
+        window['points'].insert(0, dict(at=window['window_start'], value=round(budget['weekly_allowance'], 2)))
     window['previous_points'] = previous_week_budget_points(
-        sample_rows, current_start=dt.datetime.fromisoformat(window['window_start']))
-    return {**entry, 'weekly_allowance': ORIGINCODER_WEEKLY_ALLOWANCE,
-            'total_budget': weekly_total_budget(dt.datetime.fromisoformat(window['window_start'])),
+        sample_rows, current_start=dt.datetime.fromisoformat(window['window_start']),
+        allowance=budget['weekly_allowance'], annual_budget=budget['annual_budget'])
+    return {**entry, 'weekly_allowance': budget['weekly_allowance'],
+            'annual_budget': budget['annual_budget'],
+            'first_week_start': budget['first_week_start'].isoformat(),
+            'planning_weeks': round(budget['annual_budget'] / budget['weekly_allowance'], 2),
+            'total_budget': weekly_total_budget(dt.datetime.fromisoformat(window['window_start']),
+                                                budget=budget),
             'weekly_window': window}
 
 

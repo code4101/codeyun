@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState, useId } from 'react'
+import React, { useEffect, useMemo, useState, useId, useRef } from 'react'
 import type { CodexWorkloadResponse } from '@/api/codexSessions'
 import type { AccountSession } from '@/features/account/accountSession'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import type { HistoryColors } from './historyColors'
 import type { HistorySource } from './historyIndex'
 import { extractErrorMessage } from './historyMessageModel'
@@ -58,7 +59,9 @@ function WorkloadPanel({ account, source, refresh, colors }: HistoryWorkloadProp
   const projection = useMemo(() => projectWorkload(data, bounds, dates, granularity, metric, colors.project),
     [data, bounds, dates, granularity, metric, colors])
   const { chart, description, threads, primary, secondary } = projection
-  const [help, setHelp] = useState(false)
+  const helpTip = useRef<HTMLSpanElement>(null)
+  const { open: help, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 220, overlayRef: helpTip })
   const helpId = useId()
   return <section className="codex-workload-panel" aria-label="工作统计" aria-busy={loading}>
     <div className="codex-workload-header">
@@ -66,11 +69,12 @@ function WorkloadPanel({ account, source, refresh, colors }: HistoryWorkloadProp
         <div className="codex-workload-title-row">
           <span className="codex-workload-title">工作统计</span>
           <span className={`codex-workload-help${help ? ' is-open' : ''}`}>
-            <button type="button" className="codex-help-button" aria-label="工作统计说明" aria-describedby={helpId}
-              onClick={() => setHelp(value => !value)} onBlur={() => setHelp(false)} onKeyDown={event => {
-                if (event.key === 'Escape') { setHelp(false); event.currentTarget.blur() }
+            <button type="button" className="codex-help-button" aria-label="工作统计说明"
+              aria-describedby={help ? helpId : undefined} {...triggerHandlers} onFocus={openNow} onBlur={closeNow}
+              onClick={() => { if (help) closeNow(); else openNow() }} onKeyDown={event => {
+                if (event.key === 'Escape') { closeNow(); event.currentTarget.blur() }
               }}><span aria-hidden="true">?</span></button>
-            <span className="codex-workload-tooltip" id={helpId} role="tooltip">{description}</span>
+            <span ref={helpTip} className="codex-workload-tooltip" id={helpId} role="tooltip" {...overlayHandlers}>{description}</span>
           </span>
         </div>
       </div>

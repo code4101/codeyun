@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -72,3 +73,38 @@ def test_git_events_follow_the_native_lingnet_rule(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match='事件规则'):
         schedule._wake_git_maintenance('没有规则')
     assert requests == [(8793, '/lingnet/api/session-triggers', 'GET')]
+
+
+def test_missing_git_event_rule_is_recreated_from_notification_target(tmp_path, monkeypatch):
+    (tmp_path / 'git-maintenance').mkdir()
+    (tmp_path / 'git-maintenance' / 'notification.json').write_text(json.dumps({
+        'owner_username': 'owner',
+        'ai': 'codex',
+        'session_id': 'maintenance-session',
+    }), encoding='utf-8')
+    requests = []
+    created = {'name': 'git-maintenance', 'ai': 'codex', 'session_id': 'maintenance-session',
+               'enabled': True, 'schedule': {'kind': 'event'}}
+
+    def respond(request):
+        requests.append((request.method, request.url.path, request.content.decode()))
+        if request.method == 'GET':
+            return httpx.Response(200, json=[])
+        if request.method == 'PUT':
+            return httpx.Response(200, json=created)
+        return httpx.Response(200, json={'state': 'queued'})
+
+    client = httpx.Client
+    monkeypatch.setattr(httpx, 'Client', lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(respond)))
+    monkeypatch.setattr(schedule, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'isolated-owner'})
+
+    schedule._wake_git_maintenance('恢复事件规则')
+
+    assert [method for method, _, _ in requests] == ['GET', 'PUT', 'POST']
+    body = json.loads(requests[1][2])
+    assert requests[1][1] == '/lingnet/api/sessions/codex/maintenance-session/triggers/git-maintenance'
+    assert body['schedule'] == {'kind': 'event'}
+    assert body['enabled'] is True
+    assert body['event_template'] == '{message}\n\n{reason}'
+    assert requests[2][1].endswith('/triggers/git-maintenance/wake')

@@ -34,7 +34,7 @@ def test_access_log_failures_cover_completed_http_responses_across_rotation():
     result = run_quiet([awk, '-v', 'mount=/lingnet', '-v', 'since=2026-12-31T23:58:02',
                         '-v', 'until=2027-01-01T00:02:00', ACCESS_FAILURE_COUNTS],
                        input='\n'.join(newest_first), text=True, capture_output=True, check=True)
-    assert result.stdout.split() == ['2', '1', '1']
+    assert result.stdout.split() == ['2', '1', '1', '2026-12-31T23:58:02', '2027-01-01T00:02:00']
 
 
 def test_staged_release_probes_the_last_observed_queue(tmp_path):

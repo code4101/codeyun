@@ -1,5 +1,6 @@
-import React, { useId, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import React, { useId, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { StandardPagination } from '@/components/StandardPagination';
+import { useHoverIntent } from '@/components/overlay/useHoverIntent';
 import type { GalleryControls } from '@/features/media/components/galleryWorkspaceViews';
 import styles from './deviceGalleryToolbar.module.css';
 
@@ -23,6 +24,9 @@ function ScaleSlider({ value, change }: { value: number; change: (value: number)
 
 function MediaIndex({ index }: { index: MediaIndexHint }) {
   const description = useId();
+  const detail = useRef<HTMLSpanElement>(null);
+  const { open, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 220, overlayRef: detail });
   return <div className={`${styles.group} ${styles.index}`}>
     <span className={styles.label}>视觉索引</span>
     <span className={styles.pill} data-tone={index.tone}>
@@ -31,15 +35,17 @@ function MediaIndex({ index }: { index: MediaIndexHint }) {
       </svg>}
       {index.label}
     </span>
-    <div className={styles.help}>
-      <button type="button" aria-label="视觉索引说明" aria-describedby={description}>
+    <div className={styles.help} data-open={open}>
+      <button type="button" aria-label="视觉索引说明" aria-describedby={open ? description : undefined}
+        {...triggerHandlers} onFocus={openNow} onBlur={closeNow}
+        onClick={() => { if (open) closeNow(); else openNow() }}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="6.5" fill="currentColor" />
           <path d="M6.3 6a1.7 1.7 0 1 1 2.8 1.3C8.3 7.9 8 8.3 8 9v.2M8 11.3h.01"
             fill="none" stroke="white" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
       </button>
-      <span id={description} role="tooltip" className={styles.indexHint}>{index.detail}</span>
+      <span ref={detail} id={description} role="tooltip" className={styles.indexHint} {...overlayHandlers}>{index.detail}</span>
     </div>
   </div>;
 }

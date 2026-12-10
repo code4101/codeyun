@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   bestRow,
+  compareRealms,
   computeResults,
   defaultConfig,
   effectiveSellRate,
@@ -9,6 +10,8 @@ import {
   maxStartTier,
   maxTargetTier,
   REALM_BASIN_BASE,
+  REALMS,
+  realmCeiling,
   type JubaopenEconConfig,
 } from './jubaopenEcon.ts'
 
@@ -129,4 +132,47 @@ test('more basins split merge months and the monthly crafting time', () => {
   assert.equal(first.cycleMonths, 5)
   assert.equal(first.craftDaysPerMonth, 6.4)
   assert.equal(first.netOverBasin, 289.2)
+})
+
+test('realm ceiling unlocks one tier per realm and stops at five', () => {
+  const find = (id: string) => {
+    const realm = REALMS.find(item => item.id === id)
+    assert.ok(realm)
+    return realm
+  }
+  assert.deepEqual(realmCeiling(find('fan')), { feedCap: 0, input: 0, output: 0 })
+  assert.deepEqual(realmCeiling(find('lianqi')), { feedCap: 1, input: 1, output: 2 })
+  assert.deepEqual(realmCeiling(find('zhuji')), { feedCap: 2, input: 2, output: 3 })
+  assert.deepEqual(realmCeiling(find('jindan')), { feedCap: 3, input: 3, output: 4 })
+  assert.deepEqual(realmCeiling(find('yuanying')), { feedCap: 4, input: 4, output: 5 })
+  assert.deepEqual(realmCeiling(find('huashen')), { feedCap: 5, input: 4, output: 5 })
+})
+
+test('realm comparison shows the five-tier switch at 元婴', () => {
+  const rows = compareRealms(defaultConfig())
+  const at = (id: string) => {
+    const row = rows.find(item => item.realm.id === id)
+    assert.ok(row?.best, `missing best for ${id}`)
+    return row.best
+  }
+
+  assert.equal(at('lianqi').startTier, 1)
+  assert.equal(at('lianqi').targetTier, 2)
+  assert.equal(at('lianqi').netOverBasin, -56)
+
+  assert.equal(at('zhuji').startTier, 2)
+  assert.equal(at('zhuji').targetTier, 3)
+  assert.equal(at('zhuji').netOverBasin, 9.5)
+
+  assert.equal(at('jindan').startTier, 3)
+  assert.equal(at('jindan').targetTier, 4)
+  assert.equal(at('jindan').netOverBasin, 327)
+
+  assert.equal(at('yuanying').startTier, 3)
+  assert.equal(at('yuanying').targetTier, 5)
+  assert.equal(at('yuanying').netOverBasin, 1298)
+
+  assert.equal(at('huashen').startTier, 3)
+  assert.equal(at('huashen').targetTier, 5)
+  assert.equal(at('huashen').netOverBasin, 1098)
 })

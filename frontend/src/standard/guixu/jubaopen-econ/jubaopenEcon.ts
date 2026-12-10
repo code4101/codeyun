@@ -57,6 +57,26 @@ export const REALM_BASIN_BASE: Record<RealmId, number> = {
 export const TIER_LABELS = ['一品', '二品', '三品', '四品', '五品'] as const
 export const TIER_COLORS = ['#c25b6b', '#d99a2b', '#2aa889', '#4f7cff', '#8a63d2'] as const
 
+export interface RealmCeiling {
+  /** 盆子按境界规则可放入的最高品级（化神以上为五品）。 */
+  feedCap: number
+  /** 实际有用的最高入盆品级；五品没有六品产物，所以封顶四品。 */
+  input: number
+  /** 最高产出品级；凡俗为 0。 */
+  output: number
+}
+
+/**
+ * 聚宝盆的入盆上限由境界决定：只能放不高于当前境界的品级，产出再高一品。
+ * 五品没有六品产物，所以化神以上虽然能放五品，实用链仍是四品→五品。
+ */
+export function realmCeiling(realm: Realm): RealmCeiling {
+  const feedCap = Math.max(0, realm.rank)
+  const input = Math.min(feedCap, 4)
+  const output = input > 0 ? Math.min(5, input + 1) : 0
+  return { feedCap, input, output }
+}
+
 export interface TierParams {
   /** 物品基础价值（灵石）。 */
   value: number
@@ -224,7 +244,7 @@ export function difficultyOf(config: JubaopenEconConfig): Difficulty {
 
 /** 盆子能放入的最高品级 = 境界序号；能产出的最高品级再多一品，封顶五品。 */
 export function maxTargetTier(config: JubaopenEconConfig): number {
-  return Math.min(5, realmOf(config).rank + 1)
+  return realmCeiling(realmOf(config)).output
 }
 
 export function effectiveTargetTier(config: JubaopenEconConfig): number {
@@ -232,7 +252,7 @@ export function effectiveTargetTier(config: JubaopenEconConfig): number {
 }
 
 export function maxStartTier(config: JubaopenEconConfig): number {
-  const realmCap = realmOf(config).rank
+  const realmCap = realmCeiling(realmOf(config)).input
   const craftCap = config.source === 'craft' ? config.craftCap : 5
   return Math.max(0, Math.min(realmCap, craftCap, effectiveTargetTier(config) - 1))
 }
@@ -328,6 +348,37 @@ export function bestRow(rows: JubaopenEconRow[]): JubaopenEconRow | null {
   const feasible = rows.filter(row => row.feasible && Number.isFinite(row.netOverBasin))
   if (!feasible.length) return null
   return feasible.reduce((best, row) => row.netOverBasin > best.netOverBasin ? row : best)
+}
+
+const COMPARISON_REALM_IDS: RealmId[] = ['lianqi', 'zhuji', 'jindan', 'yuanying', 'huashen']
+
+export interface RealmComparison {
+  realm: Realm
+  ceiling: RealmCeiling
+  targetTier: number
+  best: JubaopenEconRow | null
+}
+
+/**
+ * 按当前参数逐境界重算，用来对比“境界上限”带来的台阶。
+ * 灵石基准取各境界默认值，避免把机会成本和入盆上限混在一起。
+ */
+export function compareRealms(config: JubaopenEconConfig): RealmComparison[] {
+  return COMPARISON_REALM_IDS.map(id => {
+    const realm = REALMS.find(item => item.id === id) ?? REALMS[1]
+    const realmConfig: JubaopenEconConfig = {
+      ...config,
+      realm: id,
+      targetTier: Math.min(5, realm.rank + 1),
+      basinBase: REALM_BASIN_BASE[id],
+    }
+    return {
+      realm,
+      ceiling: realmCeiling(realm),
+      targetTier: effectiveTargetTier(realmConfig),
+      best: bestRow(computeResults(realmConfig)),
+    }
+  })
 }
 
 export function formatStones(value: number): string {

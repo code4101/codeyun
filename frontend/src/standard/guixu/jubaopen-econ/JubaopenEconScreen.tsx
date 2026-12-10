@@ -4,10 +4,10 @@ import React, { useEffect, useMemo, useState } from 'react'
 import styles from './jubaopen-econ.module.css'
 import {
   bestRow,
+  compareRealms,
   computeResults,
   defaultConfig,
   DIFFICULTIES,
-  effectiveSellRate,
   effectiveTargetTier,
   formatMonths,
   formatStones,
@@ -15,6 +15,7 @@ import {
   maxTargetTier,
   REALM_BASIN_BASE,
   REALMS,
+  realmCeiling,
   realmOf,
   saveConfig,
   TIER_COLORS,
@@ -122,10 +123,11 @@ export default function JubaopenEconScreen() {
 
   const results = useMemo(() => computeResults(config), [config])
   const best = useMemo(() => bestRow(results), [results])
+  const comparisons = useMemo(() => compareRealms(config), [config])
   const realm = realmOf(config)
+  const ceiling = realmCeiling(realm)
   const target = effectiveTargetTier(config)
   const maxTarget = maxTargetTier(config)
-  const rate = effectiveSellRate(config)
 
   function update(patch: Partial<JubaopenEconConfig>) {
     setConfig(previous => ({ ...previous, ...patch }))
@@ -148,16 +150,16 @@ export default function JubaopenEconScreen() {
     }))
   }
 
-  const basinCap = realm.rank > 0
-    ? TIER_LABELS[Math.min(realm.rank, TIER_LABELS.length) - 1]
-    : null
-  const targetLabel = maxTarget >= 2 ? TIER_LABELS[maxTarget - 1] : null
-  const intro = realm.rank === 0
+  const feedLabel = ceiling.feedCap > 0 ? TIER_LABELS[Math.min(ceiling.feedCap, 5) - 1] : null
+  const inputLabel = ceiling.input > 0 ? TIER_LABELS[ceiling.input - 1] : null
+  const outputLabel = ceiling.output > 0 ? TIER_LABELS[ceiling.output - 1] : null
+  const intro = ceiling.output === 0
     ? '当前境界放不了任何品级，换到炼气以上再看。'
-    : `同品两件、一月一合。${realm.name}最多放${basinCap}，最高出${targetLabel}；按当前难度期望售价，整周期摊到每月。`
+    : realm.rank >= 5
+      ? `同品两件、一月一合。${realm.name}可放${feedLabel}，但五品没有六品产物；实用链是${inputLabel} → ${outputLabel}，五品封顶。按当前难度期望售价，整周期摊到每月。`
+      : `同品两件、一月一合。${realm.name}可放${inputLabel} → 最高出${outputLabel}${realm.rank === 4 ? '，五品链从这里才成立' : ''}；按当前难度期望售价，整周期摊到每月。`
 
   const bestOver = best ? Math.round(best.netOverBasin) : 0
-  const bestUsesBasin = best ? best.merges > 0 : false
 
   return <main className={styles.page}>
     <header className={styles.head}>
@@ -166,102 +168,100 @@ export default function JubaopenEconScreen() {
     </header>
     <p className={styles.intro}>{intro}</p>
 
-    <section className={styles.controls} aria-label="境界与目标">
-      <label className={styles.control}>
-        <span>境界</span>
-        <select value={config.realm} onChange={event => setRealm(event.target.value as RealmId)}>
-          {REALMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
-      <label className={styles.control}>
-        <span>目标</span>
-        <select
-          value={target}
-          disabled={maxTarget < 2}
-          onChange={event => update({ targetTier: Number(event.target.value) })}
-        >
-          {TIER_LABELS.map((label, index) => {
-            const tier = index + 1
-            return <option key={label} value={tier} disabled={tier < 2 || tier > maxTarget}>{label}</option>
-          })}
-        </select>
-      </label>
-      <div className={styles.control}>
-        <span>底料</span>
-        <Segmented
-          label="底料来源"
-          value={config.source}
-          options={[{ value: 'craft', label: '自炼' }, { value: 'buy', label: '购买' }]}
-          onChange={source => update({ source })}
-        />
+    <section className={styles.controls} aria-label="参数">
+      <div className={styles.controlRow}>
+        <label className={styles.control}>
+          <span>境界</span>
+          <select value={config.realm} onChange={event => setRealm(event.target.value as RealmId)}>
+            {REALMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <label className={styles.control}>
+          <span>目标</span>
+          <select
+            value={target}
+            disabled={maxTarget < 2}
+            onChange={event => update({ targetTier: Number(event.target.value) })}
+          >
+            {TIER_LABELS.map((label, index) => {
+              const tier = index + 1
+              return <option key={label} value={tier} disabled={tier < 2 || tier > maxTarget}>{label}</option>
+            })}
+          </select>
+        </label>
+        <div className={styles.control}>
+          <span>底料</span>
+          <Segmented
+            label="底料来源"
+            value={config.source}
+            options={[{ value: 'craft', label: '自炼' }, { value: 'buy', label: '购买' }]}
+            onChange={source => update({ source })}
+          />
+        </div>
+        {config.source === 'craft' && <>
+          <div className={styles.control}>
+            <span>投料</span>
+            <Segmented
+              label="投料方式"
+              value={config.materialMode}
+              options={[{ value: 'full', label: '全主料' }, { value: 'mixed', label: '3主+3辅' }]}
+              onChange={materialMode => update({ materialMode })}
+            />
+          </div>
+          <label className={styles.control}>
+            <span>自炼上限</span>
+            <select value={config.craftCap} onChange={event => update({ craftCap: Number(event.target.value) })}>
+              {TIER_LABELS.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
+            </select>
+          </label>
+        </>}
+      </div>
+      <div className={styles.controlRow}>
+        <label className={styles.control}>
+          <span>难度</span>
+          <select value={config.difficulty} onChange={event => update({ difficulty: event.target.value as DifficultyId })}>
+            {DIFFICULTIES.map(item => <option key={item.id} value={item.id}>{item.name} {item.sellPct}%</option>)}
+          </select>
+        </label>
+        <label className={styles.control}>
+          <span>灵石基准</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={10000}
+            value={config.basinBase}
+            aria-label="灵石基准"
+            onFocus={event => event.currentTarget.select()}
+            onChange={event => {
+              const next = Number(event.target.value)
+              if (Number.isFinite(next)) update({ basinBase: clamp(Math.round(next), 0, 10000) })
+            }}
+          />
+          <span className={styles.unit}>石/月</span>
+        </label>
+        <label className={styles.check}>
+          <input type="checkbox" checked={config.appraised} onChange={event => update({ appraised: event.target.checked })} />
+          {config.appraised ? '已鉴定' : '未鉴定（售价减半）'}
+        </label>
       </div>
     </section>
 
-    <section className={styles.controls} aria-label="售价">
-      <label className={styles.control}>
-        <span>难度</span>
-        <select value={config.difficulty} onChange={event => update({ difficulty: event.target.value as DifficultyId })}>
-          {DIFFICULTIES.map(item => <option key={item.id} value={item.id}>{item.name} {item.sellPct}%</option>)}
-        </select>
-      </label>
-      <label className={styles.control}>
-        <span>灵石基准</span>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={10000}
-          value={config.basinBase}
-          aria-label="灵石基准"
-          onFocus={event => event.currentTarget.select()}
-          onChange={event => {
-            const next = Number(event.target.value)
-            if (Number.isFinite(next)) update({ basinBase: clamp(Math.round(next), 0, 10000) })
-          }}
-        />
-        <span className={styles.unit}>石/月</span>
-      </label>
-      <label className={styles.check}>
-        <input type="checkbox" checked={config.appraised} onChange={event => update({ appraised: event.target.checked })} />
-        已鉴定
-      </label>
-      <span className={styles.rate}>实际售价 {Math.round(rate * 100)}%</span>
-    </section>
-
-    {config.source === 'craft' && <section className={styles.controls} aria-label="投料">
-      <div className={styles.control}>
-        <span>投料</span>
-        <Segmented
-          label="投料方式"
-          value={config.materialMode}
-          options={[{ value: 'full', label: '全主料' }, { value: 'mixed', label: '3主+3辅' }]}
-          onChange={materialMode => update({ materialMode })}
-        />
-      </div>
-      <label className={styles.control}>
-        <span>自炼上限</span>
-        <select value={config.craftCap} onChange={event => update({ craftCap: Number(event.target.value) })}>
-          {TIER_LABELS.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
-        </select>
-      </label>
-    </section>}
-
-    {results.length === 0
-      ? <p className={styles.empty}>当前境界或自炼上限下没有可分析的起步品级。</p>
-      : <>
-        {best && <p className={styles.bestLine}>
-          <i className={styles.bestDot} style={{ background: TIER_COLORS[best.startTier - 1] }} />
-          <span>{best.direct ? '直接炼' : `${TIER_LABELS[best.startTier - 1]}起步`}{bestOver >= 0 ? '最优' : '相对最好'}</span>
-          <b className={bestOver < 0 ? styles.loss : undefined} style={bestOver >= 0 ? { color: TIER_COLORS[best.startTier - 1] } : undefined}>
-            月均净收益 {formatStones(best.netPerMonth)} 石
-          </b>
-          <span className={styles.bestMeta}>
-            {bestUsesBasin
-              ? `比灵石 ${bestOver >= 0 ? '+' : '−'}${formatStones(Math.abs(bestOver))} 石/月`
-              : '不占盆子'}
-          </span>
-        </p>}
-
+    <div className={styles.analysis}>
+      <section className={styles.resultsSection} aria-label="各起步品级">
+        <div className={styles.sectionHead}>
+          <h2>各起步品级</h2>
+          {best && <p className={styles.bestLine}>
+            <i className={styles.bestDot} style={{ background: TIER_COLORS[best.startTier - 1] }} />
+            <span>{best.direct ? '直接炼' : `${TIER_LABELS[best.startTier - 1]}起步`}{bestOver >= 0 ? ' · 最优' : ' · 相对最好'}</span>
+            <b className={bestOver < 0 ? styles.loss : undefined} style={bestOver >= 0 ? { color: TIER_COLORS[best.startTier - 1] } : undefined}>
+              月均净收益 {formatStones(best.netPerMonth)} 石
+            </b>
+          </p>}
+        </div>
+        {results.length === 0
+          ? <p className={styles.empty}>当前境界或自炼上限下没有可分析的起步品级。</p>
+          : <>
         <div className={styles.tableWrap}>
           <table className={styles.table} aria-label="聚宝盆合成收益">
             <thead>
@@ -280,13 +280,11 @@ export default function JubaopenEconScreen() {
                 const isBest = row === best
                 const color = TIER_COLORS[tierIndex]
                 const over = Math.round(row.netOverBasin)
-                const overNegative = row.merges > 0 && over < 0
                 const craftDominant = row.craftMonths > row.mergeMonths
                 return <tr key={row.key}>
                   <th scope="row">
                     <i className={styles.tierDot} style={{ background: color }} />
                     {row.direct ? '直接炼' : TIER_LABELS[tierIndex]}
-                    {isBest && <span className={styles.bestTag} style={{ color }}>最优</span>}
                   </th>
                   <td>{row.baseItems}</td>
                   <td>{row.merges}</td>
@@ -307,13 +305,6 @@ export default function JubaopenEconScreen() {
                     >
                       {row.feasible ? formatStones(row.netPerMonth) : '—'}
                     </span>
-                    {row.feasible && <span className={`${styles.sub}${overNegative ? ` ${styles.subLoss}` : ''}`}>
-                      {row.merges === 0
-                        ? '不占盆子'
-                        : over >= 0
-                          ? `比灵石 +${formatStones(over)}`
-                          : `比灵石 −${formatStones(Math.abs(over))}`}
-                    </span>}
                   </td>
                 </tr>
               })}
@@ -327,22 +318,65 @@ export default function JubaopenEconScreen() {
         {results.some(row => row.bottleneck === 'craft') && <p className={styles.warn}>
           周期取炼器月数与聚宝月数的较大值，加粗为瓶颈；炼器跟不上时盆子会闲置，收益已按实际排产折算。
         </p>}
-      </>}
+          </>}
+      </section>
 
-    <div className={styles.formula} dangerouslySetInnerHTML={{ __html: FORMULA }} />
-    <p className={styles.symbols}>
-      V<sub>T</sub> 目标品基价，p 实际售价比例，c<sub>s</sub> 起步品单件成本（自炼材料或购入价），
-      n 起步件数 2<sup>T-s</sup>，d<sub>s</sub> 单件炼制天数，B 盆子格数，D 每月生产日。
-      分母第一项 n d<sub>s</sub>/D 是炼器月数，第二项 (n−1)/B 是聚宝月数。
-    </p>
+      <section className={styles.realmSection} aria-label="境界上限与收益">
+        <div className={styles.sectionHead}>
+          <h2>境界上限</h2>
+        </div>
+      <div className={styles.tableWrap}>
+        <table className={styles.realmTable} aria-label="各境界聚宝盆上限与收益">
+          <thead>
+            <tr>
+              <th scope="col">境界</th>
+              <th scope="col">可放→出</th>
+              <th scope="col">最优起步</th>
+              <th scope="col">月均净收益</th>
+              <th scope="col">比灵石</th>
+            </tr>
+          </thead>
+          <tbody>
+            {comparisons.map(item => {
+              const active = item.realm.id === (realm.rank >= 5 ? 'huashen' : config.realm)
+              const rowBest = item.best
+              const over = rowBest ? Math.round(rowBest.netOverBasin) : 0
+              return <tr key={item.realm.id} className={active ? styles.realmActive : undefined}>
+                <th scope="row">
+                  {item.realm.name}{item.realm.rank >= 5 ? '+' : ''}
+                  {item.realm.id === 'yuanying' && <span className={styles.unlockTag}>五品链</span>}
+                  <span className={styles.sub}>基准 {REALM_BASIN_BASE[item.realm.id]}</span>
+                </th>
+                <td>{item.ceiling.input} → {item.ceiling.output}</td>
+                <td>{rowBest ? (rowBest.direct ? '直接炼' : `${TIER_LABELS[rowBest.startTier - 1]}起`) : '—'}</td>
+                <td>{rowBest ? formatStones(rowBest.netPerMonth) : '—'}</td>
+                <td className={rowBest && over < 0 ? styles.loss : rowBest ? styles.positive : undefined}>
+                  {rowBest ? `${over >= 0 ? '+' : '−'}${formatStones(Math.abs(over))}` : '—'}
+                </td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+      </div>
+      </section>
+    </div>
 
-    <p className={styles.note}>
-      月均净收益 =（选中难度售价 − 材料成本）÷ 周期，周期取炼器月数与聚宝月数的较大值；
-      它是整批货摊到各月的平均值，不是每月现金流。比灵石 = 月均净收益 − 灵石基准 × 聚宝月数 ÷ 周期。
-      灵石基准按境界取：炼气 70、筑基 120、金丹 200、元婴 300、化神 500；化神以上无单独配置，沿用最高档 500。
-      储物容器无品质/词条，每品三种同价，合出哪种都不影响期望；售价按难度比例线性折算，不模拟商店波动。
-      长期摊平假设同品底料最终都能配对，首轮通常多耗 20–40%。
-    </p>
+    <details className={styles.advanced}>
+      <summary>计算口径</summary>
+      <div className={styles.methodBody}>
+        <div className={styles.formula} dangerouslySetInnerHTML={{ __html: FORMULA }} />
+        <p className={styles.symbols}>
+          V<sub>T</sub> 目标品基价，p 实际售价比例，c<sub>s</sub> 起步品单件成本（自炼材料或购入价），
+          n 起步件数 2<sup>T-s</sup>，d<sub>s</sub> 单件炼制天数，B 盆子格数，D 每月生产日。
+          分母第一项 n d<sub>s</sub>/D 是炼器月数，第二项 (n−1)/B 是聚宝月数。
+          比灵石 = 月均净收益 − 灵石基准 × 聚宝月数 ÷ 周期。
+        </p>
+        <p className={styles.note}>
+          储物容器无品质/词条，每品三种同价，合出哪种都不影响期望；售价按难度比例线性折算，不模拟商店波动。
+          月均净收益是整批货摊到各月的平均值，不是每月现金流；首轮凑对通常多耗 20–40%。
+        </p>
+      </div>
+    </details>
 
     <details className={styles.advanced}>
       <summary>高级参数</summary>

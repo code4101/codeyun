@@ -257,8 +257,8 @@
 
 .codex-workload-help { position: relative; }
 .codex-workload-help .codex-help-button span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; color: white; background: var(--el-text-color-secondary, #909399); font: 10px/1 sans-serif; }
-.codex-workload-tooltip { position: absolute; z-index: 6; inset: auto auto calc(100% + 2px) -75px; display: none; width: max-content; max-width: 240px; padding: 6px 8px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; background: var(--el-bg-color, #fff); color: var(--el-text-color-regular, #606266); box-shadow: 0 2px 12px #0002; font-size: 12px; white-space: normal; }
-.codex-workload-help:is(:hover, :focus-within, .is-open) .codex-workload-tooltip { display: block; }
+.codex-workload-tooltip { position: absolute; z-index: 6; inset: auto auto calc(100% + 2px) -75px; display: none; width: max-content; max-width: 240px; padding: 6px 8px; border: 1px solid var(--el-border-color, #dcdfe6); border-radius: 4px; background: var(--el-bg-color, #fff); color: var(--el-text-color-regular, #606266); box-shadow: 0 2px 12px #0002; font-size: 12px; white-space: normal; pointer-events: none; }
+.codex-workload-help.is-open .codex-workload-tooltip { display: block; }
 .codex-workload-loading { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; border-radius: inherit; background: #fffc; }
 .codex-workload-loading span { width: 30px; height: 30px; border: 2px solid transparent; border-top-color: var(--el-color-primary, #409eff); border-radius: 50%; animation: codex-workload-spin .8s linear infinite; }
 @keyframes codex-workload-spin { to { transform: rotate(1turn); } }

@@ -1,4 +1,5 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import { createDefaultGallerySortProgram, getGallerySortFieldLabel, type GallerySortField } from '@/features/media/imageGalleryModel'
 import { useControlledSortable } from '@/utils/useControlledSortable'
 import styles from './gallerySortProgram.module.css'
@@ -62,6 +63,7 @@ export function GallerySortProgramBar({
   const list = useRef<HTMLDivElement>(null)
   const focusIndex = useRef<number | null>(null)
   const hintId = useId()
+  const hintTip = useRef<HTMLSpanElement>(null)
 
   function update(next: SortRule[]) {
     setEdit({ source: modelValue, rules: next })
@@ -98,14 +100,18 @@ export function GallerySortProgramBar({
   const help = showHelpText && helpText
   const captionText = showCaption && caption
   const hintLines = [help, captionText, showHint && hint].filter(Boolean)
+  const { open: hintOpen, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 220, overlayRef: hintTip })
 
   return <section className={styles.bar} aria-label={`${title}编辑器`} data-gallery-sort-editor>
     <header className={styles.meta}>
       <div className={styles.titleRow}>
         <strong className={styles.title}>{title}</strong>
-        {collapseMetaToTooltip && hintLines.length > 0 && <span className={styles.info}>
-          <button type="button" aria-label={`${title}说明`} aria-describedby={hintId}>?</button>
-          <span id={hintId} role="tooltip" className={styles.tooltip}>
+        {collapseMetaToTooltip && hintLines.length > 0 && <span className={styles.info} data-open={hintOpen}>
+          <button type="button" aria-label={`${title}说明`} aria-describedby={hintOpen ? hintId : undefined}
+            {...triggerHandlers} onFocus={openNow} onBlur={closeNow}
+            onClick={() => { if (hintOpen) closeNow(); else openNow() }}>?</button>
+          <span ref={hintTip} id={hintId} role="tooltip" className={styles.tooltip} {...overlayHandlers}>
             {hintLines.map((line, index) => <span key={index}>{line}</span>)}
           </span>
         </span>}

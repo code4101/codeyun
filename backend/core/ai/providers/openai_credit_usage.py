@@ -22,6 +22,16 @@ def credit_state_path() -> Path:
     return get_settings().data_dir / 'codex' / 'openai_api_credits.json'
 
 
+def openai_credit_collection_enabled(path: Path | None = None) -> bool:
+    """Whether this account may still be sampled from the billing page.
+
+    Disabled accounts keep their measured history read-only: the chart still
+    renders stored points, but no scheduled, on-demand or forced path may open
+    a billing tab.
+    """
+    return bool(_read(path or credit_state_path()).get('config', {}).get('collection_enabled', True))
+
+
 def _read(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding='utf-8'))
@@ -38,20 +48,31 @@ def _write(path: Path, state: dict) -> None:
 
 def configure_openai_credit_cycle(*, monthly_allowance: float, renewal_at: str,
                                   organization_id: str = '',
+                                  collection_enabled: bool = True,
+                                  history_until: str = '',
                                   path: Path | None = None) -> None:
-    """Set the monthly reference and a verified timezone-aware renewal anchor."""
+    """Set the included API allowance and a verified timezone-aware billing anchor.
+
+    A zero allowance means the subscription includes no API credits. The anchor
+    still supplies a calendar boundary when there is no measured history yet.
+    """
     anchor = dt.datetime.fromisoformat(renewal_at)
     if anchor.tzinfo is None or anchor.day > 28:
         raise ValueError('续费时间须含时区，重置日须为 1–28 日')
-    if not math.isfinite(monthly_allowance) or monthly_allowance <= 0:
-        raise ValueError('月额度须为正数')
+    if not math.isfinite(monthly_allowance) or monthly_allowance < 0:
+        raise ValueError('月额度须为非负数')
+    cutoff = dt.datetime.fromisoformat(history_until) if history_until else None
+    if cutoff and cutoff.tzinfo is None:
+        raise ValueError('历史截止时间须含时区')
     path = path or credit_state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path) + '.lock', timeout=30):
         state = _read(path)
         state['config'] = {'monthly_allowance': monthly_allowance,
                            'renewal_at': anchor.astimezone(BEIJING).isoformat(),
-                           'organization_id': organization_id}
+                           'organization_id': organization_id,
+                           'collection_enabled': bool(collection_enabled),
+                           'history_until': cutoff.astimezone(BEIJING).isoformat() if cutoff else ''}
         _write(path, state)
 
 
@@ -74,29 +95,46 @@ def get_openai_credit_usage(*, now: dt.datetime | None = None, path: Path | None
     state = _read(path or credit_state_path())
     config = state.get('config', {})
     anchor = dt.datetime.fromisoformat(config.get('renewal_at', '2000-01-08T00:00:00+08:00'))
-    start, end = monthly_credit_bounds(now or dt.datetime.now(BEIJING), anchor)
+    allowance = float(config.get('monthly_allowance') or 0)
     all_points = state.get('points', [])
-    points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
-    # A new billing cycle starts empty and the next scrape may still be blocked
-    # by login. Keep the last complete cycle visible instead of replacing valid
-    # history with an error-only card.
-    if not points and all_points:
-        latest_any = max(all_points, key=lambda p: dt.datetime.fromisoformat(p['at']))
-        start, end = monthly_credit_bounds(dt.datetime.fromisoformat(latest_any['at']), anchor)
-        points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
-    latest = points[-1] if points else None
+    if config.get('history_until'):
+        cutoff = dt.datetime.fromisoformat(config['history_until'])
+        all_points = [p for p in all_points if dt.datetime.fromisoformat(p['at']) <= cutoff]
     grant = state.get('grant', {})
-    if grant.get('expires_at') != end.isoformat():
+    if allowance > 0:
+        start, end = monthly_credit_bounds(now or dt.datetime.now(BEIJING), anchor)
+        points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
+        # A new billing cycle starts empty and the next scrape may still be blocked
+        # by login. Keep the last complete cycle visible instead of replacing valid
+        # history with an error-only card.
+        if not points and all_points:
+            latest_any = max(all_points, key=lambda p: dt.datetime.fromisoformat(p['at']))
+            start, end = monthly_credit_bounds(dt.datetime.fromisoformat(latest_any['at']), anchor)
+            points = [p for p in all_points if start <= dt.datetime.fromisoformat(p['at']) < end]
+        if grant.get('expires_at') != end.isoformat():
+            grant = {}
+    else:
+        # No included allowance means there is no monthly reset. Keep every
+        # measured balance so the card remains a continuous account history.
+        points = all_points
         grant = {}
+        if points:
+            start = dt.datetime.fromisoformat(points[0]['at'])
+            end = dt.datetime.fromisoformat(points[-1]['at'])
+            if end <= start:
+                start = end - dt.timedelta(days=1)
+        else:
+            start, end = monthly_credit_bounds(now or dt.datetime.now(BEIJING), anchor)
+    latest = points[-1] if points else None
     return {'configured': bool(config), 'available': latest is not None,
-            'monthly_allowance': config.get('monthly_allowance', 200),
+            'monthly_allowance': allowance,
             'window_start': start.isoformat(), 'window_end': end.isoformat(),
             'balance': latest['value'] if latest else None,
             'grant_amount': grant.get('amount'), 'grant_start': grant.get('start_at', ''),
             'observed_at': latest['at'] if latest else '', 'points': points,
             'last_attempt_at': state.get('last_attempt_at', ''),
             'last_error_at': state.get('last_error_at', ''),
-            'error': state.get('last_error', '') if config else '尚未配置 OpenAI API 月度额度'}
+            'error': state.get('last_error', '') if config else '尚未配置 OpenAI API 余额跟踪'}
 
 
 def record_openai_credit_balance(*, balance: float, observed_at: dt.datetime,
@@ -170,9 +208,16 @@ def collect_openai_credit_snapshot(*, force: bool = False, now: dt.datetime | No
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(path) + '.collect.lock', timeout=1):
         state = _read(path)
-        if not state.get('config'):
+        config = state.get('config', {})
+        if not config:
             return {'payload': {'configured': False}}
         now = (now or dt.datetime.now(BEIJING)).astimezone(BEIJING)
+        if not openai_credit_collection_enabled(path) or (not force and float(config.get('monthly_allowance') or 0) <= 0):
+            # Disabled accounts are permanently read-only: even an endpoint
+            # marked force must not open a billing tab. A zero allowance alone
+            # still permits an explicit maintenance refresh.
+            payload = get_openai_credit_usage(now=now)
+            return {'payload': payload, 'observed_at': payload['observed_at'], 'skipped': True}
         attempted = state.get('last_attempt_at', '')
         if not force and attempted and dt.datetime.fromisoformat(attempted).astimezone(BEIJING).replace(minute=0, second=0, microsecond=0) == now.replace(minute=0, second=0, microsecond=0):
             payload = get_openai_credit_usage(now=now)

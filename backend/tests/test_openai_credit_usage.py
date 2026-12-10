@@ -62,6 +62,69 @@ def test_organization_changes_do_not_mix_history(tmp_path):
     assert result['balance'] == 3
 
 
+def test_zero_allowance_keeps_all_measured_history_without_a_monthly_reset(tmp_path):
+    path = tmp_path / 'credits.json'
+    credits.configure_openai_credit_cycle(monthly_allowance=0,
+        renewal_at='2026-11-08T17:55:16+08:00', path=path)
+    first = stamp('2026-11-08T18:25:00+08:00')
+    second = stamp('2026-12-10T18:05:00+08:00')
+    credits.record_openai_credit_balance(balance=10, observed_at=first, source_id='account:org', path=path)
+    result = credits.record_openai_credit_balance(balance=-1.74, observed_at=second,
+        source_id='account:org', path=path)
+    assert result['monthly_allowance'] == 0
+    assert result['grant_amount'] is None
+    assert [point['value'] for point in result['points']] == [10, -1.74]
+    assert result['window_start'] == first.isoformat()
+    assert result['window_end'] == second.isoformat()
+
+
+def test_zero_allowance_skips_automatic_collection(tmp_path, monkeypatch):
+    from backend.core.devices import dp_browser
+    path = tmp_path / 'credits.json'
+    monkeypatch.setattr(credits, 'credit_state_path', lambda: path)
+    credits.configure_openai_credit_cycle(monthly_allowance=0,
+        renewal_at='2026-11-08T17:55:16+08:00', path=path)
+    attempts = []
+    def unavailable():
+        attempts.append(True)
+        raise RuntimeError('private detail')
+    monkeypatch.setattr(dp_browser, 'resolve_dp_browser_debug_address', unavailable)
+    now = stamp('2026-12-10T18:05:00+08:00')
+    result = credits.collect_openai_credit_snapshot(now=now)
+    assert result['skipped'] is True
+    assert result['payload']['monthly_allowance'] == 0
+    assert attempts == []
+    forced = credits.collect_openai_credit_snapshot(force=True, now=now)
+    assert attempts == [True]
+    assert forced['payload']['error'] and 'private detail' not in forced['payload']['error']
+
+
+def test_disabled_collection_skips_even_forced_refresh(tmp_path, monkeypatch):
+    from backend.core.devices import dp_browser
+    path = tmp_path / 'credits.json'
+    monkeypatch.setattr(credits, 'credit_state_path', lambda: path)
+    credits.configure_openai_credit_cycle(monthly_allowance=200,
+        renewal_at='2026-11-08T17:55:16+08:00', collection_enabled=False, path=path)
+    monkeypatch.setattr(dp_browser, 'resolve_dp_browser_debug_address',
+                        lambda: pytest.fail('disabled collection must not open Chrome'))
+    result = credits.collect_openai_credit_snapshot(force=True, now=stamp('2026-12-10T18:05:00+08:00'))
+    assert result['skipped'] is True
+
+
+def test_history_cutoff_hides_a_flat_tail_without_deleting_samples(tmp_path):
+    path = tmp_path / 'credits.json'
+    credits.configure_openai_credit_cycle(monthly_allowance=0,
+        renewal_at='2026-11-08T17:55:16+08:00', history_until='2026-11-24T16:00:00+08:00', path=path)
+    for at, value in [('2026-11-24T15:00:00+08:00', 2.36),
+                      ('2026-11-24T16:00:00+08:00', -1.74),
+                      ('2026-11-25T09:00:00+08:00', -1.74)]:
+        credits.record_openai_credit_balance(balance=value, observed_at=stamp(at),
+            source_id='account:org', path=path)
+    result = credits.get_openai_credit_usage(path=path)
+    assert [point['value'] for point in result['points']] == [2.36, -1.74]
+    assert result['window_end'] == '2026-11-24T16:00:00+08:00'
+
+
 def test_refresh_error_preserves_last_success(tmp_path, monkeypatch):
     path = tmp_path / 'credits.json'
     monkeypatch.setattr(credits, 'credit_state_path', lambda: path)

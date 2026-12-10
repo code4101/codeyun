@@ -153,8 +153,47 @@ def test_probe_includes_later_archive_pages_and_keeps_other_evidence_on_partial_
     monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
     monkeypatch.setattr(health.time, 'sleep', lambda _: None)
     report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
-    assert reads.count('active') == reads.count('archived') == 2
+    assert reads.count('active') == 3 and reads.count('archived') == 2
+    assert report['interrupted_reads'] == {'codex/active': 503}
     assert report['findings'] == {'codex/active': 'queue_read_failed', 'codex/archived': 'unclaimed'}
+
+
+def test_host_restart_between_samples_preserves_the_original_receipt_and_successor(tmp_path, monkeypatch):
+    from backend.core.access import auth
+
+    reads = []
+    sleeps = []
+    session = {'ai': 'codex', 'id': 'active', 'folder': 'f', 'status': 'busy', 'queueCount': 2}
+
+    def handle(request):
+        assert request.method == 'GET'
+        if request.url.path.endswith('/overview'):
+            return httpx.Response(200, json={'mode': 'native', 'folders': [], 'sessions': [session]})
+        reads.append(request.url.path)
+        if len(reads) == 2:
+            return httpx.Response(502)
+        first = len(reads) == 1
+        item = 'original' if first else 'next'
+        messages = [{'id': 'original', 'role': 'user'}]
+        if not first:
+            messages.extend([{'id': 'answer', 'role': 'assistant'}, {'id': 'next', 'role': 'user'}])
+        queue = [{'id': item, 'state': 'running'}]
+        if first:
+            queue.append({'id': 'next', 'state': 'pending'})
+        return httpx.Response(200, json=detail(queue, session={'archived': False}, messages=messages,
+                                              turn={'id': item, 'replyId': 'answer' if first else 'next-answer'}))
+
+    client = httpx.Client(base_url='http://test/api/', transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(health.httpx, 'Client', lambda **_: client)
+    monkeypatch.setattr(auth, 'create_local_owner_session', lambda **_: {'access_token': 'test'})
+    monkeypatch.setattr(health.time, 'sleep', sleeps.append)
+    report = health.check_queues('http://test', tmp_path / 'site-health.jsonl')
+    row = report['sessions']['codex/active']
+    assert row['receipts'] == {'original': 'saved'}
+    assert row['following_receipts'] == {'next': 'claimed'}
+    assert report['interrupted_reads'] == {'codex/active': 502}
+    assert report['findings'] == {}
+    assert len(reads) == 3 and len(sleeps) == 2
 
 
 def test_catalog_finds_a_single_blocked_message_even_while_another_session_progresses(tmp_path, monkeypatch):

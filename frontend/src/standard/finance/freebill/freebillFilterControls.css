@@ -186,7 +186,7 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.freebill-program-bar .freebill-filter-help:is(:hover, :focus-visible) [role='tooltip'] { visibility: visible; }
+.freebill-program-bar .freebill-filter-help[data-open='true'] [role='tooltip'] { visibility: visible; }
 
 .freebill-filter-popup {
   position: fixed;

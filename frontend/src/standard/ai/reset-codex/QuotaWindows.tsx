@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import { notesLines, type ChartNotes, type TooltipLine } from './quotaGraphs'
 import { placeTooltip, type TooltipPosition } from './tooltipPlacement'
 
@@ -16,7 +17,8 @@ export function QuotaHint({ text, label, className, dataLevel, pressed, onActiva
   pressed?: boolean; onActivate?: () => void; children: React.ReactNode
 }) {
   const id = useId()
-  const [visible, setVisible] = useState(false)
+  const { open: visible, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 0, closeDelay: 220 })
   const [position, setPosition] = useState<TooltipPosition | null>(null)
   const trigger = useRef<HTMLSpanElement>(null)
   const tooltip = useRef<HTMLSpanElement>(null)
@@ -50,20 +52,22 @@ export function QuotaHint({ text, label, className, dataLevel, pressed, onActiva
   useEffect(() => {
     if (!visible) return
     const closeOutside = (event: PointerEvent) => {
-      if (!trigger.current?.contains(event.target as Node)) setVisible(false)
+      const target = event.target as Node
+      if (!trigger.current?.contains(target) && !tooltip.current?.contains(target)) closeNow()
     }
     document.addEventListener('pointerdown', closeOutside, true)
     return () => document.removeEventListener('pointerdown', closeOutside, true)
-  }, [visible])
+  }, [closeNow, visible])
 
-  return <span ref={trigger} className="codex-quota-tooltip" onMouseLeave={() => setVisible(false)}>
+  return <span ref={trigger} className="codex-quota-tooltip">
     <button type="button" className={className} data-level={dataLevel} aria-label={label} aria-describedby={visible ? id : undefined}
-      aria-pressed={pressed} onMouseEnter={() => setVisible(true)} onFocus={() => setVisible(true)}
-      onClick={() => { onActivate?.(); setVisible(!onActivate) }}
-      onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
+      aria-pressed={pressed} {...triggerHandlers} onFocus={openNow}
+      onClick={() => { if (onActivate) { onActivate(); closeNow() } else openNow() }}
+      onBlur={closeNow} onKeyDown={event => { if (event.key === 'Escape') closeNow() }}>
       {children}
     </button>
     {visible && createPortal(<span ref={tooltip} id={id} role="tooltip" className="codex-quota-tooltip-text"
+      {...overlayHandlers}
       data-side={position?.side}
       style={{ left: position?.left ?? 0, top: position?.top ?? 0,
         visibility: position ? 'visible' : 'hidden',

@@ -52,7 +52,7 @@
   line-height: 1.55;
   pointer-events: none;
 }
-.info:hover .tooltip, .info:focus-within .tooltip { visibility: visible; }
+.info[data-open='true'] .tooltip { visibility: visible; }
 
 .rule {
   display: flex;

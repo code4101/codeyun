@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
+import { useHoverIntent } from '@/components/overlay/useHoverIntent'
 import { useScrollTail } from '@/components/useScrollTail'
 import { FreebillFilterDate } from './FreebillFilterDate'
 import { FreebillFilterPopup } from './FreebillFilterPopup'
@@ -161,8 +162,13 @@ function FilterText({ spec }: { spec: Extract<FilterControl, { kind: 'text' }> }
 
 function FilterHelp({ text }: { text: string }) {
   const id = useId()
-  return <span className="freebill-filter-help" tabIndex={0} aria-describedby={id} aria-label="筛选说明">
-    <FreebillIcon icon="QuestionFilled" /><span id={id} role="tooltip">{text}</span>
+  const tip = useRef<HTMLSpanElement>(null)
+  const { open, openNow, closeNow, triggerHandlers, overlayHandlers }
+    = useHoverIntent({ openDelay: 120, closeDelay: 220, overlayRef: tip })
+  return <span className="freebill-filter-help" tabIndex={0} aria-describedby={open ? id : undefined}
+    aria-label="筛选说明" data-open={open} {...triggerHandlers} onFocus={openNow} onBlur={closeNow}
+    onClick={openNow} onKeyDown={event => { if (event.key === 'Escape') closeNow() }}>
+    <FreebillIcon icon="QuestionFilled" /><span ref={tip} id={id} role="tooltip" {...overlayHandlers}>{text}</span>
   </span>
 }
 

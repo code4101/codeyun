@@ -1,12 +1,11 @@
 .page {
   box-sizing: border-box;
   width: 100%;
-  max-width: 600px;
+  max-width: 1000px;
   height: 100%;
   min-height: 0;
-  margin: 0 auto;
   overflow: auto;
-  padding: 26px 0 56px 24px;
+  padding: 26px clamp(20px, 2.5vw, 32px) 56px;
   color: inherit;
   line-height: 1.65;
 }
@@ -16,7 +15,6 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  padding-right: 24px;
 }
 
 .head h1 {
@@ -41,19 +39,23 @@
 
 .intro {
   margin: 6px 0 16px;
-  padding-right: 24px;
   font-size: 13px;
   color: inherit;
 }
 
 .controls {
   display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.controlRow {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin-bottom: 8px;
-  padding-right: 24px;
-  font-size: 13px;
 }
 
 .control {
@@ -131,13 +133,6 @@
   accent-color: currentColor;
 }
 
-.rate {
-  margin-left: auto;
-  color: color-mix(in srgb, currentColor 60%, transparent);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-
 .segment {
   display: inline-flex;
   overflow: hidden;
@@ -168,13 +163,20 @@
   font-weight: 600;
 }
 
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
 .bestLine {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 10px;
-  margin: 12px 0 6px;
-  padding-right: 24px;
+  margin: 0;
   font-size: 13px;
 }
 
@@ -187,12 +189,6 @@
 .bestLine b {
   font-size: 15px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.bestMeta {
-  color: color-mix(in srgb, currentColor 60%, transparent);
-  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -210,7 +206,7 @@
 
 .table th,
 .table td {
-  padding: 6px 7px;
+  padding: 5px 6px;
   border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
   text-align: right;
   white-space: nowrap;
@@ -234,8 +230,8 @@
 
 .table thead th span {
   margin-left: 2px;
-  color: color-mix(in srgb, currentColor 65%, transparent);
-  font-size: 11.5px;
+  color: inherit;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -281,16 +277,6 @@
   vertical-align: 1px;
 }
 
-.bestTag {
-  margin-left: 5px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 500;
-  vertical-align: 1px;
-}
-
 .cycle {
   display: block;
   font-size: 14px;
@@ -318,24 +304,18 @@
   line-height: 1.45;
 }
 
-.subLoss {
-  color: #d0544a;
-}
-
 .loss {
   color: #d0544a;
 }
 
 .empty {
   margin: 16px 0;
-  padding-right: 24px;
   font-size: 13px;
   color: color-mix(in srgb, currentColor 60%, transparent);
 }
 
 .warn {
   margin: 8px 0 0;
-  padding-right: 24px;
   color: color-mix(in srgb, #e0a030 75%, currentColor);
   font-size: 12px;
 }
@@ -344,8 +324,12 @@
   margin-top: 4px;
 }
 
+.methodBody {
+  margin-top: 10px;
+}
+
 .formula {
-  margin: 18px 0 0;
+  margin: 0;
   color: inherit;
 }
 
@@ -364,7 +348,6 @@
 
 .symbols {
   margin: 4px 0 0;
-  padding-right: 24px;
   font-size: 12.5px;
   color: inherit;
 }
@@ -375,16 +358,128 @@
 }
 
 .note {
-  margin: 12px 0 0;
-  padding-right: 24px;
+  max-width: 760px;
+  margin: 10px 0 0;
   font-size: 13px;
   color: inherit;
   line-height: 1.7;
 }
 
+.analysis {
+  min-width: 0;
+}
+
+.resultsSection,
+.realmSection {
+  min-width: 0;
+}
+
+.resultsSection h2,
+.realmSection h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.realmSection {
+  margin-top: 22px;
+}
+
+@media (min-width: 1180px) {
+  .analysis {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 316px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .realmSection {
+    margin-top: 0;
+  }
+}
+
+.realmNote {
+  margin: 6px 0 0;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.realmTable {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.realmTable th,
+.realmTable td {
+  padding: 5px 6px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.realmTable th:first-child,
+.realmTable td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.realmTable thead th {
+  padding-top: 0;
+  padding-bottom: 5px;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.realmTable tbody th {
+  font-weight: 500;
+}
+
+.realmTable tbody tr:last-child th,
+.realmTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.realmActive {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.realmActive th {
+  font-weight: 650;
+}
+
+.unlockTag {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, #2aa889 60%, transparent);
+  border-radius: 999px;
+  color: #2aa889;
+  font-size: 9.5px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.positive {
+  color: #2aa889;
+}
+
+.realmFoot {
+  margin: 6px 0 0;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 11.5px;
+}
+
 .advanced {
   margin-top: 18px;
-  padding-right: 24px;
+}
+
+.advanced + .advanced {
+  margin-top: 8px;
 }
 
 .advanced summary {
@@ -515,20 +610,62 @@
     padding: 18px 14px 40px;
   }
 
-  .head,
-  .intro,
-  .controls,
-  .bestLine,
-  .empty,
-  .warn,
-  .symbols,
-  .note,
-  .advanced {
-    padding-right: 0;
+  .realmTable {
+    width: 100%;
+    table-layout: fixed;
   }
 
-  .rate {
-    margin-left: 0;
+  .realmTable th,
+  .realmTable td {
+    padding: 5px 2px;
+  }
+
+  .realmTable thead th {
+    font-size: 10.5px;
+  }
+
+  .realmTable tbody th {
+    white-space: normal;
+  }
+
+  .realmTable thead th:first-child {
+    width: 68px;
+  }
+
+  .realmTable thead th:nth-child(2) {
+    width: 46px;
+  }
+
+  .realmTable thead th:nth-child(3) {
+    width: 54px;
+  }
+
+  .realmTable thead th:nth-child(4) {
+    width: 62px;
+  }
+
+  .realmTable thead th:nth-child(5) {
+    width: 56px;
+  }
+
+  .realmTable {
+    font-size: 12px;
+  }
+
+  .realmTable .sub {
+    font-size: 9.5px;
+  }
+
+  .unlockTag {
+    display: none;
+  }
+
+  .realmNote {
+    font-size: 12px;
+  }
+
+  .realmFoot {
+    font-size: 10.5px;
   }
 
   .tableWrap {
@@ -560,10 +697,6 @@
 
   .table tbody th {
     white-space: normal;
-  }
-
-  .bestTag {
-    display: none;
   }
 
   .table thead th:first-child {

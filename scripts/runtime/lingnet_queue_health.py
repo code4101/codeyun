@@ -354,8 +354,9 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
                 history = receipt_history(client, route, detail, observations)
             except (httpx.HTTPError, ValueError) as error:
                 observed = first or old
+                status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
                 return {**observed, 'observed_state': observed.get('observed_state', observed.get('state')),
-                        'state': 'unobserved', 'error': type(error).__name__}
+                        'state': 'unobserved', 'error': type(error).__name__, 'http_status': status}
             folder = folders.get(detail['session'].get('folder', session.get('folder')), {})
             readonly = detail['session']['archived'] and (folder.get('source') or folder.get('writable') is False)
             row = summarize(detail, int(time.time() * 1000), bool(readonly))
@@ -396,7 +397,18 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
                         wait = max(wait, delay + 2)
             time.sleep(wait)
             after.update((key, sample(key, before[key])) for key in recheck)
+        # A staged host restart can land *between* the two observations. Keep the first
+        # message IDs and re-read only the affected sessions after one shared startup window.
+        interrupted = {key: row.get('http_status') or row['error'] for key, row in after.items()
+                       if row['state'] == 'unobserved' and (row.get('http_status') in (502, 503, 504) or
+                           row.get('error') in ('ConnectError', 'ConnectTimeout', 'ReadError', 'ReadTimeout', 'RemoteProtocolError'))}
+        if interrupted:
+            time.sleep(13)
+            after.update((key, sample(key, before[key])) for key in interrupted)
         for key in discovery_only:
             if after[key]['state'] == 'empty' and not after[key].get('receipts') and not after[key].get('following_receipts'):
                 del after[key]
-        return {**compare(before, after, previous, int(time.time() * 1000)), 'legacy_detail_reads': len(discovery_only)}
+        report = compare(before, after, previous, int(time.time() * 1000))
+        if interrupted:
+            report['interrupted_reads'] = interrupted
+        return {**report, 'legacy_detail_reads': len(discovery_only)}
