@@ -181,9 +181,28 @@ async def verify_admin(page, mock):
     openai_dot = page.locator('#quota-openai-api .codex-quota-status-dot')
     await expect(openai_dot).to_be_visible()
     await expect(openai_dot).to_have_css('color', 'rgb(217, 154, 50)')
+    api_title_box = await page.locator('#quota-openai-api .codex-quota-subheading h3').bounding_box()
+    openai_dot_box = await openai_dot.bounding_box()
+    assert api_title_box and openai_dot_box
+    assert 0 <= openai_dot_box['x'] - (api_title_box['x'] + api_title_box['width']) <= 12
     await expect(page.locator('#quota-openai-api').get_by_text('OpenAI 账单跳转', exact=False)).to_have_count(0)
     await openai_dot.click()
     await expect(tip).to_contain_text('OpenAI 账单跳转')
+    tooltip_box = await tip.bounding_box()
+    assert tooltip_box
+    assert await tip.evaluate('el => el.parentElement === document.body')
+    tooltip_style = await tip.evaluate("""el => {
+        const style = getComputedStyle(el);
+        return { position: style.position, zIndex: style.zIndex, side: el.dataset.side };
+    }""")
+    assert tooltip_style['position'] == 'fixed', tooltip_style
+    assert int(tooltip_style['zIndex']) >= 10000, tooltip_style
+    assert tooltip_style['side'] in ['top', 'bottom'], tooltip_style
+    assert tooltip_box['x'] >= 0 and tooltip_box['y'] >= 0, tooltip_box
+    assert tooltip_box['x'] + tooltip_box['width'] <= 1280, tooltip_box
+    assert tooltip_box['y'] + tooltip_box['height'] <= 850, tooltip_box
+    dot_center = openai_dot_box['x'] + openai_dot_box['width'] / 2
+    assert tooltip_box['x'] <= dot_center <= tooltip_box['x'] + tooltip_box['width'], tooltip_box
     await openai_dot.press('Escape')
     await expect(tip).to_have_count(0)
     codex_value = page.get_by_role('button', name='每周 68%')
@@ -222,6 +241,12 @@ async def verify_admin(page, mock):
     await page.mouse.move(1, 1)
     await expect(tip).to_have_count(0)
     opencode_panel = page.locator('#quota-opencode')
+    opencode_title_box = await opencode_panel.locator('.codex-quota-heading h2').bounding_box()
+    opencode_dot_box = await opencode_panel.locator('.codex-quota-heading .codex-quota-status-dot').bounding_box()
+    assert opencode_title_box and opencode_dot_box
+    assert opencode_title_box['height'] < 22, opencode_title_box
+    assert 0 <= opencode_dot_box['x'] - (opencode_title_box['x'] + opencode_title_box['width']) <= 12
+    await expect(opencode_panel.locator('.codex-quota-heading-actions .codex-quota-status-dot')).to_have_count(0)
     window_labels = opencode_panel.locator('.codex-quota-window')
     assert await window_labels.all_inner_texts() == ['5 小时', '每周', '每月']
     window_colors = await window_labels.evaluate_all('els => els.map(el => getComputedStyle(el).color)')

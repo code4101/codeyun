@@ -1,5 +1,7 @@
-import React, { useId, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { notesLines, type ChartNotes, type TooltipLine } from './quotaGraphs'
+import { placeTooltip, type TooltipPosition } from './tooltipPlacement'
 
 /** 窗口读数与悬浮说明的共享渲染；灵网详情可直接复用同一份行内布局。 */
 export type QuotaWindow = { label?: string; remaining_percent: number; reset_at?: string }
@@ -15,14 +17,59 @@ export function QuotaHint({ text, label, className, dataLevel, pressed, onActiva
 }) {
   const id = useId()
   const [visible, setVisible] = useState(false)
-  return <span className="codex-quota-tooltip" onMouseLeave={() => setVisible(false)}>
+  const [position, setPosition] = useState<TooltipPosition | null>(null)
+  const trigger = useRef<HTMLSpanElement>(null)
+  const tooltip = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    if (!visible) {
+      setPosition(current => current ? null : current)
+      return
+    }
+    const triggerNode = trigger.current
+    const tooltipNode = tooltip.current
+    if (!triggerNode || !tooltipNode) return
+    const update = () => {
+      const anchor = triggerNode.getBoundingClientRect()
+      const size = tooltipNode.getBoundingClientRect()
+      setPosition(placeTooltip(anchor, { width: size.width, height: size.height },
+        { width: window.innerWidth, height: window.innerHeight }))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(tooltipNode)
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [visible])
+
+  useEffect(() => {
+    if (!visible) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!trigger.current?.contains(event.target as Node)) setVisible(false)
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    return () => document.removeEventListener('pointerdown', closeOutside, true)
+  }, [visible])
+
+  return <span ref={trigger} className="codex-quota-tooltip" onMouseLeave={() => setVisible(false)}>
     <button type="button" className={className} data-level={dataLevel} aria-label={label} aria-describedby={visible ? id : undefined}
       aria-pressed={pressed} onMouseEnter={() => setVisible(true)} onFocus={() => setVisible(true)}
       onClick={() => { onActivate?.(); setVisible(!onActivate) }}
       onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
       {children}
     </button>
-    {visible && <span id={id} role="tooltip" className="codex-quota-tooltip-text">{text}</span>}
+    {visible && createPortal(<span ref={tooltip} id={id} role="tooltip" className="codex-quota-tooltip-text"
+      data-side={position?.side}
+      style={{ left: position?.left ?? 0, top: position?.top ?? 0,
+        visibility: position ? 'visible' : 'hidden',
+        '--codex-quota-tooltip-arrow-left': `${position?.arrowLeft ?? 12}px` } as React.CSSProperties}>
+      {text}
+    </span>, document.body)}
   </span>
 }
 

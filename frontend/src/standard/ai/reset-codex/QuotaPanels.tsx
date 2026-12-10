@@ -65,9 +65,11 @@ function External({ href, className, children }: { href: string; className?: str
 }
 
 function QuotaStatusHint({ error, hasData }: { error: string; hasData: boolean }) {
-  return <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
-    <span aria-hidden="true" />
-  </QuotaHint>
+  return <span className="codex-quota-status-hint">
+    <QuotaHint text={error} label={error} className={`codex-quota-status-dot ${hasData ? 'is-warning' : ''}`}>
+      <span aria-hidden="true" />
+    </QuotaHint>
+  </span>
 }
 
 function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisibleChange, children }: {
@@ -77,8 +79,8 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
   return <header className="codex-quota-heading">
     {configuring && <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>}
     <h2><External href={href}>{title}</External></h2>
+    {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
     <div className="codex-quota-heading-actions">
-      {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
       {children}
       {configuring && <label className="codex-quota-visible" title="在页面中显示这张卡片">
         <input type="checkbox" checked={visible} aria-label={`显示 ${title}`}

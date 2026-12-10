@@ -65,3 +65,34 @@ def test_mention_falls_back_to_interrupt_when_turn_just_ended(monkeypatch):
     result, calls, state = run_turn(monkeypatch, hard=True, steer_error='no active turn')
     assert calls[:3] == ['turn/start', 'turn/steer', 'turn/interrupt']
     assert result == {'interrupted': True} and state['accepted'] == 0
+
+
+def test_transport_launches_with_runner_flags_and_env(monkeypatch):
+    seen = {}
+
+    class Stdin:
+        def write(self, text):
+            pass
+
+        def flush(self):
+            pass
+
+    class Proc:
+        def poll(self):
+            return None
+
+        stdout = ()
+        stderr = ()
+        stdin = Stdin()
+
+    monkeypatch.setattr(codex, 'popen_service',
+                        lambda command, **kw: seen.update(command=command, **kw) or Proc())
+    monkeypatch.setattr(codex.threading, 'Thread',
+                        lambda *a, **k: type('Thread', (), {'start': lambda self: None})())
+    client = CodexWechatClient(extra_args=['-c', 'model_provider="opencode"'],
+                               env={'CODEYUN_DS_API_KEY': 'test-key'})
+    monkeypatch.setattr(client, 'rpc', lambda *a, **kw: {})
+    client.start()
+    assert seen['command'][1:3] == ['-c', 'model_provider="opencode"']
+    assert seen['command'][-3:] == ['app-server', '--listen', 'stdio://']
+    assert seen['env']['CODEYUN_DS_API_KEY'] == 'test-key'

@@ -115,6 +115,8 @@
   min-height: 26px;
 }
 
+.codex-quota-heading h2 { flex: none; white-space: nowrap; }
+
 .codex-quota-heading-actions {
   display: flex;
   flex-wrap: wrap;
@@ -197,7 +199,7 @@
 .codex-quota-value[data-level="warn"] { color: #b45309; }
 .codex-quota-value[data-level="stale"] { color: #a8b3c2; }
 
-.codex-quota-tooltip { position: relative; display: inline-flex; }
+.codex-quota-tooltip, .codex-quota-status-hint { display: inline-flex; flex: none; }
 .codex-quota-balance, .codex-quota-status-dot, button.codex-quota-value {
   padding: 0;
   border: 0;
@@ -213,33 +215,51 @@
   width: 20px;
   height: 20px;
   color: #dc6868;
+  cursor: pointer;
 }
 
 .codex-quota-status-dot.is-warning { color: #d99a32; }
 .codex-quota-status-dot > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 .codex-quota-tooltip-text {
-  position: absolute;
-  z-index: 5;
-  inset-block-end: calc(100% + 6px);
-  inset-inline-start: 0;
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
   width: max-content;
-  max-width: min(280px, calc(100vw - 115px));
-  padding: 6px 9px;
-  border-radius: 4px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border-radius: 6px;
   background: #303133;
   color: #fff;
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-line;
   overflow-wrap: anywhere;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .18);
+  pointer-events: none;
+}
+
+.codex-quota-tooltip-text::after {
+  position: absolute;
+  left: var(--codex-quota-tooltip-arrow-left, 12px);
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  content: '';
+}
+
+.codex-quota-tooltip-text[data-side="top"]::after {
+  top: 100%;
+  border-top-color: #303133;
+}
+
+.codex-quota-tooltip-text[data-side="bottom"]::after {
+  bottom: 100%;
+  border-bottom-color: #303133;
 }
 
 .codex-quota-tooltip-line { display: block; }
 
-.codex-quota-row .codex-quota-tooltip-text,
-.codex-quota-heading .codex-quota-tooltip-text,
-.codex-quota-subheading .codex-quota-tooltip-text { inset-inline: auto 0; }
 .codex-quota-chart { margin-top: 8px; }
 .codex-quota-plot { height: 140px; min-width: 0; width: 100%; }
 .codex-quota-daily { height: 236px; margin-top: 8px; min-width: 0; width: 100%; }

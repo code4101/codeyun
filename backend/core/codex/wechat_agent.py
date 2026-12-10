@@ -134,7 +134,11 @@ def resume_codex_thread(client, thread_id: str, params: dict) -> dict:
 
 
 class CodexWechatClient:
-    def __init__(self):
+    def __init__(self, *, extra_args=(), env=None):
+        # Provider/model flags belong to the owning runner. Unattended bots must
+        # not inherit the desktop profile's paid fallback by accident.
+        self.extra_args = list(extra_args)
+        self.env = dict(env or {})
         self.model = None  # Last effective model, for diagnostics; never a pinned preference.
         self.process = None
         self.lock = threading.Lock()
@@ -195,8 +199,10 @@ class CodexWechatClient:
         if self.process and self.process.poll() is None:
             return
         env = dict(os.environ)
+        env.update(self.env)
         env.pop("CODEX_THREAD_ID", None)
-        self.process = popen_service([resolve_codex_executable(prefer_desktop=True), "app-server", "--listen", "stdio://"],
+        self.process = popen_service([resolve_codex_executable(prefer_desktop=True), *self.extra_args,
+                                      "app-server", "--listen", "stdio://"],
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", errors="replace", bufsize=1,
                                     cwd=str(ROOT_DIR), env=env, close_fds=True)

@@ -6,6 +6,11 @@ type PreviewModule = {
   createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
 }
 
+function sessionRoute(hash: unknown) {
+  if (typeof hash !== 'string' || hash.length > 1024) return
+  if (hash === '#sessions' || hash.startsWith('#sessions/') || hash === '#collection' || hash === '#node') return hash
+}
+
 async function loadBridge(suffix: string): Promise<PreviewModule> {
   const bridge = await import(/* @vite-ignore */ `/lingnet/host-preview.js${suffix}`)
   if (typeof bridge.createHostPreview !== 'function') throw new Error('灵网连接模块暂不可用')
@@ -13,13 +18,14 @@ async function loadBridge(suffix: string): Promise<PreviewModule> {
 }
 
 /** The LingNet workspace is its own native app; the host only carries identity and routes. */
-export default function LingnetView({ account, route }: ReactRouteServices) {
+export default function LingnetView({ account, route, navigation }: ReactRouteServices) {
   const iframe = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState({ src: '', hash: '', message: '' })
-  const sessionHash = route.hash.startsWith('#sessions') || route.hash === '#collection' || route.hash === '#node'
-    ? route.hash : '#sessions'
+  const sessionHash = sessionRoute(route.hash) ?? '#sessions'
   const frameRoute = useRef(sessionHash)
   frameRoute.current = sessionHash
+  const latestRoute = useRef({ path: route.path, hash: sessionHash, navigation })
+  latestRoute.current = { path: route.path, hash: sessionHash, navigation }
 
   useLayoutEffect(() => {
     const location = iframe.current?.contentWindow?.location
@@ -29,6 +35,24 @@ export default function LingnetView({ account, route }: ReactRouteServices) {
           location.search === destination.search && location.hash !== destination.hash) location.replace(destination.href)
     } catch { /* Wait for the same-origin frame document to finish loading. */ }
   }, [frame.src, sessionHash])
+
+  useEffect(() => {
+    // The iframe navigates in-place; keep its src attribute current so a later
+    // tab restore reloads the same conversation instead of the entry route.
+    setFrame(previous => previous.src && previous.hash !== sessionHash ? { ...previous, hash: sessionHash } : previous)
+  }, [sessionHash])
+
+  useEffect(() => {
+    const follow = (event: MessageEvent) => {
+      const hash = sessionRoute(event.data?.hash)
+      if (!hash || event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow ||
+          event.data?.type !== 'lingnet:route') return
+      const current = latestRoute.current
+      if (hash !== current.hash) current.navigation.replace(current.path + hash)
+    }
+    window.addEventListener('message', follow)
+    return () => window.removeEventListener('message', follow)
+  }, [])
 
   useEffect(() => {
     let stopped = false

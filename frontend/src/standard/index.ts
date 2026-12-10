@@ -239,6 +239,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
     react: () => import('./guixu/jubaopen/route'),
   },
   {
+    routeName: 'GuixuJubaopenEcon',
+    pageLayout: 'workspace',
+    canonicalPath: '/guixu/jubaopen-econ',
+    react: () => import('./guixu/jubaopen-econ/route'),
+  },
+  {
     routeName: 'FanxiuGongfaAtlas',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/gongfa-atlas',

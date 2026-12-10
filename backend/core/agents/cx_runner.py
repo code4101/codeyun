@@ -124,12 +124,21 @@ class CxRunner:
         """已授予写工具的轮次使用完全访问，以运行仓库外的本机业务环境。"""
         return 'danger-full-access' if WRITE_TOOLS & set(allowed_tools or []) else 'read-only'
 
+    def effective_model(self, model: str | None) -> str | None:
+        """Keep a caller-selected model only when this runner can bill it.
+
+        The exec and app-server transports must resolve the same fallback;
+        otherwise a queued turn silently bills the desktop default provider.
+        """
+        if self.default_model and (not model or (self.models and model not in self.models)):
+            return self.default_model
+        return model
+
     def args(self, *, session_id: str, resume: bool, fork: bool, allowed_tools, images, system_prompt_file,
              model: str | None) -> list[str]:
         common = ['--json', '--skip-git-repo-check', '-c', f'sandbox_mode="{self.sandbox(allowed_tools)}"',
                   '-c', 'approval_policy="never"']
-        if self.default_model and (not model or (self.models and model not in self.models)):
-            model = self.default_model
+        model = self.effective_model(model)
         if model:
             common += ['-m', model]
         if system_prompt_file:
@@ -180,7 +189,7 @@ class CxRunner:
     def app_client(self):
         """每轮一个 app-server 进程，复用旧版微信 Agent 的公共传输（start/rpc/events）。"""
         from backend.core.codex.wechat_agent import CodexWechatClient
-        return CodexWechatClient()
+        return CodexWechatClient(extra_args=self.extra_args, env=self.env)
 
     def _run_app_server(self, *, cwd, session_id, text, images, resume, allowed_tools, timeout, idle_timeout,
                         tool_idle_timeout, stop_event, system_prompt_file, model, on_accepted, on_event,
@@ -190,6 +199,7 @@ class CxRunner:
         if resume and instructions and self._applied().get(session_id) != digest:
             text = BACKGROUND_UPDATE.format(instructions=instructions) + text
         client = self.app_client()
+        model = self.effective_model(model)
         counts: dict = {}
         current = session_id if resume else ''
         accepted, completed, last_text, failure, status, steers = False, False, '', '', None, []

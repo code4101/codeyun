@@ -57,6 +57,21 @@ def test_select_ds_route_does_not_probe_go(monkeypatch):
         policy.ds_route(policy.load_config(), {}, "claude")
 
 
+def test_default_codex_ds_launch_binds_go_route(monkeypatch):
+    monkeypatch.setattr(policy, "read_ds_key", lambda route: "test-key")
+    args, env, ds = policy.default_codex_ds_launch()
+    command = " ".join(args)
+    assert ds["provider"] == "opencode-go" and ds["model"] == "deepseek-v4.1-flash"
+    assert "https://opencode.ai/zen/go/v1" in command and "api.deepseek.com" not in command
+    assert env == {"CODEYUN_DS_API_KEY": "test-key"}
+
+
+def test_default_codex_ds_launch_never_falls_back_to_official(monkeypatch):
+    monkeypatch.setattr(policy, "read_ds_key", lambda route: "")
+    with pytest.raises(ValueError, match="OpenCode Go"):
+        policy.default_codex_ds_launch()
+
+
 def test_provider_override_is_isolated_and_never_serializes_secret():
     original = {"OPENCODE_CONFIG_CONTENT": json.dumps({"permission": {"edit": "deny"}})}
     result = runner.official_environment(runner.load_config(), original, "synthetic-secret")

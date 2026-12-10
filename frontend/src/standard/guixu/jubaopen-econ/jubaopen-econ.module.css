@@ -1,0 +1,613 @@
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  overflow: auto;
+  padding: 26px 0 56px 24px;
+  color: inherit;
+  line-height: 1.65;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-right: 24px;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  color: inherit;
+}
+
+.intro {
+  margin: 6px 0 16px;
+  padding-right: 24px;
+  font-size: 13px;
+  color: inherit;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  padding-right: 24px;
+  font-size: 13px;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.control > span:first-child {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.control select,
+.control input[type='number'] {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.control select {
+  min-width: 82px;
+}
+
+.control input[type='number'] {
+  width: 60px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.control select:disabled {
+  opacity: 0.45;
+}
+
+.unit {
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  font-size: 11.5px;
+}
+
+.control select:focus,
+.control input:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.slider {
+  width: 90px;
+  margin: 0;
+  accent-color: currentColor;
+  cursor: pointer;
+}
+
+.sliderValue {
+  min-width: 38px;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.check input {
+  margin: 0;
+  accent-color: currentColor;
+}
+
+.rate {
+  margin-left: auto;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.segment {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 6px;
+}
+
+.segment button {
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.segment button + button {
+  border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.segment button:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.segmentActive {
+  background: color-mix(in srgb, currentColor 12%, transparent) !important;
+  font-weight: 600;
+}
+
+.bestLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 12px 0 6px;
+  padding-right: 24px;
+  font-size: 13px;
+}
+
+.bestDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.bestLine b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bestMeta {
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.table thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table thead th span {
+  margin-left: 2px;
+  color: color-mix(in srgb, currentColor 65%, transparent);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.table thead th:first-child {
+  width: 82px;
+}
+
+.table thead th:nth-child(2) {
+  width: 56px;
+}
+
+.table thead th:nth-child(3) {
+  width: 56px;
+}
+
+.table thead th:nth-child(4) {
+  width: 82px;
+}
+
+.table thead th:nth-child(5) {
+  width: 108px;
+}
+
+.table thead th:nth-child(6) {
+  width: 108px;
+}
+
+.table tbody th {
+  font-weight: 500;
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tierDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+
+.bestTag {
+  margin-left: 5px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.cycle {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle .dominant {
+  font-weight: 650;
+}
+
+.money {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sub {
+  display: block;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.subLoss {
+  color: #d0544a;
+}
+
+.loss {
+  color: #d0544a;
+}
+
+.empty {
+  margin: 16px 0;
+  padding-right: 24px;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+.warn {
+  margin: 8px 0 0;
+  padding-right: 24px;
+  color: color-mix(in srgb, #e0a030 75%, currentColor);
+  font-size: 12px;
+}
+
+.warn + .warn {
+  margin-top: 4px;
+}
+
+.formula {
+  margin: 18px 0 0;
+  color: inherit;
+}
+
+.formula :global(.katex-display) {
+  margin: 0;
+  text-align: left;
+}
+
+.formula :global(.katex-display > .katex) {
+  text-align: left;
+}
+
+.formula :global(.katex) {
+  font-size: 1.02em;
+}
+
+.symbols {
+  margin: 4px 0 0;
+  padding-right: 24px;
+  font-size: 12.5px;
+  color: inherit;
+}
+
+.symbols sub,
+.symbols sup {
+  font-size: 10.5px;
+}
+
+.note {
+  margin: 12px 0 0;
+  padding-right: 24px;
+  font-size: 13px;
+  color: inherit;
+  line-height: 1.7;
+}
+
+.advanced {
+  margin-top: 18px;
+  padding-right: 24px;
+}
+
+.advanced summary {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.advanced summary:hover {
+  color: inherit;
+}
+
+.advancedRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 12px 0 10px;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.fieldLabel {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.field input {
+  box-sizing: border-box;
+  width: 52px;
+  height: 26px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.field input:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.suffix {
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  font-size: 11.5px;
+}
+
+.paramTable {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paramTable th,
+.paramTable td {
+  padding: 5px 7px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.paramTable th:first-child,
+.paramTable td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.paramTable thead th {
+  padding-top: 0;
+  padding-bottom: 5px;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.paramTable tbody th {
+  font-weight: 500;
+}
+
+.paramTable tbody tr:last-child th,
+.paramTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tableInput {
+  box-sizing: border-box;
+  width: 62px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tableInput:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.tableInput:focus {
+  outline: none;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.advancedNote {
+  margin: 8px 0 0;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 12px;
+}
+
+@media (max-width: 680px) {
+  .page {
+    padding: 18px 14px 40px;
+  }
+
+  .head,
+  .intro,
+  .controls,
+  .bestLine,
+  .empty,
+  .warn,
+  .symbols,
+  .note,
+  .advanced {
+    padding-right: 0;
+  }
+
+  .rate {
+    margin-left: 0;
+  }
+
+  .tableWrap {
+    max-width: none;
+    margin-left: -8px;
+    margin-right: -8px;
+  }
+
+  .table {
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  .table th,
+  .table td {
+    padding: 6px 2px;
+  }
+
+  .table thead th {
+    font-size: 10.5px;
+  }
+
+  .table thead th span {
+    display: block;
+    margin-left: 0;
+    font-size: 9px;
+    line-height: 1.2;
+  }
+
+  .table tbody th {
+    white-space: normal;
+  }
+
+  .bestTag {
+    display: none;
+  }
+
+  .table thead th:first-child {
+    width: 48px;
+  }
+
+  .table thead th:nth-child(2) {
+    width: 36px;
+  }
+
+  .table thead th:nth-child(3) {
+    width: 36px;
+  }
+
+  .table thead th:nth-child(4) {
+    width: 48px;
+  }
+
+  .table thead th:nth-child(5) {
+    width: 61px;
+  }
+
+  .table thead th:nth-child(6) {
+    width: 61px;
+  }
+
+  .cycle {
+    font-size: 12px;
+  }
+
+  .money {
+    font-size: 13px;
+  }
+
+  .sub {
+    font-size: 10px;
+    white-space: normal;
+  }
+
+  .formula {
+    overflow-x: auto;
+  }
+
+  .formula :global(.katex) {
+    font-size: 0.92em;
+  }
+}

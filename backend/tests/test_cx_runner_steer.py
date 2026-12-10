@@ -191,3 +191,32 @@ def test_resume_refuses_different_thread_before_submitting(monkeypatch, tmp_path
     assert not result.ok and 'different group session' in result.error
     assert [method for method, _ in client.calls] == ['thread/resume']
     assert events == [] and sup.released == 1
+
+
+def test_app_server_turn_uses_default_ds_model(monkeypatch, tmp_path):
+    client = FakeClient()
+    monkeypatch.setattr(cx_runner, 'SUPPLEMENT_POLL_SECONDS', 0.01)
+    runner = CxRunner(instructions_state=tmp_path / 's.json', default_model='deepseek-v4.1-flash',
+                      models=['deepseek-v4.1-flash'])
+    monkeypatch.setattr(runner, 'app_client', lambda: client)
+    result = runner.run_turn(cwd=tmp_path, session_id='t1', text='问题', resume=True,
+                             supplements=Supplements(), model='gpt-6.2-sol')
+    assert result.ok
+    turn = next(params for method, params in client.calls if method == 'turn/start')
+    assert turn['model'] == 'deepseek-v4.1-flash'
+
+
+def test_app_client_carries_provider_args_and_credentials(monkeypatch):
+    from backend.core.codex import wechat_agent as transport
+    seen = {}
+
+    class Client:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(transport, 'CodexWechatClient', Client)
+    runner = CxRunner(extra_args=['-c', 'model_provider="opencode"'],
+                      env={'CODEYUN_DS_API_KEY': 'test-key'})
+    runner.app_client()
+    assert seen == {'extra_args': ['-c', 'model_provider="opencode"'],
+                    'env': {'CODEYUN_DS_API_KEY': 'test-key'}}

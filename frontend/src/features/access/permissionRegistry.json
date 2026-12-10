@@ -452,6 +452,18 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "guixu.jubaopen-econ",
+      "title": "聚宝盆合成收益",
+      "node_type": "feature",
+      "parent_key": "guixu",
+      "sort_order": 21,
+      "route_paths": ["/guixu/jubaopen-econ"],
+      "menu_paths": ["/guixu/jubaopen-econ"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",

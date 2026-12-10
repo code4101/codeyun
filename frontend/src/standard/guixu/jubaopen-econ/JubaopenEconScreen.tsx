@@ -1,0 +1,419 @@
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
+import React, { useEffect, useMemo, useState } from 'react'
+import styles from './jubaopen-econ.module.css'
+import {
+  bestRow,
+  computeResults,
+  defaultConfig,
+  DIFFICULTIES,
+  effectiveSellRate,
+  effectiveTargetTier,
+  formatMonths,
+  formatStones,
+  loadConfig,
+  maxTargetTier,
+  REALM_BASIN_BASE,
+  REALMS,
+  realmOf,
+  saveConfig,
+  TIER_COLORS,
+  TIER_LABELS,
+  type DifficultyId,
+  type JubaopenEconConfig,
+  type RealmId,
+  type TierParams,
+} from './jubaopenEcon'
+
+const FORMULA = katex.renderToString(
+  String.raw`\text{月均净收益}=\frac{p\,V_T-n\,c_s}{\max\left(\frac{n\,d_s}{D},\ \frac{n-1}{B}\right)}`,
+  { displayMode: true, throwOnError: false },
+)
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  suffix,
+  onChange,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  suffix?: string
+  onChange: (value: number) => void
+}) {
+  return <label className={styles.field}>
+    <span className={styles.fieldLabel}>{label}</span>
+    <input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      value={value}
+      onFocus={event => event.currentTarget.select()}
+      onChange={event => {
+        const next = Number(event.target.value)
+        if (Number.isFinite(next)) onChange(clamp(next, min, max))
+      }}
+    />
+    {suffix && <span className={styles.suffix}>{suffix}</span>}
+  </label>
+}
+
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: Array<{ value: T; label: string }>
+  onChange: (value: T) => void
+}) {
+  return <div className={styles.segment} role="group" aria-label={label}>
+    {options.map(option => <button
+      key={option.value}
+      type="button"
+      className={option.value === value ? styles.segmentActive : undefined}
+      aria-pressed={option.value === value}
+      onClick={() => onChange(option.value)}
+    >
+      {option.label}
+    </button>)}
+  </div>
+}
+
+function TableNumber({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+}) {
+  return <input
+    className={styles.tableInput}
+    type="number"
+    inputMode="decimal"
+    min={0}
+    value={value}
+    aria-label={label}
+    onFocus={event => event.currentTarget.select()}
+    onChange={event => {
+      const next = Number(event.target.value)
+      onChange(Number.isFinite(next) ? Math.max(0, next) : 0)
+    }}
+  />
+}
+
+export default function JubaopenEconScreen() {
+  const [config, setConfig] = useState<JubaopenEconConfig>(loadConfig)
+
+  useEffect(() => { saveConfig(config) }, [config])
+
+  const results = useMemo(() => computeResults(config), [config])
+  const best = useMemo(() => bestRow(results), [results])
+  const realm = realmOf(config)
+  const target = effectiveTargetTier(config)
+  const maxTarget = maxTargetTier(config)
+  const rate = effectiveSellRate(config)
+
+  function update(patch: Partial<JubaopenEconConfig>) {
+    setConfig(previous => ({ ...previous, ...patch }))
+  }
+
+  function setRealm(id: RealmId) {
+    setConfig(previous => {
+      const nextRealm = REALMS.find(item => item.id === id) ?? REALMS[0]
+      const cap = Math.max(2, Math.min(5, nextRealm.rank + 1))
+      const oldDefault = REALM_BASIN_BASE[previous.realm]
+      const basinBase = previous.basinBase === oldDefault ? REALM_BASIN_BASE[id] : previous.basinBase
+      return { ...previous, realm: id, targetTier: Math.min(previous.targetTier, cap), basinBase }
+    })
+  }
+
+  function setTier(index: number, patch: Partial<TierParams>) {
+    setConfig(previous => ({
+      ...previous,
+      tiers: previous.tiers.map((tier, tierIndex) => tierIndex === index ? { ...tier, ...patch } : tier),
+    }))
+  }
+
+  const basinCap = realm.rank > 0
+    ? TIER_LABELS[Math.min(realm.rank, TIER_LABELS.length) - 1]
+    : null
+  const targetLabel = maxTarget >= 2 ? TIER_LABELS[maxTarget - 1] : null
+  const intro = realm.rank === 0
+    ? '当前境界放不了任何品级，换到炼气以上再看。'
+    : `同品两件、一月一合。${realm.name}最多放${basinCap}，最高出${targetLabel}；按当前难度期望售价，整周期摊到每月。`
+
+  const bestOver = best ? Math.round(best.netOverBasin) : 0
+  const bestUsesBasin = best ? best.merges > 0 : false
+
+  return <main className={styles.page}>
+    <header className={styles.head}>
+      <h1>聚宝盆合成收益</h1>
+      <button type="button" className={styles.reset} onClick={() => setConfig(defaultConfig())}>恢复默认</button>
+    </header>
+    <p className={styles.intro}>{intro}</p>
+
+    <section className={styles.controls} aria-label="境界与目标">
+      <label className={styles.control}>
+        <span>境界</span>
+        <select value={config.realm} onChange={event => setRealm(event.target.value as RealmId)}>
+          {REALMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label className={styles.control}>
+        <span>目标</span>
+        <select
+          value={target}
+          disabled={maxTarget < 2}
+          onChange={event => update({ targetTier: Number(event.target.value) })}
+        >
+          {TIER_LABELS.map((label, index) => {
+            const tier = index + 1
+            return <option key={label} value={tier} disabled={tier < 2 || tier > maxTarget}>{label}</option>
+          })}
+        </select>
+      </label>
+      <div className={styles.control}>
+        <span>底料</span>
+        <Segmented
+          label="底料来源"
+          value={config.source}
+          options={[{ value: 'craft', label: '自炼' }, { value: 'buy', label: '购买' }]}
+          onChange={source => update({ source })}
+        />
+      </div>
+    </section>
+
+    <section className={styles.controls} aria-label="售价">
+      <label className={styles.control}>
+        <span>难度</span>
+        <select value={config.difficulty} onChange={event => update({ difficulty: event.target.value as DifficultyId })}>
+          {DIFFICULTIES.map(item => <option key={item.id} value={item.id}>{item.name} {item.sellPct}%</option>)}
+        </select>
+      </label>
+      <label className={styles.control}>
+        <span>灵石基准</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={10000}
+          value={config.basinBase}
+          aria-label="灵石基准"
+          onFocus={event => event.currentTarget.select()}
+          onChange={event => {
+            const next = Number(event.target.value)
+            if (Number.isFinite(next)) update({ basinBase: clamp(Math.round(next), 0, 10000) })
+          }}
+        />
+        <span className={styles.unit}>石/月</span>
+      </label>
+      <label className={styles.check}>
+        <input type="checkbox" checked={config.appraised} onChange={event => update({ appraised: event.target.checked })} />
+        已鉴定
+      </label>
+      <span className={styles.rate}>实际售价 {Math.round(rate * 100)}%</span>
+    </section>
+
+    {config.source === 'craft' && <section className={styles.controls} aria-label="投料">
+      <div className={styles.control}>
+        <span>投料</span>
+        <Segmented
+          label="投料方式"
+          value={config.materialMode}
+          options={[{ value: 'full', label: '全主料' }, { value: 'mixed', label: '3主+3辅' }]}
+          onChange={materialMode => update({ materialMode })}
+        />
+      </div>
+      <label className={styles.control}>
+        <span>自炼上限</span>
+        <select value={config.craftCap} onChange={event => update({ craftCap: Number(event.target.value) })}>
+          {TIER_LABELS.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
+        </select>
+      </label>
+    </section>}
+
+    {results.length === 0
+      ? <p className={styles.empty}>当前境界或自炼上限下没有可分析的起步品级。</p>
+      : <>
+        {best && <p className={styles.bestLine}>
+          <i className={styles.bestDot} style={{ background: TIER_COLORS[best.startTier - 1] }} />
+          <span>{best.direct ? '直接炼' : `${TIER_LABELS[best.startTier - 1]}起步`}{bestOver >= 0 ? '最优' : '相对最好'}</span>
+          <b className={bestOver < 0 ? styles.loss : undefined} style={bestOver >= 0 ? { color: TIER_COLORS[best.startTier - 1] } : undefined}>
+            月均净收益 {formatStones(best.netPerMonth)} 石
+          </b>
+          <span className={styles.bestMeta}>
+            {bestUsesBasin
+              ? `比灵石 ${bestOver >= 0 ? '+' : '−'}${formatStones(Math.abs(bestOver))} 石/月`
+              : '不占盆子'}
+          </span>
+        </p>}
+
+        <div className={styles.tableWrap}>
+          <table className={styles.table} aria-label="聚宝盆合成收益">
+            <thead>
+              <tr>
+                <th scope="col">起步品级</th>
+                <th scope="col">底料<span>件</span></th>
+                <th scope="col">合成<span>次</span></th>
+                <th scope="col">材料成本<span>石</span></th>
+                <th scope="col">炼器/聚宝<span>月</span></th>
+                <th scope="col">月均净收益<span>石</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.map(row => {
+                const tierIndex = row.startTier - 1
+                const isBest = row === best
+                const color = TIER_COLORS[tierIndex]
+                const over = Math.round(row.netOverBasin)
+                const overNegative = row.merges > 0 && over < 0
+                const craftDominant = row.craftMonths > row.mergeMonths
+                return <tr key={row.key}>
+                  <th scope="row">
+                    <i className={styles.tierDot} style={{ background: color }} />
+                    {row.direct ? '直接炼' : TIER_LABELS[tierIndex]}
+                    {isBest && <span className={styles.bestTag} style={{ color }}>最优</span>}
+                  </th>
+                  <td>{row.baseItems}</td>
+                  <td>{row.merges}</td>
+                  <td>{formatStones(row.cost)}</td>
+                  <td>
+                    <span className={styles.cycle}>
+                      <span className={craftDominant ? styles.dominant : undefined}>{formatMonths(row.craftMonths)}</span>
+                      {' / '}
+                      {row.merges > 0
+                        ? <span className={craftDominant ? undefined : styles.dominant}>{formatMonths(row.mergeMonths)}</span>
+                        : '—'}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`${styles.money}${isBest && over < 0 && row.merges > 0 ? ` ${styles.loss}` : ''}`}
+                      style={isBest && over >= 0 ? { color } : undefined}
+                    >
+                      {row.feasible ? formatStones(row.netPerMonth) : '—'}
+                    </span>
+                    {row.feasible && <span className={`${styles.sub}${overNegative ? ` ${styles.subLoss}` : ''}`}>
+                      {row.merges === 0
+                        ? '不占盆子'
+                        : over >= 0
+                          ? `比灵石 +${formatStones(over)}`
+                          : `比灵石 −${formatStones(Math.abs(over))}`}
+                    </span>}
+                  </td>
+                </tr>
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {results.some(row => !row.feasible) && <p className={styles.warn}>
+          单件炼制天数超过每月生产日上限，这些起步品级无法排产，已记作 —。
+        </p>}
+        {results.some(row => row.bottleneck === 'craft') && <p className={styles.warn}>
+          周期取炼器月数与聚宝月数的较大值，加粗为瓶颈；炼器跟不上时盆子会闲置，收益已按实际排产折算。
+        </p>}
+      </>}
+
+    <div className={styles.formula} dangerouslySetInnerHTML={{ __html: FORMULA }} />
+    <p className={styles.symbols}>
+      V<sub>T</sub> 目标品基价，p 实际售价比例，c<sub>s</sub> 起步品单件成本（自炼材料或购入价），
+      n 起步件数 2<sup>T-s</sup>，d<sub>s</sub> 单件炼制天数，B 盆子格数，D 每月生产日。
+      分母第一项 n d<sub>s</sub>/D 是炼器月数，第二项 (n−1)/B 是聚宝月数。
+    </p>
+
+    <p className={styles.note}>
+      月均净收益 =（选中难度售价 − 材料成本）÷ 周期，周期取炼器月数与聚宝月数的较大值；
+      它是整批货摊到各月的平均值，不是每月现金流。比灵石 = 月均净收益 − 灵石基准 × 聚宝月数 ÷ 周期。
+      灵石基准按境界取：炼气 70、筑基 120、金丹 200、元婴 300、化神 500；化神以上无单独配置，沿用最高档 500。
+      储物容器无品质/词条，每品三种同价，合出哪种都不影响期望；售价按难度比例线性折算，不模拟商店波动。
+      长期摊平假设同品底料最终都能配对，首轮通常多耗 20–40%。
+    </p>
+
+    <details className={styles.advanced}>
+      <summary>高级参数</summary>
+      <div className={styles.advancedRow}>
+        <NumberField
+          label="每炉件数"
+          value={config.pieces}
+          min={6}
+          max={12}
+          suffix="件"
+          onChange={value => update({ pieces: Math.round(value) })}
+        />
+        <NumberField
+          label="盆子格数"
+          value={config.basinCount}
+          min={1}
+          max={11}
+          suffix="格"
+          onChange={value => update({ basinCount: Math.round(value) })}
+        />
+        <NumberField
+          label="生产日/月"
+          value={config.prodDaysPerMonth}
+          min={10}
+          max={30}
+          suffix="天"
+          onChange={value => update({ prodDaysPerMonth: Math.round(value) })}
+        />
+        {config.source === 'buy' && <div className={styles.control}>
+          <span>购入系数</span>
+          <input
+            className={styles.slider}
+            type="range"
+            min={0.5}
+            max={1.5}
+            step={0.05}
+            value={config.buyFactor}
+            aria-label="购入系数"
+            onChange={event => update({ buyFactor: Number(event.target.value) })}
+          />
+          <span className={styles.sliderValue}>{config.buyFactor.toFixed(2)}×</span>
+        </div>}
+      </div>
+      <div className={styles.tableWrap}>
+        <table className={styles.paramTable} aria-label="品级参数">
+          <thead>
+            <tr>
+              <th scope="col">品级</th>
+              <th scope="col">基价</th>
+              <th scope="col">炼制天数</th>
+              <th scope="col">主料单价</th>
+              <th scope="col">辅料单价</th>
+            </tr>
+          </thead>
+          <tbody>
+            {config.tiers.map((tier, index) => <tr key={TIER_LABELS[index]}>
+              <th scope="row">
+                <i className={styles.tierDot} style={{ background: TIER_COLORS[index] }} />
+                {TIER_LABELS[index]}
+              </th>
+              <td><TableNumber label={`${TIER_LABELS[index]}基价`} value={tier.value} onChange={value => setTier(index, { value })} /></td>
+              <td><TableNumber label={`${TIER_LABELS[index]}炼制天数`} value={tier.craftDays} onChange={value => setTier(index, { craftDays: value })} /></td>
+              <td><TableNumber label={`${TIER_LABELS[index]}主料单价`} value={tier.mainPrice} onChange={value => setTier(index, { mainPrice: value })} /></td>
+              <td><TableNumber label={`${TIER_LABELS[index]}辅料单价`} value={tier.fillerPrice} onChange={value => setTier(index, { fillerPrice: value })} /></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <p className={styles.advancedNote}>
+        每炉件数只影响材料成本，不改变单件炼制天数；基价同时用于购买成本和目标售价。
+      </p>
+    </details>
+  </main>
+}
