@@ -26,6 +26,8 @@ from backend.core.agents.session_relay import (CONTINUE_TEXT, FATAL_PATTERN, IDL
 
 SESSION_LOST = ('（工程提示：原会话记录已丢失，已开新会话。不要假设记得旧对话，'
                 '仍按本群职责预设与当前消息处理。）\n\n')
+SESSION_PROVIDER_CHANGED = ('（工程提示：原会话属于旧模型服务，无法续接，已开新会话。'
+                            '不要假设记得旧对话，仍按本群职责预设与当前消息处理。）\n\n')
 BACKGROUND_UPDATE = '（背景更新：以下设定取代此前的系统背景）\n{instructions}\n\n'
 WRITE_TOOLS = {'Bash', 'Edit', 'Write', 'NotebookEdit'}
 RECONNECT_LIMIT_SECONDS = 300  # codex 断网时无限「Reconnecting...」，持续这么久只有重连错误就判为可续流失败
@@ -39,7 +41,7 @@ def codex_home() -> Path:
 
 def rollout_path(session_id: str, *, sessions_root: Path | None = None) -> Path:
     root = sessions_root or codex_home() / 'sessions'
-    found = next(iter(sorted(root.glob(f'*/*/*/rollout-*-{session_id}.jsonl'))), None) if root.exists() else None
+    found = next(iter(sorted(root.glob(f'*/*/*/rollout-*-{session_id}.jsonl*'))), None) if root.exists() else None
     return found or root / f'rollout-missing-{session_id}.jsonl'
 
 
@@ -114,10 +116,54 @@ class CxRunner:
         self.env = dict(env or {})
         self.default_model = default_model
         self.models = set(models or ())
+        self._provider_cache: dict[str, str] = {}
 
     # ---- provider ----
     def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
         return rollout_path(session_id, sessions_root=self.sessions_root)
+
+    def current_session_provider(self) -> str:
+        """本次启动绑定的 model provider id；空串表示调用方未显式绑定。"""
+        args = self.extra_args
+        for index, arg in enumerate(args[:-1]):
+            if arg == '-c' and args[index + 1].startswith('model_provider='):
+                return args[index + 1].split('=', 1)[1].strip().strip('"\'')
+        return ''
+
+    def session_provider(self, session_id: str) -> str | None:
+        """读取 Codex 会话首行记录的 provider，判断该 thread 能否在当前服务下续接。"""
+        if not session_id:
+            return None
+        if session_id in self._provider_cache:
+            return self._provider_cache[session_id]
+        path = self.transcript_path(None, session_id)
+        provider = None
+        if path.exists():
+            try:
+                if path.suffix == '.zst':
+                    import zstandard
+                    with path.open('rb') as raw, zstandard.ZstdDecompressor().stream_reader(raw) as stream:
+                        line = stream.read(2 << 20).split(b'\n', 1)[0]
+                else:
+                    with path.open('rb') as stream:
+                        line = stream.readline()
+                meta = json.loads(line.decode('utf-8'))
+                provider = str((meta.get('payload') or {}).get('model_provider') or '').strip() or None
+            except Exception:
+                provider = None
+        if provider:
+            self._provider_cache[session_id] = provider
+        return provider
+
+    def compatible_resume(self, session_id: str, text: str, resume: bool) -> tuple[str, str, bool, bool]:
+        """provider 切换后旧 thread 必然拒绝 resume，直接改走新会话，别浪费一轮失败。"""
+        if not resume or not session_id:
+            return session_id, text, resume, False
+        current = self.current_session_provider()
+        stored = self.session_provider(session_id)
+        if not current or not stored or stored == current:
+            return session_id, text, resume, False
+        return str(uuid.uuid4()), SESSION_PROVIDER_CHANGED + text, False, True
 
     @staticmethod
     def sandbox(allowed_tools) -> str:
@@ -164,6 +210,9 @@ class CxRunner:
         RPC 确认即 admitted；失败或轮次已结束的补充 release 后退回下一轮。分叉仍走 exec。
         """
         stop_event = stop_event or threading.Event()
+        session_id, text, resume, rotated = self.compatible_resume(session_id, text, resume)
+        if rotated:
+            fork = False  # 旧 rollout 属于别的 provider，不能复制后续接
         if workspace_write and fork:
             raise ValueError('Scoped workspace writes cannot use the exec fork path')
         if workspace_write or (supplements is not None and not fork):
@@ -216,13 +265,14 @@ class CxRunner:
                     thread = resume_codex_thread(client, session_id, params)['thread']
                     resumed = True
                 except RuntimeError as exc:
-                    if 'no rollout found' not in str(exc):
+                    detail = str(exc)
+                    if 'no rollout found' not in detail and 'modelProviderMismatch' not in detail:
                         raise
-                    # The stored rollout was purged (e.g. by Codex cleanup). A
-                    # bot chat must keep serving instead of failing every turn;
-                    # start a fresh thread and tell the model its memory is gone.
+                    # The stored rollout was purged or belongs to another model
+                    # provider. A bot chat must keep serving instead of failing
+                    # every turn; start fresh and tell the model its memory is gone.
                     thread = client.rpc('thread/start', {**params, **config})['thread']
-                    text = SESSION_LOST + text
+                    text = (SESSION_PROVIDER_CHANGED if 'modelProviderMismatch' in detail else SESSION_LOST) + text
             else:
                 thread = client.rpc('thread/start', {**params, **config})['thread']
             current = thread['id']

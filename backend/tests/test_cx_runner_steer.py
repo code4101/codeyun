@@ -1,6 +1,9 @@
 """Direct cx steering over app-server turn/steer; failures return supplements to the next turn."""
+import json
 import queue
 import threading
+
+import pytest
 
 from backend.core.agents import cx_runner
 from backend.core.agents.cx_runner import CxRunner, project_app_event
@@ -127,6 +130,58 @@ def test_missing_rollout_starts_new_thread_and_announces_lost_context(monkeypatc
     turn = next(call[1] for call in client.calls if call[0] == 'turn/start')
     assert turn['input'][0]['text'].startswith(cx_runner.SESSION_LOST.strip())
     assert {'type': 'thread.started', 'thread_id': 'new1'} in events
+
+
+def write_rollout(root, session_id, provider):
+    path = root / '2026' / '12' / '11' / f'rollout-2026-12-11T00-00-00-{session_id}.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'session_meta',
+                                'payload': {'model_provider': provider, 'session_id': session_id}}) + '\n',
+                    encoding='utf-8')
+    return path
+
+
+def provider_runner(monkeypatch, tmp_path, client, sessions_root, provider='codeyun_ds_new'):
+    monkeypatch.setattr(cx_runner, 'SUPPLEMENT_POLL_SECONDS', 0.01)
+    runner = CxRunner(sessions_root=sessions_root, instructions_state=tmp_path / 's.json',
+                      extra_args=['-c', f'model_provider="{provider}"'])
+    monkeypatch.setattr(runner, 'app_client', lambda: client)
+    return runner
+
+
+def test_provider_change_starts_fresh_thread_before_resume(monkeypatch, tmp_path):
+    root = tmp_path / 'sessions'
+    write_rollout(root, 'old1', 'openai')
+    client = FakeClient()
+    runner = provider_runner(monkeypatch, tmp_path, client, root)
+    events = []
+    result = runner.run_turn(cwd=tmp_path, session_id='old1', text='问题', resume=True,
+                             supplements=Supplements(), on_event=events.append)
+    assert result.ok and result.session_id == 't1'
+    assert [call[0] for call in client.calls] == ['thread/start', 'turn/start', 'turn/steer']
+    turn = next(call[1] for call in client.calls if call[0] == 'turn/start')
+    assert turn['input'][0]['text'].startswith(cx_runner.SESSION_PROVIDER_CHANGED.strip())
+    assert {'type': 'thread.started', 'thread_id': 't1'} in events
+
+
+def test_same_provider_resumes_original_thread(monkeypatch, tmp_path):
+    root = tmp_path / 'sessions'
+    write_rollout(root, 't1', 'codeyun_ds_new')
+    client = FakeClient()
+    runner = provider_runner(monkeypatch, tmp_path, client, root)
+    result = runner.run_turn(cwd=tmp_path, session_id='t1', text='问题', resume=True,
+                             supplements=Supplements())
+    assert result.ok and client.calls[0][0] == 'thread/resume'
+
+
+def test_session_provider_reads_compressed_rollout(tmp_path):
+    zstandard = pytest.importorskip('zstandard')
+    root = tmp_path / 'sessions'
+    path = root / '2026' / '12' / '11' / 'rollout-2026-12-11T00-00-00-old2.jsonl.zst'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps({'type': 'session_meta', 'payload': {'model_provider': 'openai'}}) + '\n'
+    path.write_bytes(zstandard.ZstdCompressor().compress(line.encode('utf-8')))
+    assert CxRunner(sessions_root=root).session_provider('old2') == 'openai'
 
 
 def test_archived_group_restored_before_turn_submission(monkeypatch, tmp_path):
