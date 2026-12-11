@@ -32,6 +32,7 @@ export interface BenchCatalog {
 
 export interface BenchAgent {
   id: string
+  taskId: string
   name: string
   harness: string
   resource: string
@@ -42,11 +43,28 @@ export interface BenchAgent {
 }
 
 export interface BenchAgentDraft {
+  taskId: string
   name: string
   harness: string
   resource: string
   model: string
   effort: string
+}
+
+export interface BenchTaskInfo {
+  id: string
+  instruction: string
+  defaultInstruction: string
+}
+
+export async function fetchBenchTask(taskId: string, signal?: AbortSignal): Promise<BenchTaskInfo> {
+  const response = await api.get('/bench/task', { params: { task: taskId }, signal, timeout: 30_000 })
+  return response.data
+}
+
+export async function saveBenchTaskInstruction(taskId: string, instruction: string): Promise<{ taskId: string, instruction: string }> {
+  const response = await api.put('/bench/task/instruction', { taskId, instruction }, { timeout: 30_000 })
+  return response.data
 }
 
 export async function fetchBenchCatalog(signal?: AbortSignal): Promise<BenchCatalog> {

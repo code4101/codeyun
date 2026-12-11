@@ -4,6 +4,8 @@ import argparse
 import os
 from pathlib import Path
 
+import pytest
+
 from scripts.runtime import codeyun_watchdog
 
 
@@ -58,6 +60,32 @@ def test_explicit_restart_applies_supervisor_changes_without_simulating_a_health
     monkeypatch.setattr(codeyun_watchdog, "start_detached_dev", lambda *_args: 22)
     result = codeyun_watchdog.run_once(args)
     assert result == {"status": "restarted", "stopped_pids": [10], "started_pid": 22}
+
+
+@pytest.mark.parametrize(("stale", "owner", "frontend_ok", "expected"), [
+    (False, 17, True, "supervisor_recovering"),
+    (True, 17, True, "restarted"),
+    (False, 18, True, "restarted"),
+    (False, 17, False, "restarted"),
+])
+def test_staged_supervisor_can_replace_its_worker_without_a_site_restart(
+        tmp_path, monkeypatch, stale, owner, frontend_ok, expected):
+    monkeypatch.setattr(codeyun_watchdog, "read_console_host_status", lambda **kw: {"running": False})
+    monkeypatch.setattr(codeyun_watchdog, "check_health", lambda *args: {
+        "healthy": False, "backend": {"ok": False, "message": "refused"},
+        "frontend": {"ok": frontend_ok, "message": str(frontend_ok)},
+    })
+    monkeypatch.setattr(codeyun_watchdog, "list_dev_component_processes", lambda: [
+        {"pid": 17, "cmdline": "pythonw.exe dev.py", "started_at": 1},
+        {"pid": 18, "name": "node.exe", "cmdline": "vite"},
+    ])
+    monkeypatch.setattr(codeyun_watchdog, "read_backend_release_status", lambda root: {
+        "mode": "staged", "supervisor_pid": owner, "stale": stale,
+    })
+    restarts = []
+    monkeypatch.setattr(codeyun_watchdog, "_restart_dev_runner", lambda *args: restarts.append(True) or {})
+    assert codeyun_watchdog.run_once(_args(tmp_path))["status"] == expected
+    assert len(restarts) == (1 if expected == "restarted" else 0)
 
 
 def test_console_host_reports_unhealthy_while_dev_supervisor_owns_recovery(tmp_path, monkeypatch):

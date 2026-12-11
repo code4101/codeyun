@@ -58,12 +58,18 @@ ACCESS_FAILURE_COUNTS = r'''
         if ($9 !~ /^5[0-9][0-9]$/) next
         if ($7 != mount && index($7, mount "/") != 1 && index($7, mount "?") != 1) next
         if ($6 == "\"GET" || $6 == "\"HEAD") reads++
-        else other_methods++
+        else {
+            other_methods++
+            path = $7
+            sub(/[?].*$/, "", path)
+            if ($6 == "\"POST" && path == mount "/api/host-session") host_sessions++
+            if ($6 == "\"POST" && path == mount "/api/submissions") submissions++
+        }
         if ($9 == 503) unavailable++
         if (!first_failure || stamp < first_failure) first_failure = stamp
         if (stamp > last_failure) last_failure = stamp
     }
-    END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-")
+    END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-"), host_sessions+0, submissions+0
           if (stopped) print "stop", stopped }
 '''
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
@@ -326,13 +332,19 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
                            allow_agent=False, look_for_keys=False)
             lines = remote(client, command, password, timeout=9).decode('ascii').splitlines()
             lingnet, other, reads, other_methods = map(int, lines[0].split())
-            read_count, other_count, count_503, first_failure, last_failure = lines[1].split()
+            read_count, other_count, count_503, first_failure, last_failure, host_sessions, submissions = lines[1].split()
             failed_reads, failed_other, unavailable = map(int, (read_count, other_count, count_503))
             result = {'since': since.isoformat(timespec='seconds'), 'lingnet': lingnet, 'other': other,
                       'before_response_headers': {'reads': reads, 'other_methods': other_methods},
                       'http_5xx': {'reads': failed_reads, 'other_methods': failed_other, 'status_503': unavailable}}
             if first_failure != '-':
                 result['http_5xx_window'] = {'first': first_failure, 'last': last_failure}
+            if failed_other:
+                # A failed host login and a rejected message submission need different recovery checks.
+                result['http_5xx']['other_methods_by_endpoint'] = {
+                    'host_session_post': int(host_sessions), 'submissions_post': int(submissions),
+                    'other': failed_other - int(host_sessions) - int(submissions),
+                }
             if stop_session and len(lines) > 2 and lines[2].startswith('stop '):
                 result['stop_at'] = round(datetime.fromisoformat(lines.pop(2)[5:]).timestamp() * 1000)
             if check_edge:

@@ -950,9 +950,10 @@ def start_backend(root_dir, env, python_executable, reload_mode, backend_host, b
     # A watchdog-started dev.py runs under pythonw.exe and has no console to
     # inherit.  Starting console-subsystem python.exe without CREATE_NO_WINDOW
     # would therefore create a new conhost window on every backend restart.
-    # Standard handles still inherit normally, so visible dev.py sessions keep
-    # their console output while watchdog sessions keep their redirected logs.
-    return subprocess.Popen(cmd, cwd=root_dir, env=env, **no_window_subprocess_kwargs())
+    # CREATE_NO_WINDOW does not inherit pythonw's redirected log streams by
+    # default. Pass them explicitly so import and startup failures keep their traceback.
+    return subprocess.Popen(cmd, cwd=root_dir, env=env, stdout=sys.stdout, stderr=sys.stderr,
+                            **no_window_subprocess_kwargs())
 
 
 def ensure_frontend_deps(frontend_dir, env, npm_exec):

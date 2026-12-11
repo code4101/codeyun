@@ -1,13 +1,12 @@
 import React, { useMemo, useState } from 'react'
 import type { BenchAgent, BenchAgentDraft, BenchCatalog, BenchCatalogHarness } from './benchApi'
 
-function defaultDraft(catalog: BenchCatalog): BenchAgentDraft {
+function defaultDraft(catalog: BenchCatalog, taskId: string): BenchAgentDraft {
   const harness = catalog.harnesses.find(item => item.installed) ?? catalog.harnesses[0]
-  const resource = harness?.resources[0]
-  const model = resource && harness?.defaultModel && resource.models.includes(harness.defaultModel)
-    ? harness.defaultModel
-    : resource?.models[0] ?? ''
+  const resource = harness?.resources.find(item => item.models.includes(harness.defaultModel)) ?? harness?.resources[0]
+  const model = resource?.models.includes(harness?.defaultModel ?? '') ? harness?.defaultModel ?? '' : resource?.models[0] ?? ''
   return {
+    taskId,
     name: '',
     harness: harness?.id ?? '',
     resource: resource?.id ?? '',
@@ -20,6 +19,7 @@ function draftFromAgent(agent: BenchAgent, catalog: BenchCatalog): BenchAgentDra
   const harness = catalog.harnesses.find(item => item.id === agent.harness)
   const resource = harness?.resources.find(item => item.id === agent.resource)
   return {
+    taskId: agent.taskId,
     name: agent.name,
     harness: agent.harness,
     resource: agent.resource,
@@ -41,36 +41,18 @@ function harnessLabel(harness: BenchCatalogHarness): string {
   return harness.version ? `${harness.label} ${harness.version}` : harness.label
 }
 
-export function BenchAgentList({ agents, catalog, selectedId, onSelect, onCreate }: {
-  agents: readonly BenchAgent[]
-  catalog?: BenchCatalog
-  selectedId: string
-  onSelect: (id: string) => void
-  onCreate: () => void
-}) {
-  const label = (id: string) => catalog?.harnesses.find(item => item.id === id)?.label ?? id
-  return <div className="bench-agent-list" aria-label="Agent 列表">
-    <div className="bench-agent-list-head">
-      <span>共 {agents.length} 个 Agent</span>
-      <button type="button" className="bench-icon-button" title="新建 Agent" aria-label="新建 Agent" onClick={onCreate}>+</button>
-    </div>
-    {agents.length === 0 && <p className="bench-agent-empty">还没有 Agent 配置。</p>}
-    {agents.map(agent => <button key={agent.id} type="button" className="bench-agent-item"
-      aria-current={agent.id === selectedId ? 'true' : undefined} onClick={() => onSelect(agent.id)}>
-      <span className="bench-agent-name">{agent.name}</span>
-      <span className="bench-agent-meta">{label(agent.harness)} · {agent.model}</span>
-    </button>)}
-  </div>
-}
-
-export function BenchAgentEditor({ agent, catalog, onSave, onRun, onDelete }: {
+export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, onRun, onDelete }: {
   agent?: BenchAgent
   catalog: BenchCatalog
+  taskId: string
+  taskTitle: string
   onSave: (draft: BenchAgentDraft, current?: BenchAgent) => Promise<BenchAgent>
   onRun: (agent: BenchAgent) => Promise<void>
   onDelete: (agent: BenchAgent) => Promise<void>
 }) {
-  const [draft, setDraft] = useState<BenchAgentDraft>(() => agent ? draftFromAgent(agent, catalog) : defaultDraft(catalog))
+  const [draft, setDraft] = useState<BenchAgentDraft>(() => agent
+    ? draftFromAgent(agent, catalog)
+    : defaultDraft(catalog, taskId))
   const [currentAgent, setCurrentAgent] = useState<BenchAgent | undefined>(agent)
   const [modelFilter, setModelFilter] = useState('')
   const [busy, setBusy] = useState<'save' | 'run' | 'delete' | ''>('')
@@ -88,6 +70,13 @@ export function BenchAgentEditor({ agent, catalog, onSave, onRun, onDelete }: {
     return resource.models.filter(model => model.toLocaleLowerCase().includes(query) ||
       (query.length > 0 && model.includes(query)))
   }, [resource, modelFilter])
+  // Some supplies expose hundreds of models; every option is still searchable,
+  // but the native list stays short so it can be scanned.
+  const MODEL_LIST_LIMIT = 60
+  const visibleModels = useMemo(() => {
+    if (models.length <= MODEL_LIST_LIMIT) return models
+    return [...new Set([draft.model, ...models.slice(0, MODEL_LIST_LIMIT)])].filter(model => models.includes(model))
+  }, [models, draft.model])
 
   function update(patch: Partial<BenchAgentDraft>) {
     setDraft(current => ({ ...current, ...patch }))
@@ -98,10 +87,8 @@ export function BenchAgentEditor({ agent, catalog, onSave, onRun, onDelete }: {
   function chooseHarness(id: string) {
     const next = catalog.harnesses.find(item => item.id === id)
     if (!next) return
-    const nextResource = next.resources[0]
-    const nextModel = nextResource && next.defaultModel && nextResource.models.includes(next.defaultModel)
-      ? next.defaultModel
-      : nextResource?.models[0] ?? ''
+    const nextResource = next.resources.find(item => item.models.includes(next.defaultModel)) ?? next.resources[0]
+    const nextModel = nextResource?.models.includes(next.defaultModel) ? next.defaultModel : nextResource?.models[0] ?? ''
     update({
       harness: next.id,
       resource: nextResource?.id ?? '',
@@ -182,7 +169,7 @@ export function BenchAgentEditor({ agent, catalog, onSave, onRun, onDelete }: {
   return <div className="bench-doc-scroll">
     <article className="bench-doc bench-agent-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">Agent 配置</div>
+        <div className="bench-kicker">任务 · {taskTitle}</div>
         <h1>{currentAgent?.name || '新建 Agent'}</h1>
         <p className="bench-muted">{summary || '选择 Harness、供应、模型和推理强度。'}</p>
       </header>
@@ -216,7 +203,9 @@ export function BenchAgentEditor({ agent, catalog, onSave, onRun, onDelete }: {
             onChange={event => setModelFilter(event.target.value)} />
           <select value={draft.model} onChange={event => chooseModel(event.target.value)} disabled={!models.length}>
             {models.length === 0 && <option value="">没有匹配的模型</option>}
-            {models.map(model => <option key={model} value={model}>{model}</option>)}
+            {visibleModels.map(model => <option key={model} value={model}>{model}</option>)}
+            {models.length > visibleModels.length &&
+              <option value="" disabled>还有 {models.length - visibleModels.length} 个模型，输入名称筛选</option>}
           </select>
         </label>
         <label className="bench-field bench-field-wide">

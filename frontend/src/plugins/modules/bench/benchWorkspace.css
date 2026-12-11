@@ -277,6 +277,10 @@
   margin-top: 8px;
 }
 
+.bench-task-instruction {
+  white-space: pre-line;
+}
+
 .bench-meta-row {
   display: flex;
   flex-wrap: wrap;
@@ -687,8 +691,28 @@
 }
 
 .bench-agent-doc {
-  max-width: 760px;
+  max-width: 1000px;
 }
+
+.bench-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 26px 0 10px;
+}
+
+.bench-section-head h2 { margin: 0; }
+
+.bench-instruction-editor {
+  height: 420px;
+  border: 1px solid var(--reader-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--reader-content);
+}
+
+.bench-instruction-form .bench-form-actions { margin-top: 12px; }
 
 .bench-form-section {
   display: grid;
@@ -797,3 +821,60 @@
   .bench-form-grid { grid-template-columns: 1fr; }
   .bench-action.is-danger { margin-left: 0; }
 }
+
+
+/* 任务下的 Agent 子树 */
+.bench-task-group { display: flex; flex-direction: column; }
+.bench-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--reader-border);
+}
+.bench-subgroup-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--reader-muted);
+}
+.bench-subgroup-count { margin-left: auto; }
+.bench-subitem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--reader-text);
+  text-align: left;
+  cursor: pointer;
+}
+.bench-subitem:hover { background: var(--reader-hover); }
+.bench-subitem[aria-current='true'] { background: var(--reader-hover); }
+.bench-subitem-title { font-size: 13px; }
+.bench-subitem-meta { font-size: 12px; color: var(--reader-muted); }
+.bench-subitem-empty { margin: 2px 8px 6px; font-size: 12px; color: var(--reader-muted); }
+
+.bench-agent-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bench-agent-row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--reader-text);
+  text-align: left;
+  cursor: pointer;
+}
+.bench-agent-row:hover { background: var(--reader-hover); }
+.bench-agent-row-name { font-weight: 500; }
+.bench-agent-row-meta { font-size: 12px; color: var(--reader-muted); }

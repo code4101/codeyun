@@ -1,7 +1,6 @@
-/** CodeYun Bench 的任务、harness、模型与运行记录。
+/** CodeYun Bench 的静态任务描述。
  *
- * 运行记录由 /bench/runs/index.json 提供；这里只保留任务与两条评测轴的目录，
- * 不再内置任何示例运行或示例产物。
+ * 运行记录与 Agent 配置由 /api/bench 提供；这里只保留任务详情和旧运行记录的显示兜底。
  */
 
 export type BenchModality = 'ui' | 'text' | 'code'
@@ -84,7 +83,11 @@ export const benchTasks: BenchTask[] = [{
   id: 'interface-patterns-reader',
   title: '界面设计模式',
   modality: 'ui',
-  instruction: '《界面设计模式》这本书（原始 PDF 在 source/book.pdf），内容比较结构化，传统 PDF 并不是效率最高的查阅方式。把它做成一个更人性化、便捷的 HTML 静态网页工具。materials/ 提供了已经整理好的结构化素材。理解为用户解决查阅痛点的同时，交付一个排版简洁、清晰、优雅的网站：入口为 index.html，可离线打开，不依赖外部网络、npm 或构建工具；不展示原书页码和印刷目录；素材中的明显错误可以修正，但不得编造内容。',
+  instruction: `《界面设计模式》这本书（source/book.pdf），内容是比较“结构化”的，所以传统的pdf阅读并不是给用户效率最高的查阅方式。
+其实可以把它做成一个html静态网页工具，才是更人性化便捷的使用方式。
+
+materials/ 提供了这本书已经整理出来的一些结构化素材。
+你尝试理解这里的痛点是什么，思考设计后，交付一个排版简洁、清晰、优雅的html静态网站。`,
   materials: [
     { name: 'book.json', kind: 'text', note: '11 章 / 33 节 / 125 个模式，含正文与图注' },
     { name: 'book.js', kind: 'text', note: '同一数据的浏览器全局版本 window.BOOK_DATA' },
@@ -94,7 +97,7 @@ export const benchTasks: BenchTask[] = [{
   status: 'ready',
 }]
 
-/** 运行记录只从 /bench/runs/index.json 读取。 */
+/** 旧运行记录的显示兜底；真实记录从 /api/bench/runs 读取。 */
 export const benchRuns: BenchRun[] = []
 
 /** 真实产物用 outputUrl 加载；保留该映射只为兼容旧接口。 */

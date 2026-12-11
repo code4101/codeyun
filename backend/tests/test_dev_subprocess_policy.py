@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 
 import dev
 from backend.core.services import _subprocess as subprocess_utils
@@ -31,6 +32,8 @@ def test_start_backend_uses_no_window_without_detaching(monkeypatch):
     )
 
     assert isinstance(process, FakeProcess)
+    assert captured["kwargs"]["stdout"] is sys.stdout
+    assert captured["kwargs"]["stderr"] is sys.stderr
     flags = captured["kwargs"]["creationflags"]
     assert flags & subprocess_utils.WINDOWS_CREATE_NO_WINDOW
     assert not flags & subprocess_utils.WINDOWS_DETACHED_PROCESS

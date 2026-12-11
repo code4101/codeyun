@@ -4,8 +4,16 @@ import os
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from backend.core.runtime import management as runtime_management
 from backend.core.runtime import codeyun_watchdog
+
+
+@pytest.fixture(autouse=True)
+def isolate_other_startup_services(monkeypatch):
+    monkeypatch.setattr(runtime_management, "ensure_subtitle_services", lambda: {})
+    monkeypatch.setenv("CODEYUN_OPENCODE_PROXY_AUTOSTART", "0")
 
 
 def test_codeyun_watchdog_default_paths_stay_outside_repo(monkeypatch):

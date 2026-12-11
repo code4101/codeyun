@@ -1,6 +1,20 @@
-import React from 'react'
+import React, { useRef, useState } from 'react'
+import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
+import type { BenchAgent, BenchCatalog } from './benchApi'
 import type { BenchRun, BenchTask } from './benchData'
 import { harnessById, modelById } from './benchData'
+
+const modalityLabel: Record<BenchTask['modality'], string> = {
+  ui: '界面设计',
+  text: '文本处理',
+  code: '代码工程',
+}
+
+/** Older run records store a CLI id; show the harness name users recognize. */
+const harnessAlias: Record<string, string> = {
+  'codex-cli': 'Codex CLI',
+  'deepseek-cli': 'DeepSeek Harness',
+}
 
 const taskStatusLabel: Record<BenchTask['status'], string> = {
   ready: '可运行',
@@ -39,7 +53,8 @@ export function formatDuration(ms: number): string {
 }
 
 export function runHarnessLabel(run: BenchRun): string {
-  return run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
+  const alias = harnessAlias[run.harnessLabel ?? '']
+  return alias || run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
 }
 
 export function runModelLabel(run: BenchRun): string {
@@ -51,22 +66,46 @@ function formatStartedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-export function BenchTaskList({ tasks, runs, selectedId, onSelect }: {
+export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId, onSelect, onSelectAgent, onCreateAgent }: {
   tasks: readonly BenchTask[]
+  agents: readonly BenchAgent[]
   runs: readonly BenchRun[]
   selectedId: string
+  selectedAgentId: string
   onSelect: (id: string) => void
+  onSelectAgent: (id: string) => void
+  onCreateAgent: (taskId: string) => void
 }) {
   return <div className="bench-list" aria-label="任务列表">
     <div className="bench-list-caption">共 {tasks.length} 个任务</div>
-    {tasks.map(task => <button key={task.id} type="button" className="bench-list-item"
-      aria-current={task.id === selectedId ? 'true' : undefined} onClick={() => onSelect(task.id)}>
-      <span className="bench-list-row">
-        <span className="bench-list-title">{task.title}</span>
-        <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
-      </span>
-      <span className="bench-list-meta">{task.modality} · {task.materials.length} 份材料</span>
-    </button>)}
+    {tasks.map(task => {
+      const taskAgents = agents.filter(agent => agent.taskId === task.id)
+      const active = task.id === selectedId
+      return <div key={task.id} className="bench-task-group">
+        <button type="button" className="bench-list-item"
+          aria-current={active ? 'true' : undefined} onClick={() => onSelect(task.id)}>
+          <span className="bench-list-row">
+            <span className="bench-list-title">{task.title}</span>
+            <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
+          </span>
+          <span className="bench-list-meta">{modalityLabel[task.modality]} · {task.materials.length} 份材料</span>
+        </button>
+        {active && <div className="bench-subgroup" aria-label={`${task.title} 的 Agent`}>
+          <div className="bench-subgroup-head">
+            <span>Agents</span>
+            <span className="bench-subgroup-count">{taskAgents.length}</span>
+            <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
+              aria-label="为这个任务新建 Agent" onClick={() => onCreateAgent(task.id)}>+</button>
+          </div>
+          {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-subitem"
+            aria-current={agent.id === selectedAgentId ? 'true' : undefined} onClick={() => onSelectAgent(agent.id)}>
+            <span className="bench-subitem-title">{agent.name}</span>
+            <span className="bench-subitem-meta">{agent.model}</span>
+          </button>)}
+          {!taskAgents.length && <p className="bench-subitem-empty">还没有 Agent。</p>}
+        </div>}
+      </div>
+    })}
   </div>
 }
 
@@ -110,16 +149,47 @@ export function BenchRunInfo({ run }: { run?: BenchRun }) {
   </div>
 }
 
-export function BenchTaskView({ task, runs, onOpenRun }: {
+export function BenchTaskView({ task, runs, agents, catalog, onOpenRun, onOpenAgent, onCreateAgent,
+  instruction, onSaveInstruction }: {
   task: BenchTask
   runs: readonly BenchRun[]
+  agents: readonly BenchAgent[]
+  catalog?: BenchCatalog
   onOpenRun: (id: string) => void
+  onOpenAgent: (id: string) => void
+  onCreateAgent: (taskId: string) => void
+  instruction: string
+  onSaveInstruction: (text: string) => Promise<void>
 }) {
   const taskRuns = runs.filter(run => run.taskId === task.id)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(instruction)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const editor = useRef<PlateEditorHandle>(null)
+
+  async function saveInstruction() {
+    const text = (editor.current?.snapshotMarkdown() ?? draft).trim()
+    if (!text) {
+      setError('任务说明不能为空。')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await onSaveInstruction(text)
+      setEditing(false)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <div className="bench-doc-scroll">
     <article className="bench-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">{task.modality} · {task.id}</div>
+        <div className="bench-kicker">任务 · {modalityLabel[task.modality]}</div>
         <h1>{task.title}</h1>
         <div className="bench-meta-row">
           <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
@@ -128,8 +198,45 @@ export function BenchTaskView({ task, runs, onOpenRun }: {
         </div>
       </header>
       <section>
-        <h2>任务说明</h2>
-        <p>{task.instruction}</p>
+        <div className="bench-section-head">
+          <h2>任务说明</h2>
+          {!editing && <button type="button" className="bench-link"
+            onClick={() => { setDraft(instruction); setError(''); setEditing(true) }}>编辑</button>}
+        </div>
+        {editing
+          ? <form className="bench-instruction-form" onSubmit={event => { event.preventDefault(); void saveInstruction() }}>
+            <div className="bench-instruction-editor">
+              <PlateEditor ref={editor} modelValue={instruction} markdown readOnly={busy}
+                onModelValueChange={setDraft} onSave={() => void saveInstruction()} />
+            </div>
+            {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
+            <div className="bench-form-actions">
+              <button type="submit" className="bench-action is-primary" disabled={busy || !draft.trim()}>
+                {busy ? '保存中…' : '保存说明'}
+              </button>
+              <button type="button" className="bench-action" disabled={busy}
+                onClick={() => { setEditing(false); setError('') }}>取消</button>
+              <span className="bench-form-note">保存后，新启动的运行都使用这段说明。</span>
+            </div>
+          </form>
+          : <p className="bench-task-instruction">{instruction}</p>}
+      </section>
+      <section>
+        <div className="bench-section-head">
+          <h2>Agents</h2>
+          <button type="button" className="bench-link" onClick={() => onCreateAgent(task.id)}>新建 Agent</button>
+        </div>
+        {agents.length ? <ul className="bench-agent-rows">
+          {agents.map(agent => <li key={agent.id}>
+            <button type="button" className="bench-agent-row" onClick={() => onOpenAgent(agent.id)}>
+              <span className="bench-agent-row-name">{agent.name}</span>
+              <span className="bench-agent-row-meta">
+                {catalog?.harnesses.find(item => item.id === agent.harness)?.label ?? agent.harness}
+                {' · '}{agent.model}{agent.effort ? ` · ${agent.effort}` : ''}
+              </span>
+            </button>
+          </li>)}
+        </ul> : <p className="bench-muted">还没有为这个任务配置 Agent。</p>}
       </section>
       <section>
         <h2>材料</h2>

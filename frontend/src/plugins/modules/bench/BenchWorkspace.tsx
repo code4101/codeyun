@@ -7,11 +7,11 @@ import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuVi
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import {
   createBenchAgent, deleteBenchAgent, fetchBenchAgents, fetchBenchCatalog, fetchBenchRuns,
-  startBenchAgent, updateBenchAgent,
+  fetchBenchTask, saveBenchTaskInstruction, startBenchAgent, updateBenchAgent,
   type BenchAgent, type BenchAgentDraft, type BenchCatalog,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun } from './benchData'
-import { BenchAgentEditor, BenchAgentList } from './BenchAgentEditor'
+import { BenchAgentEditor } from './BenchAgentEditor'
 import {
   BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView, BenchRunInfo, BenchRunList,
   BenchStartView, BenchTaskList, BenchTaskView,
@@ -29,7 +29,6 @@ interface BenchViewTab extends EditorTab {
 }
 
 const benchDockTools: DockTool[] = [
-  { id: 'agents', title: 'Agents', icon: 'agent', position: 'left', open: true },
   { id: 'tasks', title: '任务', icon: 'todo', position: 'left', open: true },
   { id: 'runs', title: '运行', icon: 'instructions', position: 'left', open: true },
   { id: 'run-info', title: '运行信息', icon: 'info', position: 'right', open: true },
@@ -74,6 +73,7 @@ export default function BenchWorkspace() {
   const [catalog, setCatalog] = useState<BenchCatalog | undefined>()
   const [agents, setAgents] = useState<BenchAgent[]>([])
   const [runs, setRuns] = useState<BenchRun[]>(benchRuns)
+  const [instruction, setInstruction] = useState(initialTask.instruction)
   const [loadError, setLoadError] = useState('')
   const [dock] = useState(() => createWorkbenchDockState(null, benchDockTools))
   const dockState = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
@@ -86,10 +86,11 @@ export default function BenchWorkspace() {
 
   useEffect(() => {
     let current = true
-    void Promise.all([fetchBenchCatalog(), fetchBenchAgents(), fetchBenchRuns()])
-      .then(([nextCatalog, nextAgents, runRows]) => {
+    void Promise.all([fetchBenchCatalog(), fetchBenchAgents(), fetchBenchRuns(), fetchBenchTask(initialTask.id)])
+      .then(([nextCatalog, nextAgents, runRows, taskInfo]) => {
         if (!current) return
         setCatalog(nextCatalog)
+        if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
         setAgents(nextAgents)
         const loadedRuns = (Array.isArray(runRows) ? runRows : []).map((row: Record<string, unknown>) => normalizeRun(row))
         setRuns(loadedRuns)
@@ -100,7 +101,7 @@ export default function BenchWorkspace() {
           setTabs(currentTabs => currentTabs.map(tab => tab.id === 'agent:new:0'
             ? { id, kind: 'agent', agentId: nextAgents[0].id, title: `Agent · ${nextAgents[0].name}` }
             : tab))
-          setActiveTab(id)
+          setActiveTab(current => current === 'agent:new:0' ? id : current)
         }
       })
       .catch((error: unknown) => {
@@ -130,6 +131,11 @@ export default function BenchWorkspace() {
     setActiveTab(id)
   }
 
+  async function saveInstruction(taskId: string, text: string) {
+    const saved = await saveBenchTaskInstruction(taskId, text)
+    setInstruction(saved.instruction)
+  }
+
   function openTask(taskId: string) {
     const task = benchTasks.find(item => item.id === taskId)
     if (!task) return
@@ -146,14 +152,16 @@ export default function BenchWorkspace() {
     if (!agent) return
     const id = `agent:${agent.id}`
     setSelectedAgentId(agent.id)
+    setSelectedTaskId(agent.taskId)
     setTabs(current => current.some(tab => tab.id === id)
       ? current
       : [...current, { id, kind: 'agent', agentId: agent.id, title: `Agent · ${agent.name}` }])
     setActiveTab(id)
   }
 
-  function openNewAgent() {
+  function openNewAgent(taskId = selectedTaskId) {
     const id = `agent:new:${++sequence.current}`
+    setSelectedTaskId(taskId)
     setSelectedAgentId('new')
     setTabs(current => [...current, { id, kind: 'agent', agentId: 'new', title: 'Agent 配置' }])
     setActiveTab(id)
@@ -262,7 +270,6 @@ export default function BenchWorkspace() {
       { id: 'open-review', label: '评审说明' },
       { id: 'open-matrix', label: '组合矩阵' },
       { id: 'view-separator', label: '', separator: true },
-      { id: 'toggle-agents', label: `${dock.visible('agents') ? '✓ ' : ''}Agents` },
       { id: 'toggle-runs', label: `${dock.visible('runs') ? '✓ ' : ''}运行` },
       { id: 'toggle-run-info', label: `${dock.visible('run-info') ? '✓ ' : ''}运行信息` },
       { id: 'reset-layout', label: '重置布局' },
@@ -278,17 +285,17 @@ export default function BenchWorkspace() {
     else if (id === 'open-result') { if (selectedRunId) openResult(selectedRunId) }
     else if (id === 'open-review') openReview()
     else if (id === 'open-matrix') openMatrix()
-    else if (id === 'toggle-agents') dock.toggle('agents')
     else if (id === 'toggle-runs') dock.toggle('runs')
     else if (id === 'toggle-run-info') dock.toggle('run-info')
     else if (id === 'reset-layout') dock.reset()
   }
 
   function renderTool(id: string): ReactNode {
-    if (id === 'agents') return <BenchAgentList agents={agents} catalog={catalog} selectedId={selectedAgentId}
-      onSelect={openAgent} onCreate={openNewAgent} />
-    if (id === 'tasks') return <BenchTaskList tasks={benchTasks} runs={runs} selectedId={selectedTaskId} onSelect={openTask} />
-    if (id === 'runs') return <BenchRunList runs={runs} selectedId={selectedRunId} onSelect={openResult} />
+    if (id === 'tasks') return <BenchTaskList tasks={benchTasks} agents={agents} runs={runs}
+      selectedId={selectedTaskId} selectedAgentId={selectedAgentId}
+      onSelect={openTask} onSelectAgent={openAgent} onCreateAgent={openNewAgent} />
+    if (id === 'runs') return <BenchRunList runs={runs.filter(run => run.taskId === selectedTaskId)}
+      selectedId={selectedRunId} onSelect={openResult} />
     if (id === 'run-info') return <BenchRunInfo run={selectedRun} />
     return null
   }
@@ -305,12 +312,17 @@ export default function BenchWorkspace() {
       if (!catalog) return <BenchMissingView message={loadError || '正在读取 Harness 与供应目录…'} />
       const agent = currentTab.agentId === 'new' ? undefined : agents.find(item => item.id === currentTab.agentId)
       if (currentTab.agentId !== 'new' && !agent) return <BenchMissingView message="Agent 不存在或已被删除。" />
+      const agentTask = benchTasks.find(item => item.id === (agent?.taskId ?? selectedTaskId)) ?? initialTask
       return <BenchAgentEditor key={currentTab.id} agent={agent} catalog={catalog}
+        taskId={agentTask.id} taskTitle={agentTask.title}
         onSave={saveAgent} onRun={runAgent} onDelete={removeAgent} />
     }
     if (currentTab.kind === 'task') {
       const task = benchTasks.find(item => item.id === currentTab.taskId)
-      return task ? <BenchTaskView task={task} runs={runs} onOpenRun={openResult} />
+      return task ? <BenchTaskView task={task} runs={runs} catalog={catalog}
+        agents={agents.filter(agent => agent.taskId === task.id)}
+        onOpenRun={openResult} onOpenAgent={openAgent} onCreateAgent={openNewAgent}
+        instruction={instruction} onSaveInstruction={text => saveInstruction(task.id, text)} />
         : <BenchMissingView message="任务不存在或已被移除。" />
     }
     if (currentTab.kind === 'result') {

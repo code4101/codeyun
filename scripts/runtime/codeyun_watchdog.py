@@ -19,6 +19,7 @@ if os.fspath(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, os.fspath(PROJECT_ROOT))
 
 from backend.core.services.launcher import popen_service, resolve_pythonw
+from scripts.deploy.backend_release_state import read_status as read_backend_release_status
 
 try:
     import psutil
@@ -514,6 +515,17 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
         }
 
     dev_component_processes = list_dev_component_processes()
+    # A staged publish can briefly leave no backend PID while dev.py is replacing
+    # its worker. The supervisor's fresh observation still identifies the owner.
+    if args.backend_url == DEFAULT_BACKEND_URL and health["frontend"]["ok"] and dev_component_processes:
+        release = read_backend_release_status(PROJECT_ROOT)
+        owner = release.get("supervisor_pid")
+        if (release.get("mode") == "staged" and release.get("stale") is False
+                and any(item["pid"] == owner and _dev_process_role(item) == "dev_runner"
+                        for item in dev_component_processes)):
+            _log(log_path, f"Backend health check failed; staged supervisor PID {owner} owns worker recovery.")
+            return {"status": "supervisor_recovering", "health": health, "console_host": console_host,
+                    "recovery_owner": "dev_supervisor", "supervisor_pid": owner, "started_pid": None}
     startup_age = _dev_process_startup_age(dev_component_processes)
     if dev_component_processes and startup_age is not None and startup_age < args.startup_grace:
         _log(

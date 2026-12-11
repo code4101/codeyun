@@ -9,9 +9,10 @@ from fastapi.responses import FileResponse, PlainTextResponse
 
 from .catalog import build_catalog
 from .runner import launch_run, validate_agent
+from . import tasks
 from .store import (
-    list_agents, list_runtime_runs, next_agent_id, normalize_agent, runs_root,
-    save_agents, seed_agents,
+    list_agents, list_runtime_runs, next_agent_id, normalize_agent,
+    runs_root, save_agents, seed_agents,
 )
 
 router = APIRouter()
@@ -22,6 +23,8 @@ PUBLIC_RUNS = ROOT / "frontend" / "public" / "bench" / "runs"
 def _validate(agent: dict[str, Any], catalog: dict[str, Any]) -> None:
     if not agent.get("name"):
         raise HTTPException(400, "请填写 Agent 名称")
+    if not tasks.task_exists(str(agent.get("taskId") or "")):
+        raise HTTPException(400, "Agent 必须挂在存在的任务下")
     if agent.get("harness") == "api":
         raise HTTPException(400, "API 不是可运行的 Agent Harness")
     try:
@@ -58,10 +61,39 @@ def get_catalog() -> dict[str, Any]:
     return build_catalog()
 
 
+@router.get("/task")
+def get_task(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
+    try:
+        tasks.task_dir(task)
+    except ValueError as error:
+        raise HTTPException(404, "任务不存在") from error
+    return {
+        "id": task,
+        "instruction": tasks.read_instruction(task),
+        "defaultInstruction": tasks.default_instruction(task),
+    }
+
+
+@router.put("/task/instruction")
+def save_task_instruction(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    task = str(body.get("taskId") or tasks.DEFAULT_TASK_ID)
+    text = body.get("instruction")
+    if not isinstance(text, str):
+        raise HTTPException(400, "请提交任务说明文本")
+    if len(text) > 20000:
+        raise HTTPException(400, "任务说明不能超过 20000 字")
+    try:
+        tasks.task_dir(task)
+    except ValueError as error:
+        raise HTTPException(404, "任务不存在") from error
+    return {"taskId": task, "instruction": tasks.write_instruction(task, text)}
+
+
 @router.get("/agents")
-def get_agents() -> list[dict[str, Any]]:
+def get_agents(task: str = "") -> list[dict[str, Any]]:
     catalog = build_catalog()
-    return seed_agents(catalog)
+    seed_agents(catalog)
+    return list_agents(task)
 
 
 @router.post("/agents")
@@ -137,6 +169,8 @@ def get_run(run_id: str) -> dict[str, Any]:
 
 @router.get("/runs/{run_id}/log", response_class=PlainTextResponse)
 def get_run_log(run_id: str, tail: int = 200) -> PlainTextResponse:
+    if "/" in run_id or "\\" in run_id or run_id.startswith("."):
+        raise HTTPException(404, "运行不存在")
     path = runs_root() / run_id / "logs" / "agent.log"
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

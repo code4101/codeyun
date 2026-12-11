@@ -22,11 +22,8 @@ import yaml
 
 from backend.core.runtime.lingnet_combinations import combination_manager
 
+from . import tasks
 from .store import new_run_id, runs_root, write_run_meta
-
-ROOT = Path(__file__).resolve().parents[3]
-TASK_DIR = ROOT / "benchmarks" / "interface-patterns-reader" / "task"
-TASK_CHECK = TASK_DIR / "tests" / "check_output.py"
 
 _KEEP_ENV = {
     "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
@@ -37,13 +34,6 @@ _KEEP_ENV = {
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
 _KEEP_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENCODE_", "XDG_", "DSH_", "LINGNET_")
-
-
-def _task_meta() -> dict[str, Any]:
-    try:
-        return yaml.safe_load((TASK_DIR / "task.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return {}
 
 
 def _section_sample(section: dict[str, Any], limit: int = 2) -> dict[str, Any]:
@@ -139,8 +129,10 @@ def validate_agent(agent: dict[str, Any], catalog: dict[str, Any]) -> tuple[dict
 def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) -> tuple[Path, dict[str, Any]]:
     harness, resource = validate_agent(agent, catalog)
 
-    meta = _task_meta()
-    materials = (TASK_DIR / str(meta.get("materials") or "../materials")).resolve()
+    task_id = str(agent.get("taskId") or tasks.DEFAULT_TASK_ID)
+    task_path = tasks.task_dir(task_id)
+    meta = tasks.task_meta(task_id)
+    materials = (task_path / str(meta.get("materials") or "../materials")).resolve()
     run_dir = runs_root() / run_id
     if run_dir.exists():
         raise ValueError("运行目录已存在，请重试。")
@@ -150,25 +142,28 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
     readme = materials.parent / "README.md"
     if readme.exists():
         shutil.copyfile(readme, run_dir / "materials" / "README.md")
-    book = json.loads((run_dir / "materials" / "book.json").read_text(encoding="utf-8"))
-    _write_material_guide(run_dir / "materials", book)
-    source = TASK_DIR / "environment" / "source" / "book.pdf"
+    book_file = run_dir / "materials" / "book.json"
+    if book_file.is_file():
+        _write_material_guide(run_dir / "materials", json.loads(book_file.read_text(encoding="utf-8")))
     (run_dir / "source").mkdir()
-    if source.exists():
-        try:
-            os.link(source, run_dir / "source" / "book.pdf")
-        except OSError:
-            shutil.copyfile(source, run_dir / "source" / "book.pdf")
+    source_dir = task_path / "environment" / "source"
+    if source_dir.is_dir():
+        for source in source_dir.iterdir():
+            if source.is_file():
+                try:
+                    os.link(source, run_dir / "source" / source.name)
+                except OSError:
+                    shutil.copyfile(source, run_dir / "source" / source.name)
 
     prompt = (
         "你当前的工作目录是任务根目录。素材在 `materials/`，产物写入 `output/`，"
-        "入口为 `output/index.html`。\n\n" + (TASK_DIR / "instruction.md").read_text(encoding="utf-8").strip() + "\n"
+        "入口为 `output/index.html`。\n\n" + tasks.read_instruction(task_id) + "\n"
     )
     (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
     now = datetime.now().astimezone().isoformat()
     record = {
         "id": run_id,
-        "taskId": meta.get("id") or "interface-patterns-reader",
+        "taskId": task_id,
         "agentId": agent.get("id"),
         "agentName": agent.get("name"),
         "harnessId": agent["harness"],
@@ -186,6 +181,7 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
         "durationMs": 0,
         "outputUrl": "",
         "notes": "",
+        "_checkPath": str(task_path / str((meta.get("tests") or ["tests/check_output.py"])[0])),
     }
     return run_dir, record
 
@@ -212,24 +208,25 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str) -> d
     if harness == "claude-code":
         env["CLAUDE_CONFIG_DIR"] = str(run_dir / ".claude")
     elif harness == "codex":
-        source_home = Path(env.get("CODEX_HOME", ""))
         target_home = run_dir / ".codex"
         target_home.mkdir(exist_ok=True)
-        config = source_home / "config.toml"
-        if config.is_file():
-            shutil.copyfile(config, target_home / "config.toml")
+        source_home = env.get("CODEX_HOME")
+        if source_home:
+            config = Path(source_home) / "config.toml"
+            if config.is_file():
+                shutil.copyfile(config, target_home / "config.toml")
         env["CODEX_HOME"] = str(target_home)
     elif harness == "opencode":
-        config = Path(env.get("OPENCODE_CONFIG", ""))
         target = run_dir / "opencode.json"
-        if config.is_file():
-            shutil.copyfile(config, target)
+        source_config = env.get("OPENCODE_CONFIG")
+        if source_config and Path(source_config).is_file():
+            shutil.copyfile(source_config, target)
         env.update({"OPENCODE_CONFIG": str(target), "XDG_DATA_HOME": str(run_dir / "data"),
                     "XDG_CONFIG_HOME": str(run_dir / "config")})
     elif harness == "dsh":
-        source_home = Path(env.get("DSH_HOME", ""))
         target_home = run_dir / ".dsh"
-        if source_home.is_dir():
+        source_home = env.get("DSH_HOME")
+        if source_home and Path(source_home).is_dir():
             shutil.copytree(source_home, target_home, dirs_exist_ok=True)
         env["DSH_HOME"] = str(target_home)
     return env
@@ -270,9 +267,9 @@ def _kill_tree(pid: int) -> None:
         pass
 
 
-def _run_checker(output: Path) -> dict[str, Any]:
+def _run_checker(output: Path, check: Path) -> dict[str, Any]:
     try:
-        result = subprocess.run([sys.executable, str(TASK_CHECK), str(output)],
+        result = subprocess.run([sys.executable, str(check), str(output)],
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         return {"passed": result.returncode == 0,
                 "output": ((result.stdout or "") + (result.stderr or "")).strip()[:4000]}
@@ -293,7 +290,7 @@ def _finish(proc: subprocess.Popen, run_dir: Path, meta: dict[str, Any]) -> None
         except subprocess.TimeoutExpired:
             code = -1
     duration_ms = max(0, int((time.time() - meta.get("_startedMonotonic", time.time())) * 1000))
-    check = _run_checker(run_dir / "output")
+    check = _run_checker(run_dir / "output", Path(str(meta.get("_checkPath") or "")))
     passed = code == 0 and check["passed"] and not timed_out
     finished = {
         "exit": code,
@@ -341,8 +338,7 @@ def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]
     meta["pid"] = proc.pid
     meta["_startedMonotonic"] = time.time()
     write_run_meta(run_dir, meta)
-    public_meta = dict(meta)
-    public_meta.pop("_startedMonotonic", None)
+    public_meta = {key: value for key, value in meta.items() if not key.startswith("_")}
     threading.Thread(target=_finish, args=(proc, run_dir, meta), daemon=True,
                      name=f"bench-run-{run_id}").start()
     return public_meta

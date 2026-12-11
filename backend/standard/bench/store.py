@@ -12,6 +12,8 @@ from typing import Any
 
 from backend.core.settings import get_settings
 
+from .tasks import DEFAULT_TASK_ID
+
 _AGENT_LOCK = threading.RLock()
 _RUN_LOCK = threading.RLock()
 
@@ -42,10 +44,16 @@ def _read_json(path: Path, fallback: Any) -> Any:
         return fallback
 
 
-def list_agents() -> list[dict[str, Any]]:
+def list_agents(task_id: str = "") -> list[dict[str, Any]]:
     with _AGENT_LOCK:
         rows = _read_json(agents_file(), [])
-        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        items = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        # Agents belong to a task; records created before the field default to the first task.
+        for row in items:
+            row.setdefault("taskId", DEFAULT_TASK_ID)
+        if task_id:
+            return [row for row in items if row.get("taskId") == task_id]
+        return items
 
 
 def save_agents(rows: list[dict[str, Any]]) -> None:
@@ -60,9 +68,10 @@ def next_agent_id() -> str:
 def normalize_agent(body: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
     now = datetime.now().astimezone().isoformat()
     base = dict(existing or {})
-    for key in ("name", "harness", "resource", "model", "effort"):
+    for key in ("taskId", "name", "harness", "resource", "model", "effort"):
         if key in body:
             base[key] = str(body.get(key) or "").strip()
+    base["taskId"] = str(base.get("taskId") or DEFAULT_TASK_ID).strip() or DEFAULT_TASK_ID
     base["name"] = str(base.get("name") or "").strip()
     base["harness"] = str(base.get("harness") or "").strip()
     base["resource"] = str(base.get("resource") or "").strip()
@@ -94,6 +103,7 @@ def seed_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
             rows.append({
                 "id": next_agent_id(),
+                "taskId": DEFAULT_TASK_ID,
                 "name": name,
                 "harness": harness,
                 "resource": resource,

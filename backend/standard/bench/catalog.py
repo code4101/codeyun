@@ -97,7 +97,8 @@ def _build_catalog() -> dict[str, Any]:
             all_models.update(compatible)
             resources.append({
                 "id": rid,
-                "label": str(raw.get("label") or rid),
+                # Lingnet names the signed-in Codex account "gpt"; show which harness owns it.
+                "label": f"{harness.get('label') or hid} 账号" if rid.startswith("account:") else str(raw.get("label") or rid),
                 "provider": str(raw.get("provider") or ""),
                 "providerLabel": str(raw.get("provider_label") or raw.get("provider") or ""),
                 "models": compatible,
