@@ -3,12 +3,15 @@
 The library outline supplies chapter, section and pattern boundaries.  OCR
 blocks supply the prose; figure captions stay attached to the pattern that
 mentions them.  The reviewed 5.4 text and cropped figures override OCR for that
-section.  This script uses public PDF APIs only and writes a static JSON file
-consumed by ``frontend/public/demo/interface-patterns.html``.
+section.  This script uses public PDF APIs only and writes a small index plus
+one JSON file per section and pattern, so the reader only downloads the route it
+is showing.  ``--from-book`` can re-split an older single-file snapshot without
+reading the PDF again.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -22,9 +25,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 DEFAULT_TITLE = "界面设计模式"
-DEFAULT_OUT = ROOT / "frontend/public/demo/interface-patterns/book.json"
+DEFAULT_OUT = ROOT / "frontend/public/demo/interface-patterns/index.json"
 DEFAULT_CURATED = ROOT / "frontend/public/demo/interface-patterns/curated-5.4.json"
 PAGE_BATCH = 24
+INDEX_SCHEMA = 3
 LABELS = ("它是什么", "什么时候使用", "为什么使用", "如何使用", "示例")
 LABEL_BY_NORM = {re.sub(r"\s+", "", label): label for label in LABELS}
 
@@ -335,40 +339,126 @@ def summarise(chapters: list[dict[str, Any]]) -> None:
             section["patternCount"] = len(section["patterns"])
 
 
+def text_value(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return str(value.get("text") or "")
+    return ""
+
+
+def pattern_excerpt(pattern: dict[str, Any]) -> str:
+    content = pattern.get("content") or []
+    chosen = next((item for item in content if item.get("label") == "它是什么"), content[0] if content else None)
+    for paragraph in (chosen or {}).get("paras") or []:
+        text = text_value(paragraph).strip()
+        if text:
+            return text[:92] + "…" if len(text) > 92 else text
+    for paragraph in pattern.get("raw") or []:
+        text = text_value(paragraph).strip()
+        if text:
+            return text[:92] + "…" if len(text) > 92 else text
+    return ""
+
+
+def section_excerpt(section: dict[str, Any]) -> str:
+    for paragraph in section.get("intro") or []:
+        text = text_value(paragraph).strip()
+        if text:
+            return text[:90] + "…" if len(text) > 90 else text
+    return ""
+
+
+def json_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_split_data(out: Path, book: dict[str, Any], chapters: list[dict[str, Any]]) -> str:
+    """Write the route-sized data files and return the content version."""
+    source = (str(INDEX_SCHEMA) + json_text({"book": book, "chapters": chapters})).encode("utf-8")
+    version = hashlib.sha256(source).hexdigest()[:12]
+    base = out.parent
+    sections_dir = base / "sections"
+    patterns_dir = base / "patterns"
+    sections_dir.mkdir(parents=True, exist_ok=True)
+    patterns_dir.mkdir(parents=True, exist_ok=True)
+
+    index_chapters: list[dict[str, Any]] = []
+    for chapter in chapters:
+        index_chapter = {key: chapter.get(key) for key in ("title", "page", "key", "id", "sectionCount", "patternCount")}
+        index_chapter["sections"] = []
+        for section in chapter["sections"]:
+            index_section = {
+                key: section.get(key)
+                for key in ("title", "page", "key", "id", "no", "patternCount")
+            }
+            index_section["excerpt"] = section_excerpt(section)
+            index_section["patterns"] = []
+            for pattern in section["patterns"]:
+                index_section["patterns"].append({
+                    "id": pattern["id"],
+                    "title": pattern.get("title"),
+                    "no": pattern.get("no"),
+                    "page": pattern.get("page"),
+                    "curated": bool(pattern.get("curated")),
+                    "excerpt": pattern_excerpt(pattern),
+                })
+                (patterns_dir / f'{pattern["id"]}.json').write_text(json_text(pattern), encoding="utf-8")
+            index_chapter["sections"].append(index_section)
+            section_payload = {
+                "schema": INDEX_SCHEMA,
+                "version": version,
+                "id": section["id"],
+                "intro": section.get("intro") or [],
+                "introFigures": section.get("introFigures") or [],
+            }
+            (sections_dir / f'{section["id"]}.json').write_text(json_text(section_payload), encoding="utf-8")
+        index_chapters.append(index_chapter)
+
+    index = {"schema": INDEX_SCHEMA, "version": version, "book": book, "chapters": index_chapters}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json_text(index), encoding="utf-8")
+    return version
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", default=DEFAULT_TITLE)
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--curated", type=Path, default=DEFAULT_CURATED)
+    parser.add_argument("--from-book", type=Path, help="re-split an older single-file book.json without reading the PDF")
     args = parser.parse_args()
 
-    from backend.core.access.auth import create_local_owner_session
+    if args.from_book:
+        output = json.loads(args.from_book.read_text(encoding="utf-8"))
+        book = output["book"]
+        chapters = output["chapters"]
+        summarise(chapters)
+    else:
+        from backend.core.access.auth import create_local_owner_session
 
-    session = create_local_owner_session(username="code4101")
-    headers = {"Authorization": "Bearer " + session["access_token"]}
-    row = find_book(args.base_url, headers, args.title)
-    pdf_id = int(row["id"])
-    detail = api_get(args.base_url, headers, f"/api/pdf-documents/{pdf_id}")
-    outline = api_get(args.base_url, headers, f"/api/pdf-documents/{pdf_id}/outline")
-    page_count = int((detail.get("metadata") or {}).get("page_count") or 0)
-    if page_count <= 0:
-        raise SystemExit("PDF 缺少页数元数据，无法生成全书结构")
-    pages = fetch_pages(args.base_url, headers, pdf_id, page_count)
-    chapters = build_outline(outline.get("entries") or [])
-    for chapter in chapters:
-        if not chapter["sections"] and chapter.get("page"):
-            chapter["sections"].append({"title": chapter["title"], "page": chapter["page"], "patterns": []})
-    assign_ids(chapters)
+        session = create_local_owner_session(username="code4101")
+        headers = {"Authorization": "Bearer " + session["access_token"]}
+        row = find_book(args.base_url, headers, args.title)
+        pdf_id = int(row["id"])
+        detail = api_get(args.base_url, headers, f"/api/pdf-documents/{pdf_id}")
+        outline = api_get(args.base_url, headers, f"/api/pdf-documents/{pdf_id}/outline")
+        page_count = int((detail.get("metadata") or {}).get("page_count") or 0)
+        if page_count <= 0:
+            raise SystemExit("PDF 缺少页数元数据，无法生成全书结构")
+        pages = fetch_pages(args.base_url, headers, pdf_id, page_count)
+        chapters = build_outline(outline.get("entries") or [])
+        for chapter in chapters:
+            if not chapter["sections"] and chapter.get("page"):
+                chapter["sections"].append({"title": chapter["title"], "page": chapter["page"], "patterns": []})
+        assign_ids(chapters)
 
-    curated = json.loads(args.curated.read_text(encoding="utf-8")) if args.curated.is_file() else []
-    curated_by_title = {item["cn"]: item for item in curated}
-    add_content(chapters, pages, curated_by_title)
-    summarise(chapters)
-
-    output = {
-        "schema": 1,
-        "book": {
+        curated = json.loads(args.curated.read_text(encoding="utf-8")) if args.curated.is_file() else []
+        curated_by_title = {item["cn"]: item for item in curated}
+        add_content(chapters, pages, curated_by_title)
+        summarise(chapters)
+        book = {
             "title": detail.get("display_title") or detail.get("title") or args.title,
             "subtitle": detail.get("display_subtitle") or "",
             "edition": detail.get("display_edition") or "",
@@ -379,16 +469,14 @@ def main() -> None:
             "readerUrl": f"/reader?id={pdf_id}",
             "chapterCount": sum(1 for chapter in chapters if str(chapter.get("key", "")).isdigit()),
             "patternCount": sum(chapter["patternCount"] for chapter in chapters),
-        },
-        "chapters": chapters,
-    }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(output, ensure_ascii=False, indent=1), encoding="utf-8")
+        }
+
+    version = write_split_data(args.out, book, chapters)
 
     structured = sum(1 for chapter in chapters for section in chapter["sections"] for pattern in section["patterns"] if pattern["content"])
     raw_only = sum(1 for chapter in chapters for section in chapter["sections"] for pattern in section["patterns"] if pattern["raw"])
     print(
-        f"已生成 {args.out} ({args.out.stat().st_size / 1024:.0f} KB)："
+        f"已生成 {args.out.parent} (索引 {args.out.stat().st_size / 1024:.0f} KB，版本 {version})："
         f"{len(chapters)} 章，{sum(len(c['sections']) for c in chapters)} 节，"
         f"{sum(c['patternCount'] for c in chapters)} 个模式；标准结构 {structured}，短文 {raw_only}"
     )

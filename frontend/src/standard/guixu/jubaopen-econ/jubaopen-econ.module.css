@@ -235,30 +235,6 @@
   font-weight: 400;
 }
 
-.table thead th:first-child {
-  width: 82px;
-}
-
-.table thead th:nth-child(2) {
-  width: 56px;
-}
-
-.table thead th:nth-child(3) {
-  width: 56px;
-}
-
-.table thead th:nth-child(4) {
-  width: 82px;
-}
-
-.table thead th:nth-child(5) {
-  width: 108px;
-}
-
-.table thead th:nth-child(6) {
-  width: 108px;
-}
-
 .table tbody th {
   font-weight: 500;
 }
@@ -293,15 +269,6 @@
   font-size: 14.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.sub {
-  display: block;
-  color: color-mix(in srgb, currentColor 55%, transparent);
-  font-size: 11.5px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.45;
 }
 
 .loss {
@@ -375,7 +342,8 @@
 }
 
 .resultsSection h2,
-.realmSection h2 {
+.realmSection h2,
+.stoneSection h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -396,13 +364,6 @@
   .realmSection {
     margin-top: 0;
   }
-}
-
-.realmNote {
-  margin: 6px 0 0;
-  color: color-mix(in srgb, currentColor 78%, transparent);
-  font-size: 12.5px;
-  line-height: 1.65;
 }
 
 .realmTable {
@@ -468,14 +429,66 @@
   color: #2aa889;
 }
 
-.realmFoot {
-  margin: 6px 0 0;
+.stoneSection {
+  margin-top: 20px;
+}
+
+.stoneTable {
+  width: auto;
+  min-width: 300px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stoneTable th,
+.stoneTable td {
+  padding: 5px 8px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.stoneTable th:first-child,
+.stoneTable td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.stoneTable thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stoneTable tbody th {
+  font-weight: 500;
+}
+
+.stoneTable tbody tr:last-child th,
+.stoneTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.fallbackMark {
+  margin-left: 3px;
+  color: color-mix(in srgb, currentColor 45%, transparent);
+  font-size: 11px;
+  vertical-align: 1px;
+}
+
+.stoneNote {
+  margin: 8px 0 0;
   color: color-mix(in srgb, currentColor 55%, transparent);
   font-size: 11.5px;
 }
 
 .advanced {
-  margin-top: 18px;
+  margin-top: 12px;
 }
 
 .advanced + .advanced {
@@ -652,20 +665,8 @@
     font-size: 12px;
   }
 
-  .realmTable .sub {
-    font-size: 9.5px;
-  }
-
   .unlockTag {
     display: none;
-  }
-
-  .realmNote {
-    font-size: 12px;
-  }
-
-  .realmFoot {
-    font-size: 10.5px;
   }
 
   .tableWrap {
@@ -723,17 +724,22 @@
     width: 61px;
   }
 
+  .stoneTable {
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .stoneTable th,
+  .stoneTable td {
+    padding: 6px 4px;
+  }
+
   .cycle {
     font-size: 12px;
   }
 
   .money {
     font-size: 13px;
-  }
-
-  .sub {
-    font-size: 10px;
-    white-space: normal;
   }
 
   .formula {

@@ -20,19 +20,31 @@
   body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
   button, a, summary { -webkit-tap-highlight-color: transparent; }
   .layout {
-    max-width: 1240px; margin: 0 auto; display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) 160px;
-    gap: clamp(24px, 4vw, 56px); padding: 38px clamp(20px, 5vw, 64px) 96px;
+    max-width: 1240px; margin: 0 auto; display: grid; align-items: start;
+    grid-template-columns: 196px minmax(0, 680px) 148px;
+    grid-template-areas: "toc top top" "toc article outline";
+    column-gap: clamp(24px, 3vw, 36px); row-gap: 24px;
+    padding: 30px clamp(20px, 4vw, 48px) 96px;
   }
-  .layout.no-outline { max-width: 1040px; grid-template-columns: 220px minmax(0, 1fr); }
+  .layout.no-outline {
+    max-width: 1000px; grid-template-columns: 196px minmax(0, 680px);
+    grid-template-areas: "toc top" "toc article"; column-gap: clamp(28px, 4vw, 44px);
+  }
+  .layout.overview {
+    max-width: 920px; grid-template-columns: minmax(0, 720px); grid-template-areas: "top" "article";
+    justify-content: center;
+  }
+  .layout.overview .toc { display: none; }
+  .masthead { grid-area: top; min-width: 0; }
   .toc {
-    position: sticky; top: 28px; align-self: start;
-    max-height: calc(100vh - 56px); overflow-y: auto;
+    grid-area: toc; position: sticky; top: 30px; align-self: start;
+    max-height: calc(100vh - 60px); overflow-y: auto;
     scrollbar-width: thin; padding-right: 4px;
   }
+  .toc-title { margin: 0 0 14px; color: var(--muted); font-size: 10px; letter-spacing: .16em; }
   .crumbs {
-    display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px;
-    margin: 0 0 16px; font-size: 11px; line-height: 1.7; color: var(--muted);
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px;
+    margin: 0; font-size: 12px; line-height: 1.7; color: var(--muted);
   }
   .crumbs .sep { color: #b6afa3; }
   .crumb { position: relative; }
@@ -46,82 +58,93 @@
   .crumb[open] > summary::after { content: "▴"; }
   .crumb.current > summary { color: var(--ink); }
   .crumb-menu {
-    position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 80;
     min-width: 220px; width: max-content; max-width: min(360px, calc(100vw - 40px));
     max-height: 60vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none;
     background: var(--paper); border: 1px solid var(--line); box-shadow: 0 12px 32px #30261a1a;
+    overscroll-behavior: contain;
   }
   .crumb.is-last .crumb-menu { left: auto; right: 0; }
   .crumb-menu a {
     display: flex; align-items: baseline; gap: 8px; padding: 7px 8px;
-    color: var(--ink); text-decoration: none; font-size: 12px; line-height: 1.45;
+    color: var(--ink); text-decoration: none; font-size: 13px; line-height: 1.5;
   }
   .crumb-menu a:hover { color: var(--accent); background: var(--soft); }
   .crumb-menu a[aria-current="page"] { color: var(--accent); background: var(--soft); }
-  .crumb-menu .no { flex: none; min-width: 26px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .crumb-menu .no { flex: none; min-width: 26px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
   .crumb-menu .meta { margin-left: auto; padding-left: 12px; font-size: 10px; color: var(--muted); white-space: nowrap; }
   .toc ol { margin: 0; padding: 0; list-style: none; }
   .toc-shell > summary { display: none; }
   .toc-link {
-    display: flex; gap: 10px; align-items: baseline; padding: 8px 0;
-    color: var(--ink); text-decoration: none; font-size: 13px; line-height: 1.45;
+    display: flex; gap: 9px; align-items: baseline; padding: 7px 0;
+    color: var(--ink); text-decoration: none; font-size: 13.5px; line-height: 1.6;
   }
   .toc-link:hover, .toc-link[aria-current="page"] { color: var(--accent); }
-  .toc-link .no { flex: none; min-width: 20px; padding-top: 2px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .toc-link .no { flex: none; min-width: 17px; padding-top: 1px; font-family: var(--mono); font-size: 9px; color: #9a958c; }
   .toc-link .label { min-width: 0; }
-  .toc-link .meta { margin-left: auto; padding-left: 8px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .toc-link .meta { display: none; }
   .toc-empty { color: var(--muted); font-size: 12px; line-height: 1.7; }
-  .article { max-width: 700px; min-width: 0; font-size: 15px; scroll-margin-top: 20px; }
-  .page-head { margin: 0 0 28px; }
-  .eyebrow { margin: 0 0 8px; color: var(--muted); font-size: 11px; letter-spacing: .06em; }
-  .page-title { margin: 0 0 8px; font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
-  .page-subtitle { margin: 0 0 9px; color: var(--muted); font-size: 14px; line-height: 1.5; }
-  .page-meta { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
-  .lede { margin: 18px 0 30px; color: #3f443f; line-height: 1.9; text-align: justify; }
-  .index { margin: 4px 0 0; }
+  .article { grid-area: article; max-width: 680px; min-width: 0; font-size: 17px; scroll-margin-top: 20px; }
+  .layout.overview .article { max-width: 720px; }
+  .page-head { margin: 0 0 36px; }
+  .eyebrow { margin: 0 0 10px; color: var(--muted); font-size: 11px; letter-spacing: .12em; line-height: 1.6; }
+  .page-title { margin: 0 0 10px; font-size: 37px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+  .page-subtitle { margin: 0 0 10px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+  .page-meta { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .lede { margin: 22px 0 38px; color: #424640; font-size: 17px; line-height: 1.95; text-align: justify; }
+  .index-heading { margin: 0 0 5px 12px; color: var(--muted); font-size: 11px; letter-spacing: .16em; }
+  .index { margin: 0; }
   .index-row {
-    display: grid; grid-template-columns: 52px minmax(0, 1fr) auto;
-    gap: 12px; align-items: baseline; padding: 13px 0; color: var(--ink); text-decoration: none;
+    display: grid; grid-template-columns: 44px minmax(0, 1fr);
+    gap: 14px; align-items: start; margin: 0 -12px; padding: 15px 12px;
+    color: var(--ink); text-decoration: none; border-radius: 6px;
   }
+  .index-row:hover { background: var(--soft); }
   .index-row:hover .index-title { color: var(--accent); }
-  .index-no { color: var(--muted); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
+  .index-row.no-number { grid-template-columns: minmax(0, 1fr); }
+  .index-no { color: #9a958c; font-family: var(--mono); font-size: 10.5px; line-height: 1.9; padding-top: 1px; }
   .index-main { min-width: 0; }
-  .index-title { display: block; font-size: 14px; font-weight: 500; line-height: 1.5; }
-  .index-note { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.65; }
-  .index-page { color: var(--muted); font-family: var(--mono); font-size: 10px; white-space: nowrap; }
-  .pattern-index .index-row { grid-template-columns: 26px minmax(0, 1fr) auto; padding: 15px 0; }
+  .index-title { display: block; font-size: 16.5px; font-weight: 500; line-height: 1.55; }
+  .index-note {
+    display: -webkit-box; margin-top: 4px; overflow: hidden; color: var(--muted);
+    font-size: 13.5px; line-height: 1.75; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
+  .pattern-index .index-row { grid-template-columns: 28px minmax(0, 1fr); padding: 16px 12px; }
   .section-intro { margin: 0 0 26px; }
-  .section-intro p, .article p { margin: 0 0 10px; line-height: 1.95; text-align: justify; overflow-wrap: anywhere; }
+  .section-intro p, .article p { margin: 0 0 12px; line-height: 1.95; text-align: justify; overflow-wrap: anywhere; }
   .article section { margin: 0 0 28px; scroll-margin-top: 24px; }
   .article h2 { margin: 0 0 9px; font-size: inherit; font-weight: 600; line-height: 1.5; color: var(--accent); }
   .article ul { margin: 0 0 10px; padding-left: 1.2em; }
-  .article li { margin-bottom: 5px; line-height: 1.95; text-align: justify; }
+  .article li { margin-bottom: 5px; line-height: 1.95; text-align: justify; overflow-wrap: anywhere; }
   .figure { margin: 0 0 30px; }
   .figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
-  .figure figcaption { margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+  .figure figcaption { margin-top: 8px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
   .figure-notes { margin: 0 0 10px; }
-  .figure-note { display: flex; align-items: baseline; gap: 9px; margin: 0 0 7px; color: var(--muted); font-size: 11px; line-height: 1.55; }
-  .figure-note .page { flex: none; color: #9a958c; font-family: var(--mono); font-size: 10px; }
+  .figure-note { display: flex; align-items: baseline; gap: 9px; margin: 0 0 7px; color: var(--muted); font-size: 12px; line-height: 1.55; }
   .link-list { margin: 0; padding: 0; list-style: none; }
   .link-list a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
   .link-list a:hover { text-decoration: underline; }
-  .source-note { margin: 42px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.7; }
-  .outline { position: sticky; top: 28px; align-self: start; }
-  .outline-title { margin: 0 0 12px; font-size: 11px; letter-spacing: .16em; color: var(--muted); }
-  .outline ol { margin: 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--line); }
+  .source-note { margin: 42px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .outline { grid-area: outline; position: sticky; top: 30px; align-self: start; }
+  .outline[hidden] { display: none !important; }
+  .outline-title { margin: 0 0 14px; font-size: 10px; letter-spacing: .16em; color: var(--muted); }
+  .outline ol { margin: 0; padding: 0; list-style: none; }
   .outline button {
-    display: block; width: 100%; padding: 5px 0; border: 0; background: none;
-    color: var(--muted); text-align: left; font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer;
+    display: block; width: 100%; padding: 6px 0; border: 0; background: none;
+    color: var(--muted); text-align: left; font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer;
   }
   .outline button:hover, .outline button[aria-current="location"] { color: var(--accent); }
   .loading { color: var(--muted); font-size: 13px; line-height: 1.8; }
   .error { color: var(--accent); font-size: 13px; line-height: 1.8; }
   @media (max-width: 1100px) {
-    .layout, .layout.no-outline { max-width: 1120px; grid-template-columns: 220px minmax(0, 1fr); }
+    .layout, .layout.no-outline { max-width: 1000px; grid-template-columns: 196px minmax(0, 1fr); grid-template-areas: "toc top" "toc article"; column-gap: 48px; }
+    .layout.overview { max-width: 920px; grid-template-columns: minmax(0, 720px); grid-template-areas: "top" "article"; column-gap: 0; }
     .outline { display: none; }
   }
   @media (max-width: 860px) {
-    .layout, .layout.no-outline { grid-template-columns: 1fr; padding-top: 26px; }
+    .layout, .layout.no-outline { grid-template-columns: 1fr; grid-template-areas: "top" "toc" "article"; padding-top: 22px; row-gap: 18px; }
+    .layout.overview { grid-template-columns: 1fr; grid-template-areas: "top" "article"; padding-top: 22px; }
+    .toc-title { display: none; }
     .toc { position: static; max-height: none; overflow: visible; }
     .toc-shell > summary {
       display: block; padding: 4px 0 8px; color: var(--muted);
@@ -132,27 +155,35 @@
     .toc-shell[open] > summary::after { content: "▴"; }
     .article { max-width: none; }
     .crumb.is-last .crumb-menu { left: 0; right: auto; }
-    .index-row { grid-template-columns: 42px minmax(0, 1fr) auto; }
+    .page-title { font-size: 30px; }
+    .index-row { grid-template-columns: 36px minmax(0, 1fr); gap: 10px; }
+    .index-row.no-number { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
 </head>
 <body>
-<div class="layout no-outline" id="layout">
-  <nav class="toc" aria-label="全书目录">
+<div class="layout overview" id="layout">
+  <header class="masthead">
     <nav class="crumbs" id="crumbs" aria-label="查看范围"></nav>
+  </header>
+  <nav class="toc" aria-label="全书目录">
+    <p class="toc-title">目录</p>
     <details class="toc-shell" open>
       <summary>目录</summary>
       <ol id="toc"></ol>
     </details>
   </nav>
-  <main class="article" id="article" tabindex="-1"><p class="loading">正在读取全书结构…</p></main>
-  <aside class="outline" id="outlineWrap" aria-label="本页大纲">
+  <main class="article" id="article" tabindex="-1"><p class="loading">正在读取目录…</p></main>
+  <aside class="outline" id="outlineWrap" aria-label="本页大纲" hidden>
     <p class="outline-title">大纲</p>
     <ol id="outline"></ol>
   </aside>
 </div>
 <script>
-  const DATA_URL = './interface-patterns/book.json';
+  const DATA_ROOT = './interface-patterns';
+  const INDEX_URL = DATA_ROOT + '/index.json';
+  const CACHE_PREFIX = 'codeyun:interface-patterns:v3:';
+  const INDEX_CACHE_KEY = CACHE_PREFIX + 'index';
   const layout = document.getElementById('layout');
   const crumbs = document.getElementById('crumbs');
   const toc = document.getElementById('toc');
@@ -164,11 +195,45 @@
 
   let BOOK = null;
   let CHAPTERS = [];
+  let DATA_VERSION = '';
+  let renderToken = 0;
   const chapterById = new Map();
   const sectionById = new Map();
   const patternById = new Map();
   const contextByPatternId = new Map();
+  const detailById = new Map();
   let outlineEntries = [];
+
+  function cacheRead(key) {
+    try {
+      const value = localStorage.getItem(key);
+      return value ? JSON.parse(value) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function cacheWrite(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {
+      // Storage can be unavailable or full; the in-memory copy still works.
+    }
+  }
+
+  function dropOtherVersionChunks(version) {
+    try {
+      const keepPrefix = CACHE_PREFIX + version + ':';
+      for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+        const key = localStorage.key(index);
+        if (key && key.startsWith(CACHE_PREFIX) && key !== INDEX_CACHE_KEY && !key.startsWith(keepPrefix)) {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch (_) {
+      // Ignore storage cleanup failures.
+    }
+  }
 
   function routeHash(route) {
     if (route.kind === 'chapter') return '#/ch/' + route.id.slice(3);
@@ -190,8 +255,11 @@
     return { kind: 'book' };
   }
 
-  function applyIndex() {
-    CHAPTERS = BOOK.chapters || [];
+  function applyIndex(index) {
+    if (DATA_VERSION && index.version !== DATA_VERSION) detailById.clear();
+    BOOK = index.book;
+    CHAPTERS = index.chapters || [];
+    DATA_VERSION = index.version || String(index.schema || 1);
     chapterById.clear();
     sectionById.clear();
     patternById.clear();
@@ -224,9 +292,11 @@
   }
 
   function sectionTitle(section) {
-    return section.no && section.title.startsWith(section.no)
-      ? section.title.slice(section.no.length).trim() || section.title
-      : section.title;
+    const title = (section.title || '').trim();
+    if (!section.no) return title;
+    const escaped = section.no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const stripped = title.replace(new RegExp('^\\s*' + escaped + '\\s*'), '').trim();
+    return stripped || title;
   }
 
   function sectionContext(sectionId) {
@@ -236,6 +306,17 @@
       }
     }
     return null;
+  }
+
+  function placeCrumbMenu(details) {
+    const menu = details.querySelector('.crumb-menu');
+    if (!menu || !details.open) return;
+    menu.style.right = 'auto';
+    menu.style.left = '0px';
+    const trigger = details.getBoundingClientRect();
+    const margin = 12;
+    const left = Math.max(margin, Math.min(trigger.left, document.documentElement.clientWidth - menu.offsetWidth - margin));
+    menu.style.left = (left - trigger.left) + 'px';
   }
 
   function makeCrumb(label, current, menuItems, isLast) {
@@ -250,12 +331,15 @@
       const link = document.createElement('a');
       link.href = item.href;
       if (item.current) link.setAttribute('aria-current', 'page');
-      const no = document.createElement('span');
-      no.className = 'no';
-      no.textContent = item.no || '';
+      if (item.no) {
+        const no = document.createElement('span');
+        no.className = 'no';
+        no.textContent = item.no;
+        link.append(no);
+      }
       const name = document.createElement('span');
       name.textContent = item.label;
-      link.append(no, name);
+      link.append(name);
       if (item.meta) {
         const meta = document.createElement('span');
         meta.className = 'meta';
@@ -267,6 +351,9 @@
       list.append(li);
     }
     details.append(summary, list);
+    details.addEventListener('toggle', () => {
+      if (details.open) requestAnimationFrame(() => placeCrumbMenu(details));
+    });
     return details;
   }
 
@@ -275,7 +362,6 @@
       href: hrefFor(chapter),
       no: chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : '第' + chapter.key + '章'),
       label: chapterTitle(chapter),
-      meta: chapter.page ? 'p.' + chapter.page : '',
       current: chapter.id === currentId,
     }));
   }
@@ -283,9 +369,8 @@
   function sectionMenu(chapter, currentId) {
     return chapter.sections.map((section) => ({
       href: hrefFor(section),
-      no: section.no || '·',
+      no: section.no || '',
       label: sectionTitle(section),
-      meta: section.patternCount ? section.patternCount + ' 个模式' : '',
       current: section.id === currentId,
     }));
   }
@@ -295,7 +380,6 @@
       href: hrefFor(pattern),
       no: pattern.no,
       label: pattern.title,
-      meta: 'p.' + pattern.page,
       current: pattern.id === currentId,
     }));
   }
@@ -341,13 +425,17 @@
     link.className = 'toc-link';
     link.href = item.href;
     if (current) link.setAttribute('aria-current', 'page');
-    const no = document.createElement('span');
-    no.className = 'no';
-    no.textContent = item.no || '';
+    if (!item.no) link.classList.add('no-number');
     const label = document.createElement('span');
     label.className = 'label';
     label.textContent = item.label;
-    link.append(no, label);
+    if (item.no) {
+      const no = document.createElement('span');
+      no.className = 'no';
+      no.textContent = item.no;
+      link.append(no);
+    }
+    link.append(label);
     if (item.meta) {
       const meta = document.createElement('span');
       meta.className = 'meta';
@@ -366,7 +454,6 @@
           href: hrefFor(chapter),
           no: chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : chapter.key),
           label: chapterTitle(chapter),
-          meta: chapter.patternCount ? chapter.patternCount + ' 个模式' : (chapter.page ? 'p.' + chapter.page : ''),
         }, false);
       }
       return;
@@ -381,20 +468,20 @@
         return;
       }
       for (const section of chapter.sections) {
-        addTocRow({ href: hrefFor(section), no: section.no || '·', label: sectionTitle(section), meta: section.patternCount ? section.patternCount + ' 个模式' : '' }, false);
+        addTocRow({ href: hrefFor(section), no: section.no || '', label: sectionTitle(section) }, false);
       }
       return;
     }
     const section = route.kind === 'section' ? sectionById.get(route.id) : contextByPatternId.get(route.id).section;
     if (section.patterns.length) {
       for (const pattern of section.patterns) {
-        addTocRow({ href: hrefFor(pattern), no: pattern.no, label: pattern.title, meta: 'p.' + pattern.page }, route.kind === 'pattern' && pattern.id === route.id);
+        addTocRow({ href: hrefFor(pattern), no: pattern.no, label: pattern.title }, route.kind === 'pattern' && pattern.id === route.id);
       }
       return;
     }
     const ctx = sectionContext(section.id);
     for (const sibling of ctx.chapter.sections) {
-      addTocRow({ href: hrefFor(sibling), no: sibling.no || '·', label: sibling.title, meta: sibling.patternCount ? sibling.patternCount + ' 个模式' : '' }, sibling.id === section.id);
+      addTocRow({ href: hrefFor(sibling), no: sibling.no || '', label: sibling.title }, sibling.id === section.id);
     }
   }
 
@@ -468,10 +555,7 @@
       row.className = 'figure-note';
       const caption = document.createElement('span');
       caption.textContent = figure.caption;
-      const page = document.createElement('span');
-      page.className = 'page';
-      page.textContent = '原书 p.' + figure.page;
-      row.append(caption, page);
+      row.append(caption);
       box.append(row);
     }
     if (box.childElementCount) container.append(box);
@@ -487,20 +571,35 @@
       }
     }
     const raw = pattern.raw && pattern.raw[0];
-    return raw ? (raw.length > 92 ? raw.slice(0, 92) + '…' : raw) : '';
+    if (raw) return raw.length > 92 ? raw.slice(0, 92) + '…' : raw;
+    return pattern.excerpt || '';
+  }
+
+  function appendIndexHeading(text) {
+    const heading = document.createElement('p');
+    heading.className = 'index-heading';
+    heading.textContent = text;
+    article.append(heading);
+  }
+
+  function chapterNo(chapter) {
+    if (chapter.key === 'front') return '卷首';
+    if (chapter.key === 'refs') return '参考';
+    return /^\d+$/.test(chapter.key) ? chapter.key.padStart(2, '0') : chapter.key;
   }
 
   function renderBook() {
     article.replaceChildren();
     const subtitle = [BOOK.subtitle, BOOK.edition].filter(Boolean).join(' · ');
-    const meta = [BOOK.author, BOOK.pageCount + ' 页', BOOK.chapterCount + ' 章', BOOK.patternCount + ' 个模式'].filter(Boolean).join(' · ');
-    article.append(pageHeader('全书', BOOK.title, subtitle, meta));
+    const meta = [BOOK.author, BOOK.chapterCount + ' 章', BOOK.patternCount + ' 个模式'].filter(Boolean).join(' · ');
+    article.append(pageHeader(subtitle, BOOK.title, '', meta));
     if (BOOK.description) {
       const lede = document.createElement('p');
       lede.className = 'lede';
       lede.textContent = BOOK.description;
       article.append(lede);
     }
+    appendIndexHeading('章节目录');
     const index = document.createElement('div');
     index.className = 'index';
     for (const chapter of CHAPTERS) {
@@ -509,7 +608,7 @@
       link.href = hrefFor(chapter);
       const no = document.createElement('span');
       no.className = 'index-no';
-      no.textContent = chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考' : '第' + chapter.key + '章');
+      no.textContent = chapterNo(chapter);
       const main = document.createElement('span');
       main.className = 'index-main';
       const title = document.createElement('span');
@@ -518,11 +617,9 @@
       const note = document.createElement('span');
       note.className = 'index-note';
       note.textContent = chapter.patternCount ? chapter.sectionCount + ' 节 · ' + chapter.patternCount + ' 个模式' : (chapter.sectionCount ? chapter.sectionCount + ' 节' : '');
-      main.append(title, note);
-      const page = document.createElement('span');
-      page.className = 'index-page';
-      page.textContent = chapter.page ? 'p.' + chapter.page : '';
-      link.append(no, main, page);
+      main.append(title);
+      if (note.textContent) main.append(note);
+      link.append(no, main);
       index.append(link);
     }
     article.append(index);
@@ -530,8 +627,8 @@
 
   function renderChapter(chapter) {
     article.replaceChildren();
-    const eyebrow = chapter.key === 'front' ? '书前资料' : '第 ' + chapter.key + ' 章';
-    const meta = [chapter.page ? '原书 p.' + chapter.page : '', chapter.sectionCount + ' 节', chapter.patternCount + ' 个模式'].filter(Boolean).join(' · ');
+    const eyebrow = chapter.key === 'front' ? '卷首' : (chapter.key === 'refs' ? '参考文献' : '第 ' + chapter.key + ' 章');
+    const meta = [chapter.sectionCount + ' 节', chapter.patternCount + ' 个模式'].filter(Boolean).join(' · ');
     article.append(pageHeader(eyebrow, chapterTitle(chapter), '', meta));
     if (!chapter.sections.length) {
       const p = document.createElement('p');
@@ -540,15 +637,16 @@
       article.append(p);
       return;
     }
+    appendIndexHeading('本章小节');
     const index = document.createElement('div');
     index.className = 'index';
     for (const section of chapter.sections) {
       const link = document.createElement('a');
-      link.className = 'index-row';
+      link.className = 'index-row' + (section.no ? '' : ' no-number');
       link.href = hrefFor(section);
       const no = document.createElement('span');
       no.className = 'index-no';
-      no.textContent = section.no || '·';
+      no.textContent = section.no || '';
       const main = document.createElement('span');
       main.className = 'index-main';
       const title = document.createElement('span');
@@ -556,36 +654,38 @@
       title.textContent = sectionTitle(section);
       const note = document.createElement('span');
       note.className = 'index-note';
-      note.textContent = section.patterns.length
-        ? section.patterns.length + ' 个模式 · ' + section.patterns.slice(0, 3).map((item) => item.title).join('、') + (section.patterns.length > 3 ? '…' : '')
-        : (section.intro && section.intro.length ? '正文' : '');
-      main.append(title, note);
-      const page = document.createElement('span');
-      page.className = 'index-page';
-      page.textContent = section.page ? 'p.' + section.page : '';
-      link.append(no, main, page);
+      note.textContent = chapter.key === 'front'
+        ? (section.patternCount ? section.patternCount + ' 个模式' : '')
+        : (section.excerpt || (section.patternCount ? section.patternCount + ' 个模式' : ''));
+      main.append(title);
+      if (note.textContent) main.append(note);
+      link.append(...(section.no ? [no] : []), main);
       index.append(link);
     }
     article.append(index);
   }
 
-  function renderSection(section) {
+  function renderSection(section, detail) {
     article.replaceChildren();
     const ctx = sectionContext(section.id);
-    const meta = [section.page ? '原书 p.' + section.page : '', section.patterns.length ? section.patterns.length + ' 个模式' : ''].filter(Boolean).join(' · ');
-    article.append(pageHeader(ctx.chapter.title, sectionLabel(section), '', meta));
-    if (section.intro && section.intro.length) {
-      const intro = document.createElement('div');
-      intro.className = 'section-intro';
-      appendText(intro, section.intro);
-      article.append(intro);
+    const meta = section.patterns.length ? section.patterns.length + ' 个模式' : '';
+    const eyebrow = [chapterTitle(ctx.chapter), section.no].filter(Boolean).join(' · ');
+    article.append(pageHeader(eyebrow, sectionTitle(section), '', meta));
+    const intro = detail && detail.intro ? detail.intro : [];
+    const introFigures = detail && detail.introFigures ? detail.introFigures : [];
+    if (intro.length) {
+      const introBox = document.createElement('div');
+      introBox.className = 'section-intro';
+      appendText(introBox, intro);
+      article.append(introBox);
     }
-    if (section.introFigures && section.introFigures.length) {
+    if (introFigures.length) {
       const box = document.createElement('div');
-      appendFigureNotes(box, section.introFigures);
+      appendFigureNotes(box, introFigures);
       article.append(box);
     }
     if (section.patterns.length) {
+      appendIndexHeading('本节模式');
       const index = document.createElement('div');
       index.className = 'index pattern-index';
       for (const pattern of section.patterns) {
@@ -603,15 +703,13 @@
         const note = document.createElement('span');
         note.className = 'index-note';
         note.textContent = patternExcerpt(pattern);
-        main.append(title, note);
-        const page = document.createElement('span');
-        page.className = 'index-page';
-        page.textContent = 'p.' + pattern.page;
-        link.append(no, main, page);
+        main.append(title);
+        if (note.textContent) main.append(note);
+        link.append(no, main);
         index.append(link);
       }
       article.append(index);
-    } else if (!section.intro || !section.intro.length) {
+    } else if (!intro.length) {
       const p = document.createElement('p');
       p.className = 'lede';
       p.textContent = '本节暂无结构化正文。';
@@ -744,8 +842,68 @@
     crumbs.querySelectorAll('details[open]').forEach((details) => { details.open = false; });
   }
 
-  function render() {
+  function detailCacheKey(kind, id) {
+    return DATA_VERSION + ':' + kind + ':' + id;
+  }
+
+  async function loadDetail(kind, id) {
+    const cacheKey = detailCacheKey(kind, id);
+    if (detailById.has(cacheKey)) return detailById.get(cacheKey);
+    const stored = cacheRead(CACHE_PREFIX + cacheKey);
+    if (stored) {
+      detailById.set(cacheKey, stored);
+      return stored;
+    }
+    const version = DATA_VERSION;
+    const response = await fetch(DATA_ROOT + '/' + kind + 's/' + encodeURIComponent(id) + '.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    detailById.set(cacheKey, data);
+    if (version === DATA_VERSION) cacheWrite(CACHE_PREFIX + cacheKey, data);
+    return data;
+  }
+
+  function showLoading(route) {
+    article.replaceChildren();
+    if (route.kind === 'section') {
+      const section = sectionById.get(route.id);
+      const ctx = sectionContext(route.id);
+      article.append(pageHeader(ctx.chapter.title, sectionLabel(section), '', section.page ? '原书 p.' + section.page : ''));
+    } else {
+      const pattern = patternById.get(route.id);
+      const ctx = contextByPatternId.get(route.id);
+      article.append(pageHeader(ctx.chapter.title + ' / ' + sectionLabel(ctx.section), pattern.title, '', '原书 p.' + pattern.page));
+    }
+    const line = document.createElement('p');
+    line.className = 'loading';
+    line.textContent = '正在读取正文…';
+    article.append(line);
+  }
+
+  function showDetailError(error) {
+    article.replaceChildren();
+    const line = document.createElement('p');
+    line.className = 'error';
+    line.textContent = '正文读取失败：' + error.message;
+    article.append(line);
+  }
+
+  function resetOutline() {
+    outlineEntries = [];
+    outline.replaceChildren();
+    outlineWrap.hidden = true;
+    layout.classList.add('no-outline');
+  }
+
+  function settleScroll() {
+    if (article.getBoundingClientRect().top < 0) {
+      article.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  async function render() {
     if (!BOOK) return;
+    const token = ++renderToken;
     closeCrumbs();
     if (window.matchMedia('(max-width: 860px)').matches) tocShell.open = false;
     const route = parseRoute();
@@ -755,26 +913,36 @@
 
     renderCrumbs(route);
     renderToc(route);
+    resetOutline();
+    layout.classList.toggle('overview', route.kind !== 'pattern');
     if (route.kind === 'book') {
-      layout.classList.add('no-outline');
-      outlineWrap.hidden = true;
       renderBook();
     } else if (route.kind === 'chapter') {
-      layout.classList.add('no-outline');
-      outlineWrap.hidden = true;
       renderChapter(chapterById.get(route.id));
     } else if (route.kind === 'section') {
-      layout.classList.add('no-outline');
-      outlineWrap.hidden = true;
-      renderSection(sectionById.get(route.id));
+      const section = sectionById.get(route.id);
+      showLoading(route);
+      try {
+        const detail = await loadDetail('section', section.id);
+        if (token !== renderToken) return;
+        renderSection(section, detail);
+      } catch (error) {
+        if (token !== renderToken) return;
+        showDetailError(error);
+      }
     } else {
-      layout.classList.remove('no-outline');
-      outlineWrap.hidden = false;
-      renderPattern(patternById.get(route.id));
+      const pattern = patternById.get(route.id);
+      showLoading(route);
+      try {
+        const detail = await loadDetail('pattern', pattern.id);
+        if (token !== renderToken) return;
+        renderPattern(detail);
+      } catch (error) {
+        if (token !== renderToken) return;
+        showDetailError(error);
+      }
     }
-    if (article.getBoundingClientRect().top < 0) {
-      article.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (token === renderToken) settleScroll();
   }
 
   crumbs.addEventListener('toggle', (event) => {
@@ -792,31 +960,52 @@
   });
   window.addEventListener('scroll', updateOutlineActive, { passive: true });
   window.addEventListener('hashchange', render);
-  window.addEventListener('resize', () => { tocShell.open = window.innerWidth > 860; });
+  window.addEventListener('resize', () => {
+    tocShell.open = window.innerWidth > 860;
+    crumbs.querySelectorAll('details[open]').forEach((details) => placeCrumbMenu(details));
+  });
 
-  fetch(DATA_URL)
-    .then((response) => {
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      return response.json();
-    })
-    .then((data) => {
-      BOOK = data.book;
-      BOOK.chapters = data.chapters || [];
-      applyIndex();
-      const legacy = location.hash.slice(1).replace(/^\/+/, '');
-      if (legacy && !legacy.includes('/') && patternById.has(legacy)) {
-        history.replaceState(null, '', routeHash({ kind: 'pattern', id: legacy }));
+  function useIndex(index) {
+    applyIndex(index);
+    const legacy = location.hash.slice(1).replace(/^\/+/, '');
+    if (legacy && !legacy.includes('/') && patternById.has(legacy)) {
+      history.replaceState(null, '', routeHash({ kind: 'pattern', id: legacy }));
+    }
+    if (!location.hash) history.replaceState(null, '', '#/book');
+    render();
+  }
+
+  async function fetchJson(url) {
+    const response = await fetch(url, { cache: 'no-cache' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  }
+
+  async function boot() {
+    const cached = cacheRead(INDEX_CACHE_KEY);
+    if (cached && cached.book && cached.chapters) useIndex(cached);
+    try {
+      const fresh = await fetchJson(INDEX_URL);
+      if (!fresh.book || !fresh.chapters) throw new Error('索引格式无效');
+      const changed = !BOOK || fresh.version !== DATA_VERSION;
+      if (changed) {
+        dropOtherVersionChunks(fresh.version || '1');
+        cacheWrite(INDEX_CACHE_KEY, fresh);
+        useIndex(fresh);
+      } else {
+        cacheWrite(INDEX_CACHE_KEY, fresh);
       }
-      if (!location.hash) history.replaceState(null, '', '#/book');
-      render();
-    })
-    .catch((error) => {
+    } catch (error) {
+      if (BOOK) return;
       article.replaceChildren();
       const p = document.createElement('p');
       p.className = 'error';
-      p.textContent = '全书结构读取失败：' + error.message;
+      p.textContent = '全书目录读取失败：' + error.message;
       article.append(p);
-    });
+    }
+  }
+
+  boot();
 </script>
 </body>
 </html>

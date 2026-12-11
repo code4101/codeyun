@@ -3,6 +3,8 @@ import 'katex/dist/katex.min.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import styles from './jubaopen-econ.module.css'
 import {
+  BASIN_STONE_MULTIPLIER,
+  BASIN_STONE_ROWS,
   bestRow,
   compareRealms,
   computeResults,
@@ -345,7 +347,6 @@ export default function JubaopenEconScreen() {
                 <th scope="row">
                   {item.realm.name}{item.realm.rank >= 5 ? '+' : ''}
                   {item.realm.id === 'yuanying' && <span className={styles.unlockTag}>五品链</span>}
-                  <span className={styles.sub}>基准 {REALM_BASIN_BASE[item.realm.id]}</span>
                 </th>
                 <td>{item.ceiling.input} → {item.ceiling.output}</td>
                 <td>{rowBest ? (rowBest.direct ? '直接炼' : `${TIER_LABELS[rowBest.startTier - 1]}起`) : '—'}</td>
@@ -360,6 +361,34 @@ export default function JubaopenEconScreen() {
       </div>
       </section>
     </div>
+
+    <section className={styles.stoneSection} aria-label="聚宝盆放灵石">
+      <div className={styles.sectionHead}>
+        <h2>聚宝盆放灵石</h2>
+      </div>
+      <div className={styles.tableWrap}>
+        <table className={styles.stoneTable} aria-label="各境界聚宝盆灵石收益">
+          <thead>
+            <tr>
+              <th scope="col">境界</th>
+              <th scope="col">放入灵石</th>
+              <th scope="col">次月返还</th>
+            </tr>
+          </thead>
+          <tbody>
+            {BASIN_STONE_ROWS.map(row => <tr key={row.realm}>
+              <th scope="row">
+                {row.realm}
+                {row.fallback && <span className={styles.fallbackMark}>*</span>}
+              </th>
+              <td>{formatStones(row.deposit)}</td>
+              <td>{formatStones(row.deposit * BASIN_STONE_MULTIPLIER)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <p className={styles.stoneNote}>* 内容表只配到化神 500，炼虚及以上按最高档兜底。</p>
+    </section>
 
     <details className={styles.advanced}>
       <summary>计算口径</summary>

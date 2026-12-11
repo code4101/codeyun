@@ -233,12 +233,6 @@ export const standardPageRegistry: AppPageDefinition[] = [
     react: () => import('./guixu/wuxing-dan/route'),
   },
   {
-    routeName: 'GuixuJubaopen',
-    pageLayout: 'workspace',
-    canonicalPath: '/guixu/jubaopen',
-    react: () => import('./guixu/jubaopen/route'),
-  },
-  {
     routeName: 'GuixuJubaopenEcon',
     pageLayout: 'workspace',
     canonicalPath: '/guixu/jubaopen-econ',

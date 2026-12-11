@@ -1,14 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactRouteServices } from '@/router/reactRoute'
+import { lingnetCanonicalLocation, lingnetRouteFromHash } from './route.ts'
 
 type PreviewBridge = { update: (token: string | null) => Promise<void>; dispose: () => Promise<void> }
 type PreviewModule = {
   createHostPreview: (publish: (src: string, message: string) => void, hash: string) => PreviewBridge
-}
-
-function sessionRoute(hash: unknown) {
-  if (typeof hash !== 'string' || hash.length > 1024) return
-  if (hash === '#sessions' || hash.startsWith('#sessions/') || hash === '#collection' || hash === '#node') return hash
 }
 
 async function loadBridge(suffix: string): Promise<PreviewModule> {
@@ -20,12 +16,22 @@ async function loadBridge(suffix: string): Promise<PreviewModule> {
 /** The LingNet workspace is its own native app; the host only carries identity and routes. */
 export default function LingnetView({ account, route, navigation }: ReactRouteServices) {
   const iframe = useRef<HTMLIFrameElement>(null)
+  const requestedHash = lingnetRouteFromHash(route.hash)
+  // A conversation id in the host address is only an entry command. Keep it locally
+  // until the frame confirms the route, then remove it from the host address.
+  const [entryHash, setEntryHash] = useState(() => requestedHash ?? '#sessions')
   const [frame, setFrame] = useState({ src: '', hash: '', message: '' })
-  const sessionHash = sessionRoute(route.hash) ?? '#sessions'
+  const sessionHash = entryHash
   const frameRoute = useRef(sessionHash)
   frameRoute.current = sessionHash
-  const latestRoute = useRef({ path: route.path, hash: sessionHash, navigation })
-  latestRoute.current = { path: route.path, hash: sessionHash, navigation }
+  const latestRoute = useRef({ fullPath: route.fullPath, hash: route.hash, navigation })
+  latestRoute.current = { fullPath: route.fullPath, hash: route.hash, navigation }
+
+  useEffect(() => {
+    // Clearing the host hash after the first entry leaves requestedHash empty;
+    // only a new explicit deep link should replace the frame's current location.
+    if (requestedHash && requestedHash !== entryHash) setEntryHash(requestedHash)
+  }, [requestedHash, entryHash])
 
   useLayoutEffect(() => {
     const location = iframe.current?.contentWindow?.location
@@ -44,11 +50,11 @@ export default function LingnetView({ account, route, navigation }: ReactRouteSe
 
   useEffect(() => {
     const follow = (event: MessageEvent) => {
-      const hash = sessionRoute(event.data?.hash)
+      const hash = lingnetRouteFromHash(event.data?.hash)
       if (!hash || event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow ||
           event.data?.type !== 'lingnet:route') return
       const current = latestRoute.current
-      if (hash !== current.hash) current.navigation.replace(current.path + hash)
+      if (current.hash) current.navigation.replace(lingnetCanonicalLocation(current.fullPath))
     }
     window.addEventListener('message', follow)
     return () => window.removeEventListener('message', follow)

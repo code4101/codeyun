@@ -54,6 +54,22 @@ export const REALM_BASIN_BASE: Record<RealmId, number> = {
   dacheng: 500,
 }
 
+/** 放入灵石后跨过月界结算，返还为投入的两倍。 */
+export const BASIN_STONE_MULTIPLIER = 2
+
+/** 灵石参考表：同值境界合并；化神是配置值、炼虚起是兜底，语义不同，不合并。 */
+export const BASIN_STONE_ROWS = (() => {
+  const rows: { realm: string; deposit: number; fallback: boolean }[] = []
+  for (const realm of REALMS) {
+    const deposit = REALM_BASIN_BASE[realm.id]
+    const fallback = realm.rank >= 6
+    const last = rows[rows.length - 1]
+    if (last && last.deposit === deposit && last.fallback === fallback) last.realm += `、${realm.name}`
+    else rows.push({ realm: realm.name, deposit, fallback })
+  }
+  return rows
+})()
+
 export const TIER_LABELS = ['一品', '二品', '三品', '四品', '五品'] as const
 export const TIER_COLORS = ['#c25b6b', '#d99a2b', '#2aa889', '#4f7cff', '#8a63d2'] as const
 
