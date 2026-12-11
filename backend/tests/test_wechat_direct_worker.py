@@ -587,6 +587,27 @@ def test_cx_first_turn_writes_codex_session_id_back(tmp_path):
     assert worker2.step() == 'failed' and sessions2 == []
 
 
+def test_provider_mismatch_rotates_session_and_retries_with_new_session(tmp_path):
+    chat = make_chat(tmp_path, debounce_seconds=0, agent='cx')
+    original = chat['session_id']
+    error = ("Codex thread/resume: {'code': -32600, 'data': {'type': 'modelProviderMismatch', "
+             "'modelProvider': 'openai', 'currentModelProvider': 'codeyun_ds_x'}}")
+    relay = FakeRelay({'status': 'fatal', 'error': error, 'accepted': False},
+                      {'status': 'ok', 'text': '已经恢复', 'accepted': True})
+    worker, inbox, clock, store, sent, sessions, _ = build(tmp_path, relay, chat=chat)
+    worker.read_turn_inputs = lambda key, turn_id: [
+        e for e in inbox.events if e['seq'] in store.turn(turn_id)['seqs']]
+    inbox.add('@管家 看下12月报名表', mention=True)
+    assert worker.step() == 'failed'
+    assert len(sessions) == 1
+    _, old, new = sessions[0]
+    assert old == original and new != old and new == chat['session_id']
+    clock.now += 5
+    assert worker.step() == 'replied'
+    assert relay.calls[-1]['session_id'] == new
+    assert sent == ['已经恢复']
+
+
 def test_worker_picks_relay_by_agent(tmp_path):
     cc, cx = FakeRelay({'status': 'ok', 'text': 'cc'}), FakeRelay({'status': 'ok', 'text': 'cx'})
     worker, inbox, _, _, sent, _, _ = build(tmp_path, {'cc': cc, 'cx': cx},

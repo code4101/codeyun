@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from pathlib import Path
 import threading
 import time
+import uuid
 
 from backend.core.agents import session_relay
 from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachment_kind, attachments_loading,
@@ -117,6 +118,7 @@ class DirectWorker:
         self.first_trigger_at = self.last_change_at = None
         self.last_seen_seq = 0
         self.retry_after = 0.0
+        self.rotated_sessions: set[str] = set()
         self.unaccepted_notified = False  # 未接收的失败只告知一次，避免每次重试刷屏
         self.cursor_ready = False
         self.busy = False
@@ -699,6 +701,9 @@ class DirectWorker:
             return 'stopped'
         if task and (failure := task.material_error or required_material_error(selected + task.admitted_messages, asked)):
             return self._finish_material_failure(chat, turn, failure, lease=lease)
+        rotated = self._rotate_session_after_provider_change(
+            chat, runtime, result, lease, turn=turn,
+            anchor=next((m for m in reversed(asked + selected) if str(m.get('local_id', '')).isdigit()), None))
         if result.ok:
             with lease.fence():
                 self.store.stage_reply(turn, text=result.text, session_id=result.session_id or runtime['session_id'],
@@ -731,8 +736,39 @@ class DirectWorker:
             self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
         if not result.accepted:
             self.unaccepted_notified = True
-            self.retry_after = self.monotonic() + FAILURE_BACKOFF_SECONDS  # 未接收的消息下次重带，避免空转
+            # 换会话后立即重带，别的失败仍按退避避免空转。
+            self.retry_after = self.monotonic() + (2 if rotated else FAILURE_BACKOFF_SECONDS)
         return 'failed'
+
+    def _rotate_session_after_provider_change(self, chat, runtime, result, lease, *, turn, anchor) -> bool:
+        """模型服务切换后旧 thread 无法 resume，换新会话并把原任务重新排队。"""
+        error = str(getattr(result, 'error', '') or '')
+        if getattr(result, 'ok', False) or 'modelProviderMismatch' not in error:
+            return False
+        old_session = runtime['session_id']
+        if old_session in self.rotated_sessions:
+            return False  # 同一会话只换一次，避免同步失败时每轮空转
+        new_session = str(uuid.uuid4())
+        try:
+            with lease.fence():
+                self.save_session(self.key, old_session, new_session)
+                if anchor is not None:
+                    self.store.queue_manual_reply(
+                        self.key, {**anchor, '_retry_turn_id': turn}, retry_turn_id=turn)
+            self.rotated_sessions.add(old_session)
+            runtime['session_id'] = new_session
+            chat['session_id'] = new_session
+            self.store.record_operational_notice(
+                self.key, category='routine_housekeeping',
+                message='会话所属模型服务已变更，已自动新建会话并在下一次重试中使用')
+            return True
+        except LeaseError:
+            raise
+        except Exception as exc:
+            self.store.record_operational_notice(
+                self.key, category='routine_housekeeping',
+                message=f'会话自动重建待同步：{new_session}；{type(exc).__name__}: {exc}'[:1800])
+            return False
 
     def _accept_model_turn(self, turn, lease):
         with lease.fence():
