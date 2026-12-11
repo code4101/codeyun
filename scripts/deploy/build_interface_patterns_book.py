@@ -339,6 +339,15 @@ def summarise(chapters: list[dict[str, Any]]) -> None:
             section["patternCount"] = len(section["patterns"])
 
 
+def drop_redundant_sections(chapters: list[dict[str, Any]]) -> None:
+    """Drop the printed table of contents; the reader supplies its own navigation."""
+
+    for chapter in chapters:
+        chapter["sections"] = [
+            section for section in chapter["sections"] if section.get("key") != "front-5"
+        ]
+
+
 def text_value(value: Any) -> str:
     if isinstance(value, str):
         return value
@@ -434,6 +443,7 @@ def main() -> None:
         output = json.loads(args.from_book.read_text(encoding="utf-8"))
         book = output["book"]
         chapters = output["chapters"]
+        drop_redundant_sections(chapters)
         summarise(chapters)
     else:
         from backend.core.access.auth import create_local_owner_session
@@ -457,6 +467,7 @@ def main() -> None:
         curated = json.loads(args.curated.read_text(encoding="utf-8")) if args.curated.is_file() else []
         curated_by_title = {item["cn"]: item for item in curated}
         add_content(chapters, pages, curated_by_title)
+        drop_redundant_sections(chapters)
         summarise(chapters)
         book = {
             "title": detail.get("display_title") or detail.get("title") or args.title,

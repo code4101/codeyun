@@ -77,16 +77,18 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
   visible: boolean; onVisibleChange(visible: boolean): void; children?: React.ReactNode
 }) {
   return <header className="codex-quota-heading">
-    {configuring && <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>}
-    <h2><External href={href}>{title}</External></h2>
-    {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
-    <div className="codex-quota-heading-actions">
-      {children}
-      {configuring && <label className="codex-quota-visible" title="在页面中显示这张卡片">
-        <input type="checkbox" checked={visible} aria-label={`显示 ${title}`}
-          onChange={event => onVisibleChange(event.target.checked)} />
-        <span>显示</span>
-      </label>}
+    <div className="codex-quota-heading-main">
+      {configuring && <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>}
+      <h2><External href={href}>{title}</External></h2>
+      {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
+      <div className="codex-quota-heading-actions">
+        {children}
+        {configuring && <label className="codex-quota-visible" title="在页面中显示这张卡片">
+          <input type="checkbox" checked={visible} aria-label={`显示 ${title}`}
+            onChange={event => onVisibleChange(event.target.checked)} />
+          <span>显示</span>
+        </label>}
+      </div>
     </div>
   </header>
 }

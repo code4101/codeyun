@@ -93,7 +93,7 @@ def list_accounts(session: Session) -> list[dict[str, Any]]:
 
 
 def register(app: FastAPI) -> None:
-    from backend.core.runtime import lingnet_service
+    from backend.core.runtime import lingnet_combinations, lingnet_service
     app.add_api_route(PREVIEW_IDENTITY_PATH, preview_identity, methods=["GET"],
                       dependencies=[Depends(require_preview_identity_enabled)], include_in_schema=False)
     app.add_api_route(PREVIEW_IDENTITY_PATH + "/accounts", preview_accounts, methods=["GET"],
@@ -110,6 +110,9 @@ def register(app: FastAPI) -> None:
                       include_in_schema=False)
     app.add_api_route(PRODUCTION_IDENTITY_PATH + "/folder-owners", folder_owner_names, methods=["GET"],
                       include_in_schema=False)
+    # The original AI combination store stays authoritative; LingNet2 only
+    # receives a host bridge for viewing and editing it with the same account.
+    app.include_router(lingnet_combinations.router, dependencies=[Depends(require_lingnet_admin)])
     lingnet_service.register(app)
 
 

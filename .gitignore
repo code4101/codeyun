@@ -119,3 +119,6 @@ backend/data/
 
 # Local runtime state and database sidecars
 **/_state/
+
+# Auto Git ignored local artifacts
+benchmarks/interface-patterns-reader/reports/.cache/

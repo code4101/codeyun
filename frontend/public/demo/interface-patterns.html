@@ -258,7 +258,10 @@
   function applyIndex(index) {
     if (DATA_VERSION && index.version !== DATA_VERSION) detailById.clear();
     BOOK = index.book;
-    CHAPTERS = index.chapters || [];
+    CHAPTERS = (index.chapters || []).map((chapter) => {
+      const sections = (chapter.sections || []).filter((section) => section.id !== 'sec-front-5');
+      return { ...chapter, sections, sectionCount: sections.length };
+    });
     DATA_VERSION = index.version || String(index.schema || 1);
     chapterById.clear();
     sectionById.clear();
@@ -725,8 +728,7 @@
     article.replaceChildren();
     const ctx = contextByPatternId.get(pattern.id);
     const eyebrow = ctx.chapter.title + ' / ' + sectionLabel(ctx.section);
-    const meta = ['原书 p.' + pattern.page, pattern.curated ? '已整理' : 'OCR 结构化'].join(' · ');
-    article.append(pageHeader(eyebrow, pattern.title, '', meta));
+    article.append(pageHeader(eyebrow, pattern.title, '', ''));
     if (pattern.image) appendFigure(article, pattern);
 
     if (pattern.content && pattern.content.length) {
@@ -784,7 +786,7 @@
     if (!pattern.curated) {
       const note = document.createElement('p');
       note.className = 'source-note';
-      note.textContent = '正文由 CodeYun 书库 OCR 自动结构化；示例图以图注和原书页码保留，已整理的 5.4 使用原图。';
+      note.textContent = '正文由 CodeYun 书库 OCR 自动结构化；示例图保留图注。';
       article.append(note);
     }
     renderOutline(pattern);
@@ -868,11 +870,11 @@
     if (route.kind === 'section') {
       const section = sectionById.get(route.id);
       const ctx = sectionContext(route.id);
-      article.append(pageHeader(ctx.chapter.title, sectionLabel(section), '', section.page ? '原书 p.' + section.page : ''));
+      article.append(pageHeader(ctx.chapter.title, sectionLabel(section), '', ''));
     } else {
       const pattern = patternById.get(route.id);
       const ctx = contextByPatternId.get(route.id);
-      article.append(pageHeader(ctx.chapter.title + ' / ' + sectionLabel(ctx.section), pattern.title, '', '原书 p.' + pattern.page));
+      article.append(pageHeader(ctx.chapter.title + ' / ' + sectionLabel(ctx.section), pattern.title, '', ''));
     }
     const line = document.createElement('p');
     line.className = 'loading';

@@ -115,6 +115,23 @@
   min-height: 26px;
 }
 
+/* The header keeps one content column. Cards that unfold into columns anchor
+   their header action to the first column's right edge, so a secondary link
+   never drifts to the far end of a wide row. */
+.codex-quota-heading-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.codex-quota-panel[data-quota-card="openai"] > .codex-quota-heading {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+
 .codex-quota-heading h2 { flex: none; white-space: nowrap; }
 
 .codex-quota-heading-actions {
