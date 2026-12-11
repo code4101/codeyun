@@ -13,7 +13,7 @@ import {
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun } from './benchData'
 import { BenchAgentEditor } from './BenchAgentEditor'
 import {
-  BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView, BenchRunInfo, BenchRunList,
+  BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
   BenchStartView, BenchTaskList, BenchTaskView,
 } from './BenchPanels'
 import '@/features/reader/readerTheme.css'
@@ -30,8 +30,6 @@ interface BenchViewTab extends EditorTab {
 
 const benchDockTools: DockTool[] = [
   { id: 'tasks', title: '任务', icon: 'todo', position: 'left', open: true },
-  { id: 'runs', title: '运行', icon: 'instructions', position: 'left', open: true },
-  { id: 'run-info', title: '运行信息', icon: 'info', position: 'right', open: true },
 ]
 
 const initialTask = benchTasks[0]
@@ -66,7 +64,7 @@ function baseTabs(): BenchViewTab[] {
 }
 
 /**
- * CodeYun Bench 工作台：左侧 Agent / 任务 / 运行，中央多标签，右侧运行信息。
+ * CodeYun Bench 工作台：左侧任务与 Agent，中央多标签；运行结果在自己的标签内预览。
  * Agent 的 Harness、供应、模型和推理强度来自 Lingnet 的共享资源目录。
  */
 export default function BenchWorkspace() {
@@ -94,7 +92,6 @@ export default function BenchWorkspace() {
         setAgents(nextAgents)
         const loadedRuns = (Array.isArray(runRows) ? runRows : []).map((row: Record<string, unknown>) => normalizeRun(row))
         setRuns(loadedRuns)
-        if (loadedRuns[0]) setSelectedRunId(loadedRuns[0].id)
         if (nextAgents[0]) {
           setSelectedAgentId(nextAgents[0].id)
           const id = `agent:${nextAgents[0].id}`
@@ -175,7 +172,10 @@ export default function BenchWorkspace() {
     setSelectedTaskId(run.taskId)
     setTabs(current => current.some(tab => tab.id === id)
       ? current
-      : [...current, { id, kind: 'result', runId: run.id, title: `结果 · ${run.harnessLabel ?? run.harnessId}` }])
+      : [...current, {
+        id, kind: 'result', runId: run.id,
+        title: `结果 · ${run.agentName ?? run.harnessLabel ?? run.harnessId}`,
+      }])
     setActiveTab(id)
   }
 
@@ -270,8 +270,6 @@ export default function BenchWorkspace() {
       { id: 'open-review', label: '评审说明' },
       { id: 'open-matrix', label: '组合矩阵' },
       { id: 'view-separator', label: '', separator: true },
-      { id: 'toggle-runs', label: `${dock.visible('runs') ? '✓ ' : ''}运行` },
-      { id: 'toggle-run-info', label: `${dock.visible('run-info') ? '✓ ' : ''}运行信息` },
       { id: 'reset-layout', label: '重置布局' },
     ] },
   ]
@@ -285,8 +283,6 @@ export default function BenchWorkspace() {
     else if (id === 'open-result') { if (selectedRunId) openResult(selectedRunId) }
     else if (id === 'open-review') openReview()
     else if (id === 'open-matrix') openMatrix()
-    else if (id === 'toggle-runs') dock.toggle('runs')
-    else if (id === 'toggle-run-info') dock.toggle('run-info')
     else if (id === 'reset-layout') dock.reset()
   }
 
@@ -294,9 +290,6 @@ export default function BenchWorkspace() {
     if (id === 'tasks') return <BenchTaskList tasks={benchTasks} agents={agents} runs={runs}
       selectedId={selectedTaskId} selectedAgentId={selectedAgentId}
       onSelect={openTask} onSelectAgent={openAgent} onCreateAgent={openNewAgent} />
-    if (id === 'runs') return <BenchRunList runs={runs.filter(run => run.taskId === selectedTaskId)}
-      selectedId={selectedRunId} onSelect={openResult} />
-    if (id === 'run-info') return <BenchRunInfo run={selectedRun} />
     return null
   }
 
@@ -313,15 +306,14 @@ export default function BenchWorkspace() {
       const agent = currentTab.agentId === 'new' ? undefined : agents.find(item => item.id === currentTab.agentId)
       if (currentTab.agentId !== 'new' && !agent) return <BenchMissingView message="Agent 不存在或已被删除。" />
       const agentTask = benchTasks.find(item => item.id === (agent?.taskId ?? selectedTaskId)) ?? initialTask
+      const agentRuns = agent ? runs.filter(run => run.agentId === agent.id) : []
       return <BenchAgentEditor key={currentTab.id} agent={agent} catalog={catalog}
-        taskId={agentTask.id} taskTitle={agentTask.title}
+        taskId={agentTask.id} taskTitle={agentTask.title} runs={agentRuns} onOpenRun={openResult}
         onSave={saveAgent} onRun={runAgent} onDelete={removeAgent} />
     }
     if (currentTab.kind === 'task') {
       const task = benchTasks.find(item => item.id === currentTab.taskId)
-      return task ? <BenchTaskView task={task} runs={runs} catalog={catalog}
-        agents={agents.filter(agent => agent.taskId === task.id)}
-        onOpenRun={openResult} onOpenAgent={openAgent} onCreateAgent={openNewAgent}
+      return task ? <BenchTaskView task={task}
         instruction={instruction} onSaveInstruction={text => saveInstruction(task.id, text)} />
         : <BenchMissingView message="任务不存在或已被移除。" />
     }

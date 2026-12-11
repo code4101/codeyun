@@ -227,6 +227,8 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
         # Ordinary future sends can be overtaken. Retries and queue controls retain their position.
         head = next((q for q in queue if q['state'] != 'pending' or q.get('retryAt') or q.get('control')
                      or (q.get('notBefore') or 0) <= now), head)
+        if head.get('modelBlocked') in ('login', 'model', 'quota'):
+            sample['model_blocked'] = head['modelBlocked']
         control = head.get('control') or {}
         due = max(head.get('notBefore') or 0, head.get('editingUntil') or 0, control.get('resumeAt') or 0)
         if head['state'] in ('failed', 'uncertain'):

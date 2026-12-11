@@ -50,6 +50,17 @@ def test_due_session_is_detected_even_with_another_session_working():
     assert compare(snapshot, snapshot, {}, 1000)['findings'] == {'ready': 'unclaimed'}
 
 
+def test_failed_login_and_delayed_quota_retain_the_native_reason():
+    queue = [{'id': 'later', 'state': 'pending', 'notBefore': 5000},
+             {'id': 'original', 'state': 'failed', 'modelBlocked': 'login'}]
+    failed = summarize(detail(queue), 1000, False)
+    assert (failed['item'], failed['state'], failed['model_blocked']) == ('original', 'failed', 'login')
+    assert compare({'s': failed}, {'s': failed}, {}, 1000)['findings'] == {'s': 'failed'}
+    waiting = summarize(detail([{'id': 'q', 'state': 'pending', 'modelBlocked': 'quota', 'retryAt': 2000}]), 1000, False)
+    assert (waiting['state'], waiting['model_blocked']) == ('retry_wait', 'quota')
+    assert not compare({'s': waiting}, {'s': waiting}, {}, 1000)['findings']
+
+
 def test_retry_deadline_is_respected_and_repeated_failure_is_detected():
     waiting = {'item': 'a', 'state': 'retry_wait', 'retry_at': 2000}
     assert not compare({'s': waiting}, {'s': waiting}, {}, 1000)['findings']

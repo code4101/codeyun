@@ -86,6 +86,12 @@ def test_recheck_keeps_the_host_bridge_when_another_native_route_is_selected():
     assert list(same_mount.values()).count(PUBLIC + '/lingnet/host-preview.js') == 1
 
 
+def test_simultaneous_slow_host_routes_keep_both_measurements():
+    targets = external_recheck_targets(['website_api', 'public_host_api', 'lingnet_html', 'public_lingnet_api'], {})
+    for name in ('website_api', 'public_host_api', 'lingnet_html', 'public_lingnet_api'):
+        assert targets[name] == PUBLIC_CHECKS[name][0]
+
+
 def script_body(truncated):
     yield b'export '
     if truncated:

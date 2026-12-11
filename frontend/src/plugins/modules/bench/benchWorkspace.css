@@ -79,7 +79,7 @@
 .bench-list-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   width: 100%;
   padding: 7px 8px;
   border: 0;
@@ -119,6 +119,13 @@
 .bench-list-meta {
   color: var(--reader-muted);
   font-size: 11px;
+}
+
+.bench-list-aside {
+  flex: none;
+  color: var(--reader-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .bench-list-item[aria-current="true"] .bench-list-meta {
@@ -173,53 +180,6 @@
   background: var(--reader-active-text);
 }
 
-.bench-info {
-  padding: 10px 12px 16px;
-  overflow-wrap: anywhere;
-  color: var(--reader-text);
-  font-size: 12px;
-}
-
-.bench-info-empty {
-  padding: 14px 12px;
-  color: var(--reader-muted);
-  font-size: 12px;
-}
-
-.bench-info dl {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: 9px 10px;
-  margin: 0;
-}
-
-.bench-info dt {
-  color: var(--reader-muted);
-}
-
-.bench-info dd {
-  margin: 0;
-}
-
-.bench-info-section {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--reader-border);
-}
-
-.bench-info-section h3 {
-  margin: 0 0 7px;
-  color: var(--reader-heading);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.bench-info-notes {
-  margin: 0;
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-
 .bench-mono {
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   font-size: 11px;
@@ -241,7 +201,7 @@
 }
 
 .bench-doc-head {
-  padding-bottom: 18px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--reader-border);
 }
 
@@ -304,8 +264,9 @@
 
 .bench-materials li {
   display: flex;
-  gap: 14px;
-  padding: 10px 0;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
   border-bottom: 1px solid var(--reader-border);
   font-size: 12px;
 }
@@ -321,9 +282,16 @@
 
 .bench-material-body {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.bench-material-body small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bench-material-body strong {
@@ -414,6 +382,17 @@
   margin-left: auto;
   color: var(--reader-muted);
   font-size: 11px;
+}
+
+.bench-preview-notes {
+  flex: none;
+  margin: 0;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--reader-border);
+  color: var(--reader-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 .bench-preview-frame {
@@ -595,7 +574,6 @@
 
 .bench-matrix-empty { color: var(--reader-muted); opacity: .45; }
 
-.bench-info-sub { margin-left: 4px; color: var(--reader-muted); font-size: 11px; }
 
 /* Agent 配置 */
 .bench-agent-list {
@@ -716,20 +694,20 @@
 
 .bench-form-section {
   display: grid;
-  gap: 18px;
-  margin-top: 26px;
+  gap: 14px;
+  margin-top: 20px;
 }
 
 .bench-form-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 12px;
 }
 
 .bench-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   color: var(--reader-text);
   font-size: 12px;
@@ -844,8 +822,7 @@
 .bench-subgroup-count { margin-left: auto; }
 .bench-subitem {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
   padding: 5px 8px;
   border: 0;
   border-radius: 6px;
@@ -878,3 +855,6 @@
 .bench-agent-row:hover { background: var(--reader-hover); }
 .bench-agent-row-name { font-weight: 500; }
 .bench-agent-row-meta { font-size: 12px; color: var(--reader-muted); }
+
+
+.bench-agent-row-meta { font-size: 12px; color: var(--reader-muted); font-variant-numeric: tabular-nums; }

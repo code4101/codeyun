@@ -63,6 +63,19 @@ def read_charge_state(context: Any, frame: str) -> dict[str, int]:
     return parse_charge_state(today, cost, status['selected_count'])
 
 
+def _cancel_charge_dialog(context: Any):
+    """Dismiss #738 after its identity was proven by the top-right counters.
+
+    World floating text (灵力/属性 gains) drifts over the left half of full-screen
+    panels and hides the 取消 label, so an OCR-verified wait_click times out
+    while the dialog is still the verified #738. The dialog layout is fixed:
+    use the annotated 取消 point and let the following 返回 #737 observation
+    prove the dismissal. This never authorizes 确认 or a purchase.
+    """
+    context.click_shape_center(CHARGE_SCENE, '取消')
+    yield from context.wait_action_settle(0.6)
+
+
 def ensure_daily_charge(context: Any, *, skip_purchase: bool = False):
     """Start on #738; return to #737 after a verified purchase or policy cancel.
 
@@ -72,11 +85,11 @@ def ensure_daily_charge(context: Any, *, skip_purchase: bool = False):
     m = yield from context.wait_scene([CHARGE_SCENE], wait=8)
     state = read_charge_state(context, m.frame_data_url)
     if state['used'] >= 1:
-        yield from context.wait_click(CHARGE_SCENE, '取消')
+        yield from _cancel_charge_dialog(context)
         yield from context.wait_scene([PURIFICATION_SCENE], wait=8)
         return {'purchased': False, 'today_count': state['used']}
     if skip_purchase:
-        yield from context.wait_click(CHARGE_SCENE, '取消')
+        yield from _cancel_charge_dialog(context)
         yield from context.wait_scene_exact(
             [PURIFICATION_SCENE], timeout=8, observation_scenes=[CHARGE_SCENE],
             label='星海：不采购策略取消首购并确认返回提纯',
@@ -90,7 +103,7 @@ def ensure_daily_charge(context: Any, *, skip_purchase: bool = False):
     after = read_charge_state(context, m.frame_data_url)
     if after['used'] != 1:
         raise RuntimeError(f'购买后今日次数不是1，保留现场：{after}')
-    yield from context.wait_click(CHARGE_SCENE, '取消')
+    yield from _cancel_charge_dialog(context)
     yield from context.wait_scene([PURIFICATION_SCENE], wait=8)
     return {'purchased': True, 'today_count': 1}
 

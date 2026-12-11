@@ -312,7 +312,11 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
         # On bundle failures download the same compressed bytes as the public recheck.
         targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_api': PUBLIC + mount + '/api/health',
-                   'access_context': PUBLIC + ACCESS_CONTEXT, **(assets or {})}
+                   'access_context': PUBLIC + ACCESS_CONTEXT}
+        # Preserve the control names used in historical samples and probe each additional URL once.
+        for name, url in (assets or {}).items():
+            if url not in targets.values():
+                targets[name] = url
         command += '\nset -- ' + shlex.join(arg for pair in targets.items() for arg in pair) + r'''
         while [ "$#" -ge 2 ]; do
             (metrics=$(curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
@@ -387,22 +391,15 @@ def external_recheck_targets(abnormal: list[str], checks: dict, mount: str = LIN
     """Repeat the affected routes and exact versioned bundles alongside the control page."""
     routes_by_name = public_checks(mount)
     targets = {'website_html': routes_by_name['website_html'][0]}
-    if 'public_access_context' in abnormal:
-        targets['public_access_context'] = routes_by_name['public_access_context'][0]
-    for routes in (('public_lingnet_api', 'lingnet_html', 'lingnet_bridge'),
-                   ('public_host_api', 'website_api')):
-        affected = next((name for name in abnormal if name in routes), None)
-        if affected:
-            targets[affected] = routes_by_name[affected][0]
-    # The host imports its bridge at a fixed URL even when the native mount moves.
-    # Its GET can fail while the native HEAD or health check succeeds.
-    if 'website_lingnet_bridge' in abnormal:
-        bridge = routes_by_name['website_lingnet_bridge'][0]
-        if bridge not in targets.values():
-            targets['website_lingnet_bridge'] = bridge
     for name in abnormal:
-        if name in ('lingnet_entry_js', 'website_entry_js'):
-            targets[name] = PUBLIC + checks[name]['asset_path']
+        if name in routes_by_name:
+            url = routes_by_name[name][0]
+        elif name in ('lingnet_entry_js', 'website_entry_js'):
+            url = PUBLIC + checks[name]['asset_path']
+        else:
+            continue
+        if url not in targets.values():
+            targets[name] = url
     return targets
 
 
@@ -448,9 +445,8 @@ def main() -> None:
 
         queues = pool.submit(check_queues, queue_origin, log, mount, read_stop=read_stop if args.ingress_errors else None)
         targets = external_recheck_targets(abnormal, report['checks'], mount) if compare_edge else {}
-        assets = {name: url for name, url in targets.items() if name.endswith('_entry_js')}
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']),
-                               check_edge=compare_edge, mount=mount, assets=assets)
+                               check_edge=compare_edge, mount=mount, assets=targets)
                    if args.ingress_errors else None)
         if compare_edge:
             checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}

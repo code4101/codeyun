@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import type { BenchAgent, BenchAgentDraft, BenchCatalog, BenchCatalogHarness } from './benchApi'
+import type { BenchRun } from './benchData'
+import { formatDuration, runStatusLabel } from './BenchPanels'
 
 function defaultDraft(catalog: BenchCatalog, taskId: string): BenchAgentDraft {
   const harness = catalog.harnesses.find(item => item.installed) ?? catalog.harnesses[0]
@@ -41,11 +43,14 @@ function harnessLabel(harness: BenchCatalogHarness): string {
   return harness.version ? `${harness.label} ${harness.version}` : harness.label
 }
 
-export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, onRun, onDelete }: {
+export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, runs, onOpenRun,
+  onSave, onRun, onDelete }: {
   agent?: BenchAgent
   catalog: BenchCatalog
   taskId: string
   taskTitle: string
+  runs: readonly BenchRun[]
+  onOpenRun: (id: string) => void
   onSave: (draft: BenchAgentDraft, current?: BenchAgent) => Promise<BenchAgent>
   onRun: (agent: BenchAgent) => Promise<void>
   onDelete: (agent: BenchAgent) => Promise<void>
@@ -165,13 +170,11 @@ export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, on
     }
   }
 
-  const summary = [harness?.label, resource?.label, draft.model, draft.effort].filter(Boolean).join(' · ')
   return <div className="bench-doc-scroll">
     <article className="bench-doc bench-agent-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">任务 · {taskTitle}</div>
+        <div className="bench-kicker">{taskTitle}</div>
         <h1>{currentAgent?.name || '新建 Agent'}</h1>
-        <p className="bench-muted">{summary || '选择 Harness、供应、模型和推理强度。'}</p>
       </header>
       <section className="bench-form-section">
         <label className="bench-field bench-field-wide">
@@ -192,15 +195,15 @@ export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, on
             <select value={draft.resource} onChange={event => chooseResource(event.target.value)}
               disabled={!harness?.resources.length}>
               {(harness?.resources ?? []).map(item => <option key={item.id} value={item.id}>
-                {item.label} · {item.models.length} 个模型
+                {item.label}
               </option>)}
             </select>
           </label>
         </div>
         <label className="bench-field bench-field-wide">
           <span>模型</span>
-          <input className="bench-model-filter" value={modelFilter} placeholder="筛选模型名称"
-            onChange={event => setModelFilter(event.target.value)} />
+          {resource && resource.models.length > 20 && <input className="bench-model-filter" value={modelFilter}
+            placeholder="筛选模型名称" onChange={event => setModelFilter(event.target.value)} />}
           <select value={draft.model} onChange={event => chooseModel(event.target.value)} disabled={!models.length}>
             {models.length === 0 && <option value="">没有匹配的模型</option>}
             {visibleModels.map(model => <option key={model} value={model}>{model}</option>)}
@@ -208,15 +211,13 @@ export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, on
               <option value="" disabled>还有 {models.length - visibleModels.length} 个模型，输入名称筛选</option>}
           </select>
         </label>
-        <label className="bench-field bench-field-wide">
+        {effortLevels.length > 0 && <label className="bench-field bench-field-wide">
           <span>推理强度</span>
-          <select value={draft.effort} disabled={!effortLevels.length}
-            onChange={event => update({ effort: event.target.value })}>
+          <select value={draft.effort} onChange={event => update({ effort: event.target.value })}>
             <option value="">默认（由 Harness 决定）</option>
             {effortLevels.map(level => <option key={level} value={level}>{level}</option>)}
           </select>
-          {!effortLevels.length && <small>这个模型没有可用的推理档位声明，使用 Harness 默认值。</small>}
-        </label>
+        </label>}
       </section>
       <footer className="bench-form-actions">
         <button type="button" className="bench-action is-primary" disabled={busy !== ''} onClick={() => void save()}>
@@ -226,10 +227,22 @@ export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, onSave, on
           onClick={() => void run()}>{busy === 'run' ? '启动中…' : '启动运行'}</button>
         {currentAgent && <button type="button" className="bench-action is-danger" disabled={busy !== ''}
           onClick={() => void remove()}>{busy === 'delete' ? '删除中…' : '删除'}</button>}
-        <span className="bench-form-note">运行会复制独立素材目录，不复用其他运行的产物。</span>
       </footer>
       {message && <p className="bench-form-message is-ok" role="status">{message}</p>}
       {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
+      {currentAgent && <section>
+        <div className="bench-section-head"><h2>运行</h2></div>
+        {runs.length ? <ul className="bench-agent-rows">
+          {runs.map(run => <li key={run.id}>
+            <button type="button" className="bench-agent-row" onClick={() => onOpenRun(run.id)}>
+              <span className="bench-agent-row-name">{run.id}</span>
+              <span className="bench-agent-row-meta">
+                {formatDuration(run.durationMs)} · {runStatusLabel[run.status]}
+              </span>
+            </button>
+          </li>)}
+        </ul> : <p className="bench-muted">还没有运行记录。</p>}
+      </section>}
     </article>
   </div>
 }

@@ -108,6 +108,37 @@ def test_accounts_are_isolated_between_users(vault_env):
     assert client.get("/api/vault/accounts").json()["total"] == 0
 
 
+def test_sample_accounts_fill_empty_vault_once(vault_env):
+    client, session, current, users = vault_env
+    response = client.post("/api/vault/sample-accounts")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["created"] == len(vault_api.SAMPLE_ACCOUNTS)
+    assert body["total"] == len(vault_api.SAMPLE_ACCOUNTS)
+    assert all("password" not in item for item in body["items"])
+
+    rows = session.exec(select(VaultAccount)).all()
+    for row in rows:
+        assert row.password_ciphertext
+        plaintext = next(
+            password
+            for url, username, password, _ in vault_api.SAMPLE_ACCOUNTS
+            if url == row.url and username == row.username
+        )
+        assert plaintext not in row.password_ciphertext
+
+    serialized = str(body).lower()
+    assert all(marker not in serialized for marker in ("qq.com", "gmail.com", "10.158.", "877362867"))
+    assert all(item["url"].startswith(("http://", "https://")) for item in body["items"])
+
+    again = client.post("/api/vault/sample-accounts").json()
+    assert again["created"] == 0
+    assert again["total"] == len(vault_api.SAMPLE_ACCOUNTS)
+
+    current["user"] = users["b"]
+    assert client.get("/api/vault/accounts").json()["total"] == 0
+
+
 def test_create_validation_and_site_key_normalization(vault_env):
     client, _, _, _ = vault_env
     assert client.post("/api/vault/accounts", json={"url": "", "username": "a", "password": "p"}).status_code == 422

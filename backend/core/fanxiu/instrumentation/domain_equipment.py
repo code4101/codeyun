@@ -5,8 +5,11 @@
 槽位映射已通过 V_Cfg 中名称/原生坐标及真实点击核对。
 """
 from datetime import datetime, timezone
-from .runtime_memory import FanxiuRuntimeMemoryError, table_ref
-from .ui_runtime_context import read_active_ui_window_panels, read_ui_object_field, read_ui_runtime_snapshot
+from .runtime_memory import FanxiuRuntimeMemoryError, LuaRef, as_int, table_ref
+from .ui_runtime_context import (
+    read_active_ui_window_panels, read_ui_object_field, read_ui_runtime_snapshot,
+    read_ui_selected_tab_panel,
+)
 
 # Top to bottom, then left to right; existing fixed-coordinate Shapes.
 DOMAIN_EQUIPMENT_SLOTS = (
@@ -21,28 +24,86 @@ _REASONS = {'Empty': '空位', 'LevelUp': '装配', 'Shengji': '祭炼',
 
 
 def read_domain_equipment_recast_material() -> dict:
-    """Read the cost item already resolved by the game's reforge panel.
-
-    DomainData is a resident model; this does not open UI or call Lua. Missing
-    cache means the panel has not resolved its cost, never the legacy 29300 ID.
-    """
+    """Read exact inventory and the selected ordinary reforge's native cost."""
     from .item_resources import read_item_available_counts
+    from .resource_auto_use import read_runtime_config_rows
 
     def read(c):
-        value = read_ui_object_field(c, c.binding.environment_address, 'DomainMgr')
-        for key in ('inst', 'Model', 'DomainData', 'V_SophisticateCostItemId'):
+        def fail(message):
+            raise FanxiuRuntimeMemoryError('镇物重铸：' + message, code='runtime_incomplete')
+
+        def ref(value):
             reference = table_ref(value)
             if reference is None:
-                raise FanxiuRuntimeMemoryError('镇物重铸材料配置未加载', code='runtime_incomplete')
-            value = read_ui_object_field(c, reference.address, key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or int(value) != value:
-            raise FanxiuRuntimeMemoryError('镇物重铸材料 ID 无效', code='runtime_incomplete')
-        return int(value)
+                fail('原生面板或配置未加载')
+            return reference
 
-    item_id = read_ui_runtime_snapshot(
-        ['DomainMgr', 'inst', 'Model', 'DomainData', 'V_SophisticateCostItemId'], read)
+        def field(obj, key):
+            return read_ui_object_field(c, ref(obj).address, key)
+
+        def number(value, key, minimum=1):
+            result = as_int(value)
+            if isinstance(value, bool) or result is None or value != result or result < minimum:
+                fail(f'{key} 无效：{value!r}')
+            return result
+
+        def indexed(obj, key):
+            return c.reader.numeric_fields(ref(obj).address, frozenset({key})).get(key)
+
+        env = LuaRef('table', c.binding.environment_address)
+        hosts = read_active_ui_window_panels(c, 'DomainEquipCultivateMainView')
+        selected = read_ui_selected_tab_panel(c, hosts[0].address) if len(hosts) == 1 else None
+        if selected is None or selected[1] != 2:
+            fail('未唯一绑定到普通重铸页签')
+        host, panel = hosts[0], LuaRef('table', selected[0])
+        item, slot = ref(field(panel, 'V_ItemVo')), ref(field(panel, 'V_SlotInfoVo'))
+        if item != field(host, 'V_ItemVo') or slot != field(host, 'V_Data'):
+            fail('详情与重铸页签的镇物身份不符')
+        server = field(slot, 'V_ServerData')
+        slot_id = number(field(server, 'posId'), '槽位')
+        attrs, size = c.reader.list_items(field(server, 'attrs'))
+        if size is None or size != len(attrs):
+            fail('当前属性列表不完整')
+        locks = [field(attr, 'isLock') for attr in attrs]
+        if any(type(value) is not bool for value in locks):
+            fail('当前属性的锁定状态不完整')
+        cost_id = number(field(panel, 'V_CostItemId'), '消耗道具')
+        enough = field(panel, 'V_IsEnough')
+        if type(enough) is not bool:
+            fail('原生材料准入未就绪')
+
+        # Follow the same rank/locked-attribute lookup as UpdateCostInfo.
+        ext = field(item, 'ext')
+        item_id = number(field(item, 'baseId'), '镇物道具')
+        quality = number(field(ext, 'quality'), '品质')
+        star = number(field(ext, 'star'), '星级', 0)
+        domain = field(field(field(field(env, 'DomainMgr'), 'inst'), 'Model'), 'DomainData')
+        if cost_id != field(domain, 'V_SophisticateCostItemId'):
+            fail('重铸页的消耗道具与配置不符')
+        infos = field(domain, 'V_DomainEquipInfoCfgDic')
+        info = indexed(indexed(indexed(infos, item_id), quality), star)
+
+        def config(row, table, key):
+            return read_runtime_config_rows(
+                c.reader, [ref(row)], environment_address=env.address,
+                state_address=c.binding.state_address, group_name='FieldEquip',
+                table_name=table, fields=[key],
+            )[0][key]
+
+        rank = number(config(info, 'FieldEequipInfo', 'rank'), '品阶')
+        db = field(field(env, 'DBMgr'), 'inst')
+        costs = c.reader.dictionary_fields(field(db, 'ConfigDic')).get('FieldEquip.FieldCleanseCost')
+        row = indexed(costs, rank)
+        cost = number(indexed(config(row, 'FieldCleanseCost', 'cleanseCost'), sum(locks)), '单次消耗')
+        return cost_id, cost, enough, slot_id
+
+    item_id, cost, enough, slot_id = read_ui_runtime_snapshot(
+        ['Window', 'DomainEquipCultivateMainView', 'V_CostItemId'], read)
     counts, evidence = read_item_available_counts([item_id])
-    return {'item_id': item_id, 'count': counts[item_id], 'evidence': evidence}
+    count = counts[item_id]
+    if (count >= cost) != enough:
+        raise FanxiuRuntimeMemoryError('镇物重铸：原生材料准入与背包不一致', code='runtime_incomplete')
+    return {'item_id': item_id, 'count': count, 'cost': cost, 'slot_id': slot_id, 'evidence': evidence}
 
 
 def read_domain_equipment_activation() -> dict:

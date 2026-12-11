@@ -1,7 +1,7 @@
 """镇物详情组件：固定祭炼；换装后普通重铸取得更高评分即结束。
 
-由活动_每日清单同步聚合。点击只使用固定 Shape；祭炼以画面分子/
-分母为准，不检查红点或 Runtime。未知场景、OCR 不确定或无进展保留现场。
+由活动_每日清单同步聚合。祭炼以画面分子/分母为准；普通重铸以当前
+页签的原生消耗配置和精确库存为准。未知场景、读数不确定或无进展保留现场。
 """
 import re
 from decimal import Decimal
@@ -64,6 +64,8 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
     限定本次最多消耗，避免补给或错误读数造成无限循环。祭炼最多 500 次。
     已有候选时先按当前/最新评分裁决，不重放上一动作。
     """
+    from backend.core.fanxiu.instrumentation.domain_equipment import read_domain_equipment_recast_material
+
     scene = yield from _scene(context, [815, 817, 818, 819, 977])
     if scene == 977:
         # 孤立确认页没有跨 Cell 的点击意图。先取消，重新比较当前候选。
@@ -90,13 +92,30 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
         yield from _scene(context, [817])
     recasts = 0
     recast_outcome = 'not_required'
+    recast_material = None
     if equipped or recast_required or pending_recast:
         if not pending_recast:
             context.click_shape_center(817, '重铸页签')
             scene = yield from _scene(context, [818, 819])
-        previous_material = None
+        expected_material = None
         remaining_recasts = None
         while True:
+            material = None
+            if expected_material is not None:
+                slot_id, item_id, need, expected_count = expected_material
+                for observation in range(4):
+                    material = read_domain_equipment_recast_material()
+                    if (material['slot_id'], material['item_id'], material['cost']) != (slot_id, item_id, need):
+                        raise RuntimeError('重铸后镇物或消耗配置已变化，保留现场')
+                    if material['count'] == expected_count:
+                        recast_material['after'] = expected_count
+                        break
+                    if material['count'] != expected_count + need or observation == 3:
+                        raise RuntimeError(
+                            f"重铸后材料实际 {material['count']}、预期 {expected_count}，保留现场"
+                        )
+                    yield from context.wait_action_settle(0.7)
+                expected_material = None
             if scene == 819:
                 old = yield from _score(context, 819, '当前评分')
                 new = yield from _score(context, 819, '最新评分')
@@ -110,19 +129,21 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
                     recast_outcome = 'improved'
                     log(f'重铸完成：{old} → {kept}，点击 {recasts} 次')
                     break
-            # The material counter is in the same location on both layouts.
-            have, need = yield from _quantity(context, scene, '材料数量')
-            if previous_material is not None and have >= previous_material:
-                raise RuntimeError('重铸材料未减少，保留现场')
+            if material is None:
+                material = read_domain_equipment_recast_material()
+            have, need = material['count'], material['cost']
             if have < need:
                 recast_outcome = 'material_insufficient'
                 log(f'重铸材料不足：{have}/{need}，保留原属性，点击 {recasts} 次')
                 break
             if remaining_recasts is None:
                 remaining_recasts = have // need
+                recast_material = {'item_id': material['item_id'], 'slot_id': material['slot_id'],
+                                   'before': have, 'after': have, 'cost': need}
             if remaining_recasts <= 0:
                 raise RuntimeError('重铸超过初始材料预算，保留现场')
-            previous_material = have
+            expected_material = (material['slot_id'], material['item_id'], need, have - need)
+            log(f'重铸：材料 {have}/{need}，点击后核对剩余 {have - need}')
             # 高品质/含满值属性候选（即使总分更低）会触发丢弃确认。这个提示
             # 属于当前重铸事务，不能交给通用守护点击空白取消。
             with context.expect_views(47, 977):
@@ -169,7 +190,8 @@ def finish_domain_equipment(context, *, equipped: bool, recast_required=False,
     context.click_shape_center(scene, '返回')
     yield from _scene(context, [814])
     return {'sacrifice_clicks': clicks, 'recast_clicks': recasts,
-            'recast_outcome': recast_outcome, 'soul_clicks': soul_clicks, 'scene': 814}
+            'recast_outcome': recast_outcome, 'recast_material': recast_material,
+            'soul_clicks': soul_clicks, 'scene': 814}
 
 
 def upgrade_domain_equipment_soul(context, *, log=lambda text: None):

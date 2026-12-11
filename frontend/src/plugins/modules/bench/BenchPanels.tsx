@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
-import type { BenchAgent, BenchCatalog } from './benchApi'
+import type { BenchAgent } from './benchApi'
 import type { BenchRun, BenchTask } from './benchData'
 import { harnessById, modelById } from './benchData'
 
@@ -29,7 +29,7 @@ function taskStatus(task: BenchTask, runs: readonly BenchRun[]): BenchTask['stat
   return task.status
 }
 
-const runStatusLabel: Record<BenchRun['status'], string> = {
+export const runStatusLabel: Record<BenchRun['status'], string> = {
   success: '成功',
   failed: '失败',
   running: '运行中',
@@ -61,11 +61,6 @@ export function runModelLabel(run: BenchRun): string {
   return run.modelLabel || modelById(run.modelId)?.name || run.modelId
 }
 
-function formatStartedAt(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
-}
-
 export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId, onSelect, onSelectAgent, onCreateAgent }: {
   tasks: readonly BenchTask[]
   agents: readonly BenchAgent[]
@@ -77,7 +72,6 @@ export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId
   onCreateAgent: (taskId: string) => void
 }) {
   return <div className="bench-list" aria-label="任务列表">
-    <div className="bench-list-caption">共 {tasks.length} 个任务</div>
     {tasks.map(task => {
       const taskAgents = agents.filter(agent => agent.taskId === task.id)
       const active = task.id === selectedId
@@ -88,19 +82,17 @@ export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId
             <span className="bench-list-title">{task.title}</span>
             <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
           </span>
-          <span className="bench-list-meta">{modalityLabel[task.modality]} · {task.materials.length} 份材料</span>
         </button>
         {active && <div className="bench-subgroup" aria-label={`${task.title} 的 Agent`}>
           <div className="bench-subgroup-head">
             <span>Agents</span>
-            <span className="bench-subgroup-count">{taskAgents.length}</span>
             <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
               aria-label="为这个任务新建 Agent" onClick={() => onCreateAgent(task.id)}>+</button>
           </div>
           {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-subitem"
+            title={`${agent.harness} · ${agent.model}`}
             aria-current={agent.id === selectedAgentId ? 'true' : undefined} onClick={() => onSelectAgent(agent.id)}>
             <span className="bench-subitem-title">{agent.name}</span>
-            <span className="bench-subitem-meta">{agent.model}</span>
           </button>)}
           {!taskAgents.length && <p className="bench-subitem-empty">还没有 Agent。</p>}
         </div>}
@@ -109,59 +101,11 @@ export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId
   </div>
 }
 
-export function BenchRunList({ runs, selectedId, onSelect }: {
-  runs: readonly BenchRun[]
-  selectedId: string
-  onSelect: (id: string) => void
-}) {
-  return <div className="bench-list" aria-label="运行列表">
-    <div className="bench-list-caption">共 {runs.length} 次运行</div>
-    {runs.map(run => <button key={run.id} type="button" className="bench-list-item"
-      aria-current={run.id === selectedId ? 'true' : undefined} onClick={() => onSelect(run.id)}>
-      <span className="bench-list-row">
-        <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-        <span className="bench-list-title">{runHarnessLabel(run)}</span>
-        <span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span>
-      </span>
-      <span className="bench-list-meta">{runModelLabel(run)} · {formatDuration(run.durationMs)}</span>
-    </button>)}
-  </div>
-}
-
-export function BenchRunInfo({ run }: { run?: BenchRun }) {
-  if (!run) return <div className="bench-info-empty">选择一个运行查看详情。</div>
-  return <div className="bench-info">
-    <dl>
-      <dt>运行</dt><dd className="bench-mono">{run.id}</dd>
-      <dt>状态</dt><dd><span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span></dd>
-      <dt>Harness</dt><dd>{runHarnessLabel(run)} <small className="bench-info-sub">{run.harnessVersion || harnessById(run.harnessId)?.version}</small></dd>
-      <dt>供应</dt><dd>{run.resourceLabel ?? run.resourceId ?? '—'}</dd>
-      <dt>模型</dt><dd>{runModelLabel(run)} <small className="bench-info-sub">{run.effort || '默认推理强度'}</small></dd>
-      {run.agentName && <><dt>Agent</dt><dd>{run.agentName}</dd></>}
-      <dt>开始</dt><dd>{formatStartedAt(run.startedAt)}</dd>
-      <dt>耗时</dt><dd>{formatDuration(run.durationMs)}</dd>
-      <dt>输出</dt><dd className="bench-mono">{run.outputUrl || '—'}</dd>
-    </dl>
-    <section className="bench-info-section">
-      <h3>备注</h3>
-      <p className="bench-info-notes">{run.notes}</p>
-    </section>
-  </div>
-}
-
-export function BenchTaskView({ task, runs, agents, catalog, onOpenRun, onOpenAgent, onCreateAgent,
-  instruction, onSaveInstruction }: {
+export function BenchTaskView({ task, instruction, onSaveInstruction }: {
   task: BenchTask
-  runs: readonly BenchRun[]
-  agents: readonly BenchAgent[]
-  catalog?: BenchCatalog
-  onOpenRun: (id: string) => void
-  onOpenAgent: (id: string) => void
-  onCreateAgent: (taskId: string) => void
   instruction: string
   onSaveInstruction: (text: string) => Promise<void>
 }) {
-  const taskRuns = runs.filter(run => run.taskId === task.id)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(instruction)
   const [busy, setBusy] = useState(false)
@@ -189,13 +133,7 @@ export function BenchTaskView({ task, runs, agents, catalog, onOpenRun, onOpenAg
   return <div className="bench-doc-scroll">
     <article className="bench-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">任务 · {modalityLabel[task.modality]}</div>
         <h1>{task.title}</h1>
-        <div className="bench-meta-row">
-          <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
-          <span>{task.materials.length} 份材料</span>
-          <span>{taskRuns.length} 次运行</span>
-        </div>
       </header>
       <section>
         <div className="bench-section-head">
@@ -222,23 +160,6 @@ export function BenchTaskView({ task, runs, agents, catalog, onOpenRun, onOpenAg
           : <p className="bench-task-instruction">{instruction}</p>}
       </section>
       <section>
-        <div className="bench-section-head">
-          <h2>Agents</h2>
-          <button type="button" className="bench-link" onClick={() => onCreateAgent(task.id)}>新建 Agent</button>
-        </div>
-        {agents.length ? <ul className="bench-agent-rows">
-          {agents.map(agent => <li key={agent.id}>
-            <button type="button" className="bench-agent-row" onClick={() => onOpenAgent(agent.id)}>
-              <span className="bench-agent-row-name">{agent.name}</span>
-              <span className="bench-agent-row-meta">
-                {catalog?.harnesses.find(item => item.id === agent.harness)?.label ?? agent.harness}
-                {' · '}{agent.model}{agent.effort ? ` · ${agent.effort}` : ''}
-              </span>
-            </button>
-          </li>)}
-        </ul> : <p className="bench-muted">还没有为这个任务配置 Agent。</p>}
-      </section>
-      <section>
         <h2>材料</h2>
         <ul className="bench-materials">
           {task.materials.map(material => <li key={material.name}>
@@ -246,19 +167,6 @@ export function BenchTaskView({ task, runs, agents, catalog, onOpenRun, onOpenAg
             <span className="bench-material-body"><strong>{material.name}</strong><small>{material.note}</small></span>
           </li>)}
         </ul>
-      </section>
-      <section>
-        <h2>运行记录</h2>
-        {taskRuns.length ? <table className="bench-table">
-          <thead><tr><th>运行</th><th>Harness</th><th>模型</th><th>耗时</th><th>状态</th></tr></thead>
-          <tbody>{taskRuns.map(run => <tr key={run.id}>
-            <td><button type="button" className="bench-link" onClick={() => onOpenRun(run.id)}>{run.id}</button></td>
-            <td>{runHarnessLabel(run)}</td>
-            <td>{runModelLabel(run)}</td>
-            <td>{formatDuration(run.durationMs)}</td>
-            <td><span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span></td>
-          </tr>)}</tbody>
-        </table> : <p className="bench-muted">暂无运行记录。</p>}
       </section>
     </article>
   </div>
@@ -323,6 +231,7 @@ export function BenchResultView({ run, task, html, src }: {
       <span className="bench-preview-meta">{runHarnessLabel(run)} · {run.resourceLabel ?? run.resourceId ?? ''} · {runModelLabel(run)} · {formatDuration(run.durationMs)}</span>
       {src && <a className="bench-preview-open" href={src} target="_blank" rel="noreferrer">新窗口打开</a>}
     </div>
+    {run.status !== 'success' && run.notes && <p className="bench-preview-notes">{run.notes}</p>}
     <iframe className="bench-preview-frame" title={`${run.id} 输出预览`}
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
       referrerPolicy="no-referrer"
