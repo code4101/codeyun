@@ -1,0 +1,9 @@
+id: deepseek-flash
+name: DeepSeek Flash
+provider: deepseek
+model: deepseek-chat
+credential_env: ANTHROPIC_AUTH_TOKEN
+env:
+  ANTHROPIC_BASE_URL: ${DEEPSEEK_ANTHROPIC_BASE_URL}
+  ANTHROPIC_MODEL: deepseek-chat
+notes: 通过 Anthropic 兼容端点接入 Claude Code；端点与 token 由宿主环境变量提供。

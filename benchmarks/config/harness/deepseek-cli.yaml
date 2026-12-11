@@ -1,0 +1,8 @@
+id: deepseek-cli
+name: DeepSeek CLI
+version: "0.9"
+image: codeyun-bench/harness-deepseek:0.9
+workdir: /task
+env: ["DEEPSEEK_API_KEY"]
+notes: 占位命令，接入时按实际 CLI 参数调整。
+command: ["bash", "-lc", "deepseek --prompt-file /task/prompt.md"]

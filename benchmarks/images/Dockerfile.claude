@@ -1,0 +1,15 @@
+# Harness image: Claude Code + headless Chromium. Tasks are mounted, never baked.
+FROM node:22-bookworm
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-noto-cjk \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g @anthropic-ai/claude-code@2.1.0
+
+RUN useradd -m -d /home/agent agent
+ENV HOME=/home/agent
+WORKDIR /task
+USER agent
+
+CMD ["bash"]

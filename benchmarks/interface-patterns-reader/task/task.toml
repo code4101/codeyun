@@ -1,0 +1,26 @@
+version = "1.0"
+
+[task]
+name = "codeyun/interface-patterns-reader"
+description = "把《界面设计模式》的结构化素材做成一个简洁优雅的静态阅读网站"
+authors = ["CodeYun"]
+keywords = ["ui", "static-site", "reading", "html"]
+
+[metadata]
+difficulty = "medium"
+category = "ui"
+tags = ["design", "html", "reading"]
+
+[verifier]
+timeout_sec = 120.0
+
+[agent]
+timeout_sec = 3600.0
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+gpus = 0
+allow_internet = false

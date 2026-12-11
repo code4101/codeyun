@@ -1,0 +1,9 @@
+# Harness = 怎么跑。镜像、启动命令、工作目录与需要注入的环境变量。
+id: codex-cli
+name: Codex CLI
+version: "0.58.0"
+image: codeyun-bench/harness-codex:0.58.0
+workdir: /task
+env: ["OPENAI_API_KEY"]
+notes: 非交互执行；容器内 HOME 为空，不加载 skills 与历史。
+command: ["bash", "-lc", "codex exec --sandbox workspace-write -C /task --skip-git-repo-check --json \"$(cat /task/prompt.md)\""]

@@ -46,6 +46,9 @@ RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
 FILE_WAIT_SECONDS = 480  # 大文件下载单独放宽；图片仍 300 秒
 FAILURE_BACKOFF_SECONDS = 60
+# 单轮总时长上限：模型可以长时间干活，但聊天不能长时间没有回应。到点先回一句
+# 进度说明再结束本轮；用户回“继续”时按原会话接着做，仍在同一个 codex thread 里。
+TURN_WALL_SECONDS = 600
 
 
 def default_save_session(key: str, old: str, new: str) -> None:
@@ -76,6 +79,7 @@ class DirectWorker:
                  tools=default_tools, stop_event: threading.Event | None = None, clock=time.time,
                  monotonic=time.monotonic, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
                  idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
+                 turn_wall: float = TURN_WALL_SECONDS,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
                  thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None,
                  cancel_materials=None, read_turn_inputs=None, cancel_request=None, read_recent=None):
@@ -89,6 +93,7 @@ class DirectWorker:
         self.clock, self.monotonic = clock, monotonic
         self.attachment_wait = attachment_wait
         self.idle_timeout, self.poll_seconds = idle_timeout, poll_seconds
+        self.turn_wall = turn_wall
         self.attachment_sender = attachment_sender  # None：wechat_media_delivery.send_attachment
         # 附件发送阻塞约 1 分钟，放到本聊天自己的附件线程；None 时用单线程池（测试可注入同步执行）
         self.attachment_executor = attachment_executor
@@ -633,6 +638,9 @@ class DirectWorker:
             if manual_local_id is None else None
         supplements = task if steerable else None
 
+        wall_deadline = self.monotonic() + self.turn_wall
+        flags = {'wall': False}
+
         def watch_service_stop():
             while not done.wait(0.5):
                 try:
@@ -641,6 +649,10 @@ class DirectWorker:
                     logger.exception('wechat lease check failed for turn %s', turn)
                     lost = True
                 if self.stop_event.is_set() or lost:
+                    turn_stop.set()
+                    return
+                if self.monotonic() >= wall_deadline:
+                    flags['wall'] = True
                     turn_stop.set()
                     return
 
@@ -693,6 +705,8 @@ class DirectWorker:
             interrupted = turn_stop.is_set() or self.stop_event.is_set()
             attempt.phase = 'finishing'
         if interrupted:
+            if flags['wall'] and not attempt.owner_cancelled and not self.stop_event.is_set():
+                return self._finish_wall_cut(chat, turn, started, asked, lease=lease)
             with lease.fence():
                 if attempt.owner_cancelled:
                     self._discard_pending_attempt(attempt)
@@ -794,6 +808,34 @@ class DirectWorker:
         if batch:
             self._submit_attachments(chat, *batch, turn)
         return status
+
+    def _finish_wall_cut(self, chat: dict, turn: int, started: float, asked: list[dict], *, lease) -> str:
+        """超过单轮时长上限：先回一句进度说明，再结束本轮，避免聊天长时间没有回应。
+
+        模型进程已由 turn_stop 打断；输入在 accept_turn 时已消耗，因此不会自动重跑整段
+        长任务。用户回“继续”时本聊天按原会话续接，仍在同一个 codex thread 里接着做。
+        """
+        minutes = max(1, round((self.clock() - started) / 60))
+        text = (f'这条我处理了 {minutes} 分钟还没做完，先停在这里，不让你干等。'
+                '要继续就说“继续”，我接着做；也可以把要求拆小一点再发我。')
+        anchor = max((m for m in asked if str(m.get('local_id', '')).isdigit()),
+                     key=lambda m: m['seq'], default=None)
+        quote = int(anchor['local_id']) if anchor and chat.get('kind') == 'group' else None
+        sent, error = False, None
+        try:
+            sent = self._send(chat, text, kind='reply', turn=turn, quote_local_id=quote, lease=lease)
+            error = None if sent else 'wall_timeout: 进度说明未送达'
+        except LeaseError:
+            raise
+        except Exception as exc:
+            logger.exception('wall cut notice failed for turn %s', turn)
+            error = f'wall_timeout: 进度说明发送异常 {type(exc).__name__}'
+        with lease.fence():
+            self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                message=f'任务 {turn} 超过 {minutes} 分钟上限，已先回进度说明并结束本轮'[:1000])
+            self.store.finish_turn(turn, status='interrupted', sent_text=text if sent else None,
+                                   error=error or 'wall_timeout')
+        return 'interrupted'
 
     def _deliver_result(self, chat, result, turn, payload, asked, writer, private, *, lease):
         self.unaccepted_notified = False

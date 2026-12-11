@@ -67,6 +67,15 @@ def test_public_lingnet_checks_follow_the_native_mount():
     assert PUBLIC_CHECKS['lingnet_html'][0] == PUBLIC + '/lingnet/'
 
 
+def test_recheck_keeps_the_host_bridge_when_another_native_route_is_selected():
+    abnormal = ['public_lingnet_api', 'website_lingnet_bridge']
+    targets = external_recheck_targets(abnormal, {}, '/serving')
+    assert targets['public_lingnet_api'] == PUBLIC + '/serving/api/health'
+    assert targets['website_lingnet_bridge'] == PUBLIC + '/lingnet/host-preview.js'
+    same_mount = external_recheck_targets(['lingnet_bridge', 'website_lingnet_bridge'], {})
+    assert list(same_mount.values()).count(PUBLIC + '/lingnet/host-preview.js') == 1
+
+
 def script_body(truncated):
     yield b'export '
     if truncated:

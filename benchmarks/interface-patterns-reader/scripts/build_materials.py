@@ -287,7 +287,17 @@ def locate_caption(blocks: list[dict[str, Any]], caption: str) -> dict[str, Any]
 
 
 def crop_figure(document, page: int, caption: str, target: Path) -> dict[str, Any]:
+    """Crop the artwork that belongs to a caption.
+
+    OCR also reads the text inside screenshots, so "nearest text block" is not
+    the figure edge.  Body text is identified by font size (>= 8.8pt) and width,
+    which excludes the small type inside most screenshots; the figure then fills
+    the vertical gap between the caption and the surrounding body flow.  Both
+    sides of the caption are rendered as candidates and the one with actual ink
+    wins, so a blank gap never becomes a figure.
+    """
     import pymupdf
+    from PIL import Image, ImageStat
 
     blocks = page_blocks(page)
     caption_block = locate_caption(blocks, caption)
@@ -297,37 +307,71 @@ def crop_figure(document, page: int, caption: str, target: Path) -> dict[str, An
     if len(box) != 4:
         return {"confidence": "missing", "reason": "caption-box-missing"}
     cx, cy, cw, ch = box
-    text_blocks = [b for b in blocks if b.get("box") and norm(b.get("text"))]
-    above = [b for b in text_blocks if b["box"][1] + b["box"][3] <= cy + 2 and b is not caption_block]
-    below = [b for b in text_blocks if b["box"][1] >= cy + ch - 2 and b is not caption_block]
-    column = [b for b in text_blocks if b["box"][0] < cx + cw and b["box"][0] + b["box"][2] > cx]
 
-    def region(top: float, bottom: float) -> tuple[float, float, float, float] | None:
-        if bottom - top < 90:
-            return None
-        left = min(b["box"][0] for b in column) - 6
-        right = max(b["box"][0] + b["box"][2] for b in column) + 6
-        return left, top, right, bottom
+    def is_body(block: dict[str, Any]) -> bool:
+        metrics = block.get("box") or []
+        if len(metrics) != 4:
+            return False
+        return (
+            block.get("kind") in {"paragraph", "heading"}
+            and (block.get("font_size_estimate_pt") or 0) >= 8.8
+            and metrics[2] >= 200
+        )
 
+    body = [block for block in blocks if block is not caption_block and is_body(block)]
+    if not body:
+        return {"confidence": "missing", "reason": "no-body-flow"}
+    left = min(block["box"][0] for block in body) - 8
+    right = max(block["box"][0] + block["box"][2] for block in body) + 8
+    page_height = 652.08 * PHOTO_SCALE
+    above = [block for block in body if block["box"][1] + block["box"][3] <= cy + 2]
+    below = [block for block in body if block["box"][1] >= cy + ch - 2]
+    top = max((block["box"][1] + block["box"][3] for block in above), default=64.0)
+    bottom = min((block["box"][1] for block in below), default=page_height - 64.0)
     candidates = []
-    if above:
-        previous = max(above, key=lambda b: b["box"][1] + b["box"][3])
-        top = previous["box"][1] + previous["box"][3] + 8
-        candidates.append(("above", region(top, cy - 6)))
-    if below:
-        following = min(below, key=lambda b: b["box"][1])
-        bottom = following["box"][1] - 8
-        candidates.append(("below", region(cy + ch + 6, bottom)))
+    if cy - top >= 90:
+        candidates.append(("above", (left, top + 8, right, cy - 6)))
+    if bottom - (cy + ch) >= 90:
+        candidates.append(("below", (left, cy + ch + 6, right, bottom - 8)))
+
+    target_page = document.load_page(page - 1)
+    best = None
     for where, rect in candidates:
-        if not rect:
+        crop_left, crop_top, crop_right, crop_bottom = rect
+        if crop_right - crop_left < 200:
             continue
-        left, top, right, bottom = rect
-        target_page = document.load_page(page - 1)
-        pix = target_page.get_pixmap(matrix=pymupdf.Matrix(PHOTO_SCALE, PHOTO_SCALE), clip=pymupdf.Rect(left / PHOTO_SCALE, top / PHOTO_SCALE, right / PHOTO_SCALE, bottom / PHOTO_SCALE), alpha=False)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        pix.save(str(target.with_suffix(".png")))
-        return {"confidence": "medium", "where": where, "rect": [round(v) for v in rect]}
-    return {"confidence": "missing", "reason": "no-gap"}
+        pix = target_page.get_pixmap(
+            matrix=pymupdf.Matrix(0.5, 0.5),
+            clip=pymupdf.Rect(crop_left / PHOTO_SCALE, crop_top / PHOTO_SCALE, crop_right / PHOTO_SCALE, crop_bottom / PHOTO_SCALE),
+            alpha=False,
+        )
+        probe = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
+        score = ImageStat.Stat(probe).stddev[0]
+        if best is None or score > best[0]:
+            best = (score, where, rect)
+    if not best or best[0] < 6:
+        target.unlink(missing_ok=True)
+        return {"confidence": "missing", "reason": "blank-crop"}
+
+    score, where, rect = best
+    crop_left, crop_top, crop_right, crop_bottom = rect
+    pix = target_page.get_pixmap(
+        matrix=pymupdf.Matrix(PHOTO_SCALE, PHOTO_SCALE),
+        clip=pymupdf.Rect(crop_left / PHOTO_SCALE, crop_top / PHOTO_SCALE, crop_right / PHOTO_SCALE, crop_bottom / PHOTO_SCALE),
+        alpha=False,
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    raw_target = target.with_suffix(".png")
+    pix.save(str(raw_target))
+    temporary = target.with_name(target.name + ".tmp")
+    with Image.open(raw_target) as image:
+        image.convert("RGB").save(temporary, format="WEBP", quality=85, method=4)
+    temporary.replace(target)
+    raw_target.unlink(missing_ok=True)
+    height = crop_bottom - crop_top
+    width = crop_right - crop_left
+    confidence = "high" if height >= 150 and width >= 400 and score >= 12 else "medium"
+    return {"confidence": confidence, "where": where, "rect": [round(v) for v in rect], "ink": round(score, 1)}
 
 
 def figures() -> None:

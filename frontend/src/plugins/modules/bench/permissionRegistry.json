@@ -1,0 +1,13 @@
+{
+  "nodes": [{
+    "key": "tools.codeyun-bench",
+    "title": "CodeYun Bench",
+    "node_type": "feature",
+    "parent_key": "tools",
+    "sort_order": 55,
+    "route_paths": ["/tools/codeyun-bench"],
+    "menu_paths": ["/tools/codeyun-bench"],
+    "api_scopes": [],
+    "default_anonymous_allow": true
+  }]
+}

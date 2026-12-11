@@ -1,0 +1,3019 @@
+[
+ {
+  "pattern": "2.2-01",
+  "caption": "图2-2 CNET的网页",
+  "page": 58,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   126,
+   756,
+   1230,
+   1573
+  ],
+  "ink": 66.7
+ },
+ {
+  "pattern": "2.2-01",
+  "caption": "图2-3 About.com",
+  "page": 59,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   227,
+   986,
+   1180,
+   1143
+  ],
+  "ink": 35.8
+ },
+ {
+  "pattern": "2.2-01",
+  "caption": "图2-4 Amazon的页面",
+  "page": 59,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   621,
+   1334,
+   1180,
+   1732
+  ],
+  "ink": 33.6
+ },
+ {
+  "pattern": "2.2-02",
+  "caption": "图2-6 Digg网站",
+  "page": 63,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   219,
+   505,
+   1320,
+   1396
+  ],
+  "ink": 26.6
+ },
+ {
+  "pattern": "2.2-02",
+  "caption": "图2-7 Google News页面",
+  "page": 64,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   125,
+   121,
+   1227,
+   899
+  ],
+  "ink": 23.2
+ },
+ {
+  "pattern": "2.2-02",
+  "caption": "图2-8 Facebook的更新页面",
+  "page": 65,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   225,
+   72,
+   530,
+   1038
+  ],
+  "ink": 34.6
+ },
+ {
+  "pattern": "2.2-02",
+  "caption": "图2-9 Google阅读器界面",
+  "page": 65,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   225,
+   1079,
+   556,
+   1760
+  ],
+  "ink": 19.8
+ },
+ {
+  "pattern": "2.2-03",
+  "caption": "图2-11Picasa里的两个视图",
+  "page": 69,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   72,
+   1319,
+   586
+  ],
+  "ink": 56.6
+ },
+ {
+  "pattern": "2.2-03",
+  "caption": "图2-12 Adobe Bridge，把所有视图都放到了一个复杂的窗口上",
+  "page": 69,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   72,
+   1319,
+   1341
+  ],
+  "ink": 51.5
+ },
+ {
+  "pattern": "2.2-03",
+  "caption": "图2-13 Flickr的两个浏览界面",
+  "page": 70,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   115,
+   1238,
+   567
+  ],
+  "ink": 46.3
+ },
+ {
+  "pattern": "2.2-03",
+  "caption": "图2-14 YouTube上的芝麻街频道",
+  "page": 70,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   855,
+   1238,
+   1327
+  ],
+  "ink": 45.6
+ },
+ {
+  "pattern": "2.2-04",
+  "caption": "图2-17 My Yahoo!",
+  "page": 73,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   228,
+   1036,
+   1340,
+   1751
+  ],
+  "ink": 32.3
+ },
+ {
+  "pattern": "2.2-04",
+  "caption": "图2-18 Netvibes网站提供的信息板",
+  "page": 74,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   112,
+   326,
+   1218,
+   1115
+  ],
+  "ink": 34.8
+ },
+ {
+  "pattern": "2.2-04",
+  "caption": "图2-19 Google Analytics的信息板界面",
+  "page": 75,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   204,
+   1236,
+   1308,
+   1342
+  ],
+  "ink": 22.3
+ },
+ {
+  "pattern": "2.2-05",
+  "caption": "图2-21 Raven的界面",
+  "page": 78,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   115,
+   1040,
+   615,
+   1761
+  ],
+  "ink": 27.7
+ },
+ {
+  "pattern": "2.2-05",
+  "caption": "图2-22 Sumo Paint的界面",
+  "page": 78,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   120,
+   1042,
+   615,
+   1763
+  ],
+  "ink": 27.9
+ },
+ {
+  "pattern": "2.2-05",
+  "caption": "图2-23 Flash Builder界面",
+  "page": 79,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   223,
+   327,
+   1327,
+   1062
+  ],
+  "ink": 24.2
+ },
+ {
+  "pattern": "2.2-06",
+  "caption": "图2-26 Mint的增加银行向导",
+  "page": 83,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   206,
+   667,
+   1316,
+   1468
+  ],
+  "ink": 47.0
+ },
+ {
+  "pattern": "2.2-06",
+  "caption": "图2-27 Excel的数据导入向导",
+  "page": 84,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   132,
+   1066,
+   1238,
+   1170
+  ],
+  "ink": 23.8
+ },
+ {
+  "pattern": "2.2-07",
+  "caption": "图2-29Windows7的设置编辑器",
+  "page": 87,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   213,
+   72,
+   1318,
+   1616
+  ],
+  "ink": 24.7
+ },
+ {
+  "pattern": "2.2-07",
+  "caption": "图2-30 Yahoo!的个人资料设置页面",
+  "page": 88,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   131,
+   336,
+   1234,
+   1047
+  ],
+  "ink": 27.4
+ },
+ {
+  "pattern": "2.2-07",
+  "caption": "图2-31 Facebook的个人资料设置页面",
+  "page": 88,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   133,
+   1089,
+   1234,
+   1757
+  ],
+  "ink": 20.8
+ },
+ {
+  "pattern": "2.2-07",
+  "caption": "图2-32 Amazon的账户设置页面",
+  "page": 89,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   223,
+   409,
+   1329,
+   1686
+  ],
+  "ink": 17.7
+ },
+ {
+  "pattern": "2.2-08",
+  "caption": "图2-34 PowerPoint里的可选视图",
+  "page": 92,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   120,
+   718,
+   1223,
+   1170
+  ],
+  "ink": 29.9
+ },
+ {
+  "pattern": "2.2-08",
+  "caption": "图2-35 Illustrator里的可选视图",
+  "page": 92,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   120,
+   720,
+   1223,
+   1172
+  ],
+  "ink": 29.8
+ },
+ {
+  "pattern": "2.2-08",
+  "caption": "图2-36CNN上的文章页面和打印页面",
+  "page": 93,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   219,
+   72,
+   996,
+   1217
+  ],
+  "ink": 39.2
+ },
+ {
+  "pattern": "2.2-09",
+  "caption": "图2-38 TweetDeck的界面",
+  "page": 96,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   122,
+   72,
+   1225,
+   846
+  ],
+  "ink": 23.6
+ },
+ {
+  "pattern": "2.2-09",
+  "caption": "图2-39iPhone上Safari的浏览器窗口",
+  "page": 96,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   122,
+   1209,
+   1225,
+   1773
+  ],
+  "ink": 42.3
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-41 Firefox的下载页面",
+  "page": 99,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   215,
+   613,
+   1324,
+   1382
+  ],
+  "ink": 39.4
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-42 Firefox的启动页面",
+  "page": 100,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   828,
+   1229,
+   979
+  ],
+  "ink": 14.8
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-43 Firefox的工具提示",
+  "page": 100,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   1133,
+   1229,
+   1443
+  ],
+  "ink": 45.4
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-44 Firefox的输入提醒设计",
+  "page": 101,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   209,
+   72,
+   1310,
+   279
+  ],
+  "ink": 26.4
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-45Firefox的工具条对话框",
+  "page": 101,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   209,
+   385,
+   1310,
+   998
+  ],
+  "ink": 16.8
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-46 Firefox的个人偏好对话框",
+  "page": 101,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   209,
+   1150,
+   1310,
+   1754
+  ],
+  "ink": 19.8
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-47 Firefox的个人偏好帮助页面",
+  "page": 102,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   136,
+   421,
+   1237,
+   759
+  ],
+  "ink": 16.1
+ },
+ {
+  "pattern": "2.2-10",
+  "caption": "图2-48 Firefox的讨论组支持",
+  "page": 102,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   136,
+   1253,
+   1237,
+   1622
+  ],
+  "ink": 13.2
+ },
+ {
+  "pattern": "3.5-01",
+  "caption": "图3-12苹果网站的iPad产品主页面",
+  "page": 115,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   198,
+   846,
+   548,
+   1726
+  ],
+  "ink": 43.1
+ },
+ {
+  "pattern": "3.5-01",
+  "caption": "图3-13 Fireworks启动对话框",
+  "page": 115,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   201,
+   848,
+   625,
+   1728
+  ],
+  "ink": 42.0
+ },
+ {
+  "pattern": "3.5-02",
+  "caption": "图3-15来自MIT网站上的一个菜单页面例子",
+  "page": 118,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   132,
+   429,
+   1235,
+   1287
+  ],
+  "ink": 68.6
+ },
+ {
+  "pattern": "3.5-02",
+  "caption": "图3-16来自AIGA网站的一个菜单页面",
+  "page": 119,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   211,
+   72,
+   1319,
+   979
+  ],
+  "ink": 29.4
+ },
+ {
+  "pattern": "3.5-02",
+  "caption": "图3-17来自MoMA网站的一个菜单页面",
+  "page": 119,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   213,
+   1181,
+   1319,
+   1780
+  ],
+  "ink": 53.4
+ },
+ {
+  "pattern": "3.5-03",
+  "caption": "图3-19Flickr",
+  "page": 121,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   204,
+   1371,
+   1310,
+   1670
+  ],
+  "ink": 34.6
+ },
+ {
+  "pattern": "3.5-03",
+  "caption": "图3-20纽约时报一个交互式的功能，这是父页面，显示了所有的照片",
+  "page": 122,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   131,
+   369,
+   1235,
+   1067
+  ],
+  "ink": 48.5
+ },
+ {
+  "pattern": "3.5-03",
+  "caption": "图3-21该功能的一个子页面，显示了上一个、下一个和照片附近的关闭按钮",
+  "page": 122,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   1253,
+   1235,
+   1682
+  ],
+  "ink": 44.5
+ },
+ {
+  "pattern": "3.5-04",
+  "caption": "图3-24 Kayak的搜索条件修改模态面板",
+  "page": 125,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   220,
+   328,
+   1327,
+   882
+  ],
+  "ink": 35.4
+ },
+ {
+  "pattern": "3.5-04",
+  "caption": "图3-25Mac应用里的一个模态面板示例",
+  "page": 125,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   220,
+   1123,
+   1327,
+   1532
+  ],
+  "ink": 22.3
+ },
+ {
+  "pattern": "3.5-05",
+  "caption": "图3-27 Google Books中的深度链接状态示例，可以在两个地方看到：浏览器的地址栏和",
+  "page": 128,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   121,
+   72,
+   1230,
+   759
+  ],
+  "ink": 20.5
+ },
+ {
+  "pattern": "3.5-05",
+  "caption": "图3-28在ManyEyes中保存一种图形状态",
+  "page": 128,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   121,
+   986,
+   1230,
+   1621
+  ],
+  "ink": 11.8
+ },
+ {
+  "pattern": "3.5-06",
+  "caption": "图3-31 Netflix的登录页面，它的站点图标是一个逃生舱",
+  "page": 131,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   329,
+   1323,
+   817
+  ],
+  "ink": 60.6
+ },
+ {
+  "pattern": "3.5-06",
+  "caption": "图3-32 Google Maps里的逃生舱模式",
+  "page": 131,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   1017,
+   1323,
+   1390
+  ],
+  "ink": 24.8
+ },
+ {
+  "pattern": "3.5-07",
+  "caption": "图3-34 Starbucks的咖啡菜单",
+  "page": 134,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   135,
+   118,
+   1237,
+   689
+  ],
+  "ink": 35.2
+ },
+ {
+  "pattern": "3.5-07",
+  "caption": "图3-35 Slate网站的新闻和政治菜单",
+  "page": 134,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   135,
+   1050,
+   1237,
+   1696
+  ],
+  "ink": 48.9
+ },
+ {
+  "pattern": "3.5-07",
+  "caption": "图3-36美国红十字会网站的菜单(显示全部菜单项目)",
+  "page": 135,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   375,
+   1314,
+   995
+  ],
+  "ink": 42.1
+ },
+ {
+  "pattern": "3.5-07",
+  "caption": "图3-37 WebMD的健康A~Z菜单",
+  "page": 135,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   1104,
+   1314,
+   1588
+  ],
+  "ink": 36.2
+ },
+ {
+  "pattern": "3.5-08",
+  "caption": "图3-39 REI的页头和页脚",
+  "page": 138,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   117,
+   570,
+   1227,
+   1317
+  ],
+  "ink": 19.1
+ },
+ {
+  "pattern": "3.5-08",
+  "caption": "图3-40洛杉矶时报的页头和页脚",
+  "page": 139,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   213,
+   785,
+   1317,
+   882
+  ],
+  "ink": 13.9
+ },
+ {
+  "pattern": "3.5-08",
+  "caption": "图3-41华尔街日报网站的页脚",
+  "page": 139,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   213,
+   1166,
+   1317,
+   1625
+  ],
+  "ink": 37.5
+ },
+ {
+  "pattern": "3.5-08",
+  "caption": "图3-42 Flickr的页脚",
+  "page": 140,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   126,
+   696,
+   1233,
+   1051
+  ],
+  "ink": 9.4
+ },
+ {
+  "pattern": "3.5-08",
+  "caption": "图3-43 MapQuest的页脚",
+  "page": 140,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   126,
+   1092,
+   1233,
+   1197
+  ],
+  "ink": 21.8
+ },
+ {
+  "pattern": "3.5-09",
+  "caption": "图3-45从左上角开始，按顺时针的顺序依次是：Mint、Twitter、Amazon和Gmail的登录",
+  "page": 142,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   121,
+   1009,
+   1224,
+   1397
+  ],
+  "ink": 22.5
+ },
+ {
+  "pattern": "3.5-09",
+  "caption": "图3-46Scribd的登录工具",
+  "page": 143,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   212,
+   550,
+   949,
+   682
+  ],
+  "ink": 40.4
+ },
+ {
+  "pattern": "3.5-09",
+  "caption": "图3-47 iTunes的登录工具",
+  "page": 143,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   214,
+   959,
+   949,
+   1362
+  ],
+  "ink": 66.8
+ },
+ {
+  "pattern": "3.5-10",
+  "caption": "图3-49 Boston Globe的幻灯片页面，图片下面有一个序列地图",
+  "page": 145,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "3.5-10",
+  "caption": "图3-50 Mini Cooper的产品配置器，在左上角有序列地图",
+  "page": 146,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   126,
+   917,
+   808
+  ],
+  "ink": 53.2
+ },
+ {
+  "pattern": "3.5-10",
+  "caption": "图3-51Adobe CS5安装程序，序列地图在左侧",
+  "page": 146,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   1013,
+   917,
+   1577
+  ],
+  "ink": 32.6
+ },
+ {
+  "pattern": "3.5-11",
+  "caption": "图3-53Windows 7的控制面板",
+  "page": 148,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   126,
+   1335,
+   1230,
+   1708
+  ],
+  "ink": 36.9
+ },
+ {
+  "pattern": "3.5-11",
+  "caption": "图3-54 Mothering.com的论坛",
+  "page": 149,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "3.5-11",
+  "caption": "图3-55Chrome的开发工具界面",
+  "page": 149,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   207,
+   966,
+   1315,
+   1071
+  ],
+  "ink": 21.2
+ },
+ {
+  "pattern": "3.5-12",
+  "caption": "图3-57tkdiff应用界面",
+  "page": 151,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   202,
+   1226,
+   1310,
+   1621
+  ],
+  "ink": 23.5
+ },
+ {
+  "pattern": "4.2-01",
+  "caption": "图4-16 JetBlue网站",
+  "page": 168,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   129,
+   1235,
+   1007
+  ],
+  "ink": 38.9
+ },
+ {
+  "pattern": "4.2-01",
+  "caption": "图4-17 TED网站",
+  "page": 169,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   229,
+   72,
+   957,
+   976
+  ],
+  "ink": 40.0
+ },
+ {
+  "pattern": "4.2-01",
+  "caption": "图4-18TED的关联网站，有着相似但不完全一样的视觉框架",
+  "page": 169,
+  "confidence": "missing",
+  "reason": "no-body-flow"
+ },
+ {
+  "pattern": "4.2-02",
+  "caption": "图4-20Google Docs文本编辑器",
+  "page": 172,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   132,
+   605,
+   1242,
+   1249
+  ],
+  "ink": 8.6
+ },
+ {
+  "pattern": "4.2-02",
+  "caption": "图4-21 Newfangled网站上的文章页面",
+  "page": 173,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   217,
+   881,
+   1079,
+   1051
+  ],
+  "ink": 74.2
+ },
+ {
+  "pattern": "4.2-02",
+  "caption": "图4-22 Steepster网站上的文章页面",
+  "page": 173,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   217,
+   1094,
+   1079,
+   1579
+  ],
+  "ink": 29.0
+ },
+ {
+  "pattern": "4.2-03",
+  "caption": "图4-24 Hulu网站",
+  "page": 175,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   230,
+   894,
+   1335,
+   1585
+  ],
+  "ink": 43.9
+ },
+ {
+  "pattern": "4.2-03",
+  "caption": "图4-25 CNN网站",
+  "page": 176,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   125,
+   118,
+   1227,
+   948
+  ],
+  "ink": 24.3
+ },
+ {
+  "pattern": "4.2-03",
+  "caption": "图4-26 MapQuest的例子",
+  "page": 176,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   125,
+   1233,
+   1227,
+   1627
+  ],
+  "ink": 23.2
+ },
+ {
+  "pattern": "4.2-04",
+  "caption": "图4-29 Amazon的账户设置页面",
+  "page": 179,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   201,
+   617,
+   1308,
+   1367
+  ],
+  "ink": 15.0
+ },
+ {
+  "pattern": "4.2-05",
+  "caption": "图4-32 Excel控制台的两个Tab内容",
+  "page": 182,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   128,
+   826,
+   1232,
+   1791
+  ],
+  "ink": 32.6
+ },
+ {
+  "pattern": "4.2-05",
+  "caption": "图4-33 iWeb的模态Tab界面",
+  "page": 183,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   210,
+   325,
+   1316,
+   1057
+  ],
+  "ink": 61.4
+ },
+ {
+  "pattern": "4.2-05",
+  "caption": "图4-34 SourceForge的模态Tab",
+  "page": 183,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   211,
+   1164,
+   1316,
+   1766
+  ],
+  "ink": 12.5
+ },
+ {
+  "pattern": "4.2-06",
+  "caption": "图4-36 Picasa的左侧栏",
+  "page": 186,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   132,
+   934,
+   1235,
+   1765
+  ],
+  "ink": 12.1
+ },
+ {
+  "pattern": "4.2-06",
+  "caption": "图4-37 Chrome的右侧栏，用到了级联的手风琴模式",
+  "page": 187,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   224,
+   72,
+   1325,
+   890
+  ],
+  "ink": 22.2
+ },
+ {
+  "pattern": "4.2-06",
+  "caption": "图4-38 CNN的侧边栏",
+  "page": 187,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   224,
+   1088,
+   1325,
+   1733
+  ],
+  "ink": 23.5
+ },
+ {
+  "pattern": "4.2-07",
+  "caption": "图4-41 MSNBC的讨论组界面",
+  "page": 190,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   925,
+   1236,
+   1326
+  ],
+  "ink": 19.9
+ },
+ {
+  "pattern": "4.2-07",
+  "caption": "图4-42 Firefox 的书签侧边栏",
+  "page": 191,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   365,
+   1315,
+   1027
+  ],
+  "ink": 26.2
+ },
+ {
+  "pattern": "4.2-07",
+  "caption": "图4-43YouTube的可收起面板，这三张图片显示了默认关闭状态、打开视频描述面板和打开观看统计面板(这两个面板不能同时打开)",
+  "page": 192,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   131,
+   138,
+   589,
+   1600
+  ],
+  "ink": 51.3
+ },
+ {
+  "pattern": "4.2-08",
+  "caption": "图4-45 iGoogle的界面，拖曳开始",
+  "page": 196,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   122,
+   926,
+   1225,
+   1734
+  ],
+  "ink": 32.6
+ },
+ {
+  "pattern": "4.2-08",
+  "caption": "图4-46同样是iGoogle，拖曳即将结束",
+  "page": 196,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   122,
+   928,
+   1225,
+   1672
+  ],
+  "ink": 33.4
+ },
+ {
+  "pattern": "4.2-08",
+  "caption": "图4-47 MATLAB的桌面",
+  "page": 197,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   204,
+   797,
+   1311,
+   1669
+  ],
+  "ink": 46.4
+ },
+ {
+  "pattern": "4.2-08",
+  "caption": "图4-48 Photoshop的桌面",
+  "page": 197,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   204,
+   333,
+   1311,
+   1671
+  ],
+  "ink": 41.5
+ },
+ {
+  "pattern": "4.2-09",
+  "caption": "图4-50 Mac操作系统的地址簿条目界面",
+  "page": 200,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   126,
+   1551,
+   1236,
+   1651
+  ],
+  "ink": 19.7
+ },
+ {
+  "pattern": "4.2-10",
+  "caption": "图4-52星巴克的Wi-Fi连接界面",
+  "page": 202,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   122,
+   1576,
+   1227,
+   1739
+  ],
+  "ink": 71.0
+ },
+ {
+  "pattern": "4.2-11",
+  "caption": "图4-55 Kayak的输入界面",
+  "page": 206,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   131,
+   1228,
+   1205
+  ],
+  "ink": 14.8
+ },
+ {
+  "pattern": "4.2-12",
+  "caption": "图4-58 Mac OS系统偏好界面",
+  "page": 209,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   203,
+   609,
+   1308,
+   1257
+  ],
+  "ink": 17.4
+ },
+ {
+  "pattern": "4.2-12",
+  "caption": "图4-59 Lexus混合动力车型的导航系统",
+  "page": 210,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   132,
+   952,
+   1374
+  ],
+  "ink": 72.1
+ },
+ {
+  "pattern": "4.2-13",
+  "caption": "图4-61 来自Drupal.org的例子",
+  "page": 213,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   199,
+   252,
+   1302,
+   1226
+  ],
+  "ink": 13.9
+ },
+ {
+  "pattern": "4.2-13",
+  "caption": "图4-62 Google Docs的幻灯片编辑器",
+  "page": 214,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   130,
+   1156,
+   1219
+  ],
+  "ink": 44.3
+ },
+ {
+  "pattern": "6.2-01",
+  "caption": "图6-4 Microsoft Word和Adobe Flash Builder",
+  "page": 270,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   128,
+   1604,
+   1232,
+   1766
+  ],
+  "ink": 14.5
+ },
+ {
+  "pattern": "6.2-01",
+  "caption": "图6-5 iTunes",
+  "page": 271,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   219,
+   368,
+   1325,
+   1163
+  ],
+  "ink": 25.7
+ },
+ {
+  "pattern": "6.2-02",
+  "caption": "图6-7 Grooveshark",
+  "page": 274,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   115,
+   1232,
+   871
+  ],
+  "ink": 45.7
+ },
+ {
+  "pattern": "6.2-02",
+  "caption": "图6-8 Zillow",
+  "page": 274,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   1075,
+   1232,
+   1730
+  ],
+  "ink": 30.6
+ },
+ {
+  "pattern": "6.2-03",
+  "caption": "图6-11 Picasa",
+  "page": 278,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   140,
+   72,
+   1244,
+   614
+  ],
+  "ink": 53.2
+ },
+ {
+  "pattern": "6.2-03",
+  "caption": "图6-12 Windows文件管理器",
+  "page": 278,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   141,
+   854,
+   1244,
+   1781
+  ],
+  "ink": 46.7
+ },
+ {
+  "pattern": "6.2-04",
+  "caption": "图6-14显示了一个典型的Web表单，你很可能在根本还没有阅读标签的时候就看到按钮了，仅仅是它的可视化设计就能达到这一效果：",
+  "page": 280,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   143,
+   337,
+   1242,
+   1340
+  ],
+  "ink": 19.5
+ },
+ {
+  "pattern": "6.2-04",
+  "caption": "图6-14 OneHourCourses.com",
+  "page": 281,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   228,
+   254,
+   1334,
+   965
+  ],
+  "ink": 10.7
+ },
+ {
+  "pattern": "6.2-04",
+  "caption": "图6-15 JetBlue、Kayak和Southwest",
+  "page": 281,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   228,
+   1299,
+   1334,
+   1765
+  ],
+  "ink": 16.6
+ },
+ {
+  "pattern": "6.2-04",
+  "caption": "图6-16 American Airlines",
+  "page": 282,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   127,
+   1043,
+   1232,
+   1145
+  ],
+  "ink": 19.9
+ },
+ {
+  "pattern": "6.2-05",
+  "caption": "图6-18 Illustrator",
+  "page": 284,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "6.2-05",
+  "caption": "图6-19 Gmail菜单",
+  "page": 284,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   1039,
+   1237,
+   1410
+  ],
+  "ink": 17.2
+ },
+ {
+  "pattern": "6.2-06",
+  "caption": "图6-21 Picasa",
+  "page": 286,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   122,
+   1131,
+   1228,
+   1728
+  ],
+  "ink": 61.2
+ },
+ {
+  "pattern": "6.2-07",
+  "caption": "图6-24Flickr多文件上载进度指示",
+  "page": 289,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   207,
+   618,
+   1315,
+   1461
+  ],
+  "ink": 10.4
+ },
+ {
+  "pattern": "6.2-08",
+  "caption": "图6-27 Adobe AIR安装对话框",
+  "page": 292,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   141,
+   557,
+   1245,
+   987
+  ],
+  "ink": 79.7
+ },
+ {
+  "pattern": "6.2-08",
+  "caption": "图6-28 Mac OS文件拷贝对话框，上面有四个拷贝操作",
+  "page": 292,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   143,
+   1182,
+   1245,
+   1804
+  ],
+  "ink": 41.6
+ },
+ {
+  "pattern": "6.2-09",
+  "caption": "图6-30 Microsoft Word",
+  "page": 296,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   130,
+   1177,
+   1237,
+   1283
+  ],
+  "ink": 20.8
+ },
+ {
+  "pattern": "6.2-11",
+  "caption": "图6-35 Excel宏的录制",
+  "page": 301,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "6.2-11",
+  "caption": "图6-36 Excel宏，用Visual Basic编写",
+  "page": 302,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   128,
+   118,
+   540,
+   656
+  ],
+  "ink": 34.8
+ },
+ {
+  "pattern": "7.2-01",
+  "caption": "图7-12 Photoshop",
+  "page": 319,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   218,
+   1050,
+   1323,
+   1695
+  ],
+  "ink": 65.6
+ },
+ {
+  "pattern": "7.2-01",
+  "caption": "图7-13 Google Finance",
+  "page": 320,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   125,
+   325,
+   1233,
+   904
+  ],
+  "ink": 12.6
+ },
+ {
+  "pattern": "7.2-02",
+  "caption": "图7-16 San Francisco Crimespotting(http://sanfrancisco.crimespotting.org/)",
+  "page": 323,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   212,
+   596,
+   1323,
+   1324
+  ],
+  "ink": 54.4
+ },
+ {
+  "pattern": "7.2-03",
+  "caption": "图7-20旧金山犯罪事发点",
+  "page": 327,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   810,
+   1312,
+   1223
+  ],
+  "ink": 38.5
+ },
+ {
+  "pattern": "7.2-03",
+  "caption": "图7-21",
+  "page": 328,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   136,
+   1237,
+   1479
+  ],
+  "ink": 34.3
+ },
+ {
+  "pattern": "7.2-03",
+  "caption": "图7-22",
+  "page": 329,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   301,
+   72,
+   665,
+   1786
+  ],
+  "ink": 30.9
+ },
+ {
+  "pattern": "7.2-04",
+  "caption": "图7-24 Hive Group树状地图调节面板",
+  "page": 332,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   133,
+   826,
+   1239,
+   1671
+  ],
+  "ink": 35.8
+ },
+ {
+  "pattern": "7.2-04",
+  "caption": "图7-25旧金山犯罪事发点项目",
+  "page": 333,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   557,
+   1311,
+   1206
+  ],
+  "ink": 29.9
+ },
+ {
+  "pattern": "7.2-05",
+  "caption": "图7-27 BBN Cornerstone",
+  "page": 336,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   72,
+   1236,
+   757
+  ],
+  "ink": 42.0
+ },
+ {
+  "pattern": "7.2-05",
+  "caption": "图7-28 Flickr地图(http://www.flickr.com/map/)",
+  "page": 336,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   1135,
+   1236,
+   1753
+  ],
+  "ink": 34.0
+ },
+ {
+  "pattern": "7.2-05",
+  "caption": "图7-29 SPOT Adventures实时地图",
+  "page": 337,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   195,
+   815,
+   1191,
+   1504
+  ],
+  "ink": 62.0
+ },
+ {
+  "pattern": "7.2-05",
+  "caption": "图7-30 Weeplaces(http://weeplaces.com)",
+  "page": 337,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   195,
+   817,
+   1191,
+   1506
+  ],
+  "ink": 61.7
+ },
+ {
+  "pattern": "7.2-06",
+  "caption": "图7-32 Inxight TableLens",
+  "page": 340,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   138,
+   889,
+   1244,
+   1538
+  ],
+  "ink": 32.4
+ },
+ {
+  "pattern": "7.2-06",
+  "caption": "图7-33 Mac OS dock",
+  "page": 341,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   205,
+   437,
+   1311,
+   1226
+  ],
+  "ink": 65.2
+ },
+ {
+  "pattern": "7.2-06",
+  "caption": "图7-34 Google Images",
+  "page": 341,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   439,
+   1311,
+   1228
+  ],
+  "ink": 65.1
+ },
+ {
+  "pattern": "7.2-07",
+  "caption": "图7-37 Inxight TableLens",
+  "page": 344,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   571,
+   1238,
+   1280
+  ],
+  "ink": 30.0
+ },
+ {
+  "pattern": "7.2-09",
+  "caption": "图7-44 MATLAB图表1",
+  "page": 352,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   133,
+   458,
+   1242,
+   1045
+  ],
+  "ink": 7.6
+ },
+ {
+  "pattern": "7.2-09",
+  "caption": "图7-45 MATLAB图表2",
+  "page": 352,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   133,
+   1200,
+   1242,
+   1778
+  ],
+  "ink": 9.6
+ },
+ {
+  "pattern": "7.2-10",
+  "caption": "图7-49地震数据的格子图(http://www.sph.umich.edu/~nichols/biostat_bbagmarch2001.pdf)",
+  "page": 357,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   206,
+   375,
+   1319,
+   1481
+  ],
+  "ink": 26.9
+ },
+ {
+  "pattern": "7.2-11",
+  "caption": "图7-51 Newsmap",
+  "page": 361,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   211,
+   722,
+   1318,
+   1161
+  ],
+  "ink": 34.4
+ },
+ {
+  "pattern": "7.2-11",
+  "caption": "图7-52 HiveGroup的Digg文章可视化应用(http://www.hivegroup.com/gallery/)",
+  "page": 362,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   126,
+   1239,
+   723
+  ],
+  "ink": 41.0
+ },
+ {
+  "pattern": "8.3-01",
+  "caption": "图8-2纽约时报网站上的两个文本框",
+  "page": 380,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   133,
+   1505,
+   1241,
+   1621
+  ],
+  "ink": 12.6
+ },
+ {
+  "pattern": "8.3-01",
+  "caption": "图8-3 PayPal",
+  "page": 381,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   225,
+   72,
+   1331,
+   708
+  ],
+  "ink": 14.7
+ },
+ {
+  "pattern": "8.3-01",
+  "caption": "图8-4微软的Outlook",
+  "page": 381,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   225,
+   1593,
+   1331,
+   1692
+  ],
+  "ink": 21.6
+ },
+ {
+  "pattern": "8.3-02",
+  "caption": "图8-6 LiveJournal",
+  "page": 383,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   220,
+   1579,
+   1327,
+   1680
+  ],
+  "ink": 20.9
+ },
+ {
+  "pattern": "8.3-03",
+  "caption": "图8-8 Excel",
+  "page": 385,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   219,
+   608,
+   1323,
+   1048
+  ],
+  "ink": 22.0
+ },
+ {
+  "pattern": "8.3-03",
+  "caption": "图8-9eBay的搜索过滤表单",
+  "page": 385,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "8.3-04",
+  "caption": "图8-11 Microsoft Word打印对话框",
+  "page": 387,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   594,
+   1310,
+   1059
+  ],
+  "ink": 13.5
+ },
+ {
+  "pattern": "8.3-04",
+  "caption": "图8-12 Gmail注册页面",
+  "page": 387,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   1302,
+   1310,
+   1712
+  ],
+  "ink": 16.6
+ },
+ {
+  "pattern": "8.3-04",
+  "caption": "图8-13 Blogger网站的注册页面",
+  "page": 388,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   145,
+   1049,
+   1249,
+   1206
+  ],
+  "ink": 13.3
+ },
+ {
+  "pattern": "8.3-05",
+  "caption": "图8-16 Apple的购买表单",
+  "page": 391,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   205,
+   829,
+   1311,
+   1484
+  ],
+  "ink": 18.0
+ },
+ {
+  "pattern": "8.3-05",
+  "caption": "图8-17 CulinaryCulture.com",
+  "page": 391,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   205,
+   1527,
+   1311,
+   1626
+  ],
+  "ink": 24.3
+ },
+ {
+  "pattern": "8.3-06",
+  "caption": "图8-20 MSN口令的三种状态",
+  "page": 394,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   131,
+   131,
+   1236,
+   800
+  ],
+  "ink": 18.4
+ },
+ {
+  "pattern": "8.3-06",
+  "caption": "图8-21 Yahoo!",
+  "page": 394,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   131,
+   1264,
+   1236,
+   1366
+  ],
+  "ink": 22.9
+ },
+ {
+  "pattern": "8.3-07",
+  "caption": "图8-23 Mac Mail",
+  "page": 397,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "8.3-07",
+  "caption": "图8-24从左上方逆时针方向依次为：Chrome、Firefox、Kayak、Google、Safari foriPhone，",
+  "page": 398,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   118,
+   1111,
+   1221,
+   1324
+  ],
+  "ink": 31.8
+ },
+ {
+  "pattern": "8.3-07",
+  "caption": "图8-25 Dopplr",
+  "page": 398,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "8.3-07",
+  "caption": "图8-26 Visual Studio",
+  "page": 399,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   218,
+   900,
+   1321,
+   1005
+  ],
+  "ink": 23.7
+ },
+ {
+  "pattern": "8.3-08",
+  "caption": "图8-28 Photoshop的下拉方式",
+  "page": 401,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   211,
+   1282,
+   1315,
+   1747
+  ],
+  "ink": 20.3
+ },
+ {
+  "pattern": "8.3-08",
+  "caption": "图8-29 Microsoft PowerPoint",
+  "page": 402,
+  "confidence": "high",
+  "where": "below",
+  "rect": [
+   118,
+   1022,
+   1225,
+   1729
+  ],
+  "ink": 26.5
+ },
+ {
+  "pattern": "8.3-08",
+  "caption": "图8-30iWeb“主题”下拉选择器",
+  "page": 402,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   118,
+   280,
+   1225,
+   1731
+  ],
+  "ink": 25.0
+ },
+ {
+  "pattern": "8.3-09",
+  "caption": "图8-32Flickr",
+  "page": 404,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   142,
+   1164,
+   1248,
+   1616
+  ],
+  "ink": 37.8
+ },
+ {
+  "pattern": "8.3-11",
+  "caption": "图8-36 Twitter的注册页面",
+  "page": 409,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "8.3-11",
+  "caption": "图8-37 Mint的注册页面",
+  "page": 410,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   130,
+   415,
+   1233,
+   654
+  ],
+  "ink": 10.5
+ },
+ {
+  "pattern": "8.3-11",
+  "caption": "图8-38 Yahoo!的注册页面",
+  "page": 410,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "8.3-11",
+  "caption": "图8-39 Hanna Andersson的购物表单",
+  "page": 411,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   207,
+   1148,
+   1308,
+   1252
+  ],
+  "ink": 22.2
+ },
+ {
+  "pattern": "9.3-01",
+  "caption": "图9-2 Starbucks在Facebook上的页面",
+  "page": 420,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   244,
+   259,
+   1015,
+   1324
+  ],
+  "ink": 40.5
+ },
+ {
+  "pattern": "9.3-02",
+  "caption": "图9-5 Zappos雇员的微博",
+  "page": 423,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   206,
+   269,
+   1310,
+   1204
+  ],
+  "ink": 22.3
+ },
+ {
+  "pattern": "9.3-02",
+  "caption": "图9-6 CNN上主播的个人Twitter feed",
+  "page": 424,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   129,
+   72,
+   1233,
+   1145
+  ],
+  "ink": 39.1
+ },
+ {
+  "pattern": "9.3-03",
+  "caption": "图9-9 REI对转帖和评论的使用",
+  "page": 427,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   207,
+   1159,
+   1312,
+   1637
+  ],
+  "ink": 22.0
+ },
+ {
+  "pattern": "9.3-03",
+  "caption": "图9-10美国红十字协会对转帖和评论的使用",
+  "page": 428,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   240,
+   1236,
+   833
+  ],
+  "ink": 34.0
+ },
+ {
+  "pattern": "9.3-03",
+  "caption": "图9-11 转发微博的两种方式",
+  "page": 428,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "9.3-04",
+  "caption": "图9-13 Whole Foods发起的一个会话",
+  "page": 430,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   136,
+   1012,
+   1238,
+   1779
+  ],
+  "ink": 20.8
+ },
+ {
+  "pattern": "9.3-05",
+  "caption": "图9-17微故事",
+  "page": 433,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   214,
+   575,
+   1321,
+   902
+  ],
+  "ink": 26.0
+ },
+ {
+  "pattern": "9.3-05",
+  "caption": "图9-18被设计来吸引读者点击链接的新闻摘要",
+  "page": 433,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   214,
+   1339,
+   1321,
+   1422
+  ],
+  "ink": 17.0
+ },
+ {
+  "pattern": "9.3-06",
+  "caption": "图9-21九个网站的实际发帖率",
+  "page": 436,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   136,
+   378,
+   1242,
+   1365
+  ],
+  "ink": 25.2
+ },
+ {
+  "pattern": "9.3-07",
+  "caption": "图9-23 CNN的一些微博feed",
+  "page": 439,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   205,
+   335,
+   1311,
+   1297
+  ],
+  "ink": 45.4
+ },
+ {
+  "pattern": "9.3-07",
+  "caption": "图9-24连线的主微博feed，在左手的页边空白处列出了专用流",
+  "page": 440,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   564,
+   1239,
+   756
+  ],
+  "ink": 65.0
+ },
+ {
+  "pattern": "9.3-07",
+  "caption": "图9-25Google的一些博客",
+  "page": 440,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   134,
+   997,
+   1239,
+   1493
+  ],
+  "ink": 15.4
+ },
+ {
+  "pattern": "9.3-08",
+  "caption": "图9-28分别是Mashable、美国红十字协会、温哥华冬奥会、Levi's、WholeFoods、Copyblogger和Slate主页上的社交链接组件",
+  "page": 443,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   210,
+   510,
+   1317,
+   1202
+  ],
+  "ink": 40.4
+ },
+ {
+  "pattern": "9.3-09",
+  "caption": "图9-31 连线、Boing Boing、Technorati和Pandora的分享组件",
+  "page": 446,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   133,
+   667,
+   1239,
+   1005
+  ],
+  "ink": 16.6
+ },
+ {
+  "pattern": "9.3-09",
+  "caption": "图9-32 Mashable的共享组件",
+  "page": 447,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   206,
+   927,
+   1223,
+   1341
+  ],
+  "ink": 65.4
+ },
+ {
+  "pattern": "9.3-10",
+  "caption": "图9-34红牛的新闻框",
+  "page": 450,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   381,
+   1232,
+   1367
+  ],
+  "ink": 34.2
+ },
+ {
+  "pattern": "9.3-10",
+  "caption": "图9-35 Whole Foods的新闻框",
+  "page": 451,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   200,
+   72,
+   1305,
+   550
+  ],
+  "ink": 36.2
+ },
+ {
+  "pattern": "9.3-10",
+  "caption": "图9-36福特的新闻框",
+  "page": 451,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   200,
+   747,
+   1305,
+   1513
+  ],
+  "ink": 51.6
+ },
+ {
+  "pattern": "9.3-11",
+  "caption": "图9-39纽约时报网站上的内容列表区域",
+  "page": 453,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   206,
+   1146,
+   1309,
+   1736
+  ],
+  "ink": 15.6
+ },
+ {
+  "pattern": "9.3-11",
+  "caption": "图9-40瘾科技",
+  "page": 454,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   143,
+   578,
+   1251,
+   1345
+  ],
+  "ink": 33.8
+ },
+ {
+  "pattern": "9.3-11",
+  "caption": "图9-41技术评论、Mashable（右上）和连线（下面）的内容列表区域",
+  "page": 455,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   265,
+   1286,
+   1058,
+   1386
+  ],
+  "ink": 15.5
+ },
+ {
+  "pattern": "9.3-12",
+  "caption": "图9-43 Yelp、MyStarbucksIdea和技术评论上的新近谈话",
+  "page": 458,
+  "confidence": "medium",
+  "where": "below",
+  "rect": [
+   131,
+   912,
+   453,
+   1707
+  ],
+  "ink": 24.2
+ },
+ {
+  "pattern": "9.3-12",
+  "caption": "图9-44 Yahoo!新闻的回应",
+  "page": 458,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   131,
+   914,
+   807,
+   1709
+  ],
+  "ink": 19.5
+ },
+ {
+  "pattern": "10.2-01",
+  "caption": "图10-4 ESPN、Washington Post和REI采用了纵向堆叠模式",
+  "page": 469,
+  "confidence": "missing",
+  "reason": "no-body-flow"
+ },
+ {
+  "pattern": "10.2-02",
+  "caption": "图10-6 ESPN移动应用",
+  "page": 471,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   204,
+   831,
+   1309,
+   1315
+  ],
+  "ink": 60.9
+ },
+ {
+  "pattern": "10.2-03",
+  "caption": "图10-8 iPhone版YouTube应用采用的触摸工具",
+  "page": 473,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   213,
+   542,
+   1317,
+   1150
+  ],
+  "ink": 66.1
+ },
+ {
+  "pattern": "10.2-04",
+  "caption": "图10-11 NPR的底部导航",
+  "page": 476,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   124,
+   1506,
+   1118,
+   1629
+  ],
+  "ink": 50.0
+ },
+ {
+  "pattern": "10.2-04",
+  "caption": "图10-12 Google Images的页脚",
+  "page": 476,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   124,
+   1506,
+   1118,
+   1627
+  ],
+  "ink": 50.0
+ },
+ {
+  "pattern": "10.2-05",
+  "caption": "图10-14 Yahoo!新闻、Boston.com和Mashable",
+  "page": 478,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   974,
+   1233,
+   1506
+  ],
+  "ink": 36.6
+ },
+ {
+  "pattern": "10.2-05",
+  "caption": "图10-15 YouTube、IMDb和Kobo应用",
+  "page": 479,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   216,
+   329,
+   1325,
+   857
+  ],
+  "ink": 49.4
+ },
+ {
+  "pattern": "10.2-05",
+  "caption": "图10-16 iBird、Google和Buzz Aldrin",
+  "page": 479,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   216,
+   1057,
+   1325,
+   1591
+  ],
+  "ink": 63.2
+ },
+ {
+  "pattern": "10.2-06",
+  "caption": "图10-18 Facebook和iTunes",
+  "page": 481,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   207,
+   903,
+   1317,
+   1541
+  ],
+  "ink": 40.6
+ },
+ {
+  "pattern": "10.2-08",
+  "caption": "图10-24Google和Bing使用了清除按钮",
+  "page": 485,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   211,
+   1662,
+   1315,
+   1793
+  ],
+  "ink": 68.3
+ },
+ {
+  "pattern": "10.2-09",
+  "caption": "图10-26Flickr的动态加载指示器",
+  "page": 487,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   200,
+   754,
+   1307,
+   997
+  ],
+  "ink": 61.0
+ },
+ {
+  "pattern": "10.2-09",
+  "caption": "图10-27 iPhone的应用安装进度条",
+  "page": 487,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   200,
+   1151,
+   1307,
+   1450
+  ],
+  "ink": 57.7
+ },
+ {
+  "pattern": "10.2-10",
+  "caption": "图10-29Facebook应用集成了设备搭载的相机功能",
+  "page": 490,
+  "confidence": "medium",
+  "where": "above",
+  "rect": [
+   134,
+   705,
+   1238,
+   836
+  ],
+  "ink": 69.6
+ },
+ {
+  "pattern": "10.2-10",
+  "caption": "图10-30iPhone的地图应用能连接到联系人、电子邮件和短信等应用",
+  "page": 490,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   135,
+   1302,
+   1238,
+   1764
+  ],
+  "ink": 54.8
+ },
+ {
+  "pattern": "10.2-11",
+  "caption": "图10-32 JetBlue移动版的品牌形象",
+  "page": 492,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   127,
+   912,
+   1233,
+   1241
+  ],
+  "ink": 36.9
+ },
+ {
+  "pattern": "10.2-11",
+  "caption": "图10-33 Fandango移动版的品牌形象",
+  "page": 493,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   207,
+   72,
+   1313,
+   781
+  ],
+  "ink": 55.5
+ },
+ {
+  "pattern": "10.2-11",
+  "caption": "图10-34 Whole Foods的品牌形象",
+  "page": 493,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   207,
+   1300,
+   1313,
+   1539
+  ],
+  "ink": 40.6
+ },
+ {
+  "pattern": "10.2-11",
+  "caption": "图10-35 Chipotle移动版丧失了品牌形象",
+  "page": 494,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   132,
+   436,
+   1061,
+   765
+  ],
+  "ink": 31.4
+ },
+ {
+  "pattern": "11.4-01",
+  "caption": "图11-12模糊和强烈焦点两种情况",
+  "page": 518,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   142,
+   959,
+   1247,
+   1451
+  ],
+  "ink": 49.7
+ },
+ {
+  "pattern": "11.4-01",
+  "caption": "图11-13四种可读性不同的Mac OS背景",
+  "page": 519,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   197,
+   448,
+   1302,
+   1186
+  ],
+  "ink": 50.0
+ },
+ {
+  "pattern": "11.4-01",
+  "caption": "图11-14 Ecoki主页",
+  "page": 520,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   133,
+   379,
+   1237,
+   900
+  ],
+  "ink": 42.6
+ },
+ {
+  "pattern": "11.4-02",
+  "caption": "图11-17 Mint网站采用的颜色",
+  "page": 522,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   119,
+   913,
+   1228,
+   1477
+  ],
+  "ink": 31.2
+ },
+ {
+  "pattern": "11.4-02",
+  "caption": "图11-18 Baby Name Wizard网站",
+  "page": 523,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   208,
+   1110,
+   1313,
+   1610
+  ],
+  "ink": 26.0
+ },
+ {
+  "pattern": "11.4-02",
+  "caption": "图11-19 OnlineMBARankings.com和AdLucent.com",
+  "page": 524,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   1460,
+   1057,
+   1622
+  ],
+  "ink": 33.5
+ },
+ {
+  "pattern": "11.4-03",
+  "caption": "图11-21 Pandora网站",
+  "page": 526,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   121,
+   1100,
+   1225,
+   1754
+  ],
+  "ink": 28.6
+ },
+ {
+  "pattern": "11.4-04",
+  "caption": "图11-24 Mochimedia",
+  "page": 529,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   210,
+   72,
+   1314,
+   761
+  ],
+  "ink": 47.0
+ },
+ {
+  "pattern": "11.4-04",
+  "caption": "图11-25 Good网站细节",
+  "page": 529,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   210,
+   959,
+   1314,
+   1760
+  ],
+  "ink": 16.7
+ },
+ {
+  "pattern": "11.4-05",
+  "caption": "图11-28 Colly.com",
+  "page": 532,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   138,
+   289,
+   1241,
+   617
+  ],
+  "ink": 15.7
+ },
+ {
+  "pattern": "11.4-05",
+  "caption": "图11-29 RibbonsOfRed.com",
+  "page": 532,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   139,
+   773,
+   1241,
+   1780
+  ],
+  "ink": 12.6
+ },
+ {
+  "pattern": "11.4-06",
+  "caption": "图11-31 Waterlife.nfb.ca网站细节",
+  "page": 534,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   138,
+   1019,
+   1244,
+   1169
+  ],
+  "ink": 49.6
+ },
+ {
+  "pattern": "11.4-06",
+  "caption": "图11-32 KaleidoscopeApp.com的页面",
+  "page": 535,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   209,
+   528,
+   1314,
+   819
+  ],
+  "ink": 60.3
+ },
+ {
+  "pattern": "11.4-06",
+  "caption": "图11-33展示了字体大小差异巨大的方案，是我所见到过的最令人印象深刻的字体运用",
+  "page": 535,
+  "confidence": "missing",
+  "reason": "blank-crop"
+ },
+ {
+  "pattern": "11.4-06",
+  "caption": "图11-33 JonBrousseau.com",
+  "page": 535,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   210,
+   1064,
+   1314,
+   1757
+  ],
+  "ink": 68.5
+ },
+ {
+  "pattern": "11.4-07",
+  "caption": "图11-35四种WordPress主题",
+  "page": 538,
+  "confidence": "high",
+  "where": "above",
+  "rect": [
+   130,
+   121,
+   722,
+   823
+  ],
+  "ink": 52.0
+ }
+]

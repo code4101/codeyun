@@ -152,6 +152,25 @@ def test_activation_reads_last_twenty_across_cursor_before_agent(tmp_path):
     assert turn['seqs'] == [image, request] and turn['request_seqs'] == [request]
 
 
+def test_turn_wall_sends_progress_notice_and_ends_turn(tmp_path, monkeypatch):
+    """单轮到时长上限要先回一句进度说明，不能让聊天长时间没有回应。"""
+    from backend.core.runtime.resource_leases import ResourceLeaseStore, hold_resource
+
+    lease_store = ResourceLeaseStore(tmp_path / 'leases')
+    monkeypatch.setattr(direct_worker, 'hold_resource',
+                        lambda resource, owner, **kwargs: hold_resource(resource, owner, store=lease_store, **kwargs))
+    relay = FakeRelay({'status': 'ok', 'text': '迟迟不出的答案'}, during=lambda: time.sleep(0.9))
+    chat = make_chat(tmp_path, trigger_mode='mention', trigger_manual=True, debounce_seconds=0)
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=chat, turn_wall=0.2, monotonic=time.monotonic)
+    inbox.add('@管家 帮我把 chemfig 全部实现', mention=True)
+    assert worker.step() == 'interrupted'
+    assert len(sent) == 1 and '还没做完' in sent[0]
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'interrupted' and turn['error'] == 'wall_timeout'
+    assert '还没做完' in (turn['sent_text'] or '')
+
+
 def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=None, **options):
     options.setdefault('wake_judge', lambda *a, **k: '否')  # 测试绝不调用真实 qwen
     inbox, clock, sent, sessions = Inbox(), Clock(), [], []
@@ -165,7 +184,8 @@ def build(tmp_path, relay, *, chat=None, sender=None, summarize=None, rewrite=No
         chat['key'], load_chat=lambda key: chat, store=store, read_events=inbox.read, latest_seq=inbox.latest,
         relay=relay, sender=sender or default_sender, prompt_dir=tmp_path / 'prompts',
         summarize=summary_only(summarize or (lambda *a, **k: '摘要'), rewrite), save_session=lambda *a: sessions.append(a),
-        tools=lambda writer: ['WRITE'] if writer else ['READ'], monotonic=clock, **options)
+        tools=lambda writer: ['WRITE'] if writer else ['READ'],
+        monotonic=options.pop('monotonic', clock), **options)
     # 附件回读和等待用替身：测试绝不碰真实微信存储、绝不真等 30 秒
     worker.attachment_options = {'verify': lambda chat, item, since: None, 'wait': lambda stop, seconds: False}
     return worker, inbox, clock, store, sent, sessions, chat

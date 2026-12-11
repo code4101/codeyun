@@ -1,0 +1,6 @@
+# Model = 谁来想。provider 与凭据引用独立于 harness。
+id: gpt-5.1-codex
+name: GPT-5.1 Codex
+provider: openai
+model: gpt-5.1-codex
+credential_env: OPENAI_API_KEY

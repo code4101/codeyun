@@ -374,6 +374,12 @@ def external_recheck_targets(abnormal: list[str], checks: dict, mount: str = LIN
         affected = next((name for name in abnormal if name in routes), None)
         if affected:
             targets[affected] = routes_by_name[affected][0]
+    # The host imports its bridge at a fixed URL even when the native mount moves.
+    # Its GET can fail while the native HEAD or health check succeeds.
+    if 'website_lingnet_bridge' in abnormal:
+        bridge = routes_by_name['website_lingnet_bridge'][0]
+        if bridge not in targets.values():
+            targets['website_lingnet_bridge'] = bridge
     for name in abnormal:
         if name in ('lingnet_entry_js', 'website_entry_js'):
             targets[name] = PUBLIC + checks[name]['asset_path']

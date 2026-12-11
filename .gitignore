@@ -84,6 +84,7 @@ backend/data/
 !/frontend/src/plugins/modules/.gitkeep
 !/frontend/src/plugins/modules/project-graph/
 !/frontend/src/plugins/modules/lingnet/
+!/frontend/src/plugins/modules/bench/
 /frontend/public/plugins/project-graph/
 /.tmp/
 /.tmp*/
@@ -122,3 +123,7 @@ backend/data/
 
 # Auto Git ignored local artifacts
 benchmarks/interface-patterns-reader/reports/.cache/
+
+/benchmarks/interface-patterns-reader/task/environment/materials/
+/benchmarks/runs/
+/frontend/public/bench/runs/

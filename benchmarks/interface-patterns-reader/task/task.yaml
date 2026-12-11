@@ -1,0 +1,16 @@
+# Harbor-compatible task metadata. The runner reads this file; Harbor's own
+# parser ignores unknown keys, so the same directory can be moved into Harbor
+# later without restructuring.
+id: interface-patterns-reader
+title: 界面设计模式 · 静态阅读网站
+modality: ui
+materials: ../materials
+timeout_seconds: 3600
+resources:
+  cpu: 2
+  memory: 4g
+  pids: 512
+network: none
+output: output/index.html
+tests:
+  - tests/check_output.py

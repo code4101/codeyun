@@ -417,18 +417,18 @@
        "rawFigures": [
         {
          "caption": "图2-2 CNET的网页",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-01/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-3 About.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-01/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-4 Amazon的页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-01/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -498,23 +498,23 @@
        "rawFigures": [
         {
          "caption": "图2-6 Digg网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-02/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-7 Google News页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-02/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-8 Facebook的更新页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-02/fig-3.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图2-9 Google阅读器界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-02/fig-4.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -590,23 +590,23 @@
        "rawFigures": [
         {
          "caption": "图2-11Picasa里的两个视图",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-12 Adobe Bridge，把所有视图都放到了一个复杂的窗口上",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-03/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-13 Flickr的两个浏览界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-03/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-14 YouTube上的芝麻街频道",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-03/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -674,18 +674,18 @@
        "rawFigures": [
         {
          "caption": "图2-17 My Yahoo!",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-18 Netvibes网站提供的信息板",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-04/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-19 Google Analytics的信息板界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-04/fig-3.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -740,18 +740,18 @@
        "rawFigures": [
         {
          "caption": "图2-21 Raven的界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-22 Sumo Paint的界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-05/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-23 Flash Builder界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-05/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -815,13 +815,13 @@
        "rawFigures": [
         {
          "caption": "图2-26 Mint的增加银行向导",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-27 Excel的数据导入向导",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-06/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -883,23 +883,23 @@
        "rawFigures": [
         {
          "caption": "图2-29Windows7的设置编辑器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-07/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-30 Yahoo!的个人资料设置页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-07/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-31 Facebook的个人资料设置页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-07/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-32 Amazon的账户设置页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-07/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -958,18 +958,18 @@
        "rawFigures": [
         {
          "caption": "图2-34 PowerPoint里的可选视图",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-08/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-35 Illustrator里的可选视图",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-08/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-36CNN上的文章页面和打印页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-08/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1030,13 +1030,13 @@
        "rawFigures": [
         {
          "caption": "图2-38 TweetDeck的界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-09/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-39iPhone上Safari的浏览器窗口",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-09/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1103,43 +1103,43 @@
        "rawFigures": [
         {
          "caption": "图2-41 Firefox的下载页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-42 Firefox的启动页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-43 Firefox的工具提示",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-44 Firefox的输入提醒设计",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-4.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-45Firefox的工具条对话框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-5.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-46 Firefox的个人偏好对话框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-6.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-47 Firefox的个人偏好帮助页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-7.webp",
+         "confidence": "high"
         },
         {
          "caption": "图2-48 Firefox的讨论组支持",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/2.2-10/fig-8.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -1339,13 +1339,13 @@
        "rawFigures": [
         {
          "caption": "图3-12苹果网站的iPad产品主页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-01/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图3-13 Fireworks启动对话框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-01/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1409,18 +1409,18 @@
        "rawFigures": [
         {
          "caption": "图3-15来自MIT网站上的一个菜单页面例子",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-02/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-16来自AIGA网站的一个菜单页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-02/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-17来自MoMA网站的一个菜单页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-02/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1476,18 +1476,18 @@
        "rawFigures": [
         {
          "caption": "图3-19Flickr",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-20纽约时报一个交互式的功能，这是父页面，显示了所有的照片",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-03/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-21该功能的一个子页面，显示了上一个、下一个和照片附近的关闭按钮",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-03/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1542,13 +1542,13 @@
        "rawFigures": [
         {
          "caption": "图3-24 Kayak的搜索条件修改模态面板",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-25Mac应用里的一个模态面板示例",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-04/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1603,13 +1603,13 @@
        "rawFigures": [
         {
          "caption": "图3-27 Google Books中的深度链接状态示例，可以在两个地方看到：浏览器的地址栏和",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-28在ManyEyes中保存一种图形状态",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-05/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -1666,13 +1666,13 @@
        "rawFigures": [
         {
          "caption": "图3-31 Netflix的登录页面，它的站点图标是一个逃生舱",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-32 Google Maps里的逃生舱模式",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-06/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1730,23 +1730,23 @@
        "rawFigures": [
         {
          "caption": "图3-34 Starbucks的咖啡菜单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-07/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-35 Slate网站的新闻和政治菜单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-07/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-36美国红十字会网站的菜单(显示全部菜单项目)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-07/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-37 WebMD的健康A~Z菜单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-07/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1817,28 +1817,28 @@
        "rawFigures": [
         {
          "caption": "图3-39 REI的页头和页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-08/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-40洛杉矶时报的页头和页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-08/fig-2.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图3-41华尔街日报网站的页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-08/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-42 Flickr的页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-08/fig-4.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图3-43 MapQuest的页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-08/fig-5.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -1898,18 +1898,18 @@
        "rawFigures": [
         {
          "caption": "图3-45从左上角开始，按顺时针的顺序依次是：Mint、Twitter、Amazon和Gmail的登录",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-09/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-46Scribd的登录工具",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-09/fig-2.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图3-47 iTunes的登录工具",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-09/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -1969,13 +1969,13 @@
         },
         {
          "caption": "图3-50 Mini Cooper的产品配置器，在左上角有序列地图",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-10/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-51Adobe CS5安装程序，序列地图在左侧",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-10/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2032,8 +2032,8 @@
        "rawFigures": [
         {
          "caption": "图3-53Windows 7的控制面板",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-11/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图3-54 Mothering.com的论坛",
@@ -2042,8 +2042,8 @@
         },
         {
          "caption": "图3-55Chrome的开发工具界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-11/fig-3.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -2096,8 +2096,8 @@
        "rawFigures": [
         {
          "caption": "图3-57tkdiff应用界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/3.5-12/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2346,13 +2346,13 @@
        "rawFigures": [
         {
          "caption": "图4-16 JetBlue网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-01/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-17 TED网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-01/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-18TED的关联网站，有着相似但不完全一样的视觉框架",
@@ -2413,18 +2413,18 @@
        "rawFigures": [
         {
          "caption": "图4-20Google Docs文本编辑器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-02/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图4-21 Newfangled网站上的文章页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-02/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-22 Steepster网站上的文章页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-02/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2479,18 +2479,18 @@
        "rawFigures": [
         {
          "caption": "图4-24 Hulu网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-25 CNN网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-03/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-26 MapQuest的例子",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-03/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2547,8 +2547,8 @@
        "rawFigures": [
         {
          "caption": "图4-29 Amazon的账户设置页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-04/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2610,18 +2610,18 @@
        "rawFigures": [
         {
          "caption": "图4-32 Excel控制台的两个Tab内容",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-33 iWeb的模态Tab界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-05/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-34 SourceForge的模态Tab",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-05/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2682,18 +2682,18 @@
        "rawFigures": [
         {
          "caption": "图4-36 Picasa的左侧栏",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-37 Chrome的右侧栏，用到了级联的手风琴模式",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-06/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-38 CNN的侧边栏",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-06/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2757,18 +2757,18 @@
        "rawFigures": [
         {
          "caption": "图4-41 MSNBC的讨论组界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-07/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-42 Firefox 的书签侧边栏",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-07/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-43YouTube的可收起面板，这三张图片显示了默认关闭状态、打开视频描述面板和打开观看统计面板(这两个面板不能同时打开)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-07/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2833,23 +2833,23 @@
        "rawFigures": [
         {
          "caption": "图4-45 iGoogle的界面，拖曳开始",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-08/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-46同样是iGoogle，拖曳即将结束",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-08/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-47 MATLAB的桌面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-08/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-48 Photoshop的桌面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-08/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -2904,8 +2904,8 @@
        "rawFigures": [
         {
          "caption": "图4-50 Mac操作系统的地址簿条目界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-09/fig-1.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -2959,8 +2959,8 @@
        "rawFigures": [
         {
          "caption": "图4-52星巴克的Wi-Fi连接界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-10/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -3017,8 +3017,8 @@
        "rawFigures": [
         {
          "caption": "图4-55 Kayak的输入界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-11/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -3073,13 +3073,13 @@
        "rawFigures": [
         {
          "caption": "图4-58 Mac OS系统偏好界面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-12/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-59 Lexus混合动力车型的导航系统",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-12/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -3137,13 +3137,13 @@
        "rawFigures": [
         {
          "caption": "图4-61 来自Drupal.org的例子",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-13/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图4-62 Google Docs的幻灯片编辑器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/4.2-13/fig-2.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -4119,13 +4119,13 @@
        "rawFigures": [
         {
          "caption": "图6-4 Microsoft Word和Adobe Flash Builder",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-01/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-5 iTunes",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-01/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4180,13 +4180,13 @@
        "rawFigures": [
         {
          "caption": "图6-7 Grooveshark",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-02/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-8 Zillow",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-02/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4249,13 +4249,13 @@
        "rawFigures": [
         {
          "caption": "图6-11 Picasa",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-12 Windows文件管理器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-03/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4310,23 +4310,23 @@
        "rawFigures": [
         {
          "caption": "图6-14显示了一个典型的Web表单，你很可能在根本还没有阅读标签的时候就看到按钮了，仅仅是它的可视化设计就能达到这一效果：",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-14 OneHourCourses.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-04/fig-2.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图6-15 JetBlue、Kayak和Southwest",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-04/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-16 American Airlines",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-04/fig-4.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -4383,8 +4383,8 @@
         },
         {
          "caption": "图6-19 Gmail菜单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-05/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4437,8 +4437,8 @@
        "rawFigures": [
         {
          "caption": "图6-21 Picasa",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-06/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4495,8 +4495,8 @@
        "rawFigures": [
         {
          "caption": "图6-24Flickr多文件上载进度指示",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-07/fig-1.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -4549,13 +4549,13 @@
        "rawFigures": [
         {
          "caption": "图6-27 Adobe AIR安装对话框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-08/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图6-28 Mac OS文件拷贝对话框，上面有四个拷贝操作",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-08/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4626,8 +4626,8 @@
        "rawFigures": [
         {
          "caption": "图6-30 Microsoft Word",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-09/fig-1.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -4732,8 +4732,8 @@
         },
         {
          "caption": "图6-36 Excel宏，用Visual Basic编写",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/6.2-11/fig-2.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -4921,13 +4921,13 @@
        "rawFigures": [
         {
          "caption": "图7-12 Photoshop",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-01/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-13 Google Finance",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-01/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -4985,8 +4985,8 @@
        "rawFigures": [
         {
          "caption": "图7-16 San Francisco Crimespotting(http://sanfrancisco.crimespotting.org/)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-02/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5044,18 +5044,18 @@
        "rawFigures": [
         {
          "caption": "图7-20旧金山犯罪事发点",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-21",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-03/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-22",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-03/fig-3.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -5120,13 +5120,13 @@
        "rawFigures": [
         {
          "caption": "图7-24 Hive Group树状地图调节面板",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-25旧金山犯罪事发点项目",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-04/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5186,23 +5186,23 @@
        "rawFigures": [
         {
          "caption": "图7-27 BBN Cornerstone",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-28 Flickr地图(http://www.flickr.com/map/)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-05/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-29 SPOT Adventures实时地图",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-05/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-30 Weeplaces(http://weeplaces.com)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-05/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5263,18 +5263,18 @@
        "rawFigures": [
         {
          "caption": "图7-32 Inxight TableLens",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-33 Mac OS dock",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-06/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-34 Google Images",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-06/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5329,8 +5329,8 @@
        "rawFigures": [
         {
          "caption": "图7-37 Inxight TableLens",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-07/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5439,13 +5439,13 @@
        "rawFigures": [
         {
          "caption": "图7-44 MATLAB图表1",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-09/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图7-45 MATLAB图表2",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-09/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -5508,8 +5508,8 @@
        "rawFigures": [
         {
          "caption": "图7-49地震数据的格子图(http://www.sph.umich.edu/~nichols/biostat_bbagmarch2001.pdf)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-10/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -5575,13 +5575,13 @@
        "rawFigures": [
         {
          "caption": "图7-51 Newsmap",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-11/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图7-52 HiveGroup的Digg文章可视化应用(http://www.hivegroup.com/gallery/)",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/7.2-11/fig-2.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -5837,18 +5837,18 @@
        "rawFigures": [
         {
          "caption": "图8-2纽约时报网站上的两个文本框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-01/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图8-3 PayPal",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-01/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-4微软的Outlook",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-01/fig-3.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -5903,8 +5903,8 @@
        "rawFigures": [
         {
          "caption": "图8-6 LiveJournal",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-02/fig-1.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -5958,8 +5958,8 @@
        "rawFigures": [
         {
          "caption": "图8-8 Excel",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-9eBay的搜索过滤表单",
@@ -6018,18 +6018,18 @@
        "rawFigures": [
         {
          "caption": "图8-11 Microsoft Word打印对话框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-12 Gmail注册页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-04/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-13 Blogger网站的注册页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-04/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6087,13 +6087,13 @@
        "rawFigures": [
         {
          "caption": "图8-16 Apple的购买表单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-17 CulinaryCulture.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-05/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -6149,13 +6149,13 @@
        "rawFigures": [
         {
          "caption": "图8-20 MSN口令的三种状态",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-21 Yahoo!",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-06/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -6231,8 +6231,8 @@
         },
         {
          "caption": "图8-24从左上方逆时针方向依次为：Chrome、Firefox、Kayak、Google、Safari foriPhone，",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-07/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-25 Dopplr",
@@ -6241,8 +6241,8 @@
         },
         {
          "caption": "图8-26 Visual Studio",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-07/fig-4.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -6295,18 +6295,18 @@
        "rawFigures": [
         {
          "caption": "图8-28 Photoshop的下拉方式",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-08/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-29 Microsoft PowerPoint",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-08/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图8-30iWeb“主题”下拉选择器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-08/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6359,8 +6359,8 @@
        "rawFigures": [
         {
          "caption": "图8-32Flickr",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-09/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6477,8 +6477,8 @@
         },
         {
          "caption": "图8-37 Mint的注册页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-11/fig-2.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图8-38 Yahoo!的注册页面",
@@ -6487,8 +6487,8 @@
         },
         {
          "caption": "图8-39 Hanna Andersson的购物表单",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/8.3-11/fig-4.webp",
+         "confidence": "medium"
         }
        ]
       }
@@ -6622,8 +6622,8 @@
        "rawFigures": [
         {
          "caption": "图9-2 Starbucks在Facebook上的页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-01/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6675,13 +6675,13 @@
        "rawFigures": [
         {
          "caption": "图9-5 Zappos雇员的微博",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-02/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-6 CNN上主播的个人Twitter feed",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-02/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6739,13 +6739,13 @@
        "rawFigures": [
         {
          "caption": "图9-9 REI对转帖和评论的使用",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-03/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-10美国红十字协会对转帖和评论的使用",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-03/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-11 转发微博的两种方式",
@@ -6805,8 +6805,8 @@
        "rawFigures": [
         {
          "caption": "图9-13 Whole Foods发起的一个会话",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-04/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6866,13 +6866,13 @@
        "rawFigures": [
         {
          "caption": "图9-17微故事",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-18被设计来吸引读者点击链接的新闻摘要",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-05/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -6930,8 +6930,8 @@
        "rawFigures": [
         {
          "caption": "图9-21九个网站的实际发帖率",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-06/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -6992,18 +6992,18 @@
        "rawFigures": [
         {
          "caption": "图9-23 CNN的一些微博feed",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-07/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-24连线的主微博feed，在左手的页边空白处列出了专用流",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-07/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-25Google的一些博客",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-07/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7051,8 +7051,8 @@
        "rawFigures": [
         {
          "caption": "图9-28分别是Mashable、美国红十字协会、温哥华冬奥会、Levi's、WholeFoods、Copyblogger和Slate主页上的社交链接组件",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-08/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7111,13 +7111,13 @@
        "rawFigures": [
         {
          "caption": "图9-31 连线、Boing Boing、Technorati和Pandora的分享组件",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-09/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-32 Mashable的共享组件",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-09/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7182,18 +7182,18 @@
        "rawFigures": [
         {
          "caption": "图9-34红牛的新闻框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-10/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-35 Whole Foods的新闻框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-10/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-36福特的新闻框",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-10/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7246,18 +7246,18 @@
        "rawFigures": [
         {
          "caption": "图9-39纽约时报网站上的内容列表区域",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-11/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-40瘾科技",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-11/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图9-41技术评论、Mashable（右上）和连线（下面）的内容列表区域",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-11/fig-3.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -7319,13 +7319,13 @@
        "rawFigures": [
         {
          "caption": "图9-43 Yelp、MyStarbucksIdea和技术评论上的新近谈话",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-12/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图9-44 Yahoo!新闻的回应",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/9.3-12/fig-2.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -7505,8 +7505,8 @@
        "rawFigures": [
         {
          "caption": "图10-6 ESPN移动应用",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-02/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7559,8 +7559,8 @@
        "rawFigures": [
         {
          "caption": "图10-8 iPhone版YouTube应用采用的触摸工具",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-03/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7608,13 +7608,13 @@
        "rawFigures": [
         {
          "caption": "图10-11 NPR的底部导航",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-04/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图10-12 Google Images的页脚",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-04/fig-2.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -7670,18 +7670,18 @@
        "rawFigures": [
         {
          "caption": "图10-14 Yahoo!新闻、Boston.com和Mashable",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-15 YouTube、IMDb和Kobo应用",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-05/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-16 iBird、Google和Buzz Aldrin",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-05/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7736,8 +7736,8 @@
        "rawFigures": [
         {
          "caption": "图10-18 Facebook和iTunes",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-06/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7830,8 +7830,8 @@
        "rawFigures": [
         {
          "caption": "图10-24Google和Bing使用了清除按钮",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-08/fig-1.webp",
+         "confidence": "medium"
         }
        ]
       },
@@ -7883,13 +7883,13 @@
        "rawFigures": [
         {
          "caption": "图10-26Flickr的动态加载指示器",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-09/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-27 iPhone的应用安装进度条",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-09/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -7950,13 +7950,13 @@
        "rawFigures": [
         {
          "caption": "图10-29Facebook应用集成了设备搭载的相机功能",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-10/fig-1.webp",
+         "confidence": "medium"
         },
         {
          "caption": "图10-30iPhone的地图应用能连接到联系人、电子邮件和短信等应用",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-10/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8022,23 +8022,23 @@
        "rawFigures": [
         {
          "caption": "图10-32 JetBlue移动版的品牌形象",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-11/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-33 Fandango移动版的品牌形象",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-11/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-34 Whole Foods的品牌形象",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-11/fig-3.webp",
+         "confidence": "high"
         },
         {
          "caption": "图10-35 Chipotle移动版丧失了品牌形象",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/10.2-11/fig-4.webp",
+         "confidence": "high"
         }
        ]
       }
@@ -8240,18 +8240,18 @@
        "rawFigures": [
         {
          "caption": "图11-12模糊和强烈焦点两种情况",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-01/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-13四种可读性不同的Mac OS背景",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-01/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-14 Ecoki主页",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-01/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8305,18 +8305,18 @@
        "rawFigures": [
         {
          "caption": "图11-17 Mint网站采用的颜色",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-02/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-18 Baby Name Wizard网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-02/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-19 OnlineMBARankings.com和AdLucent.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-02/fig-3.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8368,8 +8368,8 @@
        "rawFigures": [
         {
          "caption": "图11-21 Pandora网站",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-03/fig-1.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8422,13 +8422,13 @@
        "rawFigures": [
         {
          "caption": "图11-24 Mochimedia",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-04/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-25 Good网站细节",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-04/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8480,13 +8480,13 @@
        "rawFigures": [
         {
          "caption": "图11-28 Colly.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-05/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-29 RibbonsOfRed.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-05/fig-2.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8543,13 +8543,13 @@
        "rawFigures": [
         {
          "caption": "图11-31 Waterlife.nfb.ca网站细节",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-06/fig-1.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-32 KaleidoscopeApp.com的页面",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-06/fig-2.webp",
+         "confidence": "high"
         },
         {
          "caption": "图11-33展示了字体大小差异巨大的方案，是我所见到过的最令人印象深刻的字体运用",
@@ -8558,8 +8558,8 @@
         },
         {
          "caption": "图11-33 JonBrousseau.com",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-06/fig-4.webp",
+         "confidence": "high"
         }
        ]
       },
@@ -8617,8 +8617,8 @@
        "rawFigures": [
         {
          "caption": "图11-35四种WordPress主题",
-         "image": null,
-         "confidence": "missing"
+         "image": "figures/ocr/11.4-07/fig-1.webp",
+         "confidence": "high"
         }
        ]
       }

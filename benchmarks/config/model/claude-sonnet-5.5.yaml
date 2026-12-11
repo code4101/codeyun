@@ -1,0 +1,9 @@
+id: claude-sonnet-5.5
+name: Claude Sonnet 5.5
+provider: origincode
+model: claude-sonnet-5-5
+credential_env: ANTHROPIC_AUTH_TOKEN
+env:
+  ANTHROPIC_BASE_URL: ${ORIGINCODE_ANTHROPIC_BASE_URL}
+  ANTHROPIC_MODEL: claude-sonnet-5-5
+notes: origincode 中转的 Anthropic 兼容端点，变量由宿主环境提供。
