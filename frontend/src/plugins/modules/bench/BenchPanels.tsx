@@ -1,11 +1,18 @@
 import React from 'react'
-import type { BenchHarness, BenchModel, BenchRun, BenchTask } from './benchData'
-import { benchHarnesses, benchModels, harnessById, modelById } from './benchData'
+import type { BenchRun, BenchTask } from './benchData'
+import { harnessById, modelById } from './benchData'
 
 const taskStatusLabel: Record<BenchTask['status'], string> = {
-  ready: '待运行',
+  ready: '可运行',
   running: '运行中',
   done: '已完成',
+}
+
+function taskStatus(task: BenchTask, runs: readonly BenchRun[]): BenchTask['status'] {
+  const taskRuns = runs.filter(run => run.taskId === task.id)
+  if (taskRuns.some(run => run.status === 'running')) return 'running'
+  if (taskRuns.some(run => run.status === 'success')) return 'done'
+  return task.status
 }
 
 const runStatusLabel: Record<BenchRun['status'], string> = {
@@ -14,7 +21,15 @@ const runStatusLabel: Record<BenchRun['status'], string> = {
   running: '运行中',
 }
 
+const materialKindLabel: Record<BenchTask['materials'][number]['kind'], string> = {
+  image: '图片',
+  text: '文本',
+  brief: '说明',
+  pdf: 'PDF',
+}
+
 export function formatDuration(ms: number): string {
+  if (!ms) return '—'
   if (ms < 1000) return `${ms} ms`
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds} s`
@@ -23,13 +38,22 @@ export function formatDuration(ms: number): string {
   return rest ? `${minutes} min ${rest} s` : `${minutes} min`
 }
 
+export function runHarnessLabel(run: BenchRun): string {
+  return run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
+}
+
+export function runModelLabel(run: BenchRun): string {
+  return run.modelLabel || modelById(run.modelId)?.name || run.modelId
+}
+
 function formatStartedAt(value: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-export function BenchTaskList({ tasks, selectedId, onSelect }: {
+export function BenchTaskList({ tasks, runs, selectedId, onSelect }: {
   tasks: readonly BenchTask[]
+  runs: readonly BenchRun[]
   selectedId: string
   onSelect: (id: string) => void
 }) {
@@ -39,7 +63,7 @@ export function BenchTaskList({ tasks, selectedId, onSelect }: {
       aria-current={task.id === selectedId ? 'true' : undefined} onClick={() => onSelect(task.id)}>
       <span className="bench-list-row">
         <span className="bench-list-title">{task.title}</span>
-        <span className={`bench-status is-${task.status}`}>{taskStatusLabel[task.status]}</span>
+        <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
       </span>
       <span className="bench-list-meta">{task.modality} · {task.materials.length} 份材料</span>
     </button>)}
@@ -57,10 +81,10 @@ export function BenchRunList({ runs, selectedId, onSelect }: {
       aria-current={run.id === selectedId ? 'true' : undefined} onClick={() => onSelect(run.id)}>
       <span className="bench-list-row">
         <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-        <span className="bench-list-title">{harnessById(run.harnessId)?.name ?? run.harnessId}</span>
+        <span className="bench-list-title">{runHarnessLabel(run)}</span>
         <span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span>
       </span>
-      <span className="bench-list-meta">{modelById(run.modelId)?.name ?? run.modelId} · {formatDuration(run.durationMs)}</span>
+      <span className="bench-list-meta">{runModelLabel(run)} · {formatDuration(run.durationMs)}</span>
     </button>)}
   </div>
 }
@@ -71,11 +95,13 @@ export function BenchRunInfo({ run }: { run?: BenchRun }) {
     <dl>
       <dt>运行</dt><dd className="bench-mono">{run.id}</dd>
       <dt>状态</dt><dd><span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span></dd>
-      <dt>Harness</dt><dd>{harnessById(run.harnessId)?.name ?? run.harnessId} <small className="bench-info-sub">{harnessById(run.harnessId)?.version}</small></dd>
-      <dt>模型</dt><dd>{modelById(run.modelId)?.name ?? run.modelId} <small className="bench-info-sub">{modelById(run.modelId)?.provider}</small></dd>
+      <dt>Harness</dt><dd>{runHarnessLabel(run)} <small className="bench-info-sub">{run.harnessVersion || harnessById(run.harnessId)?.version}</small></dd>
+      <dt>供应</dt><dd>{run.resourceLabel ?? run.resourceId ?? '—'}</dd>
+      <dt>模型</dt><dd>{runModelLabel(run)} <small className="bench-info-sub">{run.effort || '默认推理强度'}</small></dd>
+      {run.agentName && <><dt>Agent</dt><dd>{run.agentName}</dd></>}
       <dt>开始</dt><dd>{formatStartedAt(run.startedAt)}</dd>
       <dt>耗时</dt><dd>{formatDuration(run.durationMs)}</dd>
-      <dt>输出</dt><dd className="bench-mono">{run.outputUrl}</dd>
+      <dt>输出</dt><dd className="bench-mono">{run.outputUrl || '—'}</dd>
     </dl>
     <section className="bench-info-section">
       <h3>备注</h3>
@@ -96,7 +122,7 @@ export function BenchTaskView({ task, runs, onOpenRun }: {
         <div className="bench-kicker">{task.modality} · {task.id}</div>
         <h1>{task.title}</h1>
         <div className="bench-meta-row">
-          <span className={`bench-status is-${task.status}`}>{taskStatusLabel[task.status]}</span>
+          <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
           <span>{task.materials.length} 份材料</span>
           <span>{taskRuns.length} 次运行</span>
         </div>
@@ -109,7 +135,7 @@ export function BenchTaskView({ task, runs, onOpenRun }: {
         <h2>材料</h2>
         <ul className="bench-materials">
           {task.materials.map(material => <li key={material.name}>
-            <span className="bench-material-kind">{material.kind}</span>
+            <span className="bench-material-kind">{materialKindLabel[material.kind]}</span>
             <span className="bench-material-body"><strong>{material.name}</strong><small>{material.note}</small></span>
           </li>)}
         </ul>
@@ -120,8 +146,8 @@ export function BenchTaskView({ task, runs, onOpenRun }: {
           <thead><tr><th>运行</th><th>Harness</th><th>模型</th><th>耗时</th><th>状态</th></tr></thead>
           <tbody>{taskRuns.map(run => <tr key={run.id}>
             <td><button type="button" className="bench-link" onClick={() => onOpenRun(run.id)}>{run.id}</button></td>
-            <td>{harnessById(run.harnessId)?.name ?? run.harnessId}</td>
-            <td>{modelById(run.modelId)?.name ?? run.modelId}</td>
+            <td>{runHarnessLabel(run)}</td>
+            <td>{runModelLabel(run)}</td>
             <td>{formatDuration(run.durationMs)}</td>
             <td><span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span></td>
           </tr>)}</tbody>
@@ -132,11 +158,17 @@ export function BenchTaskView({ task, runs, onOpenRun }: {
 }
 
 
-/** 组合视图：行是 harness，列是 model，单元格是该组合的运行。 */
+/** 组合视图：行是 harness，列是已经出现过结果的 model。 */
 export function BenchMatrixView({ runs, onOpenRun }: {
   runs: readonly BenchRun[]
   onOpenRun: (id: string) => void
 }) {
+  const harnesses = [...new Map(runs.map(run => [run.harnessId, {
+    id: run.harnessId, label: runHarnessLabel(run),
+  }])).values()]
+  const models = [...new Map(runs.map(run => [run.modelLabel || run.modelId, {
+    id: run.modelLabel || run.modelId, label: runModelLabel(run),
+  }])).values()]
   return <div className="bench-doc-scroll">
     <article className="bench-doc bench-matrix-doc">
       <header className="bench-doc-head">
@@ -144,14 +176,15 @@ export function BenchMatrixView({ runs, onOpenRun }: {
         <h1>Harness × Model</h1>
         <p className="bench-muted">两条轴独立组合；单元格里是同一任务在该组合下的运行记录。</p>
       </header>
-      <table className="bench-matrix">
-        <thead><tr><th />{benchModels.map(model => <th key={model.id}>
-          <span>{model.name}</span><small>{model.provider}</small>
+      {runs.length === 0 ? <p className="bench-muted">还没有运行记录。</p> : <table className="bench-matrix">
+        <thead><tr><th />{models.map(model => <th key={model.id}>
+          <span>{model.label}</span>
         </th>)}</tr></thead>
-        <tbody>{benchHarnesses.map(harness => <tr key={harness.id}>
-          <th><span>{harness.name}</span><small>{harness.version} · {harness.transport}</small></th>
-          {benchModels.map(model => {
-            const cell = runs.filter(run => run.harnessId === harness.id && run.modelId === model.id)
+        <tbody>{harnesses.map(harness => <tr key={harness.id}>
+          <th><span>{harness.label}</span></th>
+          {models.map(model => {
+            const cell = runs.filter(run => run.harnessId === harness.id &&
+              (run.modelLabel || run.modelId) === model.id)
             return <td key={model.id}>
               {cell.length ? cell.map(run => <button key={run.id} type="button" className="bench-matrix-run"
                 title={`${run.id} · ${formatDuration(run.durationMs)}`} onClick={() => onOpenRun(run.id)}>
@@ -161,7 +194,7 @@ export function BenchMatrixView({ runs, onOpenRun }: {
             </td>
           })}
         </tr>)}</tbody>
-      </table>
+      </table>}
       <section>
         <h2>说明</h2>
         <p className="bench-muted">同一次比较应固定任务、素材与预算，只替换其中一条轴；两条轴同时变化时无法判断差异来自哪一端。</p>
@@ -180,9 +213,12 @@ export function BenchResultView({ run, task, html, src }: {
     <div className="bench-preview-bar">
       <span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span>
       <span>{task?.title ?? run.taskId}</span>
-      <span className="bench-preview-meta">{harnessById(run.harnessId)?.name ?? run.harnessId} · {modelById(run.modelId)?.name ?? run.modelId} · {formatDuration(run.durationMs)}</span>
+      <span className="bench-preview-meta">{runHarnessLabel(run)} · {run.resourceLabel ?? run.resourceId ?? ''} · {runModelLabel(run)} · {formatDuration(run.durationMs)}</span>
+      {src && <a className="bench-preview-open" href={src} target="_blank" rel="noreferrer">新窗口打开</a>}
     </div>
-    <iframe className="bench-preview-frame" title={`${run.id} 输出预览`} sandbox=""
+    <iframe className="bench-preview-frame" title={`${run.id} 输出预览`}
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+      referrerPolicy="no-referrer"
       {...(src ? { src } : { srcDoc: html ?? '' })} />
   </div>
 }
@@ -199,26 +235,30 @@ export function BenchReviewView({ task, runs, selectedRun }: {
     <article className="bench-doc">
       <header className="bench-doc-head">
         <div className="bench-kicker">评审说明</div>
-        <h1>{task?.title ?? '示例任务'}</h1>
-        <p className="bench-muted">本地示例评审标准，用于验证 Bench 的阅读与对照流程。</p>
+        <h1>{task?.title ?? '评测任务'}</h1>
+        <p className="bench-muted">同一任务、同一素材、同一预算下，只更换 harness 或 model；先看产物，再记录判断。</p>
       </header>
       <section>
-        <h2>检查项</h2>
+        <h2>检查维度</h2>
         <ul className="bench-check-list">
-          <li><span className="bench-check is-pass">通过</span><span>信息层级清晰，主视图、空状态与错误状态可区分。</span></li>
-          <li><span className="bench-check is-pass">通过</span><span>无外部网络资源，预览可在离线环境打开。</span></li>
-          <li><span className="bench-check is-pass">通过</span><span>窄屏下侧栏折叠后，主内容保持可读且无横向滚动。</span></li>
+          <li><span className="bench-check">结构</span><span>目录、章节、模式与附录能逐级到达；当前阅读位置可恢复，不靠记忆找路。</span></li>
+          <li><span className="bench-check">检索</span><span>能从主题、模式名或正文找到目标；搜索、筛选或索引至少有一种足够快。</span></li>
+          <li><span className="bench-check">阅读</span><span>正文有稳定的字号、行宽与段落节奏；图注、插图和正文不互相打断。</span></li>
+          <li><span className="bench-check">视觉</span><span>层级来自排版而不是堆装饰；留白、颜色和边框克制且一致。</span></li>
+          <li><span className="bench-check">适配</span><span>窄屏下导航可收起，正文不横向滚动；触控目标不拥挤。</span></li>
+          <li><span className="bench-check">交付</span><span>入口为 index.html，无外部网络依赖；素材缺失或错误有可见说明。</span></li>
         </ul>
       </section>
       <section>
         <h2>运行对照</h2>
+        {!taskRuns.length && <p className="bench-muted">还没有运行记录。完成后在左侧“运行”里选择一次结果。</p>}
         {success && <div className="bench-review-run">
           <div><span className={`bench-status is-${success.status}`}>成功</span> <span className="bench-mono">{success.id}</span></div>
-          <p>{success.notes}</p>
+          <p>{success.notes || '已完成，等待人工评审。'}</p>
         </div>}
         {failed && <div className="bench-review-run">
           <div><span className={`bench-status is-${failed.status}`}>失败</span> <span className="bench-mono">{failed.id}</span></div>
-          <p>{failed.notes}</p>
+          <p>{failed.notes || '运行未完成，保留失败现场。'}</p>
         </div>}
         {selectedRun && <p className="bench-muted">当前选中的运行：{selectedRun.id}（{runStatusLabel[selectedRun.status]}）</p>}
       </section>

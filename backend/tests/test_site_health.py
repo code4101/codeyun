@@ -25,6 +25,9 @@ def test_access_log_failures_cover_completed_http_responses_across_rotation():
     newest_first = [
         line('01/Jan/2027:00:02:01', 'GET', '/lingnet/api/overview', 503),
         line('01/Jan/2027:00:02:00', 'GET', '/lingnet/api/overview', 503),
+        line('01/Jan/2027:00:01:59', 'POST', '/lingnet/api/sessions/codex/other/stop', 200),
+        line('01/Jan/2027:00:01:58', 'POST', '/lingnet/api/sessions/codex/target/stop', 409),
+        line('01/Jan/2027:00:01:57', 'POST', '/lingnet/api/sessions/codex/target/stop', 200),
         line('01/Jan/2027:00:01:52', 'GET', '/lingnet/api/events', 499),
         line('01/Jan/2027:00:01:50', 'GET', '/lingnet-other/', 502),
         line('01/Jan/2027:00:00:00', 'POST', '/lingnet/api/submissions', 504),
@@ -35,6 +38,10 @@ def test_access_log_failures_cover_completed_http_responses_across_rotation():
                         '-v', 'until=2027-01-01T00:02:00', ACCESS_FAILURE_COUNTS],
                        input='\n'.join(newest_first), text=True, capture_output=True, check=True)
     assert result.stdout.split() == ['2', '1', '1', '2026-12-31T23:58:02', '2027-01-01T00:02:00']
+    stopped = run_quiet([awk, '-v', 'mount=/lingnet', '-v', 'stop_path=/lingnet/api/sessions/codex/target/stop',
+                         '-v', 'since=2026-12-31T23:58:02', '-v', 'until=2027-01-01T00:02:00', ACCESS_FAILURE_COUNTS],
+                        input='\n'.join(newest_first), text=True, capture_output=True, check=True)
+    assert stopped.stdout.splitlines()[-1] == 'stop 2027-01-01T00:01:57+0800'
 
 
 def test_staged_release_probes_the_last_observed_queue(tmp_path):

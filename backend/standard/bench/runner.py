@@ -1,0 +1,348 @@
+"""Prepare and launch one Bench run in an isolated working directory.
+
+The harness and supply environment comes from Lingnet's Combos launcher, so
+this module never reimplements provider protocols. It only adds the
+non-interactive invocation for each harness, confines the process to a fresh
+run directory, and records the result.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from backend.core.runtime.lingnet_combinations import combination_manager
+
+from .store import new_run_id, runs_root, write_run_meta
+
+ROOT = Path(__file__).resolve().parents[3]
+TASK_DIR = ROOT / "benchmarks" / "interface-patterns-reader" / "task"
+TASK_CHECK = TASK_DIR / "tests" / "check_output.py"
+
+_KEEP_ENV = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER",
+    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+    "APPDATA", "LOCALAPPDATA", "PUBLIC", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
+    "LANG", "LC_ALL", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+}
+_KEEP_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENCODE_", "XDG_", "DSH_", "LINGNET_")
+
+
+def _task_meta() -> dict[str, Any]:
+    try:
+        return yaml.safe_load((TASK_DIR / "task.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
+def _section_sample(section: dict[str, Any], limit: int = 2) -> dict[str, Any]:
+    patterns = []
+    for pattern in section.get("patterns", []):
+        if len(patterns) >= limit:
+            break
+        patterns.append({
+            "id": pattern.get("id"),
+            "no": pattern.get("no"),
+            "title": pattern.get("title"),
+            "content": (pattern.get("content") or [])[:2],
+            "raw": (pattern.get("raw") or [])[:1],
+        })
+    return {
+        "id": section.get("id"),
+        "no": section.get("no"),
+        "title": section.get("title"),
+        "intro": (section.get("intro") or [])[:2],
+        "introFigures": [figure for figure in section.get("introFigures", []) if figure.get("image")][:2],
+        "patterns": patterns,
+    }
+
+
+def _write_material_guide(materials: Path, book: dict[str, Any]) -> None:
+    """Make the browser-global and compact samples used by previous Bench runs."""
+    (materials / "book.js").write_text(
+        "window.BOOK_DATA = " + json.dumps(book, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
+    sample = {"meta": book.get("meta", {}), "chapters": []}
+    for chapter in book.get("chapters", []):
+        sections = [_section_sample(section) for section in chapter.get("sections", [])
+                    if section.get("patterns") or section.get("introFigures")]
+        if sections:
+            sample["chapters"].append({"id": chapter.get("id"), "title": chapter.get("title"),
+                                       "sections": sections[:2]})
+        if len(sample["chapters"]) >= 2:
+            break
+    (materials / "sample.json").write_text(json.dumps(sample, ensure_ascii=False, indent=1), encoding="utf-8")
+    for chapter in book.get("chapters", []):
+        for section in chapter.get("sections", []):
+            if section.get("no") == "5.4":
+                pattern = next((item for item in section.get("patterns", []) if item.get("content")),
+                               (section.get("patterns") or [{}])[0])
+                (materials / "sample-5.4.json").write_text(json.dumps(
+                    {"meta": book.get("meta", {}), "chapter": chapter.get("title"),
+                     "section": section, "pattern": pattern},
+                    ensure_ascii=False, indent=1), encoding="utf-8")
+                break
+    (materials / "schema.md").write_text(
+        "# 素材结构\n\n"
+        "`materials/book.js` 加载后赋值 `window.BOOK_DATA`，内容与 `materials/book.json` 相同。"
+        "`materials/sample.json` 是两章的缩小样本，`materials/sample-5.4.json` 是带插图的 5.4 节样本。"
+        "不要在页面里内联整本 `book.json`。\n\n"
+        "```\n"
+        "BOOK_DATA\n"
+        "  meta: {title, subtitle, edition, author, translator, chapterCount, sectionCount, patternCount}\n"
+        "  chapters[]: {id, title, sections[]}\n"
+        "    sections[]: {id, no, title, intro: string[], introFigures: Figure[], patterns[]}\n"
+        "      patterns[]: {id, no, title, content: Block[], raw: string[], rawFigures?: Figure[]}\n"
+        "        Block: {label: string, paras: string[], figures: Figure[]}\n"
+        "        Figure: {caption: string, image: string|null, confidence: high|medium|missing}\n"
+        "  appendices[]: {id, title, parts[]} 或 {id, title, paras: string[]}\n"
+        "    parts[]: {id, title, paras: string[], figures?: Figure[]}\n"
+        "```\n\n"
+        "- `content` 的五个 Block：它是什么 / 什么时候使用 / 为什么使用 / 如何使用 / 示例；短篇用 `raw`。\n"
+        "- 短篇的插图在 `rawFigures`；结构化模式的首段插图在 `introFigures`。\n"
+        "- `image` 相对 `materials/`，例如 `figures/5.4/fig-5-1.webp`；`null` 表示图未裁出，只保留图注。\n"
+        "- 不展示原书页码或印刷目录；素材中的页眉页脚断句可按上下文清理，但不要编造。\n"
+        "- 推荐 `<script src=\"../materials/book.js\"></script>`，从 `window.BOOK_DATA` 渲染；图片用 `../materials/figures/...`。\n",
+        encoding="utf-8",
+    )
+
+
+def validate_agent(agent: dict[str, Any], catalog: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    harness = next((item for item in catalog.get("harnesses", []) if item.get("id") == agent["harness"]), None)
+    if not harness:
+        raise ValueError("所选 Harness 不在当前供应目录中。")
+    if not harness.get("installed"):
+        raise ValueError(f"{harness.get('label') or agent['harness']} 未安装。")
+    resource = next((item for item in harness.get("resources", []) if item.get("id") == agent["resource"]), None)
+    if not resource:
+        raise ValueError("所选供应不能用于这个 Harness。")
+    if agent["model"] not in resource.get("models", []):
+        raise ValueError("所选供应不提供这个模型。")
+    effort = harness.get("efforts", {}).get(agent["model"], {})
+    if agent.get("effort") and agent["effort"] not in (effort.get("levels") or []):
+        raise ValueError("所选推理强度不适用于这个模型。")
+    return harness, resource
+
+
+def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) -> tuple[Path, dict[str, Any]]:
+    harness, resource = validate_agent(agent, catalog)
+
+    meta = _task_meta()
+    materials = (TASK_DIR / str(meta.get("materials") or "../materials")).resolve()
+    run_dir = runs_root() / run_id
+    if run_dir.exists():
+        raise ValueError("运行目录已存在，请重试。")
+    for name in ("output", "logs", ".home", ".tmp"):
+        (run_dir / name).mkdir(parents=True, exist_ok=True)
+    shutil.copytree(materials, run_dir / "materials")
+    readme = materials.parent / "README.md"
+    if readme.exists():
+        shutil.copyfile(readme, run_dir / "materials" / "README.md")
+    book = json.loads((run_dir / "materials" / "book.json").read_text(encoding="utf-8"))
+    _write_material_guide(run_dir / "materials", book)
+    source = TASK_DIR / "environment" / "source" / "book.pdf"
+    (run_dir / "source").mkdir()
+    if source.exists():
+        try:
+            os.link(source, run_dir / "source" / "book.pdf")
+        except OSError:
+            shutil.copyfile(source, run_dir / "source" / "book.pdf")
+
+    prompt = (
+        "你当前的工作目录是任务根目录。素材在 `materials/`，产物写入 `output/`，"
+        "入口为 `output/index.html`。\n\n" + (TASK_DIR / "instruction.md").read_text(encoding="utf-8").strip() + "\n"
+    )
+    (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
+    now = datetime.now().astimezone().isoformat()
+    record = {
+        "id": run_id,
+        "taskId": meta.get("id") or "interface-patterns-reader",
+        "agentId": agent.get("id"),
+        "agentName": agent.get("name"),
+        "harnessId": agent["harness"],
+        "harnessLabel": harness.get("label") or agent["harness"],
+        "harnessVersion": harness.get("version") or "",
+        "resourceId": agent["resource"],
+        "resourceLabel": resource.get("label") or agent["resource"],
+        "modelId": agent["model"],
+        "modelLabel": agent["model"],
+        "model": agent["model"],
+        "effort": agent.get("effort") or "",
+        "startedAt": now,
+        "timeoutSeconds": int(meta.get("timeout_seconds") or 3600),
+        "status": "running",
+        "durationMs": 0,
+        "outputUrl": "",
+        "notes": "",
+    }
+    return run_dir, record
+
+
+def _clean_environment(source: dict[str, str], run_dir: Path, harness: str) -> dict[str, str]:
+    env: dict[str, str] = {}
+    for key, value in source.items():
+        if key in _KEEP_ENV or key.upper() in _KEEP_ENV or key.startswith(_KEEP_PREFIXES):
+            env[key] = value
+    home = run_dir / ".home"
+    env.update({
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "TMP": str(run_dir / ".tmp"),
+        "TEMP": str(run_dir / ".tmp"),
+        "TMPDIR": str(run_dir / ".tmp"),
+        "NO_COLOR": "1",
+        "TERM": "dumb",
+        "PYTHONIOENCODING": "utf-8",
+    })
+    # Lingnet's combo homes are keyed by harness + model. Two parallel runs of
+    # the same pair would otherwise share one config directory, so copy the
+    # generated, secret-free config into this run and point the harness at it.
+    if harness == "claude-code":
+        env["CLAUDE_CONFIG_DIR"] = str(run_dir / ".claude")
+    elif harness == "codex":
+        source_home = Path(env.get("CODEX_HOME", ""))
+        target_home = run_dir / ".codex"
+        target_home.mkdir(exist_ok=True)
+        config = source_home / "config.toml"
+        if config.is_file():
+            shutil.copyfile(config, target_home / "config.toml")
+        env["CODEX_HOME"] = str(target_home)
+    elif harness == "opencode":
+        config = Path(env.get("OPENCODE_CONFIG", ""))
+        target = run_dir / "opencode.json"
+        if config.is_file():
+            shutil.copyfile(config, target)
+        env.update({"OPENCODE_CONFIG": str(target), "XDG_DATA_HOME": str(run_dir / "data"),
+                    "XDG_CONFIG_HOME": str(run_dir / "config")})
+    elif harness == "dsh":
+        source_home = Path(env.get("DSH_HOME", ""))
+        target_home = run_dir / ".dsh"
+        if source_home.is_dir():
+            shutil.copytree(source_home, target_home, dirs_exist_ok=True)
+        env["DSH_HOME"] = str(target_home)
+    return env
+
+
+def _invocation(harness: str, effort: str, prompt: str) -> list[str]:
+    if harness == "claude-code":
+        args = ["-p", prompt, "--output-format", "stream-json", "--verbose",
+                "--dangerously-skip-permissions", "--strict-mcp-config",
+                "--disable-slash-commands", "--no-session-persistence", "--max-turns", "100"]
+        if effort:
+            args += ["--effort", effort]
+        return args
+    if harness == "codex":
+        args = ["exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "--json", "--ephemeral"]
+        if effort:
+            args += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
+        args.append(prompt)
+        return args
+    if harness == "opencode":
+        args = ["run", "--format", "json", "--auto", "--pure"]
+        if effort:
+            args += ["--variant", effort]
+        args.append(prompt)
+        return args
+    if harness == "dsh":
+        return ["--profile", "headless", prompt]
+    raise ValueError(f"{harness} 没有配置非交互启动方式。")
+
+
+def _kill_tree(pid: int) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15)
+        else:
+            os.killpg(os.getpgid(pid), 9)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _run_checker(output: Path) -> dict[str, Any]:
+    try:
+        result = subprocess.run([sys.executable, str(TASK_CHECK), str(output)],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        return {"passed": result.returncode == 0,
+                "output": ((result.stdout or "") + (result.stderr or "")).strip()[:4000]}
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"passed": False, "output": str(error)[:4000]}
+
+
+def _finish(proc: subprocess.Popen, run_dir: Path, meta: dict[str, Any]) -> None:
+    code = -1
+    timed_out = False
+    try:
+        code = proc.wait(timeout=max(1, int(meta.get("timeoutSeconds") or 3600)))
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_tree(proc.pid)
+        try:
+            code = proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            code = -1
+    duration_ms = max(0, int((time.time() - meta.get("_startedMonotonic", time.time())) * 1000))
+    check = _run_checker(run_dir / "output")
+    passed = code == 0 and check["passed"] and not timed_out
+    finished = {
+        "exit": code,
+        "durationMs": duration_ms,
+        "timedOut": timed_out,
+        "checkPassed": passed,
+    }
+    (run_dir / "logs" / "finished.txt").write_text(
+        "\n".join(f"{key}={str(value).lower() if isinstance(value, bool) else value}" for key, value in finished.items()) + "\n",
+        encoding="utf-8",
+    )
+    meta.pop("_startedMonotonic", None)
+    meta.update({
+        "status": "success" if passed else "failed",
+        "durationMs": duration_ms,
+        "outputUrl": f"/api/bench/runs/{meta['id']}/output/index.html" if passed else "",
+        "check": check,
+        "notes": ("运行完成，已通过结构检查。" if passed else
+                  "运行超时。" if timed_out else
+                  "运行完成，但结构检查未通过。" if code == 0 else
+                  "Harness 未正常结束。"),
+    })
+    write_run_meta(run_dir, meta)
+
+
+def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    run_id = new_run_id()
+    run_dir, meta = _prepare_run(agent, catalog, run_id)
+    try:
+        command, env, _ = combination_manager().launch(
+            model=agent["model"], harness=agent["harness"], resource=agent["resource"], probe=True,
+        )
+        command = [*command, *_invocation(agent["harness"], agent.get("effort") or "",
+                                          (run_dir / "prompt.md").read_text(encoding="utf-8"))]
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        log_path = run_dir / "logs" / "agent.log"
+        with log_path.open("ab") as log:
+            proc = subprocess.Popen(command, cwd=run_dir, env=_clean_environment(env, run_dir, agent["harness"]),
+                                    stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    except Exception as error:
+        meta.update({"status": "failed", "notes": f"启动失败：{str(error)[:300]}"})
+        write_run_meta(run_dir, meta)
+        raise
+
+    meta["pid"] = proc.pid
+    meta["_startedMonotonic"] = time.time()
+    write_run_meta(run_dir, meta)
+    public_meta = dict(meta)
+    public_meta.pop("_startedMonotonic", None)
+    threading.Thread(target=_finish, args=(proc, run_dir, meta), daemon=True,
+                     name=f"bench-run-{run_id}").start()
+    return public_meta

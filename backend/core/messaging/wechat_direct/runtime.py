@@ -96,6 +96,7 @@ class DirectRuntime:
                     cancel_materials=getattr(self.content, 'cancel_attachments', None),
                     cancel_request=getattr(self.content, 'cancel_request', None),
                     read_turn_inputs=partial(self.store.turn_input_events, events_path=self.service.store.path),
+                    retry_failed=partial(self.store.queue_turn_retry, events_path=self.service.store.path),
                     control_reader=self.control_state,
                     attachment_sender=self.attachment_sender,
                     **({'wake_judge': self.wake_judge} if self.wake_judge else {}),

@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import FileResponse, PlainTextResponse
+
+from .catalog import build_catalog
+from .runner import launch_run, validate_agent
+from .store import (
+    list_agents, list_runtime_runs, next_agent_id, normalize_agent, runs_root,
+    save_agents, seed_agents,
+)
+
+router = APIRouter()
+ROOT = Path(__file__).resolve().parents[3]
+PUBLIC_RUNS = ROOT / "frontend" / "public" / "bench" / "runs"
+
+
+def _validate(agent: dict[str, Any], catalog: dict[str, Any]) -> None:
+    if not agent.get("name"):
+        raise HTTPException(400, "请填写 Agent 名称")
+    if agent.get("harness") == "api":
+        raise HTTPException(400, "API 不是可运行的 Agent Harness")
+    try:
+        validate_agent(agent, catalog)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+def _published_runs() -> list[dict[str, Any]]:
+    try:
+        rows = json.loads((PUBLIC_RUNS / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [row for row in rows if isinstance(row, dict) and row.get("id")] if isinstance(rows, list) else []
+
+
+def _decorate_runs(rows: list[dict[str, Any]], catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    harnesses = {item["id"]: item for item in catalog.get("harnesses") or []}
+    result = []
+    for source in rows:
+        row = {key: value for key, value in source.items() if not key.startswith("_")}
+        harness = harnesses.get(str(row.get("harnessId") or ""), {})
+        row["harnessLabel"] = row.get("harnessLabel") or harness.get("label") or row.get("harnessId")
+        row["harnessVersion"] = row.get("harnessVersion") or harness.get("version") or ""
+        row["resourceLabel"] = row.get("resourceLabel") or row.get("provider") or row.get("resourceId") or "—"
+        row["modelLabel"] = row.get("modelLabel") or row.get("model") or row.get("modelId") or "—"
+        result.append(row)
+    result.sort(key=lambda item: str(item.get("startedAt") or ""), reverse=True)
+    return result
+
+
+@router.get("/catalog")
+def get_catalog() -> dict[str, Any]:
+    return build_catalog()
+
+
+@router.get("/agents")
+def get_agents() -> list[dict[str, Any]]:
+    catalog = build_catalog()
+    return seed_agents(catalog)
+
+
+@router.post("/agents")
+def create_agent(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    catalog = build_catalog()
+    agent = normalize_agent(body)
+    agent["id"] = next_agent_id()
+    _validate(agent, catalog)
+    rows = list_agents()
+    rows.append(agent)
+    save_agents(rows)
+    return agent
+
+
+@router.put("/agents/{agent_id}")
+def update_agent(agent_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    catalog = build_catalog()
+    rows = list_agents()
+    index = next((index for index, row in enumerate(rows) if row.get("id") == agent_id), -1)
+    if index < 0:
+        raise HTTPException(404, "Agent 不存在")
+    agent = normalize_agent(body, rows[index])
+    agent["id"] = agent_id
+    _validate(agent, catalog)
+    rows[index] = agent
+    save_agents(rows)
+    return agent
+
+
+@router.delete("/agents/{agent_id}")
+def delete_agent(agent_id: str) -> dict[str, Any]:
+    rows = list_agents()
+    remaining = [row for row in rows if row.get("id") != agent_id]
+    if len(remaining) == len(rows):
+        raise HTTPException(404, "Agent 不存在")
+    save_agents(remaining)
+    return {"deleted": agent_id}
+
+
+@router.post("/agents/{agent_id}/run")
+def run_agent(agent_id: str) -> dict[str, Any]:
+    rows = list_agents()
+    agent = next((row for row in rows if row.get("id") == agent_id), None)
+    if not agent:
+        raise HTTPException(404, "Agent 不存在")
+    catalog = build_catalog()
+    _validate(agent, catalog)
+    try:
+        return launch_run(agent, catalog)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - surface harness startup errors to the UI
+        raise HTTPException(400, f"启动失败：{str(error)[:300]}") from error
+
+
+@router.get("/runs")
+def get_runs() -> list[dict[str, Any]]:
+    catalog = build_catalog()
+    return _decorate_runs([*_published_runs(), *list_runtime_runs()], catalog)
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str) -> dict[str, Any]:
+    catalog = build_catalog()
+    rows = _decorate_runs([*_published_runs(), *list_runtime_runs()], catalog)
+    row = next((item for item in rows if item.get("id") == run_id), None)
+    if not row:
+        raise HTTPException(404, "运行不存在")
+    return row
+
+
+@router.get("/runs/{run_id}/log", response_class=PlainTextResponse)
+def get_run_log(run_id: str, tail: int = 200) -> PlainTextResponse:
+    path = runs_root() / run_id / "logs" / "agent.log"
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return PlainTextResponse("日志尚未生成。", headers={"Cache-Control": "no-store"})
+    limit = max(1, min(tail, 2000))
+    return PlainTextResponse("\n".join(lines[-limit:]), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/runs/{run_id}/{relative:path}")
+def get_run_file(run_id: str, relative: str) -> FileResponse:
+    if "/" in run_id or "\\" in run_id or run_id.startswith("."):
+        raise HTTPException(404, "运行不存在")
+    root = (runs_root() / run_id).resolve()
+    target = (root / relative).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        raise HTTPException(404, "运行产物不存在")
+    return FileResponse(target, filename=target.name, content_disposition_type="inline",
+                        headers={"Cache-Control": "no-store"})

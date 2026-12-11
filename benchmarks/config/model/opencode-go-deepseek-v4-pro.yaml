@@ -1,0 +1,8 @@
+id: opencode-go-deepseek-v4-pro
+name: DeepSeek V4 Pro · OpenCode Go
+provider: opencode-go
+model: deepseek-v4-pro
+credential_env: ANTHROPIC_API_KEY
+env:
+  ANTHROPIC_BASE_URL: https://opencode.ai/inference/go/anthropic
+notes: OpenCode Go 的 Anthropic 兼容端点；工具调用稳定，适合作为 Flash 不可用时的对照。

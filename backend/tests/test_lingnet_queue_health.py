@@ -256,6 +256,36 @@ def test_recovered_failed_head_and_following_message_require_new_persisted_answe
     assert health.following_receipts(saved, (observed,)) == {'b': 'saved'}
 
 
+def test_manual_stop_needs_the_exact_turn_and_receipt_and_cannot_hide_more_work(tmp_path):
+    log = tmp_path / 'history'
+    key = 'codex/example'
+    prior = {'state': 'running', 'item': 'head', 'last_reply': None, 'observed_at': 95_000}
+    log.write_text(json.dumps({'queue_health': {'at': 95_000, 'sessions': {key: prior}}}))
+    item = {'id': 'head', 'state': 'failed', 'error': '已停止运行'}
+    def sample(queue, revision=100_000):
+        return summarize(detail(queue, session={'updatedAt': revision}), 120_000, False)
+
+    first = sample([item])
+    for receipt in (None, 80_000, 106_000):
+        row = first.copy()
+        health._verify_stop(key, row, {}, first, log, lambda *_: receipt)
+        assert row['state'] == 'failed'
+    for queue in ([{**item, 'id': 'replacement'}], [item, {'id': 'next', 'state': 'pending'}],
+                  [{**item, 'error': 'provider timeout'}], [{**item, 'state': 'uncertain'}]):
+        row = sample(queue)
+        health._verify_stop(key, row, {}, row.copy(), log, lambda *_: 101_000)
+        assert row['state'] in ('failed', 'uncertain')
+    verified = first.copy()
+    health._verify_stop(key, verified, {}, first, log, lambda *_: 101_000)
+    assert verified['state'] == 'stopped' and verified['verified_stop_at'] == 101_000
+    cached = first.copy()
+    health._verify_stop(key, cached, verified, first, log, None)
+    assert cached['state'] == 'stopped'
+    retried = sample([item], revision=115_000)
+    health._verify_stop(key, retried, verified, retried.copy(), log, None)
+    assert retried['state'] == 'failed'
+
+
 def test_original_delivery_is_checked_after_multiple_turns_or_a_missing_sidebar_row(tmp_path, monkeypatch):
     from backend.core.access import auth
 

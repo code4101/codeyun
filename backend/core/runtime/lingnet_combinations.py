@@ -122,7 +122,17 @@ router = APIRouter(
 
 @router.get('')
 def view() -> dict[str, Any]:
+    return combination_view()
+
+
+def combination_view() -> dict[str, Any]:
+    """Public read model shared by the Lingnet UI and host-side consumers."""
     return _call(_manager().view)
+
+
+def combination_manager():
+    """Return the host-backed Combos manager for trusted in-process callers."""
+    return _manager()
 
 
 @router.put('/routes/{model:path}')

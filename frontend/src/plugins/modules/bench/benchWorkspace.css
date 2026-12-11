@@ -396,6 +396,16 @@
   font-size: 12px;
 }
 
+.bench-preview-open {
+  margin-left: auto;
+  color: var(--reader-accent);
+  text-decoration: none;
+}
+
+.bench-preview-open:hover {
+  text-decoration: underline;
+}
+
 .bench-preview-meta {
   margin-left: auto;
   color: var(--reader-muted);
@@ -582,3 +592,208 @@
 .bench-matrix-empty { color: var(--reader-muted); opacity: .45; }
 
 .bench-info-sub { margin-left: 4px; color: var(--reader-muted); font-size: 11px; }
+
+/* Agent 配置 */
+.bench-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.bench-agent-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 5px 7px 8px;
+  color: var(--reader-muted);
+  font-size: 11px;
+}
+
+.bench-agent-empty {
+  margin: 0;
+  padding: 10px 8px 14px;
+  color: var(--reader-muted);
+  line-height: 1.6;
+}
+
+.bench-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--reader-muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bench-icon-button:hover {
+  border-color: var(--reader-border);
+  background: var(--reader-hover);
+  color: var(--reader-text);
+}
+
+.bench-agent-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--reader-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bench-agent-item:hover {
+  background: var(--reader-hover);
+}
+
+.bench-agent-item[aria-current="true"] {
+  background: var(--reader-active);
+  color: var(--reader-active-text);
+}
+
+.bench-agent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.bench-agent-meta {
+  overflow: hidden;
+  color: var(--reader-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-agent-item[aria-current="true"] .bench-agent-meta {
+  color: inherit;
+  opacity: .78;
+}
+
+.bench-agent-doc {
+  max-width: 760px;
+}
+
+.bench-form-section {
+  display: grid;
+  gap: 18px;
+  margin-top: 26px;
+}
+
+.bench-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.bench-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  color: var(--reader-text);
+  font-size: 12px;
+}
+
+.bench-field > span {
+  color: var(--reader-muted);
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+.bench-field input,
+.bench-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--reader-border);
+  border-radius: 6px;
+  background: var(--reader-content);
+  color: var(--reader-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.bench-field input::placeholder {
+  color: var(--reader-muted);
+}
+
+.bench-field input:focus-visible,
+.bench-field select:focus-visible {
+  outline: 2px solid var(--reader-active-text);
+  outline-offset: -2px;
+}
+
+.bench-field select:disabled {
+  opacity: .55;
+}
+
+.bench-field small {
+  color: var(--reader-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.bench-model-filter {
+  margin-bottom: -2px;
+  background: transparent !important;
+  font-size: 12px !important;
+}
+
+.bench-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--reader-border);
+}
+
+.bench-action.is-primary {
+  border-color: var(--reader-active-text);
+  background: var(--reader-active);
+  color: var(--reader-active-text);
+}
+
+.bench-action.is-danger {
+  margin-left: auto;
+  color: #b42318;
+}
+
+.bench-form-note {
+  color: var(--reader-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.bench-form-message {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.bench-form-message.is-ok { color: #1f7a4d; }
+.bench-form-message.is-error { color: #b42318; }
+
+@media (max-width: 640px) {
+  .bench-form-grid { grid-template-columns: 1fr; }
+  .bench-action.is-danger { margin-left: 0; }
+}

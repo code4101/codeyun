@@ -125,5 +125,6 @@ backend/data/
 benchmarks/interface-patterns-reader/reports/.cache/
 
 /benchmarks/interface-patterns-reader/task/environment/materials/
+/benchmarks/interface-patterns-reader/task/environment/source/
 /benchmarks/runs/
 /frontend/public/bench/runs/

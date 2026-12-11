@@ -146,3 +146,52 @@ def test_executor_session_is_not_inferred_from_diagnostic_caller(tmp_path, monke
     assert result['desktop_observations'][0]['executor_session_state'] == expected
     assert result['desktop_observations'][0]['scope'] == 'diagnostic_caller'
     assert [x['code'] for x in result['findings']] == (['executor_session_mismatch'] if executor_session == 0 else [])
+
+
+def _chat_watch_fixture(monkeypatch, tmp_path, **overrides):
+    import backend.core.messaging.wechat_agent as agent_mod
+    import backend.core.messaging.wechat_direct.config as config_mod
+    from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_chat
+
+    chat = {'key': 'direct-one', 'chat_id': '1@chatroom', 'account_id': 'bot',
+            'agent': 'cx', 'cwd': str(tmp_path), 'enabled': True}
+    state = {
+        'running': True, 'health': 'ready', 'native_transport': {'state': 'present'},
+        'worker_liveness': {'wechat-direct-direct-one': True},
+        'listener': {'last_poll_at': time.time()},
+        'external_worker': {'pid': 1, 'heartbeat': time.time(), 'stopped': False,
+                            'worker_liveness': {'wechat-direct-direct-one': True}},
+        'chats': [{'key': 'direct-one', 'status': 'replied', 'turn_id': 1,
+                   'turn_started_at': time.time() - 5, 'turn_finished_at': time.time()}],
+    }
+    state['chats'][0].update(overrides)
+    monkeypatch.setattr(agent_mod, 'wechat_agent_status', lambda: state)
+    monkeypatch.setattr(config_mod, 'find_chat', lambda account, chat_id: chat)
+    monkeypatch.setattr(config_mod, 'load_config', lambda: {'chats': [chat]})
+    return lambda: diagnose_wechat_chat('1@chatroom', account_id='bot')
+
+
+def test_chat_watch_is_ok_for_a_healthy_replied_chat(monkeypatch, tmp_path):
+    result = _chat_watch_fixture(monkeypatch, tmp_path)()
+    assert result['ok'] and result['chat_key'] == 'direct-one' and not result['findings']
+
+
+def test_chat_watch_flags_running_turn_past_expected_duration(monkeypatch, tmp_path):
+    result = _chat_watch_fixture(monkeypatch, tmp_path, status='running',
+                                 turn_started_at=time.time() - 4000)()
+    assert not result['ok']
+    assert [item['code'] for item in result['findings']] == ['turn_stuck']
+
+
+def test_chat_watch_flags_stale_heartbeat_and_keeps_global_failures(monkeypatch, tmp_path):
+    result = _chat_watch_fixture(monkeypatch, tmp_path)()
+    assert result['worker']['heartbeat_age_seconds'] is not None
+    import backend.core.messaging.wechat_agent as agent_mod
+    state_holder = agent_mod.wechat_agent_status()
+    state_holder['external_worker']['heartbeat'] = time.time() - 600
+    stale = result
+    assert stale['ok']
+    from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_chat
+    stale = diagnose_wechat_chat('1@chatroom', account_id='bot', max_heartbeat_age=120)
+    assert not stale['ok']
+    assert [item['code'] for item in stale['findings']] == ['worker_heartbeat_stale']

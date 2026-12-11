@@ -1,0 +1,127 @@
+"""Persistent Bench state. Agent definitions and run metadata live under the
+CodeYun data directory, never in the repository or in frontend assets."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from backend.core.settings import get_settings
+
+_AGENT_LOCK = threading.RLock()
+_RUN_LOCK = threading.RLock()
+
+
+def bench_root() -> Path:
+    return Path(get_settings().data_dir) / "bench"
+
+
+def agents_file() -> Path:
+    return bench_root() / "agents.json"
+
+
+def runs_root() -> Path:
+    return bench_root() / "runs"
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _read_json(path: Path, fallback: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+
+
+def list_agents() -> list[dict[str, Any]]:
+    with _AGENT_LOCK:
+        rows = _read_json(agents_file(), [])
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def save_agents(rows: list[dict[str, Any]]) -> None:
+    with _AGENT_LOCK:
+        _write_json(agents_file(), rows)
+
+
+def next_agent_id() -> str:
+    return "agent-" + uuid.uuid4().hex[:10]
+
+
+def normalize_agent(body: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
+    now = datetime.now().astimezone().isoformat()
+    base = dict(existing or {})
+    for key in ("name", "harness", "resource", "model", "effort"):
+        if key in body:
+            base[key] = str(body.get(key) or "").strip()
+    base["name"] = str(base.get("name") or "").strip()
+    base["harness"] = str(base.get("harness") or "").strip()
+    base["resource"] = str(base.get("resource") or "").strip()
+    base["model"] = str(base.get("model") or "").strip()
+    base["effort"] = str(base.get("effort") or "").strip()
+    base.setdefault("createdAt", now)
+    base["updatedAt"] = now
+    return base
+
+
+def seed_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    """Create two real starter configurations once; users can rename or delete them."""
+    with _AGENT_LOCK:
+        if agents_file().exists():
+            return list_agents()
+        seeds = [
+            ("Claude Code · DeepSeek V4 Pro", "claude-code", "custom-opencode-go", "deepseek-v4-pro"),
+            ("Codex · DeepSeek Flash", "codex", "custom-opencode-go", "deepseek-v4.1-flash"),
+        ]
+        by_harness = {row["id"]: row for row in catalog.get("harnesses") or []}
+        rows: list[dict[str, Any]] = []
+        for name, harness, resource, model in seeds:
+            item = by_harness.get(harness)
+            if not item or not item.get("installed"):
+                continue
+            candidate = next((entry for entry in item.get("resources") or []
+                              if entry["id"] == resource and model in entry.get("models", [])), None)
+            if not candidate:
+                continue
+            rows.append({
+                "id": next_agent_id(),
+                "name": name,
+                "harness": harness,
+                "resource": resource,
+                "model": model,
+                "effort": "",
+                "createdAt": datetime.now().astimezone().isoformat(),
+                "updatedAt": datetime.now().astimezone().isoformat(),
+            })
+        save_agents(rows)
+        return rows
+
+
+def list_runtime_runs() -> list[dict[str, Any]]:
+    root = runs_root()
+    if not root.exists():
+        return []
+    rows: list[dict[str, Any]] = []
+    for path in sorted(root.glob("*/meta.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        meta = _read_json(path, {})
+        if isinstance(meta, dict) and meta.get("id"):
+            rows.append(meta)
+    return rows
+
+
+def write_run_meta(run_dir: Path, meta: dict[str, Any]) -> None:
+    with _RUN_LOCK:
+        _write_json(run_dir / "meta.json", {key: value for key, value in meta.items() if not key.startswith("_")})
+
+
+def new_run_id() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]

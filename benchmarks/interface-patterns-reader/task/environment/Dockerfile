@@ -8,6 +8,7 @@ RUN apt-get update \
 
 WORKDIR /task
 COPY materials /task/materials
+COPY source /task/source
 RUN mkdir -p /task/output
 
 CMD ["bash"]

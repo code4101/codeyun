@@ -27,9 +27,9 @@ chapters[] 11 章 -> sections[] -> patterns[]
 appendices 前言与致谢、参考文献
 ```
 
-模式有两种形态：`content` 五段结构（它是什么 / 什么时候使用 / 为什么使用 / 如何使用 / 示例），或 `raw` 短文。二者不会重复同一段文字。
+模式有两种形态：`content` 五段结构（它是什么 / 什么时候使用 / 为什么使用 / 如何使用 / 示例），或 `raw` 短文。二者不会重复同一段文字。短篇的插图在 `rawFigures`，节的引导插图在 `introFigures`。
 
-图注挂在段落块上：`{"caption": "...", "image": "figures/...", "confidence": "high|medium|missing"}`。`image` 为 `null` 时表示该图未能可靠裁切，图注仍保留。
+图注挂在段落块上：`{"caption": "...", "image": "figures/...", "confidence": "high|medium|missing"}`。`image` 为 `null` 时表示该图未能可靠裁切，图注仍保留。附录有两种形态：`parts[]`（前言）或直接 `paras[]`（参考文献）。
 
 ## 数据事实
 

@@ -1,7 +1,7 @@
 """Owner-only maintenance controls over direct sessions; inbox progress is untouched."""
 import time
 from hashlib import sha256
-from backend.core.runtime.resource_leases import LEASE_SECONDS, LeaseError, ResourceLeaseStore
+from backend.core.runtime.resource_leases import LEASE_SECONDS, LeaseError, ResourceLeaseStore, lease_ceiling
 
 
 def execution_resource(chat: dict) -> str:
@@ -58,7 +58,8 @@ def set_supervision(key: str, *, supervisor_thread_id: str, instructions: str) -
 def lease_execution(key: str, *, supervisor_thread_id: str, thread_id: str, ttl_seconds: int = LEASE_SECONDS,
                     restore_replaced_thread: bool = False, token: str | None = None) -> dict:
     chat = resolve_chat(key)
-    if not supervisor_thread_id.strip() or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= LEASE_SECONDS:
+    if (not supervisor_thread_id.strip() or type(ttl_seconds) is not int
+            or not 60 <= ttl_seconds <= lease_ceiling(execution_resource(chat))):
         raise ValueError('Invalid supervised execution lease')
     if thread_id and thread_id != chat['session_id']:
         raise ValueError('Execution owner must be the existing direct session')

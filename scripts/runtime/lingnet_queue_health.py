@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 import json
 import time
@@ -15,9 +16,7 @@ RECEIPT_FIELDS = ('item', 'reply', 'state', 'observed_state', 'awaiting_saved_re
                   'last_reply', 'observed_at', 'missing_observation', 'history_floor')
 
 
-def previous_sample(log: Path) -> dict:
-    latest = {}
-    missing = set()
+def _queue_samples(log: Path):
     for path in (log, log.with_suffix(log.suffix + '.1')):
         if not path.is_file():
             continue
@@ -27,24 +26,29 @@ def previous_sample(log: Path) -> dict:
                 sample = json.loads(line).get('queue_health', {})
             except (ValueError, UnicodeError):
                 continue
-            if 'sessions' not in sample:
-                continue
-            if not latest:
-                latest = sample
-                # Older reports kept the verdict but not the observation needed to verify it.
-                missing = {(key, item) for key, row in sample['sessions'].items()
-                           for item, verdict in row.get('receipts', {}).items() if verdict == 'unverified'
-                           and not any(o['item'] == item for o in row.get('pending_receipts', []))}
-            else:
-                for key, item in tuple(missing):
-                    old = sample['sessions'].get(key, {})
-                    if old.get('item') == item and old.get('observed_state', old.get('state')) in DELIVERY_STATES:
-                        proof = {k: old[k] for k in RECEIPT_FIELDS if k in old}
-                        proof.setdefault('observed_at', sample.get('at'))
-                        latest['sessions'][key].setdefault('pending_receipts', []).append(proof)
-                        missing.remove((key, item))
-            if not missing:
-                return latest
+            if 'sessions' in sample:
+                yield sample
+
+
+def previous_sample(log: Path) -> dict:
+    samples = _queue_samples(log)
+    latest = next(samples, {})
+    # Older reports kept the verdict but not the observation needed to verify it.
+    missing = {(key, item) for key, row in latest.get('sessions', {}).items()
+               for item, verdict in row.get('receipts', {}).items() if verdict == 'unverified'
+               and not any(o['item'] == item for o in row.get('pending_receipts', []))}
+    if not missing:
+        return latest
+    for sample in samples:
+        for key, item in tuple(missing):
+            old = sample['sessions'].get(key, {})
+            if old.get('item') == item and old.get('observed_state', old.get('state')) in DELIVERY_STATES:
+                proof = {k: old[k] for k in RECEIPT_FIELDS if k in old}
+                proof.setdefault('observed_at', sample.get('at'))
+                latest['sessions'][key].setdefault('pending_receipts', []).append(proof)
+                missing.remove((key, item))
+        if not missing:
+            return latest
     for key, item in missing:
         latest['sessions'][key].setdefault('pending_receipts', []).append(
             {'item': item, 'state': 'running', 'missing_observation': True})
@@ -228,6 +232,9 @@ def summarize(detail: dict, now: int, readonly_archive: bool) -> dict:
         if head['state'] in ('failed', 'uncertain'):
             state = head['state']
             sample['observed_at'] = now
+            if (len(queue) == 1 and state == 'failed' and head.get('error') == '已停止运行'
+                    and detail.get('session', {}).get('updatedAt')):
+                sample['stop_revision'] = detail['session']['updatedAt']
         elif control.get('kind') == 'pause' and not control.get('resumeAt'):
             state = 'paused'
         elif due > now:
@@ -302,7 +309,36 @@ def compare(before: dict, after: dict, previous: dict, now: int) -> dict:
             'findings': findings, 'advanced': advanced}
 
 
-def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
+StopLookup = Callable[[str, int], int | None]
+
+
+def _verify_stop(key: str, row: dict, old: dict, first: dict, log: Path, read_stop: StopLookup | None) -> None:
+    """A session-wide stop receipt is useful only when tied to the observed turn and unchanged native result."""
+    revision = row.get('stop_revision')
+    if not revision or first.get('item') != row['item'] or first.get('stop_revision') != revision:
+        return
+    if (old.get('state') == 'stopped' and old.get('item') == row['item']
+            and old.get('stop_revision') == revision and old.get('verified_stop_at')):
+        row.update(state='stopped', verified_stop_at=old['verified_stop_at'])
+        return
+    if not read_stop or not 0 <= row['observed_at'] - revision < 86_400_000:
+        return
+    for sample in _queue_samples(log):
+        prior = sample['sessions'].get(key, {})
+        observed = prior.get('observed_at') or 0
+        if sample.get('at', 0) < revision - 60_000:
+            break
+        if prior.get('state') != 'running' or observed > revision:
+            continue
+        if (prior.get('item') == row['item'] and prior.get('last_reply') == row.get('last_reply')
+                and revision - 60_000 <= observed):
+            stopped = read_stop(key, revision)
+            if stopped is not None and observed <= stopped and abs(stopped - revision) <= 5_000:
+                row.update(state='stopped', verified_stop_at=stopped)
+        break
+
+
+def check_queues(origin: str, log: Path, mount: str = '/lingnet', *, read_stop: StopLookup | None = None) -> dict:
     from backend.core.access.auth import create_local_owner_session
 
     previous = previous_sample(log)
@@ -408,6 +444,9 @@ def check_queues(origin: str, log: Path, mount: str = '/lingnet') -> dict:
         for key in discovery_only:
             if after[key]['state'] == 'empty' and not after[key].get('receipts') and not after[key].get('following_receipts'):
                 del after[key]
+        for key, row in after.items():
+            if row.get('stop_revision'):
+                _verify_stop(key, row, old_rows.get(key, {}), before[key], log, read_stop)
         report = compare(before, after, previous, int(time.time() * 1000))
         if interrupted:
             report['interrupted_reads'] = interrupted

@@ -25,6 +25,17 @@ def main():
     recover.add_argument('--join-local-id', required=True, type=int)
     poll = sub.add_parser("poll", help="Refresh without running agents; baseline does not replay history")
     poll.add_argument("--samples", type=int, default=1)
+    task = sub.add_parser('task', help='Queue one extra robot turn for an archived message (工程追加一轮)')
+    task.add_argument('--chat', required=True, help='chat id, e.g. 50525321029@chatroom')
+    task.add_argument('--local-id', required=True, type=int, help='archived message used as the reply anchor')
+    task.add_argument('--instruction', required=True, help='what this turn must do, passed to the model verbatim')
+    task.add_argument('--account', default='wxid_gxgjjgft1oj722')
+    task.add_argument('--requeue', action='store_true', help='reopen an anchor whose turn already finished')
+    watch = sub.add_parser('watch', help='Check one chat robot health; exit 1 when abnormal')
+    watch.add_argument('--chat', required=True, help='chat id, e.g. 50525321029@chatroom')
+    watch.add_argument('--account', default='wxid_gxgjjgft1oj722')
+    watch.add_argument('--max-heartbeat-age', type=float, default=120)
+    watch.add_argument('--max-turn-seconds', type=float, default=1800)
     args = parser.parse_args()
     ensure_attendance_engine_importable()
     import xlproject.loadenv  # All live account/environment access uses the project loader.
@@ -52,6 +63,28 @@ def main():
         for _ in range(args.samples):
             print(json.dumps(service.poll_once(), ensure_ascii=False), flush=True)
         print(json.dumps(service.status(), ensure_ascii=False), flush=True)
+    elif args.command == 'watch':
+        from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_chat
+        report = diagnose_wechat_chat(args.chat, account_id=args.account,
+                                      max_heartbeat_age=args.max_heartbeat_age,
+                                      max_turn_seconds=args.max_turn_seconds)
+        print(json.dumps(report, ensure_ascii=False))
+        if not report['ok']:
+            raise SystemExit(1)
+    elif args.command == 'task':
+        from backend.core.messaging.wechat_agent import agent_root
+        from backend.core.messaging.wechat_direct.config import find_chat
+        from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+        chat = find_chat(args.account, args.chat)
+        if chat is None:
+            raise SystemExit('未找到启用的机器人')
+        events, _commands = read_inbox(agent_root() / 'events.sqlite', args.account, args.chat,
+                                       0, local_id=args.local_id, limit=2)
+        if len(events) != 1:
+            raise SystemExit('未找到唯一原消息')
+        result = DirectStore(agent_root() / 'direct.sqlite').queue_manual_reply(
+            chat['key'], events[0], instruction=args.instruction, requeue=args.requeue)
+        print(json.dumps(result, ensure_ascii=False))
     else:
         config = load_config()
         if not config.get("enabled"):

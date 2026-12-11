@@ -1,9 +1,10 @@
 """Cross-process resource leases for cooperating tasks, independent of business.
 
-Each grant lasts up to five minutes and expires without a cleanup worker. A
+Each grant defaults to five minutes and expires without a cleanup worker. A
 holder may reset the deadline to its grant duration from now during the last
 minute. Renew through explicit calls or confirmed progress, never a background
-heartbeat. Native desktop focus and clipboard share DESKTOP_GUI_RESOURCE. Check
+heartbeat. WeChat execution resources may request a longer grant; desktop GUI
+keeps the five-minute ceiling. Native desktop focus and clipboard share DESKTOP_GUI_RESOURCE. Check
 ownership before each GUI action. An OS call already underway cannot be revoked.
 """
 from __future__ import annotations
@@ -25,7 +26,13 @@ from backend.core.settings import get_settings
 
 DESKTOP_GUI_RESOURCE = 'gui:desktop:local'
 LEASE_SECONDS = 300
+EXECUTION_LEASE_SECONDS = 900
 RENEW_WINDOW_SECONDS = 60
+
+
+def lease_ceiling(resource: str) -> int:
+    """Long-running chat turns may hold their own execution lease longer."""
+    return EXECUTION_LEASE_SECONDS if resource.startswith('wechat:execution:') else LEASE_SECONDS
 # A session that runs several GUI scripts acquires once via the CLI and exports
 # the token here; hold_resource then reuses that grant instead of releasing the
 # desktop between scripts, so another session cannot interleave (night14).
@@ -93,10 +100,11 @@ class ResourceLeaseStore:
 
     def acquire(self, resource: str, owner: str, *, ttl_seconds: int = LEASE_SECONDS) -> dict:
         """Grant a bounded duration or reject a live holder with resource_busy."""
+        ceiling = lease_ceiling(resource)
         if not isinstance(owner, str) or not owner.strip() or len(owner) > 200:
             raise ValueError('owner must identify the task in at most 200 characters')
-        if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= LEASE_SECONDS:
-            raise ValueError(f'ttl_seconds must be an integer between 1 and {LEASE_SECONDS}')
+        if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= ceiling:
+            raise ValueError(f'ttl_seconds must be an integer between 1 and {ceiling}')
         with self._state(resource) as state:
             now = self.clock()
             if state.get('token') and state['expires_at'] > now:
@@ -215,7 +223,8 @@ def require_held(resource: str) -> ResourceLease:
 
 @contextmanager
 def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
-                  stop_event=None, store: ResourceLeaseStore | None = None):
+                  stop_event=None, store: ResourceLeaseStore | None = None,
+                  ttl_seconds: int = LEASE_SECONDS):
     """Acquire a bounded lease, release on exit, never automatically renew.
 
     Callers propagate check/renew credentials to the actual GUI executor and use
@@ -239,7 +248,7 @@ def hold_resource(resource: str, owner: str, *, wait_seconds: float = 30,
         if stop_event is not None and stop_event.is_set():
             raise InterruptedError('Resource acquisition cancelled')
         try:
-            grant = store.acquire(resource, owner)
+            grant = store.acquire(resource, owner, ttl_seconds=ttl_seconds)
             break
         except LeaseError as exc:
             if exc.code != 'resource_busy' or time.monotonic() >= deadline:

@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from pathlib import Path
 import threading
 import time
+from types import SimpleNamespace
 import uuid
 
 from backend.core.agents import session_relay
@@ -41,14 +42,26 @@ def select_relay(relay, chat: dict):
 
 
 # Retry silent model/tool turns while the five-minute execution lease is still usable.
-IDLE_TIMEOUT_SECONDS = 60
+# OpenCode Go 的 DeepSeek Flash 长思考时可能 60-90 秒没有事件；阈值不能刚好卡在
+# 60 秒，否则正常思考会被反复误判成静默失败。工具执行仍走下面更宽的 300 秒。
+IDLE_TIMEOUT_SECONDS = 120
+# 聊天执行租约单独放宽到 15 分钟；仍有 progress() 续租，崩溃接管逻辑不变。
+EXECUTION_LEASE_SECONDS = 900
+TOOL_IDLE_TIMEOUT_SECONDS = 300  # 有工具在执行时放宽；读大文件/构建不能被首响应超时误杀
 RUNTIME_PERSIST_SECONDS = 5
 ATTACHMENT_WAIT_SECONDS = 300
 FILE_WAIT_SECONDS = 480  # 大文件下载单独放宽；图片仍 300 秒
 FAILURE_BACKOFF_SECONDS = 60
 # 单轮总时长上限：模型可以长时间干活，但聊天不能长时间没有回应。到点先回一句
 # 进度说明再结束本轮；用户回“继续”时按原会话接着做，仍在同一个 codex thread 里。
-TURN_WALL_SECONDS = 600
+TURN_WALL_SECONDS = 1200
+# 模型运行超过这个时间仍没有任何结果时，先回一句自然确认，避免用户以为没人理。
+ACK_NOTICE_SECONDS = 90
+# 运行时中断（进程退出/长时间无事件）且尚无回复时，自动按原任务续跑一次；
+# 续跑轮次再失败不再自动链式重试，避免同一任务无限循环。
+TRANSPORT_FAILURE_MARKERS = ('app-server exited', 'stalled: no events', 'reconnecting over',
+                             'empty reply', 'transport/exited', 'server shutting down',
+                             'execution_lease')
 
 
 def default_save_session(key: str, old: str, new: str) -> None:
@@ -78,11 +91,13 @@ class DirectWorker:
                  summarize=output.qwen_summarize, enrich=None, save_session=default_save_session,
                  tools=default_tools, stop_event: threading.Event | None = None, clock=time.time,
                  monotonic=time.monotonic, attachment_wait: float = ATTACHMENT_WAIT_SECONDS,
-                 idle_timeout: float = IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
+                 idle_timeout: float = IDLE_TIMEOUT_SECONDS,
+                 tool_idle_timeout: float = TOOL_IDLE_TIMEOUT_SECONDS, poll_seconds: float = 1,
                  turn_wall: float = TURN_WALL_SECONDS,
                  attachment_sender=None, attachment_executor=None, file_wait: float = FILE_WAIT_SECONDS,
                  thumbnail_lookup=None, wake_judge=wake.qwen_judge, quote_sender=None, control_reader=None,
-                 cancel_materials=None, read_turn_inputs=None, cancel_request=None, read_recent=None):
+                 cancel_materials=None, read_turn_inputs=None, cancel_request=None, read_recent=None,
+                 retry_failed=None):
         self.key = key
         self.load_chat, self.store, self.read_events, self.latest_seq = load_chat, store, read_events, latest_seq
         self.read_recent = read_recent
@@ -92,7 +107,7 @@ class DirectWorker:
         self.stop_event = stop_event or threading.Event()
         self.clock, self.monotonic = clock, monotonic
         self.attachment_wait = attachment_wait
-        self.idle_timeout, self.poll_seconds = idle_timeout, poll_seconds
+        self.idle_timeout, self.tool_idle_timeout, self.poll_seconds = idle_timeout, tool_idle_timeout, poll_seconds
         self.turn_wall = turn_wall
         self.attachment_sender = attachment_sender  # None：wechat_media_delivery.send_attachment
         # 附件发送阻塞约 1 分钟，放到本聊天自己的附件线程；None 时用单线程池（测试可注入同步执行）
@@ -106,6 +121,7 @@ class DirectWorker:
         self.cancel_materials = cancel_materials
         self.read_turn_inputs = read_turn_inputs
         self.cancel_request = cancel_request
+        self.retry_failed = retry_failed  # (chat_key, turn_id) -> queue_turn_retry result
         self.attempt: TaskAttempt | None = None
         self.attempt_lock = threading.RLock()
         self.wake = wake.WakeState()
@@ -157,7 +173,8 @@ class DirectWorker:
         if running and running['execution_generation'] is not None:
             from backend.core.messaging.wechat_direct.control import execution_resource
             try:
-                with hold_resource(execution_resource(chat), 'wechat-direct-recovery', wait_seconds=0) as recovery:
+                with hold_resource(execution_resource(chat), 'wechat-direct-recovery', wait_seconds=0,
+                                  ttl_seconds=EXECUTION_LEASE_SECONDS) as recovery:
                     generation = recovery.check()['generation']
                     with recovery.fence():
                         self.store.interrupt_expired_execution(self.key, generation)
@@ -450,12 +467,26 @@ class DirectWorker:
             if attempt.owner_cancelled:
                 return self._interrupt_preparation(attempt)
             from backend.core.messaging.wechat_direct.control import execution_resource
-            with hold_resource(execution_resource(chat), 'wechat-direct-turn', wait_seconds=0) as lease:
+            with hold_resource(execution_resource(chat), 'wechat-direct-turn', wait_seconds=0,
+                                ttl_seconds=EXECUTION_LEASE_SECONDS) as lease:
                 generation = lease.check()['generation']
                 with lease.fence():
                     self.store.interrupt_expired_execution(self.key, generation)
                 return self._execute_turn(chat, selected, through, private, lease=lease, **kwargs)
         except LeaseError as exc:
+            # 租约在执行中被抢占或过期：必须先结束持久 running 行，否则该聊天
+            # 后续每条消息都会被 begin_turn 拒绝。已暂存 ready 的回复留给恢复流程。
+            turn = self.store.turn(attempt.turn_id) if attempt.turn_id is not None else None
+            if turn is not None and turn['status'] == 'running':
+                try:
+                    self.store.finish_turn(attempt.turn_id, status='interrupted',
+                                           error=f'execution_lease_lost: {exc.code}'[:2000])
+                except RuntimeError:
+                    pass  # 已被接替者中断，保留其状态
+                else:
+                    if self._queue_transport_retry(
+                            attempt.turn_id, SimpleNamespace(accepted=True, error='execution_lease_lost')):
+                        self.retry_after = self.monotonic() + 2
             if attempt.turn_id is None and exc.code == 'resource_busy':
                 return 'paused'
             return 'stopped'
@@ -486,7 +517,7 @@ class DirectWorker:
             self.store.accept_turn(turn)
         text = None
         if chat['kind'] == 'private':
-            text = '这次需要先读取原附件，但工程下载未成功：' + failure + '。尚未分析文件内容。'
+            text = '这个文件我这边没取到（可能已过期或下载失败），麻烦重发一下；我还没开始分析。'
             self._send(chat, text, kind='reply', turn=turn, lease=lease)
         with lease.fence():
             self.store.finish_turn(turn, status='failed', error=failure, sent_text=text)
@@ -510,6 +541,9 @@ class DirectWorker:
                                 '并直接回复这条。' if any(m.get('_wake_recovery') for m in selected)
                                 else '\n工程操作：工程指定补回复上面这一条群消息，并直接回复这条。')
             payload['manual_local_id'] = manual_local_id
+            instruction = next((m.get('_operator_instruction') for m in selected if m.get('_operator_instruction')), '')
+            if instruction:
+                payload['text'] += '\n工程交办（以本条为准执行，完成后直接回复这条）：' + instruction
         if retry_of is not None:
             payload['text'] += ('\n这是同一任务失败后的恢复：先核验已完成的操作与实际送达，'
                                 '只完成余下部分，避免重复执行或重复发送。')
@@ -595,10 +629,15 @@ class DirectWorker:
 
         def on_event(event):
             event_type = event.get('type', '')
-            if event_type.startswith(('item.', 'item/')) or event_type in {'thread.started', 'turn.completed'}:
-                lease.progress()
-            else:
-                lease.check()
+            try:
+                if event_type.startswith(('item.', 'item/')) or event_type in {'thread.started', 'turn.completed'}:
+                    lease.progress()
+                else:
+                    lease.check()
+            except LeaseError:
+                # 租约丢失是停止信号，不是模型错误；让本轮走统一中断收尾，避免留下 running 行。
+                attempt.stop.set()
+                return
             runtime['last_event_at'] = self.clock()
             if event.get('type') == 'thread.started' and event.get('thread_id') != runtime['session_id']:
                 new = event['thread_id']
@@ -624,12 +663,15 @@ class DirectWorker:
 
         def on_relay(relays, generation, error):
             runtime.update(relays=relays, generation=generation)
-            with lease.fence():
-                self.store.record_relay(turn, relays=relays, generation=generation)
-                if not notified['relay']:
-                    notified['relay'] = True
-                    self.store.record_operational_notice(self.key, category='routine_housekeeping',
-                        message=f'任务 {turn} 自动续流重试：{error}'[:1000])
+            try:
+                with lease.fence():
+                    self.store.record_relay(turn, relays=relays, generation=generation)
+                    if not notified['relay']:
+                        notified['relay'] = True
+                        self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                            message=f'任务 {turn} 自动续流重试：{error}'[:1000])
+            except LeaseError:
+                attempt.stop.set()
 
         turn_stop = attempt.stop
         task = ActiveTask(self, chat, turn, through, private, writer=writer, lease=lease,
@@ -640,9 +682,35 @@ class DirectWorker:
 
         wall_deadline = self.monotonic() + self.turn_wall
         flags = {'wall': False}
+        ack = {'sent': False}
+
+        def maybe_ack():
+            # 模型还在跑且用户尚未收到正文时，先回一句自然确认；只发一次。
+            # 用 notice 记录，不占用 reply 发送槽，因此不会阻断运行时中断后的自动续跑。
+            if ack['sent'] or self.stop_event.is_set() or turn_stop.is_set():
+                return
+            if self.clock() - started < ACK_NOTICE_SECONDS:
+                return
+            with self.attempt_lock:
+                if ack['sent'] or attempt.phase not in {'model', 'guiding'}:
+                    return
+                ack['sent'] = True
+            if any(row['kind'] in {'reply', 'image', 'file'} for row in self.store.sends(turn)):
+                return
+            text = '收到，我处理一下，稍等。' if private else '收到，我看下。'
+            try:
+                self._send(chat, text, kind='notice', turn=turn, lease=lease)
+                with lease.fence():
+                    self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                        message=f'任务 {turn} 超过 {ACK_NOTICE_SECONDS} 秒无结果，已先回执'[:1000])
+            except LeaseError:
+                return
+            except Exception:
+                logger.exception('wechat ack notice failed for turn %s', turn)
 
         def watch_service_stop():
             while not done.wait(0.5):
+                maybe_ack()
                 try:
                     lost = lease.lost()
                 except Exception:
@@ -668,7 +736,7 @@ class DirectWorker:
                                     on_relay=on_relay,
                                     on_accepted=lambda: self._accept_model_turn(turn, lease), on_event=on_event,
                                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
-                                    tool_idle_timeout=self.idle_timeout,
+                                    tool_idle_timeout=self.tool_idle_timeout,
                                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                                     **({'request_identity': f'wechat:{self.key}:turn:{turn}'} if chat.get('agent') == 'dot' else {}),
                                     **execution_options, **({'supplements': supplements} if supplements else {}))
@@ -689,7 +757,7 @@ class DirectWorker:
                     images=task.images_for(extra), resume=True, stop_event=turn_stop, on_relay=on_relay,
                     on_accepted=lambda extra=extra: task.admitted(extra), on_event=on_event,
                     allowed_tools=self.tools(writer), idle_timeout=self.idle_timeout,
-                    tool_idle_timeout=self.idle_timeout,
+                    tool_idle_timeout=self.tool_idle_timeout,
                     system_prompt_file=str(prompt_file), model=profile['model'] if profile else chat.get('model'),
                     **({'request_identity': f'wechat:{self.key}:turn:{turn}:guide:{task.through}'} if chat.get('agent') == 'dot' else {}),
                     **execution_options, **({'supplements': supplements} if supplements else {}))
@@ -748,11 +816,61 @@ class DirectWorker:
             self.store.record_operational_notice(self.key, category='routine_housekeeping',
                 message=f'任务 {turn} 未完成（未向微信发送错误，重试 {result.relays} 次）：{result.error}'[:2000])
             self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
-        if not result.accepted:
-            self.unaccepted_notified = True
-            # 换会话后立即重带，别的失败仍按退避避免空转。
-            self.retry_after = self.monotonic() + (2 if rotated else FAILURE_BACKOFF_SECONDS)
+        if self._queue_transport_retry(turn, result):
+            self.retry_after = self.monotonic() + 2
+            self._notify_failure(chat, turn, retrying=True, lease=lease)
+        else:
+            self._notify_failure(chat, turn, retrying=False, lease=lease)
+            if not result.accepted:
+                self.unaccepted_notified = True
+                # 换会话后立即重带，别的失败仍按退避避免空转。
+                self.retry_after = self.monotonic() + (2 if rotated else FAILURE_BACKOFF_SECONDS)
         return 'failed'
+
+    def _notify_failure(self, chat: dict, turn: int, *, retrying: bool, lease=None):
+        # 只有已经回过“收到”的长任务才补一句交代，避免用户停在“稍等”后没下文。
+        # 短任务失败仍只进诊断：既有契约要求失败不向微信刷错误，自动续跑会补结果。
+        try:
+            rows = self.store.sends(turn)
+            if any(row['kind'] in {'reply', 'image', 'file'} for row in rows):
+                return
+            if not any(row['kind'] == 'notice' and str(row['text']).startswith('收到，') for row in rows):
+                return
+            text = ('这条我这边卡了一下，正在自动重试，稍等。' if retrying
+                    else '这条我这边没处理成功，麻烦再发一次。')
+            self._send(chat, text, kind='notice', turn=turn, lease=lease)
+        except Exception:
+            logger.exception('wechat failure notice failed for turn %s', turn)
+
+    def _queue_transport_retry(self, turn: int, result) -> bool:
+        """已接收但被运行时中断的轮次，按原任务自动续跑一次。
+
+        只在没有发出任何正文/附件、且该轮本身不是续跑轮次时排队；这样既不会
+        重复执行，也不会因连续失败形成无限链式重试。
+        """
+        if self.retry_failed is None or not getattr(result, 'accepted', False):
+            return False
+        current = self.store.turn(turn)
+        if current is None or current['replay_of'] is not None:
+            return False
+        error = (current['error'] or getattr(result, 'error', '') or '').lower()
+        if not any(marker in error for marker in TRANSPORT_FAILURE_MARKERS):
+            return False
+        if any(s['kind'] in {'reply', 'image', 'file'} for s in self.store.sends(turn)):
+            return False
+        try:
+            self.retry_failed(self.key, turn)
+        except ValueError as exc:
+            self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                message=f'任务 {turn} 未自动续跑：{exc}'[:1000])
+            return False
+        except Exception as exc:
+            self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                message=f'任务 {turn} 自动续跑排队失败：{type(exc).__name__}: {exc}'[:1000])
+            return False
+        self.store.record_operational_notice(self.key, category='routine_housekeeping',
+            message=f'任务 {turn} 被运行时中断，已自动排队原任务续跑')
+        return True
 
     def _rotate_session_after_provider_change(self, chat, runtime, result, lease, *, turn, anchor) -> bool:
         """模型服务切换后旧 thread 无法 resume，换新会话并把原任务重新排队。"""

@@ -235,15 +235,40 @@ class DirectStore:
                              (key, int(event['local_id']), json.dumps(recovered)))
             conn.execute('DELETE FROM deferred_wake WHERE chat_key=? AND seq=?', (key, seq))
 
-    def queue_manual_reply(self, key: str, event: dict, *, retry_turn_id: int | None = None) -> dict:
-        """Queue a replay; retry_turn_id reopens only that completed attempt, idempotently."""
+    def queue_manual_reply(self, key: str, event: dict, *, retry_turn_id: int | None = None,
+                           instruction: str = '', requeue: bool = False) -> dict:
+        """Queue a replay; retry_turn_id reopens only that completed attempt, idempotently.
+
+        ``instruction`` is the operator's own task for this turn (工程追加一轮)。
+        A still-pending anchor accepts a newer instruction; repeating the same
+        instruction keeps the original attempt identity.
+        ``requeue`` reopens an anchor whose earlier turn already finished, so the same
+        original message can drive another round without fabricating a new message.
+        """
         local_id = int(event['local_id'])
         # Persist one identity per explicit attempt. Polling/restarts reuse it;
         # retrying a finished turn may refresh failed attachment acquisition.
         event = {**event, '_manual_reply_attempt': uuid.uuid4().hex}
+        if instruction.strip():
+            event['_operator_instruction'] = instruction.strip()[:6000]
         with self.transaction() as conn:
-            conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
-                         (key, local_id, json.dumps(event)))
+            existing = conn.execute('SELECT turn_id,event FROM manual_replies WHERE chat_key=? AND local_id=?',
+                                    (key, local_id)).fetchone()
+            if requeue and existing is not None:
+                if existing['turn_id'] is not None:
+                    previous = conn.execute('SELECT status FROM turns WHERE id=?', (existing['turn_id'],)).fetchone()
+                    if previous is not None and previous['status'] in ('running', 'ready'):
+                        raise ValueError('该消息的轮次仍在执行，不能重复排队')
+                conn.execute('UPDATE manual_replies SET turn_id=NULL,event=? WHERE chat_key=? AND local_id=?',
+                             (json.dumps(event), key, local_id))
+            elif existing is None:
+                conn.execute('INSERT OR IGNORE INTO manual_replies VALUES(?,?,?,NULL)',
+                             (key, local_id, json.dumps(event)))
+            elif existing['turn_id'] is None and instruction.strip():
+                # 尚未执行的锚点可以用新交办替换旧交办；同一指令不应重置尝试身份。
+                if json.loads(existing['event']).get('_operator_instruction', '') != event['_operator_instruction']:
+                    conn.execute('UPDATE manual_replies SET event=? WHERE chat_key=? AND local_id=?',
+                                 (json.dumps(event), key, local_id))
             row = conn.execute('SELECT turn_id FROM manual_replies WHERE chat_key=? AND local_id=?',
                                (key, local_id)).fetchone()
             # 精确指定已结束的旧轮次，重复请求不会重置后续轮次。

@@ -44,7 +44,7 @@ PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 
 # Nginx writes a valid upstream HTTP 503 to the access log even when its error log is empty.
-# The combined-log request and status fields suffice; only aggregate counts leave the host.
+# The combined log provides aggregate failures and an optional timestamp for an exact stop route.
 ACCESS_FAILURE_COUNTS = r'''
     BEGIN { months = "JanFebMarAprMayJunJulAugSepOctNovDec" }
     $4 ~ /^\[[0-9][0-9]\/[A-Za-z][A-Za-z][A-Za-z]\/[0-9][0-9][0-9][0-9]:/ {
@@ -52,7 +52,10 @@ ACCESS_FAILURE_COUNTS = r'''
         if (!month) next
         stamp = substr($4,9,4) sprintf("-%02d-", (month+2)/3) substr($4,2,2) "T" substr($4,14,8)
         if (stamp < since) exit
-        if (stamp > until || $9 !~ /^5[0-9][0-9]$/) next
+        if (stamp > until) next
+        if (stop_path && $7 == stop_path && $6 == "\"POST" && $9 == 200 && !stopped)
+            stopped = stamp substr($5,1,5)
+        if ($9 !~ /^5[0-9][0-9]$/) next
         if ($7 != mount && index($7, mount "/") != 1 && index($7, mount "?") != 1) next
         if ($6 == "\"GET" || $6 == "\"HEAD") reads++
         else other_methods++
@@ -60,7 +63,8 @@ ACCESS_FAILURE_COUNTS = r'''
         if (!first_failure || stamp < first_failure) first_failure = stamp
         if (stamp > last_failure) last_failure = stamp
     }
-    END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-") }
+    END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-")
+          if (stopped) print "stop", stopped }
 '''
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
 TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
@@ -253,17 +257,18 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
 
 
 def recent_ingress_errors(now: datetime, *, check_edge: bool = False, mount: str = LINGNET_MOUNT,
-                          assets: dict[str, str] | None = None) -> dict:
+                          assets: dict[str, str] | None = None, stop_session: str | None = None) -> dict:
     """Retry a timed-out read once, preserving the window and the first failure."""
-    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets)
+    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets, stop_session=stop_session)
     if result.get('error') == 'TimeoutError':
-        result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets)
+        result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets, stop_session=stop_session)
         result['first_error'] = 'TimeoutError'
     return result
 
 
-def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets: dict[str, str] | None) -> dict:
-    """Catch upstream disconnects between samples. Only counts leave the edge host."""
+def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets: dict[str, str] | None,
+                         stop_session: str | None = None) -> dict:
+    """Return aggregate errors and, when requested, one session's successful stop timestamp."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
     from scripts.deploy.node_web_ingress import remote
@@ -287,12 +292,13 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
             }}
             else other++;
         }} END {{print lingnet+0, other+0, read_error+0, other_method_error+0}}' '''
+    stop_path = mount + '/api/sessions/' + stop_session + '/stop' if stop_session else ''
     command += f'''
         log=/var/log/nginx/access.log
         test -r "$log" || exit 1
         set -- "$log"
         if test -r "$log.1"; then set -- "$log" "$log.1"; fi
-        tac "$@" | awk -v mount={shlex.quote(mount)} \
+        tac "$@" | awk -v mount={shlex.quote(mount)} -v stop_path={shlex.quote(stop_path)} \
             -v since="$(date -d @{int(since.timestamp())} +%Y-%m-%dT%H:%M:%S)" \
             -v until="$(date -d @{int(now.timestamp())} +%Y-%m-%dT%H:%M:%S)" {shlex.quote(ACCESS_FAILURE_COUNTS)}
     '''
@@ -327,6 +333,8 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
                       'http_5xx': {'reads': failed_reads, 'other_methods': failed_other, 'status_503': unavailable}}
             if first_failure != '-':
                 result['http_5xx_window'] = {'first': first_failure, 'last': last_failure}
+            if stop_session and len(lines) > 2 and lines[2].startswith('stop '):
+                result['stop_at'] = round(datetime.fromisoformat(lines.pop(2)[5:]).timestamp() * 1000)
             if check_edge:
                 edge = {}
                 for line in lines[2:]:
@@ -422,7 +430,11 @@ def main() -> None:
 
         # Inspect the queue selected by the live host. During a gateway outage inspect the worker directly.
         queue_origin = HOST if report['checks']['local_lingnet_gateway']['ok'] else origin
-        queues = pool.submit(check_queues, queue_origin, log, mount)
+        def read_stop(session: str, revision: int) -> int | None:
+            until = datetime.fromtimestamp((revision + 5000) / 1000).astimezone()
+            return recent_ingress_errors(until, mount=mount, stop_session=session).get('stop_at')
+
+        queues = pool.submit(check_queues, queue_origin, log, mount, read_stop=read_stop if args.ingress_errors else None)
         targets = external_recheck_targets(abnormal, report['checks'], mount) if compare_edge else {}
         assets = {name: url for name, url in targets.items() if name.endswith('_entry_js')}
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']),

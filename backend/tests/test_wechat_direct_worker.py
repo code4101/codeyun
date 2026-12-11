@@ -266,7 +266,7 @@ def test_expired_model_result_cannot_stage_or_send(tmp_path, monkeypatch):
                         lambda resource, owner, **kwargs: hold_resource(resource, owner, store=lease_store, **kwargs))
 
     def expire():
-        clock.now += 300
+        clock.now += direct_worker.EXECUTION_LEASE_SECONDS
 
     relay = FakeRelay({'status': 'ok', 'text': '过期的结果'}, during=expire)
     worker, inbox, debounce, store, sent, _, chat = build(tmp_path, relay)
@@ -276,7 +276,10 @@ def test_expired_model_result_cannot_stage_or_send(tmp_path, monkeypatch):
     debounce.now += 4
     assert worker.step() == 'stopped'
     assert worker.step() == 'idle'
-    assert store.latest_turn(chat['key'])['error'] == 'execution_lease_expired'
+    turn = store.latest_turn(chat['key'])
+    assert turn['status'] == 'interrupted'
+    assert turn['error'].startswith('execution_lease_lost:')
+    assert store.running_turn(chat['key']) is None
     assert store.ready_reply(chat['key']) is None
     assert sent == []
 
@@ -321,7 +324,7 @@ def test_group_turn_debounces_splits_focus_and_moves_cursor_on_accept(tmp_path):
                             '（@你的消息，只回答这部分）\n' + call['text'].split('\n')[4])
     assert '/status' not in call['text'] and call['allowed_tools'] == ['WRITE'] and call['resume'] is False
     assert call['session_id'] == chat['session_id'] and 'timeout' not in call
-    assert call['idle_timeout'] == call['tool_idle_timeout'] == 60
+    assert call['idle_timeout'] == 120 and call['tool_idle_timeout'] == 300
     assert '背景段不用回应' in (tmp_path / 'prompts' / f"{chat['key']}.md").read_text(encoding='utf-8')
     assert sent == ['查好了'] and store.cursor(chat['key']) == 3
     turn = store.latest_turn(chat['key'])
@@ -439,6 +442,49 @@ def test_manual_reply_waits_for_attachment_before_accepting(tmp_path):
     assert store.pending_manual_reply(chat['key']) is None
 
 
+def test_operator_task_instruction_reaches_model_and_requeue_reopens_anchor(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '第一轮'},
+                      {'status': 'ok', 'text': '续做完成'},
+                      {'status': 'ok', 'text': '第二次续做'})
+    worker, inbox, _, store, sent, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 把 chemfig 项目做完', mention=True)
+    assert worker.step() == 'replied'
+    anchor = inbox.events[0]
+    assert store.queue_manual_reply(chat['key'], anchor, instruction='补齐选项和注释', requeue=True)['turn_id'] is None
+    assert store.pending_manual_reply(chat['key'])['_operator_instruction'] == '补齐选项和注释'
+    assert worker.step() == 'replied'
+    assert '工程交办' in relay.calls[1]['text'] and '补齐选项和注释' in relay.calls[1]['text']
+    finished = store.latest_turn(chat['key'])
+    assert store.queue_manual_reply(chat['key'], anchor)['turn_id'] == finished['id']
+    assert worker.step() == 'idle'
+    assert store.queue_manual_reply(chat['key'], anchor, instruction='再补 TikZ 样式', requeue=True)['turn_id'] is None
+    assert worker.step() == 'replied'
+    assert '再补 TikZ 样式' in relay.calls[2]['text']
+    assert sent == ['第一轮', '续做完成', '第二次续做']
+
+
+def test_pending_operator_task_accepts_newer_instruction_but_rejects_running_requeue(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': 'ok'})
+    worker, inbox, _, store, _, _, chat = build(tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0))
+    inbox.add('@管家 任务', mention=True)
+    anchor = inbox.events[0]
+    store.ensure_chat(chat['key'], 0)
+    store.queue_manual_reply(chat['key'], anchor, instruction='旧指令')
+    attempt = store.pending_manual_reply(chat['key'])['_manual_reply_attempt']
+    store.queue_manual_reply(chat['key'], anchor, instruction='新指令')
+    pending = store.pending_manual_reply(chat['key'])
+    assert pending['_operator_instruction'] == '新指令' and pending['_manual_reply_attempt'] != attempt
+    attempt = pending['_manual_reply_attempt']
+    store.queue_manual_reply(chat['key'], anchor, instruction='新指令')
+    assert store.pending_manual_reply(chat['key'])['_manual_reply_attempt'] == attempt
+    turn = store.begin_turn(chat['key'], session_id='s', seqs=[anchor['seq']], through_seq=0, prompt='p',
+                            manual_local_id=anchor['local_id'], request_seqs=[anchor['seq']])
+    with pytest.raises(ValueError, match='仍在执行'):
+        store.queue_manual_reply(chat['key'], anchor, instruction='再来', requeue=True)
+    store.finish_turn(turn, status='failed', error='fixture')
+    assert store.queue_manual_reply(chat['key'], anchor, instruction='再来', requeue=True)['turn_id'] is None
+
+
 def test_manual_file_wait_is_visible_and_bounded_then_explicit_retry_gets_new_budget(tmp_path):
     relay = FakeRelay()
     cancelled = []
@@ -479,6 +525,42 @@ def test_unaccepted_failure_keeps_cursor_and_retries_without_error_messages(tmp_
     assert sent == []
     assert store.latest_turn(chat['key'])['error'] == 'spawn failed'
     assert store.operational_notices(chat['key'])
+
+
+def test_accepted_transport_failure_queues_one_original_task_retry(tmp_path):
+    queued = []
+    relay = FakeRelay({'status': 'exhausted', 'error': 'codex app-server exited:'})
+    worker, inbox, clock, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0),
+        retry_failed=lambda key, turn: queued.append((key, turn)) or {'turn_id': None})
+    inbox.add('@管家 做长任务', mention=True)
+    assert worker.step() == 'failed'
+    turn = store.latest_turn(chat['key'])
+    assert queued == [(chat['key'], turn['id'])]
+    assert worker.retry_after == clock.now + 2 and sent == []
+
+
+def test_transport_retry_skips_replays_and_non_transport_errors(tmp_path):
+    from types import SimpleNamespace
+
+    queued = []
+    worker, inbox, _, store, _, _, chat = build(
+        tmp_path, FakeRelay(), chat=make_chat(tmp_path),
+        retry_failed=lambda key, turn: queued.append(turn))
+    store.ensure_chat(chat['key'], 0)
+    store.queue_manual_reply(chat['key'], {'seq': 9, 'local_id': 9, '_retry_turn_id': 3})
+    replay = store.begin_turn(chat['key'], session_id='s', seqs=[9], through_seq=0, prompt='p',
+                              manual_local_id=9, request_seqs=[9])
+    store.finish_turn(replay, status='failed', error='codex app-server exited:')
+    result = SimpleNamespace(accepted=True, error='codex app-server exited:')
+    assert worker._queue_transport_retry(replay, result) is False
+
+    ordinary = store.begin_turn(chat['key'], session_id='s', seqs=[10], through_seq=10, prompt='p',
+                                request_seqs=[10])
+    store.finish_turn(ordinary, status='failed', error='业务校验失败')
+    assert worker._queue_transport_retry(
+        ordinary, SimpleNamespace(accepted=True, error='业务校验失败')) is False
+    assert queued == []
 
 
 def test_runtime_status_tracks_progress_for_status_command(tmp_path):
@@ -811,3 +893,39 @@ def test_codex_continuation_keeps_bounded_instructions(tmp_path):
     assert w.step() == 'replied' and sent == ['做好了']
     assert len(runner.calls) == 2 and '@管家 制作文件' in runner.calls[0]['text']
     assert '只回答本轮用户的最新问题' in runner.calls[1]['text']
+
+
+def test_long_silent_turn_sends_one_natural_ack_before_answer(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '查好了。'})
+    clock = Clock()
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+
+    def during():
+        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        time.sleep(0.8)  # 让 watch 线程跑一轮
+
+    relay.during = during
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'replied'
+    assert sent[0] == '收到，我看下。'
+    assert sent[-1] == '查好了。'
+    assert sent.count('收到，我看下。') == 1
+
+
+def test_failed_turn_after_ack_tells_user_naturally(tmp_path):
+    relay = FakeRelay({'status': 'failed', 'text': '', 'error': 'model exploded'})
+    clock = Clock()
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+
+    def during():
+        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        time.sleep(0.8)
+
+    relay.during = during
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'failed'
+    assert sent == ['收到，我看下。', '这条我这边没处理成功，麻烦再发一次。']

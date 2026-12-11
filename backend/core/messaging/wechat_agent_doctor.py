@@ -107,3 +107,67 @@ def diagnose_wechat_agent() -> dict:
                                        'target_pid': observation['target_pid']})
             result['ok'] = False
     return result
+
+def diagnose_wechat_chat(chat_id: str, *, account_id: str | None = None,
+                         max_heartbeat_age: float = 120,
+                         max_turn_seconds: float = 1800) -> dict:
+    """One chat's operational health, read-only.
+
+    Reuses the account-wide doctor findings, then narrows them to this chat.
+    Global liveness failures (service stopped, poll stale, listener error) are
+    kept because they stop every chat. No model call, message or GUI action.
+    """
+    from backend.core.messaging.wechat_agent import wechat_agent_status
+    from backend.core.messaging.wechat_direct.config import find_chat, load_config
+
+    status = wechat_agent_status()
+    account = account_id or 'wxid_gxgjjgft1oj722'
+    config_chat = find_chat(account, chat_id)
+    key = config_chat['key'] if config_chat else None
+    whole = build_diagnostics(status, load_config()['chats'])
+    findings = []
+    if config_chat is None:
+        findings.append({'code': 'chat_not_configured', 'detail': '该聊天不是已启用机器人',
+                         'chat_id': chat_id})
+    global_codes = {'service_stopped', 'service_unhealthy', 'service_error',
+                    'archive_poll_stale', 'listener_failed', 'native_transport_unavailable',
+                    'account_identity_unverified', 'native_transport_unobserved'}
+    for finding in whole['findings']:
+        if (finding.get('code') in global_codes or finding.get('chat_key') == key
+                or (key and finding.get('worker') == 'wechat-direct-' + key)):
+            findings.append(finding)
+
+    worker = status.get('external_worker') or {}
+    heartbeat = worker.get('heartbeat') or 0
+    heartbeat_age = time.time() - heartbeat if heartbeat else None
+    if not worker.get('pid') or worker.get('stopped'):
+        findings.append({'code': 'worker_missing', 'detail': '机器人执行进程未运行',
+                         'chat_key': key})
+    elif heartbeat_age is not None and heartbeat_age > max_heartbeat_age:
+        findings.append({'code': 'worker_heartbeat_stale', 'detail': '机器人执行进程心跳过期',
+                         'chat_key': key, 'heartbeat_age_seconds': round(heartbeat_age, 1)})
+
+    row = next((item for item in status.get('chats') or [] if item.get('key') == key), None)
+    if row is None and key:
+        findings.append({'code': 'chat_state_missing', 'detail': '状态中缺少该聊天',
+                         'chat_key': key})
+    if row:
+        if row.get('status') == 'running' and row.get('turn_started_at'):
+            running_for = time.time() - row['turn_started_at']
+            if running_for > max_turn_seconds:
+                findings.append({'code': 'turn_stuck', 'detail': '轮次运行超过预期时长仍无结果',
+                                 'chat_key': key, 'turn_id': row.get('turn_id'),
+                                 'running_seconds': round(running_for, 1)})
+        if row.get('status') in {'failed', 'interrupted'} and not any(
+                item.get('code') == 'task_or_delivery_failed' for item in findings):
+            findings.append({'code': 'task_or_delivery_failed',
+                             'detail': row.get('last_error') or row.get('status'),
+                             'chat_key': key, 'turn_id': row.get('turn_id')})
+    return {'ok': not findings, 'observed_at': time.time(), 'chat_id': chat_id,
+            'chat_key': key, 'health': whole.get('health'),
+            'turn': ({'id': row.get('turn_id'), 'status': row.get('status'),
+                      'started_at': row.get('turn_started_at'),
+                      'finished_at': row.get('turn_finished_at')} if row else None),
+            'worker': {'pid': worker.get('pid'), 'heartbeat_age_seconds':
+                       round(heartbeat_age, 1) if heartbeat_age is not None else None},
+            'findings': findings}

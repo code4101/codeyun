@@ -1,0 +1,8 @@
+id: opencode-go-deepseek-flash
+name: DeepSeek Flash · OpenCode Go
+provider: opencode-go
+model: deepseek-flash
+credential_env: ANTHROPIC_API_KEY
+env:
+  ANTHROPIC_BASE_URL: https://opencode.ai/inference/go/anthropic
+notes: OpenCode Go 的 Anthropic 兼容端点；Claude Code 内使用 deepseek-flash 别名。需要 x-opencode-session 请求头。
