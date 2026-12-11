@@ -40,6 +40,14 @@ def require_scene(context, scene_id):
     raise RuntimeError(f"功法升级：预期 #{scene_id}，实际 #{match.scene_id}")
 
 
+def parse_enlightenment_fusion_count(text: str) -> tuple[int, int] | None:
+    """Parse the entire numeric Shape; a ratio embedded in overlay text is unsafe."""
+    match = re.fullmatch(r"\s*([0-9]+)\s*[/／]\s*([0-9]+)\s*", text)
+    if match is None or int(match[2]) <= 0:
+        return None
+    return int(match[1]), int(match[2])
+
+
 def complete_current_upgrade(context, scene_id: int, *, max_actions: int = 100):
     """从当前悟境/通玄/法则页整单重入，材料不足才结束；不购买材料。
 
@@ -75,19 +83,25 @@ def complete_current_upgrade(context, scene_id: int, *, max_actions: int = 100):
             for attempt in range(5):
                 fusion = context.ocr_text_in_shapes(
                     scene_id, ["融合次数"], crop=True, padding=0, frame_data_url=frame)
-                counts = re.findall(r"(\d+)\s*[/／]\s*(\d+)", fusion)
-                if len(counts) == 1 and int(counts[0][1]) > 0:
-                    if counts[0] == previous_ratio or re.search(r"融合次数[：:]?\s*\d+\s*[/／]", fusion):
-                        break
-                    previous_ratio = counts[0]
-                else:
-                    previous_ratio = None
+                ratio = parse_enlightenment_fusion_count(fusion)
+                if ratio is not None and ratio == previous_ratio:
+                    break
+                previous_ratio = ratio
                 if attempt < 4:
                     yield from context.wait_action_settle(0.5)
                     frame = context.cur_frame(update=True)
             else:
-                raise RuntimeError(f"功法悟境融合次数不明确：{fusion!r}")
-            fused, required = map(int, counts[0])
+                from backend.core.fanxiu.data_annotation.scene_diagnostics import (
+                    save_scene_diagnostic_frame,
+                )
+
+                evidence = save_scene_diagnostic_frame(
+                    context.runner, frame, kind="gongfa_fusion_count",
+                    label="悟境融合次数未稳定", expected_scene_ids=[scene_id],
+                    matched_scene_id=scene_id,
+                )
+                raise RuntimeError(f"功法悟境融合次数不明确：{fusion!r}；原始帧={evidence}")
+            fused, required = ratio
             if fused < required:
                 return {"upgrade": action, "actions": actions, "outcome": "fusion_insufficient",
                         "fused": fused, "required_fusions": required}
@@ -101,6 +115,43 @@ def complete_current_upgrade(context, scene_id: int, *, max_actions: int = 100):
             yield from context.wait_action_settle(1)
         previous = available
         actions += 1
+
+
+def _book_name_ink_frame(frame: str) -> str:
+    """Keep the colored book title and remove white and green floating text."""
+    import base64
+    import cv2
+    import numpy as np
+
+    pixels = cv2.imdecode(
+        np.frombuffer(base64.b64decode(frame.split(",", 1)[1]), np.uint8),
+        cv2.IMREAD_COLOR,
+    ).astype(float)
+    blue, green, red = cv2.split(pixels)
+    ink = ((blue > red * 1.12) & (green > red * 1.12)) | (
+        (red > green * 1.12) & (blue > green * 1.12))
+    monochrome = np.where(ink, 0, 255).astype(np.uint8)
+    encoded = base64.b64encode(cv2.imencode(".png", monochrome)[1]).decode()
+    return "data:image/png;base64," + encoded
+
+
+def _read_candidate_book_name(context, item, frame: str, names: set[str]) -> str:
+    field = "功法名称"
+    raw = context.read_floating_item_field(item, field, padding=0, frame_data_url=frame)
+    name = re.sub(r"\s+", "", raw)
+    if name not in names:
+        raw = context.read_floating_item_field(
+            item, field, padding=0, frame_data_url=_book_name_ink_frame(frame))
+        name = re.sub(r"\s+", "", raw)
+        # A surviving fragment of the overlay may precede the complete
+        # colored title. Admit only a unique, unabridged catalogue title;
+        # the opened detail still has to match that title exactly.
+        suffixes = [title for title in names if name.endswith(title)]
+        if name not in names and len(suffixes) == 1:
+            name = suffixes[0]
+    if name not in names:
+        raise RuntimeError(f"功法升级候选书名不明确：{raw!r}，保留现场")
+    return name
 
 
 def enter_candidate_upgrade(context, scene_id: int, book_name: str):
@@ -132,21 +183,9 @@ def enter_candidate_upgrade(context, scene_id: int, book_name: str):
             # 通知与书名同位置，等待并不能移除持续轮播。仅在原始 OCR
             # 未命中时提取蓝/青、紫色书名字形，去掉白色正文和绿色通知；
             # 不改变点击位置，处理后仍须完整精确匹配，未知颜色失败关闭。
-            import base64
-            import cv2
-            import numpy as np
-
-            frame = context.cur_frame(update=True)
-            pixels = cv2.imdecode(np.frombuffer(base64.b64decode(frame.split(",", 1)[1]),
-                                               np.uint8), cv2.IMREAD_COLOR).astype(float)
-            blue, green, red = cv2.split(pixels)
-            ink = ((blue > red * 1.12) & (green > red * 1.12)) | (
-                (red > green * 1.12) & (blue > green * 1.12))
-            monochrome = np.repeat(np.where(ink[:, :, None], 0, 255).astype(np.uint8), 3, axis=2)
-            encoded = base64.b64encode(cv2.imencode(".png", monochrome)[1]).decode()
             text = context.ocr_text_in_shapes(
                 current_scene, ["功法名称"], crop=True, padding=0,
-                frame_data_url="data:image/png;base64," + encoded,
+                frame_data_url=_book_name_ink_frame(context.cur_frame(update=True)),
                 options={"ocr_version": "PP-OCRv5"},
             )
             if re.sub(r"\s+", "", text) == expected_name:
@@ -277,16 +316,8 @@ def quick_fusion(context, *, response_timeout=60.0):
     sampled_texts = []
     response_messages = set()
     feedback_frames = 0
-    early_frames = [context.cur_frame(update=True) for _ in range(4)]
-    for frame in early_frames:
-        feedback_frames += 1
-        text = context.ocr_text_in_shapes(
-            BOOK, ["操作反馈"], crop=True, padding=0, frame_data_url=frame)
-        if "暂无可融合功法" in text:
-            return {"outcome": "nothing_to_fuse", "submission_clicks": 1,
-                    "feedback_frames": feedback_frames, "feedback_source": "immediate_frame"}
-    while True:
-        current_tips = read_system_tips_snapshot()
+
+    def empty_batch_response(current_tips):
         new_messages = new_system_tip_messages(before_tips, current_tips)
         response_messages.update(new_messages)
         marker = '暂无可融合功法'
@@ -295,11 +326,31 @@ def quick_fusion(context, *, response_timeout=60.0):
                            and before_tips.get('evidence') == current_tips.get('evidence')
                            and not any(marker in message for message in old_messages)
                            and any(marker in message for message in current_tips.get('queued_messages', [])))
-        if queued_response or any(marker in message for message in new_messages):
+        if not queued_response and not any(marker in message for message in new_messages):
+            return None
+        return {'outcome': 'nothing_to_fuse', 'submission_clicks': 1,
+                'feedback_frames': feedback_frames, 'feedback_source': 'native_SystemTips_FIFO',
+                'response_messages': [*new_messages, *current_tips.get('queued_messages', [])],
+                'input_receipt': input_receipt}
+
+    # OCR over multiple frames can outlive the transient SystemTips message.
+    # Read the native queue as soon as the non-consuming opener returns, and
+    # between early captures, before decoding any of those frames.
+    early_frames = []
+    for _ in range(4):
+        if response := empty_batch_response(read_system_tips_snapshot()):
+            return response
+        early_frames.append(context.cur_frame(update=True))
+    for frame in early_frames:
+        feedback_frames += 1
+        text = context.ocr_text_in_shapes(
+            BOOK, ["操作反馈"], crop=True, padding=0, frame_data_url=frame)
+        if "暂无可融合功法" in text:
             return {'outcome': 'nothing_to_fuse', 'submission_clicks': 1,
-                    'feedback_frames': feedback_frames, 'feedback_source': 'native_SystemTips_FIFO',
-                    'response_messages': current_tips['queued_messages'] if queued_response else new_messages,
-                    'input_receipt': input_receipt}
+                    'feedback_frames': feedback_frames, 'feedback_source': 'immediate_frame'}
+    while True:
+        if response := empty_batch_response(read_system_tips_snapshot()):
+            return response
         frame = context.cur_frame(update=True)
         matched, _, _ = context.match_view(782, frame_data_url=frame)
         if matched:
@@ -365,7 +416,7 @@ def active_book_tabs(context):
     )]
 
 
-def visible_upgrade_candidate(context, *, frame_data_url=None, excluded=frozenset()):
+def visible_upgrade_candidate(context, *, names: set[str], frame_data_url=None, excluded=frozenset()):
     """在标注的左右列中解析重复 Shape；同屏多个提示时取一个完整实例。"""
     frame = frame_data_url or context.cur_frame(update=True)
     for title, scene in (("可悟境", ENLIGHTENMENT), ("可通玄", TRANSCENDENCE)):
@@ -380,20 +431,19 @@ def visible_upgrade_candidate(context, *, frame_data_url=None, excluded=frozense
                 if (context.floating_item_field_is_fully_inside(item, "提示", container)
                     and context.floating_item_field_is_fully_inside(item, "功法名称", container)):
                     if excluded:
-                        name = context.read_floating_item_field(
-                            item, "功法名称", padding=0, frame_data_url=frame).strip()
+                        name = _read_candidate_book_name(context, item, frame, names)
                         if (name, scene) in excluded:
                             continue
                     return item, scene
     return None
 
 
-def find_upgrade_candidate(context, *, excluded=frozenset()):
+def find_upgrade_candidate(context, *, names: set[str], excluded=frozenset()):
     """使用连续列表的默认重叠滚动；先覆盖当前位置上方，再向下扫描。"""
     for direction in ("up", "down"):
         for _ in range(30):
             yield from require_scene(context, BOOK)
-            candidate = visible_upgrade_candidate(context, excluded=excluded)
+            candidate = visible_upgrade_candidate(context, excluded=excluded, names=names)
             if candidate is not None:
                 return candidate
             changed = yield from context.scroll_shape_content(
@@ -403,10 +453,17 @@ def find_upgrade_candidate(context, *, excluded=frozenset()):
                 break
         else:
             raise RuntimeError("功法列表滚动超过上限，未确认边界")
-    return visible_upgrade_candidate(context, excluded=excluded)
+    return visible_upgrade_candidate(context, excluded=excluded, names=names)
 
 
 def complete_book_tabs(context):
+    from backend.core.fanxiu.catalog.gongfa import load_fanxiu_gongfa_runtime_index
+
+    catalog = load_fanxiu_gongfa_runtime_index(rebuild_missing=False)
+    names = {
+        re.sub(r"\s+", "", card["name"]) for card in catalog["cards_by_id"].values()
+        if card.get("name")
+    }
     results = []
     restricted_tabs = set()
     for tab in TABS:
@@ -418,7 +475,7 @@ def complete_book_tabs(context):
             yield from require_scene(context, BOOK)
             if tab not in active_book_tabs(context):
                 break
-            candidate = yield from find_upgrade_candidate(context, excluded=excluded)
+            candidate = yield from find_upgrade_candidate(context, excluded=excluded, names=names)
             if candidate is None:
                 if excluded:
                     restricted_tabs.add(tab)
@@ -430,7 +487,8 @@ def complete_book_tabs(context):
             for verification in range(3):
                 yield from require_scene(context, BOOK)
                 frame = context.cur_frame(update=True)
-                candidate = visible_upgrade_candidate(context, frame_data_url=frame, excluded=excluded)
+                candidate = visible_upgrade_candidate(
+                    context, frame_data_url=frame, excluded=excluded, names=names)
                 if candidate is not None:
                     break
                 if verification < 2:
@@ -440,11 +498,7 @@ def complete_book_tabs(context):
                 # 尚未点击，无副作用；回到有界完整搜索，不能复用旧候选。
                 continue
             item, scene = candidate
-            book_name = context.read_floating_item_field(
-                item, "功法名称", padding=0, frame_data_url=frame,
-            ).strip()
-            if not book_name:
-                raise RuntimeError("功法升级候选书名不明确，保留现场")
+            book_name = _read_candidate_book_name(context, item, frame, names)
             context.click_floating_item_field(item, "提示")
             yield from enter_candidate_upgrade(context, scene, book_name)
             result = yield from complete_current_upgrade(context, scene)

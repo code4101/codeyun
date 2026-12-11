@@ -117,6 +117,24 @@ def test_crawler_fails_closed_and_still_reclaims_tab() -> None:
     assert browser.closed == [browser.tab]
 
 
+def test_crawler_reloads_only_the_work_tab_after_explicit_thread_error(monkeypatch) -> None:
+    browser = _Browser("")
+    browser.tab.body_text = "连接服务器超时，点击屏幕重试"
+    reloaded = []
+
+    def refresh(*, ignore_cache):
+        reloaded.append(ignore_cache)
+        browser.tab._text = CURRENT_WEEKLY_POST
+        browser.tab.body_text = CURRENT_WEEKLY_POST
+
+    monkeypatch.setattr(browser.tab, "refresh", refresh, raising=False)
+    result = crawl_weekly_gift_codes(browser_factory=lambda: browser)
+
+    assert result.codes == tuple(extract_gift_codes(CURRENT_WEEKLY_POST))
+    assert reloaded == [True]
+    assert browser.closed == [browser.tab]
+
+
 @pytest.mark.parametrize("body_text", ["", "短信登录\n获取验证码"])
 def test_crawler_waits_for_sso_redirect(monkeypatch, body_text) -> None:
     browser = _Browser(CURRENT_WEEKLY_POST)

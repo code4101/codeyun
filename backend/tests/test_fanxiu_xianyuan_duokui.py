@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.core.fanxiu.activity import xianyuan_duokui
@@ -39,6 +41,12 @@ def _schedule() -> dict:
 def test_xianyuan_materialize_and_collect_shop_without_fabricating_wallet(
     monkeypatch,
 ) -> None:
+    class EventDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 8, 26)
+
+    monkeypatch.setattr(xianyuan_duokui, "date", EventDate)
     schedule_reads = 0
 
     def read_schedule(**_kwargs):

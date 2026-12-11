@@ -14,6 +14,35 @@ class SpiritArtifactArrowAlignmentError(RuntimeError):
     """当前同帧箭头与名称未唯一对齐；禁止据此进入或消费。"""
 
 
+def frame_without_world_floats(frame_data_url: str) -> str:
+    """Erase lime-green world floating numbers that drift over panel titles.
+
+    This account keeps receiving cultivation/buff floats (灵力+N兆、杀气+N兆)
+    every tick; they are drawn above full-screen panels and can hide a vertical
+    artifact title on the left third. Gold/white titles and the dark card
+    background keep enough contrast after the green pixels are blacked out.
+    Coordinates are unchanged, so the same shape-space OCR stays valid.
+    """
+    import cv2
+    import numpy as np
+
+    if not frame_data_url.startswith('data:image/'):
+        return frame_data_url
+    payload = frame_data_url.partition(',')[2]
+    frame = cv2.imdecode(np.frombuffer(base64.b64decode(payload), np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        return frame_data_url
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (35, 80, 50), (95, 255, 255))
+    if not green.any():
+        return frame_data_url
+    frame[green > 0] = (0, 0, 0)
+    ok, encoded = cv2.imencode('.png', frame)
+    if not ok:
+        return frame_data_url
+    return 'data:image/png;base64,' + base64.b64encode(encoded.tobytes()).decode()
+
+
 def red_arrow_centers(frame_data_url: str, *, surface: str) -> tuple[tuple[float, float], ...]:
     """从已确认的总览卡片顶缘或页签顶缘识别红底上箭头。"""
     import cv2
@@ -69,20 +98,34 @@ def spirit_artifact_overview_scan_steps(context):
         arrows = red_arrow_centers(frame, surface='overview')
         if not arrows and endpoint is None:
             return [], True
+        def visible_from(tokens):
+            found = {}
+            for ware in ordered:
+                name = templates[ware][0]
+                names = (name, name.replace('摩诃', '摩河'), name.replace('干天', '千天'))
+                point = locate_spirit_artifact_name(tokens, names)
+                if point is not None:
+                    found[ware] = (name, point[0])
+            return found
+
         tokens = context.ocr_tokens_in_shapes(
             666, ['灵器列表'], crop=True, padding=0, frame_data_url=frame,
             options={'ocr_version': 'PP-OCRv5'})
-        visible = {}
-        for ware in ordered:
-            name = templates[ware][0]
-            names = (name, name.replace('摩诃', '摩河'), name.replace('干天', '千天'))
-            point = locate_spirit_artifact_name(tokens, names)
-            if point is not None:
-                visible[ware] = (name, point[0])
+        visible = visible_from(tokens)
         red = []
         for x, _ in arrows:
             matches = [ware for ware, (_, name_x) in visible.items()
                        if abs(x - name_x) <= 54]
+            if len(matches) != 1:
+                # World floats can hide one title; re-read the same frame with
+                # only the float colour removed before declaring misalignment.
+                alt = context.ocr_tokens_in_shapes(
+                    666, ['灵器列表'], crop=True, padding=0,
+                    frame_data_url=frame_without_world_floats(frame),
+                    options={'ocr_version': 'PP-OCRv5'})
+                visible = {**visible, **visible_from(alt)}
+                matches = [ware for ware, (_, name_x) in visible.items()
+                           if abs(x - name_x) <= 54]
             if len(matches) != 1:
                 from backend.core.temp_paths import codeyun_temp_root
                 path = codeyun_temp_root('fanxiu-spirit-arrow-alignment') / f'{time.time_ns()}.png'

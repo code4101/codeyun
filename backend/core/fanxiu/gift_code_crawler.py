@@ -16,6 +16,7 @@ GIFT_CODE_THREAD_GROUP_ID = "5636"
 GIFT_CODE_THREAD_BASE_URL = "https://forum.odchqpto.com/pages/thread/index"
 GIFT_CODE_FORUM_HOME_URL = "https://forum.odchqpto.com/?tgid=5636"
 GIFT_CODE_CONTENT_LOCATOR = "t:uni-view@@class=thread-content"
+_THREAD_RETRY_BANNER = "连接服务器超时，点击屏幕重试"
 
 _INVISIBLE_TRANSLATION = dict.fromkeys(
     map(ord, "\u00ad\u034f\u061c\u180e\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\ufeff"),
@@ -119,7 +120,8 @@ def crawl_weekly_gift_codes(
     """使用统一 DrissionPage Chrome 读取每周礼包码帖子。
 
     本函数始终只创建一个后台工作 tab，并在不关闭共享浏览器最后一个 tab 的
-    前提下回收它。登录墙、正文超时和空解析结果都失败关闭。
+    前提下回收它。目标帖子明确显示重试页时，仅在本工作页绕过缓存刷新一次。
+    登录墙、正文超时和空解析结果都失败关闭。
     """
 
     if browser_factory is None:
@@ -135,6 +137,8 @@ def crawl_weekly_gift_codes(
     title = ""
     current_url = url
     login_form_visible = False
+    reloaded = False
+    retry_page_visible = False
     try:
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         while time.monotonic() < deadline:
@@ -152,6 +156,14 @@ def crawl_weekly_gift_codes(
             # Hidden markup and a transient form cannot require user action.
             body_text = str(tab.run_js("return document.body?.innerText || ''") or "")
             login_form_visible = "短信登录" in body_text and "获取验证码" in body_text
+            # A failed cached route chunk can leave the app on this error
+            # page indefinitely. Reload the current exact URL, preserving
+            # its cookies and leaving other Chrome tabs/cache untouched.
+            retry_page_visible = current_url == url and body_text.strip() == _THREAD_RETRY_BANNER
+            if retry_page_visible and not reloaded and not text:
+                reloaded = True
+                tab.refresh(ignore_cache=True)
+                deadline = time.monotonic() + max(1.0, float(timeout_seconds))
             time.sleep(0.25)
         if login_form_visible:
             raise GiftCodeCrawlerError("统一 DP Chrome 的凡修论坛持续显示短信登录表单，需要重新登录")
@@ -162,6 +174,8 @@ def crawl_weekly_gift_codes(
                 f"凡修论坛 SSO 登录跳转未完成：title={title!r}, url={safe_url}; "
                 "尚未出现登录表单，不能判定账号登录态失效",
             )
+        if retry_page_visible:
+            raise GiftCodeCrawlerError(f"凡修论坛帖子刷新后仍显示连接服务器超时：url={safe_url}")
         raise GiftCodeCrawlerError(
             f"凡修礼包码正文等待超时或未解析到兑换码：title={title!r}, url={safe_url}, text_length={len(text)}",
         )

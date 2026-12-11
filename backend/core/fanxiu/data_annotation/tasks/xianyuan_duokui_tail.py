@@ -9,6 +9,7 @@ from typing import Any
 from sqlmodel import Session, select
 
 from backend.core.fanxiu.activity.ranking_lifecycle import RankingOccurrence
+from backend.core.fanxiu.activity.xianyuan_duokui import XIANYUAN_DUOKUI_CURRENCY_TYPE
 from backend.core.fanxiu.data_annotation.ocr_spatial import (
     group_ocr_tokens as _group_ocr_tokens,
 )
@@ -17,7 +18,6 @@ from backend.core.fanxiu.data_annotation.tasks.exchange_tail_planning import (
     ocr_contains_amount as _ocr_contains_amount,
     plan_exchange_tail_physical_actions,
     plan_exchange_tail_purchases,
-    verify_exchange_detail as _detail_matches,
     verify_exchange_purchase_counts,
     verify_exchange_wallet,
 )
@@ -27,7 +27,12 @@ from backend.core.fanxiu.runtime_gui.common_shop_quantity import (
 from backend.core.fanxiu.runtime_gui.activity_bottom_tab import (
     resolve_vertical_bottom_tab as resolve_magic_invasion_bottom_tab,
 )
-from backend.core.fanxiu.runtime_gui.exchange_shop import resolve_exchange_shop_item
+from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import (
+    read_common_shop_buy_dialog_snapshot,
+)
+from backend.core.fanxiu.instrumentation.runtime_memory import FanxiuRuntimeMemoryError
+from backend.core.fanxiu.instrumentation.wallet import read_wallet_currency_snapshot
+from backend.core.fanxiu.runtime_gui.exchange_navigation import open_exchange_shop_product
 
 
 XIANYUAN_SHOP_GEOMETRY_SCENE = 559
@@ -93,6 +98,25 @@ def read_xianyuan_shop_wallet_from_ocr(context: Any, *, update: bool = True) -> 
 
 
 def _shop_ready(context: Any, *, attempts: int = 20, fail_if_missing: bool = True):
+    """Recognize the shop from its labels without interpreting the coin glyph."""
+    visible = ()
+    for attempt in range(attempts):
+        visible = tuple(
+            _compact(line.get("text"))
+            for line in _group_ocr_tokens(context.full_frame_ocr_tokens(update=True))
+        )
+        if all(any(label in line for line in visible) for label in (
+            "兑换宝阁", "当前拥有夺魁灵玉", "活动期间累计夺魁灵玉",
+        )):
+            return True
+        if attempt + 1 < attempts:
+            yield from context.wait_action_settle(1.0)
+    if fail_if_missing:
+        raise RuntimeError(f"仙缘_兑换收尾：兑换宝阁标题未就绪：{' | '.join(visible)[:800]}")
+    return False
+
+
+def _stable_panel_wallet(context: Any, *, attempts: int = 5):
     last = ""
     previous: tuple[int, int] | None = None
     for _ in range(max(1, int(attempts))):
@@ -106,9 +130,44 @@ def _shop_ready(context: Any, *, attempts: int = 20, fail_if_missing: bool = Tru
             last = str(exc)
             previous = None
         yield from context.wait_action_settle(1.0)
-    if fail_if_missing:
-        raise RuntimeError(last or "仙缘_兑换收尾：兑换宝阁未就绪")
-    return None
+    raise RuntimeError(last or "仙缘_兑换收尾：兑换宝阁钱包未就绪")
+
+
+def read_xianyuan_shop_wallet(
+    context: Any, *, expected_balance: int | None = None, attempts: int = 5,
+):
+    """Read the native activity wallet and wait for a submitted debit to settle."""
+    native_seen = False
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            wallet = read_wallet_currency_snapshot(XIANYUAN_DUOKUI_CURRENCY_TYPE)
+        except FanxiuRuntimeMemoryError as exc:
+            last_error = exc
+        else:
+            native_seen = True
+            current = int(wallet["exchange_currency"])
+            cumulative = int(wallet["cumulative_currency"])
+            if expected_balance is None or current == expected_balance:
+                return current, cumulative, {
+                    **wallet["evidence"],
+                    "source": wallet["source"],
+                    "wallet_type": XIANYUAN_DUOKUI_CURRENCY_TYPE,
+                }
+            last_error = RuntimeError(
+                f"仙缘_兑换收尾：原生钱包未闭环为 {expected_balance}，当前 {current}"
+            )
+        if attempt + 1 < attempts:
+            yield from context.wait_action_settle(0.75)
+    if native_seen or expected_balance is not None:
+        raise RuntimeError(f"仙缘_兑换收尾：扣款回读未确认，保留现场：{last_error}")
+    # Some active instances have not materialized a WalletVO yet. The panel
+    # can supply an opening budget, which is independently checked in #566.
+    current, cumulative = yield from _stable_panel_wallet(context)
+    return current, cumulative, {
+        "source": "exact_open_xianyuan_shop_header_ocr",
+        "wallet_type": XIANYUAN_DUOKUI_CURRENCY_TYPE,
+    }
 
 
 def _open_exchange_tab(context: Any, scene: int) -> None:
@@ -120,47 +179,6 @@ def _open_exchange_tab(context: Any, scene: int) -> None:
         frame_height=1600,
     )
     context.click_frame_point(scene, target.x, target.y)
-
-
-def _click_exact_compact_shop_name(
-    context: Any,
-    expected_name: str,
-    *,
-    expected_unit_price: int | None = None,
-) -> None:
-    """Collect the current shop frame, resolve one product, and click it."""
-
-    lines = _group_ocr_tokens(context.full_frame_ocr_tokens(update=True))
-    shop_view = context.view(XIANYUAN_SHOP_GEOMETRY_SCENE)
-    list_shape = shop_view.get_shape("商品列表")
-    if list_shape is None:
-        raise RuntimeError(
-            f"仙缘_兑换收尾：缺少 #{XIANYUAN_SHOP_GEOMETRY_SCENE}「商品列表」Shape"
-        )
-    row_boxes = []
-    for slot in range(1, 6):
-        row_shape = shop_view.get_shape(f"商品行{slot}")
-        if row_shape is not None:
-            row_boxes.append(row_shape.box())
-    try:
-        target = resolve_exchange_shop_item(
-            lines,
-            product_list_box=list_shape.box(),
-            product_row_boxes=row_boxes,
-            expected_name=expected_name,
-            expected_unit_price=expected_unit_price,
-        )
-    except RuntimeError as exc:
-        visible = " | ".join(_compact(line.get("text")) for line in lines)
-        raise RuntimeError(
-            f"仙缘_兑换收尾：{exc}；"
-            f"{visible[:1000]}"
-        ) from exc
-    context.click_frame_point(
-        XIANYUAN_SHOP_GEOMETRY_SCENE,
-        target.x,
-        target.y,
-    )
 
 
 def _wait_ended_home_ready(context: Any, *, attempts: int = 20, allow_active: bool = False):
@@ -178,12 +196,13 @@ def _wait_ended_home_ready(context: Any, *, attempts: int = 20, allow_active: bo
     raise RuntimeError(f"仙缘_兑换收尾：结束态主页业务文本未就绪：{last[:1000]}")
 
 
-def _store_panel_wallet(
+def _store_shop_wallet(
     session: Session,
     *,
     activity: Any,
     current: int,
     cumulative: int,
+    wallet_evidence: dict[str, Any],
 ) -> None:
     captured_at = datetime.now().astimezone().isoformat(timespec="seconds")
     evidence = dict(activity.evidence or {})
@@ -197,8 +216,7 @@ def _store_panel_wallet(
     evidence.update({
         "refresh_status": refresh,
         "currency_runtime": {
-            "source": "exact_open_xianyuan_shop_header_ocr",
-            "wallet_type": 23002,
+            **wallet_evidence,
             "same_window_shop_runtime": True,
         },
     })
@@ -267,7 +285,6 @@ def execute_xianyuan_duokui_tail_checkpoint(
     if already_shop:
         context.click_shape_center(XIANYUAN_SHOP_GEOMETRY_SCENE, "返回")
         yield from context.wait_action_settle(1.0)
-    yield from context.go_scene(34)
     yield from context.go_scene(66)
     # Use full-frame OCR before any inherited shape OCR touches this frame.
     # The current #66 variant exposes a healthy header/calendar to the full
@@ -280,19 +297,6 @@ def execute_xianyuan_duokui_tail_checkpoint(
         raise RuntimeError(f"{label}：Runtime 日程不可用或不完整")
     ui_today = datetime.now().astimezone().date()
     day_offset = (occurrence.end_at.date() - ui_today).days
-    full_lines: list[dict[str, Any]] = []
-    for _attempt in range(5):
-        full_lines = _group_ocr_tokens(context.full_frame_ocr_tokens(update=True))
-        visible = [_compact(line.get("text")) for line in full_lines]
-        if (
-            any("今天" in text for text in visible)
-            and any("仙缘夺魁" in text for text in visible)
-            and any("跨服8" in text for text in visible)
-        ):
-            break
-        yield from context.wait_action_settle(1.0)
-    header_lines = [line for line in full_lines if 190 <= float(line["y"]) < 340]
-    calendar_lines = [line for line in full_lines if 295 <= float(line["y"]) < 750]
     entities = runtime_activity_entities_for_date(
         schedule,
         r"仙缘夺魁",
@@ -307,37 +311,52 @@ def execute_xianyuan_duokui_tail_checkpoint(
         raise RuntimeError(
             f"{label}：Runtime 日程未唯一包含 occurrence {occurrence.runtime_id}"
         )
-    targets = resolve_schedule_runtime_activity_targets(
-        header_lines=header_lines,
-        calendar_lines=calendar_lines,
-        runtime_entities=exact_entities,
-        day_offset=day_offset,
-        anchor_date=ui_today,
-    )
-    exact_targets = [
-        target
-        for target in targets
-        if occurrence.runtime_id in target.runtime_key.split("|")
-    ]
-    if len(exact_targets) != 1:
-        raise RuntimeError(
-            f"{label}：#66 未唯一对齐 occurrence {occurrence.runtime_id}"
-        )
-    context.click_frame_point(66, exact_targets[0].x, exact_targets[0].y)
+    for attempt in range(5):
+        frame = context.cur_frame(update=True)
+        lines = _group_ocr_tokens(context.full_frame_ocr_tokens(frame_data_url=frame))
+        try:
+            targets = resolve_schedule_runtime_activity_targets(
+                header_lines=[line for line in lines if 190 <= float(line["y"]) < 340],
+                calendar_lines=[line for line in lines if 295 <= float(line["y"]) < 750],
+                runtime_entities=exact_entities,
+                day_offset=day_offset,
+                anchor_date=ui_today,
+                expected_cross_count=occurrence.cross_count,
+            )
+            if len(targets) == 1:
+                break
+            raise RuntimeError(f"候选行数量 {len(targets)}")
+        except RuntimeError as exc:
+            if attempt == 4:
+                from backend.core.fanxiu.data_annotation.scene_diagnostics import (
+                    save_scene_diagnostic_frame,
+                )
+
+                evidence = save_scene_diagnostic_frame(
+                    runner, frame, kind="xianyuan_exchange_calendar",
+                    label="仙缘兑换日程未唯一对齐", expected_scene_ids=[66], matched_scene_id=66,
+                )
+                raise RuntimeError(
+                    f"{label}：#66 未唯一对齐 occurrence {occurrence.runtime_id}：{exc}；{evidence}"
+                ) from exc
+            yield from context.wait_action_settle(1.0)
+    context.click_frame_point(66, targets[0].x, targets[0].y)
     yield from context.wait_action_settle(0.8)
     yield from _wait_ended_home_ready(context, allow_active=exchange_only)
     _open_exchange_tab(context, 34)
-    current, cumulative = yield from _shop_ready(context)
+    yield from _shop_ready(context)
+    current, cumulative, wallet_evidence = yield from read_xianyuan_shop_wallet(context)
     with Session(engine) as session:
         detail = collect_and_store_xianyuan_duokui_activity(session, activity_id=activity_id)
         activity = session.get(FanxiuExchangeActivity, activity_id)
         if activity is None:
             raise RuntimeError(f"{label}：活动实例消失")
-        _store_panel_wallet(
+        _store_shop_wallet(
             session,
             activity=activity,
             current=current,
             cumulative=cumulative,
+            wallet_evidence=wallet_evidence,
         )
         session.commit()
         detail = list_exchange_activity_snapshot(
@@ -361,44 +380,40 @@ def execute_xianyuan_duokui_tail_checkpoint(
     expected_wallet = int(current)
     executed: list[dict[str, Any]] = []
 
-    # The game preserves this shop's scroll offset after leaving and re-entering.
-    # Normalize to its clamped top boundary so the Runtime order and the five-row
-    # physical window start from the same fact.  These are navigation-only drags;
-    # no irreversible action occurs before the row OCR gate below succeeds.
-    for _ in range(8):
-        context.drag_frame_point(
-            XIANYUAN_SHOP_GEOMETRY_SCENE, 450, 520, 450, 1100, duration_ms=1000
-        )
-        yield from context.wait_action_settle(0.2)
-
     for action in actions:
         if stop_event.is_set():
             raise InterruptedError()
-        for _ in range(action.scroll_rows):
-            context.drag_frame_point(
-                XIANYUAN_SHOP_GEOMETRY_SCENE, 450, 900, 450, 720, duration_ms=1000
-            )
-            yield from context.wait_action_settle(0.25)
-        # Near the bottom the GUI can expose a sixth partial row while the
-        # generic five-slot planner is clamped.  Click the exact OCR name,
-        # rather than a slot center that may fall between the fifth and sixth
-        # cards.  Runtime detail verification still closes the identity gate.
-        _click_exact_compact_shop_name(
+        # Purchases can reorder the list and a retained scroll offset can
+        # shift every visible row. Resolve the live row before each purchase.
+        yield from open_exchange_shop_product(
             context,
-            action.name,
-            expected_unit_price=action.unit_price,
+            name=action.name,
+            unit_price=action.unit_price,
+            max_scrolls=len(detail.shop_items),
+            shop_scene=XIANYUAN_SHOP_GEOMETRY_SCENE,
+            label=label,
+            prefer_current_viewport=True,
         )
-        yield from context.wait_scene(
-            [COMMON_SHOP_DIALOG_SCENE],
-            wait=15.0,
-            label=f"{label}：等待 {action.name} 购买框",
-        )
-        _detail_matches(context, expected_name=action.name, expected_price=action.unit_price)
-        yield from set_verified_common_shop_quantity(
+        dialog = read_common_shop_buy_dialog_snapshot()
+        if not dialog.get("complete") or dialog.get("goods_id") != action.goods_id:
+            raise RuntimeError(
+                f"{label}：购买框商品与计划 {action.goods_id}/{action.name} 不一致："
+                f"{dialog.get('reason') or dialog.get('goods_id')}"
+            )
+        proof = yield from set_verified_common_shop_quantity(
             context,
             action.quantity,
             unit_price=action.unit_price,
             label=f"{label}/{action.name}",
+            initial_snapshot=dialog,
+        )
+        if proof["snapshot"].get("goods_id") != action.goods_id:
+            raise RuntimeError(f"{label}：调整数量后购买框商品已变化，拒绝购买")
+        verify_exchange_wallet(
+            expected_wallet,
+            {"购买框 Runtime": proof["owned_currency"]},
+            label=label,
+            stage=f"购买 {action.name} 前",
         )
         cost, remaining_wallet = authorize_exchange_purchase(
             current_wallet=expected_wallet,
@@ -418,14 +433,9 @@ def execute_xianyuan_duokui_tail_checkpoint(
                 f"{label}：{action.name} 数量调整后总价未闭环为 {cost}，拒绝购买"
             )
         context.click_shape_center(COMMON_SHOP_DIALOG_SCENE, "购买")
-        actual_wallet, _ = yield from _shop_ready(context)
+        yield from read_xianyuan_shop_wallet(context, expected_balance=remaining_wallet)
+        yield from _shop_ready(context)
         expected_wallet = remaining_wallet
-        verify_exchange_wallet(
-            expected_wallet,
-            {"商店": actual_wallet},
-            label=label,
-            stage=f"购买 {action.name} 后",
-        )
         executed.append({
             "goods_id": action.goods_id,
             "name": action.name,
@@ -433,7 +443,9 @@ def execute_xianyuan_duokui_tail_checkpoint(
             "unit_price": action.unit_price,
         })
 
-    final_current, final_cumulative = yield from _shop_ready(context)
+    final_current, final_cumulative, wallet_evidence = yield from read_xianyuan_shop_wallet(
+        context, expected_balance=expected_wallet if executed else None,
+    )
     verify_exchange_wallet(
         int(planning["planned_remaining_tokens"]),
         {"商店": final_current, "执行账本": expected_wallet},
@@ -450,11 +462,12 @@ def execute_xianyuan_duokui_tail_checkpoint(
         activity = session.get(FanxiuExchangeActivity, activity_id)
         if activity is None:
             raise RuntimeError(f"{label}：活动实例消失")
-        _store_panel_wallet(
+        _store_shop_wallet(
             session,
             activity=activity,
             current=final_current,
             cumulative=final_cumulative,
+            wallet_evidence=wallet_evidence,
         )
         session.commit()
 
@@ -484,5 +497,6 @@ def execute_xianyuan_duokui_tail_checkpoint(
 
 __all__ = [
     "execute_xianyuan_duokui_tail_checkpoint",
+    "read_xianyuan_shop_wallet",
     "read_xianyuan_shop_wallet_from_ocr",
 ]
