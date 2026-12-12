@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import {
   fetchBenchTaskFile, fetchBenchTaskFiles, fetchBenchTaskRaw,
   type BenchAgent, type BenchTaskFile, type BenchTaskFileContent,
 } from './benchApi'
-import type { BenchRun, BenchTask } from './benchData'
-import { harnessById, modelById } from './benchData'
+import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
 
 /** Older run records store a CLI id; show the harness name users recognize. */
 const harnessAlias: Record<string, string> = {
@@ -22,12 +21,27 @@ export const runStatusLabel: Record<BenchRun['status'], string> = {
 
 export function formatDuration(ms: number): string {
   if (!ms) return '—'
-  if (ms < 1000) return `${ms} ms`
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds} s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
-  return rest ? `${minutes} min ${rest} s` : `${minutes} min`
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  const seconds = ms / 1000
+  if (seconds < 60) return `${singleUnit(seconds)} s`
+  const minutes = seconds / 60
+  if (minutes < 60) return `${singleUnit(minutes)} min`
+  return `${singleUnit(minutes / 60)} h`
+}
+
+/** 保留一位小数，整数时去掉 .0，保证时长只用一个单位。 */
+function singleUnit(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+/** 运行开始时间按浏览器本地时区显示，精确到分钟。 */
+export function formatStartTime(value: string): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 export function runHarnessLabel(run: BenchRun): string {
@@ -37,19 +51,6 @@ export function runHarnessLabel(run: BenchRun): string {
 
 export function runModelLabel(run: BenchRun): string {
   return run.modelLabel || modelById(run.modelId)?.name || run.modelId
-}
-
-export function BenchTaskList({ tasks, selectedId, onSelect }: {
-  tasks: readonly BenchTask[]
-  selectedId: string
-  onSelect: (id: string) => void
-}) {
-  return <div className="bench-list" aria-label="任务列表">
-    {tasks.map(task => <button key={task.id} type="button" className="bench-list-item"
-      aria-current={task.id === selectedId ? 'true' : undefined} onClick={() => onSelect(task.id)}>
-      <span className="bench-list-title">{task.title}</span>
-    </button>)}
-  </div>
 }
 
 interface TaskTreeNode extends BenchTaskFile {
@@ -110,14 +111,20 @@ function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: 
 }
 
 export function BenchTaskView({ task, agents, instruction, defaultInstruction, onSaveInstruction,
-  onSelectAgent, onCreateAgent }: {
+  selectedAgentId, detail, deliveriesActive, onSelectAgent, onClearAgent, onCreateAgent,
+  onOpenDeliveries }: {
   task: BenchTask
   agents: readonly BenchAgent[]
   instruction: string
   defaultInstruction: string
   onSaveInstruction: (text: string) => Promise<void>
+  selectedAgentId: string
+  detail?: React.ReactNode
+  deliveriesActive: boolean
   onSelectAgent: (id: string) => void
-  onCreateAgent: (taskId: string) => void
+  onClearAgent: () => void
+  onCreateAgent: () => void
+  onOpenDeliveries: () => void
 }) {
   const [files, setFiles] = useState<BenchTaskFile[]>([])
   const [filesError, setFilesError] = useState('')
@@ -194,6 +201,7 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
 
   function selectFile(path: string) {
     if (editing) setEditing(false)
+    onClearAgent()
     setSelectedPath(path)
   }
 
@@ -217,26 +225,33 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
 
   return <div className="bench-task-view">
     <aside className="bench-file-tree" aria-label="任务结构与文件">
+      <button type="button" className="bench-tree-row bench-delivery-link"
+        aria-current={deliveriesActive ? 'true' : undefined} onClick={onOpenDeliveries}>
+        <span className="bench-delivery-mark" aria-hidden="true" />
+        <span className="bench-tree-name">交付预览</span>
+      </button>
       <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
       {filesError
         ? <p className="bench-file-tree-error">{filesError}</p>
         : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
-          selected={selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
+          selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
       <div className="bench-task-agents">
         <div className="bench-file-tree-head bench-task-agents-head">
           <span>Agents</span>
           <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
-            aria-label="为这个任务新建 Agent" onClick={() => onCreateAgent(task.id)}>+</button>
+            aria-label="为这个任务新建 Agent" onClick={onCreateAgent}>+</button>
         </div>
         {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-tree-row"
-          title={`${agent.harness} · ${agent.model}`} onClick={() => onSelectAgent(agent.id)}>
+          title={`${agent.harness} · ${agent.model}`} aria-current={agent.id === selectedAgentId ? 'true' : undefined}
+          onClick={() => onSelectAgent(agent.id)}>
           <span className="bench-tree-caret" />
-          <span className="bench-tree-name">{agent.name}</span>
+          <span className="bench-tree-name">{agent.displayName || agent.name || 'Agent'}</span>
         </button>)}
         {!taskAgents.length && <p className="bench-tree-empty">还没有 Agent。</p>}
       </div>
     </aside>
     <section className="bench-file-pane">
+      {detail ?? <>
       <div className="bench-file-bar">
         <span className="bench-file-path">{selectedPath}</span>
         {selected && <span className="bench-file-size">{formatFileSize(selected.size)}</span>}
@@ -282,7 +297,120 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
                       : <p className="bench-muted">文件读取失败。</p>
                     : <p className="bench-file-empty">{selected.kind === 'pdf' ? 'PDF 原文件不在页面内展开。' : '二进制文件不在页面内展开。'}</p>}
       </div>
+      </>}
     </section>
+  </div>
+}
+
+
+interface Delivery {
+  key: string
+  run: BenchRun
+}
+
+const DELIVERY_WIDTH = 1280
+
+function deliverySource(run: BenchRun): { src?: string; html?: string } {
+  const src = run.outputUrl.startsWith('/') ? run.outputUrl : undefined
+  return { src, html: src ? undefined : benchRunOutputHtml[run.id] }
+}
+
+/** 每个 Agent 只展示最新一份可用交付；没有产物时回退到最新一次运行。 */
+function latestDeliveries(runs: readonly BenchRun[]): Delivery[] {
+  const groups = new Map<string, BenchRun>()
+  for (const run of runs) {
+    const key = run.agentId ? `agent:${run.agentId}` : `legacy:${run.agentName || run.harnessId}:${run.modelId}`
+    const current = groups.get(key)
+    if (!current) {
+      groups.set(key, run)
+      continue
+    }
+    const currentReady = Boolean(deliverySource(current).src || deliverySource(current).html)
+    const nextReady = Boolean(deliverySource(run).src || deliverySource(run).html)
+    if ((nextReady && !currentReady) || (nextReady === currentReady && run.startedAt > current.startedAt)) {
+      groups.set(key, run)
+    }
+  }
+  return [...groups.entries()]
+    .map(([key, run]) => ({ key, run }))
+    .sort((left, right) => right.run.startedAt.localeCompare(left.run.startedAt))
+}
+
+/** 交付页面按 1280×800 渲染，缩放到卡片宽度，保留桌面排版。 */
+function BenchDeliveryPreview({ src, html, title }: { src?: string; html?: string; title: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(0)
+  useLayoutEffect(() => {
+    const element = host.current
+    if (!element) return
+    const update = () => setScale(element.clientWidth / DELIVERY_WIDTH)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={host} className="bench-delivery-preview">
+    <iframe className="bench-delivery-frame" title={`${title} 页面预览`}
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+      referrerPolicy="no-referrer" loading="lazy" scrolling="no" tabIndex={-1} aria-hidden="true"
+      style={{ transform: `scale(${scale})`, visibility: scale ? 'visible' : 'hidden' }}
+      {...(src ? { src } : { srcDoc: html ?? '' })} />
+  </div>
+}
+
+function nameIncludesModel(name: string, ...models: (string | undefined)[]): boolean {
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s\-_.·/]+/g, '')
+  const normalized = normalize(name)
+  return models.some(model => Boolean(model && normalized.includes(normalize(model))))
+}
+
+function BenchDeliveryCard({ run, onOpen }: { run: BenchRun; onOpen: () => void }) {
+  const { src, html } = deliverySource(run)
+  const ready = Boolean(src || html)
+  const agent = run.agentName || run.harnessLabel || run.harnessId
+  const model = run.modelLabel || run.modelId
+  const started = formatStartTime(run.startedAt)
+  const status = run.status === 'success' ? '' : runStatusLabel[run.status]
+  const meta = [
+    nameIncludesModel(agent, run.modelId, run.modelLabel) ? '' : model,
+    started && `开始 ${started}`,
+    run.durationMs ? formatDuration(run.durationMs) : '',
+    status,
+  ].filter(Boolean).join(' · ')
+  return <article className={`bench-delivery-card${ready ? '' : ' is-empty'}`}>
+    <div className="bench-delivery-head">
+      <span className="bench-delivery-agent">{agent}</span>
+      <span className="bench-delivery-meta">{meta}</span>
+    </div>
+    {ready
+      ? <BenchDeliveryPreview src={src} html={html} title={agent} />
+      : <div className="bench-delivery-empty">
+        {run.status === 'running' ? '运行中，暂无交付' : '没有可预览的交付'}
+      </div>}
+    {ready && <button type="button" className="bench-delivery-hit" title="打开完整页面"
+      aria-label={`打开 ${agent} 的交付页面`} onClick={onOpen} />}
+  </article>
+}
+
+export function BenchDeliveriesView({ task, runs, onOpenRun }: {
+  task: BenchTask
+  runs: readonly BenchRun[]
+  onOpenRun: (id: string) => void
+}) {
+  const deliveries = useMemo(
+    () => latestDeliveries(runs.filter(run => run.taskId === task.id)),
+    [runs, task.id],
+  )
+  if (!deliveries.length) {
+    return <div className="bench-deliveries">
+      <p className="bench-muted bench-deliveries-empty">还没有运行记录。</p>
+    </div>
+  }
+  return <div className="bench-deliveries">
+    <div className="bench-deliveries-grid">
+      {deliveries.map(({ key, run }) => <BenchDeliveryCard key={key} run={run}
+        onOpen={() => onOpenRun(run.id)} />)}
+    </div>
   </div>
 }
 
@@ -301,7 +429,6 @@ export function BenchMatrixView({ runs, onOpenRun }: {
   return <div className="bench-doc-scroll">
     <article className="bench-doc bench-matrix-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">组合矩阵</div>
         <h1>Harness × Model</h1>
         <p className="bench-muted">两条轴独立组合；单元格里是同一任务在该组合下的运行记录。</p>
       </header>
@@ -316,7 +443,9 @@ export function BenchMatrixView({ runs, onOpenRun }: {
               (run.modelLabel || run.modelId) === model.id)
             return <td key={model.id}>
               {cell.length ? cell.map(run => <button key={run.id} type="button" className="bench-matrix-run"
-                title={`${run.id} · ${formatDuration(run.durationMs)}`} onClick={() => onOpenRun(run.id)}>
+                title={[run.id, formatStartTime(run.startedAt) && `开始 ${formatStartTime(run.startedAt)}`,
+                  formatDuration(run.durationMs)].filter(Boolean).join(' · ')}
+                onClick={() => onOpenRun(run.id)}>
                 <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
                 {formatDuration(run.durationMs)}
               </button>) : <span className="bench-matrix-empty">—</span>}
@@ -332,17 +461,22 @@ export function BenchMatrixView({ runs, onOpenRun }: {
   </div>
 }
 
-export function BenchResultView({ run, task, html, src }: {
+export function BenchResultView({ run, task, html, src, onBack }: {
   run: BenchRun
   task?: BenchTask
   html?: string
   src?: string
+  onBack?: () => void
 }) {
+  const started = formatStartTime(run.startedAt)
   return <div className="bench-preview">
     <div className="bench-preview-bar">
+      {onBack && <button type="button" className="bench-back" onClick={onBack}>← 返回</button>}
       <span className={`bench-status is-${run.status}`}>{runStatusLabel[run.status]}</span>
       <span>{task?.title ?? run.taskId}</span>
-      <span className="bench-preview-meta">{runHarnessLabel(run)} · {run.resourceLabel ?? run.resourceId ?? ''} · {runModelLabel(run)} · {formatDuration(run.durationMs)}</span>
+      <span className="bench-preview-meta">
+        {started && `开始 ${started} · `}{runHarnessLabel(run)} · {run.resourceLabel ?? run.resourceId ?? ''} · {runModelLabel(run)} · {formatDuration(run.durationMs)}
+      </span>
       {src && <a className="bench-preview-open" href={src} target="_blank" rel="noreferrer">新窗口打开</a>}
     </div>
     {run.status !== 'success' && run.notes && <p className="bench-preview-notes">{run.notes}</p>}
@@ -364,8 +498,7 @@ export function BenchReviewView({ task, runs, selectedRun }: {
   return <div className="bench-doc-scroll">
     <article className="bench-doc">
       <header className="bench-doc-head">
-        <div className="bench-kicker">评审说明</div>
-        <h1>{task?.title ?? '评测任务'}</h1>
+        <h1>评审说明</h1>
         <p className="bench-muted">同一任务、同一素材、同一预算下，只更换 harness 或 model；先看产物，再记录判断。</p>
       </header>
       <section>
@@ -381,7 +514,7 @@ export function BenchReviewView({ task, runs, selectedRun }: {
       </section>
       <section>
         <h2>运行对照</h2>
-        {!taskRuns.length && <p className="bench-muted">还没有运行记录。完成后在左侧“运行”里选择一次结果。</p>}
+        {!taskRuns.length && <p className="bench-muted">还没有运行记录。完成后在 Agent 的运行列表里选择一次结果。</p>}
         {success && <div className="bench-review-run">
           <div><span className={`bench-status is-${success.status}`}>成功</span> <span className="bench-mono">{success.id}</span></div>
           <p>{success.notes || '已完成，等待人工评审。'}</p>
@@ -393,26 +526,6 @@ export function BenchReviewView({ task, runs, selectedRun }: {
         {selectedRun && <p className="bench-muted">当前选中的运行：{selectedRun.id}（{runStatusLabel[selectedRun.status]}）</p>}
       </section>
     </article>
-  </div>
-}
-
-export function BenchStartView({ title, description, task, run, onTask, onResult, onReview }: {
-  title: string
-  description: string
-  task?: BenchTask
-  run?: BenchRun
-  onTask: () => void
-  onResult: () => void
-  onReview: () => void
-}) {
-  return <div className="bench-empty">
-    <h2>{title}</h2>
-    <p>{description}</p>
-    <div className="bench-empty-actions">
-      <button type="button" className="bench-action" disabled={!task} onClick={onTask}>任务详情</button>
-      <button type="button" className="bench-action" disabled={!run} onClick={onResult}>结果预览</button>
-      <button type="button" className="bench-action" onClick={onReview}>评审说明</button>
-    </div>
   </div>
 }
 

@@ -13,7 +13,8 @@ function formatClock(value: string | number) {
 
 function formatValue(value: number, unit: string) {
   if (unit === '%') return `${value}%`
-  return `${unit}${Math.round(value)}`
+  const rounded = Math.round(value)
+  return `${rounded < 0 ? '-' : ''}${unit}${Math.abs(rounded)}`
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000

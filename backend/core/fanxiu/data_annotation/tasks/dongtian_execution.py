@@ -17,6 +17,7 @@ from typing import (
 
 from pyxllib.prog import BehaviorTreeStatus
 
+from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 from backend.core.fanxiu.data_annotation.effective_time import job_now
 from backend.core.fanxiu.game.ocr_utils import _sanitize_ocr_text
 from backend.core.fanxiu.data_annotation.ocr_spatial import locate_text_box
@@ -45,6 +46,74 @@ def _record_dongtian_location_evidence(*, frame, place_names, lines, tokens,
         roster_box=roster_box, fragments=lines, tokens=tokens, image_path=str(image)),
         ensure_ascii=False, default=str), encoding='utf-8')
     return evidence
+
+
+def finish_dongtian_profit(context: Any, start_scene_id: int, *,
+                           profit_settle: float = 2.0, claim_settle: float = 2.0,
+                           return_settle: float = 2.0) -> bool:
+    """Collect at most once and confirm the world after the profit overlay settles."""
+    if start_scene_id not in (279, 284):
+        raise ValueError(f"洞天_领取：收益流程只接受 #279/#284，实际 #{start_scene_id}")
+
+    def require_uncovered_map():
+        # The map can score 100% behind this overlay. Check #284 directly
+        # before a map action, regardless of the layered recognizer's winner.
+        if context.match_view(284, update=True)[0]:
+            raise SceneClickMismatch(
+                "洞天_领取：#284 收益覆盖层已打开，未点击 #279",
+                expected_scene_id=279, actual_scene_id=284,
+            )
+
+    profit_visible = start_scene_id == 284 or context.match_view(284, update=True)[0]
+    if not profit_visible:
+        try:
+            yield from context.wait_click(279, "收益", before_click=require_uncovered_map)
+        except SceneClickMismatch as exc:
+            if exc.actual_scene_id != 284:
+                raise
+            profit_visible = True
+        else:
+            yield from context.wait_action_settle(profit_settle)
+            try:
+                yield from context.wait_scene_exact(
+                    [284], observation_scenes=[279], timeout=12,
+                    label="洞天_领取：等待收益覆盖层加载",
+                )
+                profit_visible = True
+            except TimeoutError:
+                # The map can remain recognizable while the server loads #284.
+                # Require a fresh known scene, then keep the Return guard below.
+                view = yield from context.wait_scene_exact([284, 279], timeout=5)
+                profit_visible = view.scene_id == 284
+
+    claimed = False
+    while True:
+        if profit_visible:
+            yield from context.wait_click_then_scene(
+                284, "领取", 279, max_clicks=1,
+                label="洞天_领取：点击一次领取并等待洞天主页",
+                settle_seconds=max(2.0, claim_settle),
+            )
+            claimed = True
+        try:
+            landing = yield from context.wait_click_then_scene(
+                279, "返回", 34, 20, 661, settle_seconds=return_settle,
+                label="洞天_领取：离开洞天福地", before_click=require_uncovered_map,
+            )
+            break
+        except SceneClickMismatch as exc:
+            # The guard guarantees Return sent no input. A late overlay can
+            # authorize the first claim only; an uncertain claim never replays.
+            if claimed or exc.actual_scene_id != 284:
+                raise
+            profit_visible = True
+
+    if int(landing) != 34:
+        yield from context.go_scene(34)
+    world = yield from context.wait_scene_exact([34], timeout=10, label="洞天_领取：复核世界")
+    if world.score < 90:
+        raise RuntimeError(f"洞天_领取：离场后 #34 识别分数不足 {world.score:.0f}%")
+    return claimed
 
 
 class DongtianTaskMixin:
@@ -171,77 +240,12 @@ class DongtianTaskMixin:
                 (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
                 if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
             )
-        claimed = start_scene_id == 284
-        if start_scene_id == 279:
-            outcome = yield from context.wait_click_then_any(
-                279,
-                "收益",
-                {
-                    "claim_page": context.scene_visible(284),
-                    "no_reward": context.scene_visible(279),
-                },
-                label=f"{task_label}：点击 #279「收益」后识别领取页或无收益主页",
-                settle_seconds=float(payload.get("dongtian_profit_settle_seconds") or 2.0),
-            )
-            claimed = outcome == "claim_page"
-            if not claimed:
-                self._log(
-                    "success",
-                    f"{task_label}：#279「收益」点击后仍为可靠洞天主页，当前没有待领取收益",
-                )
-        elif start_scene_id == 284:
-            self._log("detail", f"{task_label}：当前已在 #284 收益领取页，直接领取，不重复点击 #279「收益」")
-        else:
-            raise RuntimeError(f"{task_label}：领取收益前应在 #279/#284，实际 #{start_scene_id if start_scene_id is not None else 'unknown'}")
-        if claimed:
-            yield from context.wait_click_then_scene(
-                284,
-                "领取",
-                279,
-                label=f"{task_label}：点击 #284「领取」后等待 #279 洞天主页",
-                settle_seconds=max(2.0, float(payload.get("dongtian_claim_settle_seconds") or 2.0)),
-            )
-            _wait_scene_match = yield from context.wait_scene([279], wait=5.0, required=False)
-            (scene_after, score_after, frame_after) = (
-                (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-                if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-            )
-            text_after = context.ocr_text(frame_after)
-            self._log("success", f"{task_label}：已点击 #284「领取」并回到 #279，当前 #{scene_after if scene_after is not None else 'unknown'} {score_after:.0f}%，OCR={text_after[:160]}")
-        return_landing = yield from context.wait_click_then_scene(
-            279,
-            "返回",
-            34,
-            20,
-            661,
-            label=f"{task_label}：点击 #279「返回」后等待 #34 世界、#661 世界入口或 #20 绿瓶",
-            settle_seconds=float(payload.get("dongtian_return_settle_seconds") or 2.0),
-        )
-        landing_scene_id = int(return_landing)
-        if landing_scene_id in (20, 661):
-            # #661 是世界页的地标「进入」变体，也是 #279 返回的真实
-            # 直接落点。先消费该落点，再由正式导航在新帧独立确认 #34；
-            # navigationAliasOf 本身不能充当世界页完成凭证。
-            self._log(
-                "detail",
-                f"{task_label}：#279「返回」落到 #{landing_scene_id}，沿正式场景图复核世界",
-            )
-            result = context.go_scene(34)
-            if hasattr(result, "send"):
-                yield from result
-        _wait_scene_match = yield from context.wait_scene([34], wait=5.0, required=False)
-        (scene_return, score_return, frame_return) = (
-            (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-            if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-        )
-        if scene_return != 34 or score_return < 90:
-            raise RuntimeError(
-                f"{task_label}：离开洞天后未到可靠 #34，当前 "
-                f"#{scene_return if scene_return is not None else 'unknown'} {score_return:.0f}%"
-            )
-        text_return = context.ocr_text(frame_return)
-        self._log("success", f"{task_label}：已从 #279 返回 #34，当前 #{scene_return} {score_return:.0f}%，OCR={text_return[:160]}")
-        return claimed
+        return (yield from finish_dongtian_profit(
+            context, start_scene_id,
+            profit_settle=float(payload.get("dongtian_profit_settle_seconds") or 2.0),
+            claim_settle=float(payload.get("dongtian_claim_settle_seconds") or 2.0),
+            return_settle=float(payload.get("dongtian_return_settle_seconds") or 2.0),
+        ))
 
     def daily_dongtian_admission(self, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
         payload = dict(payload or {})

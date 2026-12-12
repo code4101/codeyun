@@ -24,6 +24,10 @@ _LEGACY_SEED_NAMES = {
     "Codex · DeepSeek Flash": "Codex",
 }
 
+# OpenCode Go1 (Google) is retired from automations; Go2 (GitHub) is the active
+# credential. Keep Go1 as a fallback for hosts that have not configured Go2.
+_OPENCODE_GO_RESOURCES = ("custom-opencode-go-go2", "custom-opencode-go")
+
 
 def bench_root() -> Path:
     return Path(get_settings().data_dir) / "bench"
@@ -102,16 +106,27 @@ def reconcile_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
             resources = harness.get("resources") or []
             model = str(row.get("model") or "")
+            previous = str(row.get("resource") or "")
+            if previous == _OPENCODE_GO_RESOURCES[-1]:
+                migrated = next((item for item in resources
+                                 if str(item.get("id") or "") == _OPENCODE_GO_RESOURCES[0]
+                                 and model in (item.get("models") or [])), None)
+                if migrated:
+                    row["resource"] = _OPENCODE_GO_RESOURCES[0]
+                    row["updatedAt"] = now
+                    changed = True
+                    continue
             exact = next((item for item in resources
-                          if str(item.get("id") or "") == str(row.get("resource") or "")), None)
+                          if str(item.get("id") or "") == previous), None)
             if exact and model in (exact.get("models") or []):
                 continue
             candidates = [item for item in resources if model in (item.get("models") or [])]
             if not candidates:
                 continue
-            previous = str(row.get("resource") or "")
             candidates.sort(key=lambda item: (
                 not str(item.get("id") or "").startswith(previous),
+                _OPENCODE_GO_RESOURCES.index(str(item.get("id") or ""))
+                if str(item.get("id") or "") in _OPENCODE_GO_RESOURCES else len(_OPENCODE_GO_RESOURCES),
                 str(item.get("id") or ""),
             ))
             row["resource"] = str(candidates[0].get("id") or "")
@@ -120,6 +135,44 @@ def reconcile_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
         if changed:
             save_agents(rows)
         return rows
+
+
+def decorate_agents(rows: list[dict[str, Any]], catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    """Attach a display name without inventing a stored nickname.
+
+    An empty nickname is valid. Its display name falls back to the Harness
+    label, with a numeric suffix only when another Agent in the same task
+    already uses that name. The raw ``name`` stays empty so the editor can
+    keep showing the default as a gray placeholder.
+    """
+    harnesses = {str(item.get("id") or ""): item for item in catalog.get("harnesses") or []}
+    used: dict[str, set[str]] = {}
+    prepared: list[tuple[dict[str, Any], str]] = []
+    # Reserve explicit nicknames first so a blank Agent that appears earlier in
+    # the list cannot take a name another Agent already chose.
+    for source in rows:
+        row = dict(source)
+        task_id = str(row.get("taskId") or DEFAULT_TASK_ID)
+        display = str(row.get("name") or "").strip()
+        if display:
+            used.setdefault(task_id, set()).add(display)
+        prepared.append((row, display))
+    result: list[dict[str, Any]] = []
+    for row, display in prepared:
+        task_id = str(row.get("taskId") or DEFAULT_TASK_ID)
+        if not display:
+            harness = harnesses.get(str(row.get("harness") or ""))
+            base = str((harness or {}).get("label") or row.get("harness") or "Agent").strip() or "Agent"
+            names = used.setdefault(task_id, set())
+            display = base
+            index = 2
+            while display in names:
+                display = f"{base} {index}"
+                index += 1
+            names.add(display)
+        row["displayName"] = display
+        result.append(row)
+    return result
 
 
 def next_agent_id() -> str:
@@ -150,17 +203,18 @@ def seed_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
             _migrate_seed_names()
             return reconcile_agents(catalog)
         seeds = [
-            ("Claude Code", "claude-code", "custom-opencode-go", "deepseek-v4-pro"),
-            ("Codex", "codex", "custom-opencode-go", "deepseek-v4.1-flash"),
+            ("Claude Code", "claude-code", _OPENCODE_GO_RESOURCES, "deepseek-v4-pro"),
+            ("Codex", "codex", _OPENCODE_GO_RESOURCES, "deepseek-v4.1-flash"),
         ]
         by_harness = {row["id"]: row for row in catalog.get("harnesses") or []}
         rows: list[dict[str, Any]] = []
-        for name, harness, resource, model in seeds:
+        for name, harness, resource_ids, model in seeds:
             item = by_harness.get(harness)
             if not item or not item.get("installed"):
                 continue
-            candidate = next((entry for entry in item.get("resources") or []
-                              if entry["id"] == resource and model in entry.get("models", [])), None)
+            candidate = next((entry for resource_id in resource_ids
+                              for entry in item.get("resources") or []
+                              if entry["id"] == resource_id and model in entry.get("models", [])), None)
             if not candidate:
                 continue
             rows.append({
@@ -168,7 +222,7 @@ def seed_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
                 "taskId": DEFAULT_TASK_ID,
                 "name": name,
                 "harness": harness,
-                "resource": resource,
+                "resource": candidate["id"],
                 "model": model,
                 "effort": "",
                 "createdAt": datetime.now().astimezone().isoformat(),

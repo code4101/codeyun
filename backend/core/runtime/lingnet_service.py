@@ -61,7 +61,12 @@ def status(response: Response) -> dict[str, str | bool]:
 
 async def forward_lingnet_request(request: Request, base: str, *, mount: str = '', without_body: bool = False):
     """Forward the original method, mount path and stream to a fixed local runtime."""
-    client = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=5))
+    # A managed Node replacement briefly releases its loopback listener. Retry the
+    # TCP handshake for UI reads only. Once connected, each HTTP request is sent once.
+    ui_read = request.method in ('GET', 'HEAD') and request.url.path.startswith(MOUNT + '/api/')
+    transport = httpx.AsyncHTTPTransport(trust_env=False, retries=4) if ui_read else None
+    client = httpx.AsyncClient(trust_env=False, transport=transport,
+                               timeout=httpx.Timeout(None, connect=1 if ui_read else 5))
     url = base + mount + request.url.path + ('?' + request.url.query if request.url.query else '')
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     try:

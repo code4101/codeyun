@@ -165,7 +165,7 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
         "id": run_id,
         "taskId": task_id,
         "agentId": agent.get("id"),
-        "agentName": agent.get("name"),
+        "agentName": agent.get("displayName") or agent.get("name") or "",
         "harnessId": agent["harness"],
         "harnessLabel": harness.get("label") or agent["harness"],
         "harnessVersion": harness.get("version") or "",

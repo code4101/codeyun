@@ -4,12 +4,33 @@ import json
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+import httpcore
 import httpx
 
 from backend.core.access import auth
 from backend.plugins.modules import lingnet as plugin
 from backend.core.runtime import lingnet_service as runtime
 from backend.core.runtime.lingnet_peer_auth import shared_peer_verifier
+
+
+def test_lingnet_read_connects_after_listener_restarts_but_submission_is_single_shot(monkeypatch) -> None:
+    attempts = []
+
+    async def connect(_backend, host, port, **kwargs):
+        attempts.append((host, port))
+        if len(attempts) == 1:
+            raise httpcore.ConnectError('listener restarting')
+        return httpcore.AsyncMockStream([b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'])
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, 'connect_tcp', connect)
+    app = FastAPI()
+    runtime.register(app)
+    with TestClient(app) as client:
+        assert client.get('/lingnet/api/sidebar-output').text == 'ok'
+        assert attempts == [('127.0.0.1', 8793)] * 2
+        attempts.clear()
+        assert client.post('/lingnet/api/submissions', json={'text': 'hello'}).status_code == 503
+        assert attempts == [('127.0.0.1', 8793)]
 
 
 def test_lingnet_peer_verifier_uses_live_codeyun_device_auth(monkeypatch) -> None:

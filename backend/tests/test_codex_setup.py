@@ -71,10 +71,15 @@ def test_quota_card_order_is_saved_per_admin(tmp_path, monkeypatch):
             "order": merged, "hidden": hidden}
         assert client.put(url, json={"order": merged, "hidden": ["bogus"]}).status_code == 422
         assert client.get(url).json() == {"order": merged, "hidden": hidden}
+        parts = ["openai:api", "opencode:8a041bd648e2"]
+        assert client.put(url, json={"order": merged, "hidden": parts}).json() == {
+            "order": merged, "hidden": parts}
+        assert client.put(url, json={"order": merged, "hidden": ["opencode:"]}).status_code == 422
+        assert client.get(url).json() == {"order": merged, "hidden": parts}
         actor.id = 12
         assert client.get(url).json() == {"order": default, "hidden": []}
         actor.id = 11
-        assert client.get(url).json() == {"order": merged, "hidden": hidden}
+        assert client.get(url).json() == {"order": merged, "hidden": parts}
 
 
 _SAMPLE_RATE_LIMITS = {
@@ -1418,6 +1423,66 @@ def test_opencode_accounts_keep_independent_snapshots(tmp_path, monkeypatch):
     assert github["payload"]["windows"][0]["remaining_percent"] == 90
     # The CLI's active auth key is mirrored to the legacy single-account path.
     assert opencode_usage.load_opencode_usage_snapshot()["payload"]["windows"][0]["remaining_percent"] == 90
+
+
+def test_migrate_legacy_opencode_history_only_seeds_original_account(tmp_path, monkeypatch):
+    google_id = opencode_usage.credential_id_for_key("key-google")
+    github_id = opencode_usage.credential_id_for_key("key-github")
+    accounts = [
+        {"resource": "custom-opencode-go", "label": "OpenCode Go1", "credential_id": google_id, "key": "key-google"},
+        {"resource": "custom-opencode-go-go2", "label": "OpenCode Go2", "credential_id": github_id, "key": "key-github"},
+    ]
+    monkeypatch.setattr(opencode_usage, "list_opencode_go_accounts", lambda **_: accounts)
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_snapshot_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}.json",
+    )
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_history_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}_history.json",
+    )
+
+    def snapshot(reset_at: str) -> dict:
+        return {
+            "available": True,
+            "windows": [{"id": "monthly", "label": "每月", "remaining_percent": 31, "reset_at": reset_at}],
+            "error": "",
+        }
+
+    opencode_usage.save_opencode_usage_snapshot(
+        snapshot("2026-12-28T11:05:28Z"), dt.datetime(2026, 12, 12, 15, 0), credential_id=google_id
+    )
+    opencode_usage.save_opencode_usage_snapshot(
+        snapshot("2027-01-12T05:03:25Z"), dt.datetime(2026, 12, 12, 15, 0), credential_id=github_id
+    )
+    opencode_usage.record_opencode_usage_snapshot(
+        snapshot("2026-12-28T11:05:28Z"), dt.datetime(2026, 12, 12, 15, 0), credential_id=google_id
+    )
+    opencode_usage.record_opencode_usage_snapshot(
+        snapshot("2027-01-12T05:03:25Z"), dt.datetime(2026, 12, 12, 15, 0), credential_id=github_id
+    )
+
+    legacy_path = tmp_path / "legacy_history.json"
+    legacy_path.write_text(json.dumps({"version": 1, "snapshots": [
+        {"date": "2026-12-01", "observed_at": "2026-12-01T00:00:00", "bucket": "2026-12-01T00:00:00",
+         "monthly": 60, "monthly_reset_at": "2026-12-28T11:05:28Z"},
+        {"date": "2026-12-02", "observed_at": "2026-12-02T00:00:00", "bucket": "2026-12-02T00:00:00",
+         "monthly": 50, "monthly_reset_at": "2026-12-28T11:05:28Z"},
+        {"date": "2026-12-12", "observed_at": "2026-12-12T13:00:00", "bucket": "2026-12-12T13:00:00",
+         "monthly": 100, "monthly_reset_at": "2027-01-12T05:03:25Z"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+
+    result = opencode_usage.migrate_legacy_opencode_history(accounts)
+
+    assert result["credential_id"] == google_id
+    google = opencode_usage.read_opencode_usage_history(credential_id=google_id)
+    github = opencode_usage.read_opencode_usage_history(credential_id=github_id)
+    assert [item["observed_at"] for item in google] == [
+        "2026-12-01T00:00:00", "2026-12-02T00:00:00", "2026-12-12T15:00:00",
+    ]
+    assert [item["observed_at"] for item in github] == ["2026-12-12T15:00:00"]
 
 
 def test_api_opencode_usage_serves_stored_snapshot(monkeypatch):

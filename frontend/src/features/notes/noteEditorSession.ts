@@ -880,7 +880,7 @@ export function createNoteEditorSession(props: Readonly<NoteEditorOptions>, even
           onCancel: when(isCurrent, endLocalEditHistory), onCommit: when(canEdit, commitProgressValue),
           onPreset: when(canEdit, chooseProgressPreset),
         },
-        addField: customFieldsTotalCount() === 0 && writable ? when(canEdit, addCustomField) : undefined,
+        addField: writable ? when(canEdit, addCustomField) : undefined,
       };
       if (customFieldsTotalCount() > 0 || (!props.toolTargets && writable)) {
         view.customFields = {

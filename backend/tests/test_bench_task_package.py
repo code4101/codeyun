@@ -27,3 +27,22 @@ def test_read_package_file_returns_text_metadata() -> None:
     assert content["kind"] == "text"
     assert content["truncated"] is False
     assert "Harbor-compatible task metadata" in content["text"]
+
+
+def test_reconcile_moves_opencode_go1_agent_to_go2(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import store
+
+    monkeypatch.setattr(store, "agents_file", lambda: tmp_path / "agents.json")
+    store.save_agents([{
+        "id": "agent-test", "taskId": "task", "name": "Claude Code",
+        "harness": "claude-code", "resource": "custom-opencode-go",
+        "model": "deepseek-v4.1-flash", "effort": "",
+    }])
+    catalog = {"harnesses": [{
+        "id": "claude-code",
+        "resources": [{"id": "custom-opencode-go-go2", "models": ["deepseek-v4.1-flash"]}],
+    }]}
+
+    rows = store.reconcile_agents(catalog)
+
+    assert rows[0]["resource"] == "custom-opencode-go-go2"

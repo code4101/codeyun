@@ -137,6 +137,7 @@ QUOTA_CARD_ORDER_KEY = "quota.card_order"
 QUOTA_CARD_HIDDEN_KEY = "quota.card_hidden"
 QUOTA_CARD_IDS = ("openai", "origin", "opencode", "deepseek", "hahamodel")
 QUOTA_CARD_ALIASES = {"codex": "openai"}
+QUOTA_CARD_PART_IDS = ("openai:codex", "openai:api")
 
 
 class QuotaCardOrder(BaseModel):
@@ -164,17 +165,28 @@ def _normalize_quota_card_order(order: list[str], *, strict: bool) -> list[str]:
 
 
 def _normalize_quota_card_hidden(hidden: list[str], *, strict: bool) -> list[str]:
-    """Store one copy of each hidden provider subject."""
+    """Store one copy of each hidden row or column.
+
+    ``openai`` hides the whole panel; ``openai:codex`` / ``openai:api`` hide one
+    column. OpenCode columns are keyed by credential so each login keeps its own
+    visibility across refreshes.
+    """
+
     known: list[str] = []
     for item in hidden:
         subject = QUOTA_CARD_ALIASES.get(item, item)
-        if subject not in QUOTA_CARD_IDS:
+        is_part = subject in QUOTA_CARD_PART_IDS or (
+            subject.startswith("opencode:") and len(subject) > len("opencode:")
+        )
+        if subject not in QUOTA_CARD_IDS and not is_part:
             if strict:
                 raise ValueError(f"未知的额度卡片：{item}")
             continue
         if subject not in known:
             known.append(subject)
-    return [item for item in QUOTA_CARD_IDS if item in known]
+    rows = [item for item in QUOTA_CARD_IDS if item in known]
+    columns = [item for item in known if item not in QUOTA_CARD_IDS]
+    return rows + columns
 
 
 @router.get('/quota-card-order')

@@ -336,6 +336,106 @@ def record_opencode_usage_snapshot(
     return record
 
 
+def migrate_legacy_opencode_history(
+    accounts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Seed the historical account from the pre-dual-account history file.
+
+    Before credentials were split, the legacy history held the only account. The
+    legacy file is still mirrored for the active CLI key, so after a second
+    account is added it can also contain a few readings from that account. Pick
+    the account whose current monthly reset appears most often in the legacy
+    file, then exclude every other account's current reset cycle. The merge is
+    keyed by bucket, so repeated collection is idempotent.
+    """
+
+    if accounts is None:
+        accounts = list_opencode_go_accounts(refresh=True)
+    if len(accounts) < 2:
+        return {"migrated": 0}
+    legacy = read_opencode_usage_history()
+    if not legacy:
+        return {"migrated": 0}
+
+    histories = {
+        account["credential_id"]: read_opencode_usage_history(
+            credential_id=account["credential_id"]
+        )
+        for account in accounts
+    }
+    reset_days: dict[str, str] = {}
+    for account in accounts:
+        credential_id = account["credential_id"]
+        snapshot = load_opencode_usage_snapshot(credential_id=credential_id)
+        windows = _window_by_id(snapshot.get("payload") or {})
+        day = _reset_day((windows.get("monthly") or {}).get("reset_at"))
+        if not day:
+            day = next(
+                (
+                    _reset_day(item.get("monthly_reset_at"))
+                    for item in reversed(histories[credential_id])
+                    if _reset_day(item.get("monthly_reset_at"))
+                ),
+                "",
+            )
+        if day:
+            reset_days[credential_id] = day
+
+    counts = {
+        credential_id: sum(
+            1 for item in legacy
+            if _reset_day(item.get("monthly_reset_at")) == day
+        )
+        for credential_id, day in reset_days.items()
+    }
+    legacy_id = max(counts, key=counts.get) if counts else ""
+    if not legacy_id or counts[legacy_id] == 0:
+        return {"migrated": 0}
+
+    foreign_days = {
+        day for credential_id, day in reset_days.items()
+        if credential_id != legacy_id
+    }
+    selected = [
+        item for item in legacy
+        if _reset_day(item.get("monthly_reset_at")) not in foreign_days
+    ]
+    merged = {
+        str(item.get("bucket") or item.get("observed_at") or item.get("date") or ""): item
+        for item in histories[legacy_id]
+    }
+    before = len(merged)
+    for item in selected:
+        key = str(item.get("bucket") or item.get("observed_at") or item.get("date") or "")
+        if key:
+            merged[key] = item
+    snapshots = sorted(
+        merged.values(),
+        key=lambda item: str(item.get("observed_at") or item.get("date") or ""),
+    )
+    if len(snapshots) == before:
+        return {"migrated": 0, "credential_id": legacy_id, "snapshots": before}
+
+    path = get_opencode_usage_history_path(credential_id=legacy_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
+    temp_path.write_text(
+        json.dumps({"version": 1, "snapshots": snapshots}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temp_path, path)
+    return {
+        "migrated": len(snapshots) - before,
+        "credential_id": legacy_id,
+        "snapshots": len(snapshots),
+    }
+
+
+def _reset_day(raw: Any) -> str:
+    moment = _parse_timestamp(raw)
+    return moment.date().isoformat() if moment else ""
+
+
 def _month_before(moment: dt.datetime) -> dt.datetime:
     """The same wall-clock moment one calendar month earlier (day clamped).
 
@@ -672,6 +772,7 @@ def _persist_opencode_account_reading(
     observed_at: dt.datetime,
     *,
     mirror_legacy: bool,
+    mirror_legacy_history: bool,
 ) -> None:
     credential_id = str(account.get("credential_id") or "")
     if payload.get("available"):
@@ -685,7 +786,8 @@ def _persist_opencode_account_reading(
             # OpenCode CLI / the legacy balance reader still look at the single
             # auth.json branch. Mirror only the credential CLI actually uses.
             save_opencode_usage_snapshot(payload, observed_at)
-            record_opencode_usage_snapshot(payload, observed_at)
+            if mirror_legacy_history:
+                record_opencode_usage_snapshot(payload, observed_at)
     else:
         error = str(payload.get("error") or "")
         record_opencode_usage_failure(
@@ -710,6 +812,7 @@ def collect_opencode_usage_accounts_snapshot(
     if not accounts:
         return {**collect_opencode_usage_snapshot(now=observed_at), "accounts": []}
 
+    migrate_legacy_opencode_history(accounts)
     auth_credential = credential_id_for_key(read_opencode_go_key())
     results: list[dict[str, Any]] = []
     for account in accounts:
@@ -719,6 +822,9 @@ def collect_opencode_usage_accounts_snapshot(
             payload,
             observed_at,
             mirror_legacy=account["credential_id"] == auth_credential,
+            mirror_legacy_history=(
+                len(accounts) == 1 and account["credential_id"] == auth_credential
+            ),
         )
         results.append({
             "resource": account["resource"],

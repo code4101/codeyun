@@ -38,8 +38,14 @@ function currentCycle(history: CodexQuotaWindowHistory | null | undefined): Cycl
 function monthlyPoints(value: OpenCodeUsageResponse): LineChartPoint[] {
   const history = value.window_histories?.monthly ?? value.monthly_window
   const chart = percentWindowToChart(history)
+  return chart ? [...chart.points] : []
+}
+
+function monthlyAnchorPoints(value: OpenCodeUsageResponse): LineChartPoint[] {
+  const history = value.window_histories?.monthly ?? value.monthly_window
+  const chart = percentWindowToChart(history)
   if (!chart) return []
-  const points = [...chart.points]
+  const points = monthlyPoints(value)
   const start = Date.parse(chart.windowStart)
   if (Number.isFinite(start) && !points.some(point => Date.parse(point.at) === start)) {
     points.unshift({ at: chart.windowStart, value: OPENCODE_MONTHLY_CAPACITY })
@@ -85,7 +91,9 @@ export function opencodePaces(value?: OpenCodeUsageResponse | null): LineChartPa
   const monthly = value.window_histories?.monthly ?? value.monthly_window
   const monthlyChart = percentWindowToChart(monthly)
   if (!monthlyChart) return []
-  const points = monthlyPoints(value)
+  // Paces are forecasts, not measured history. Keep the 100% cycle-start
+  // anchor for their geometry, but never add it to the chart's actual line.
+  const points = monthlyAnchorPoints(value)
   const monthCycle = currentCycle(monthly)
     ?? { startAt: monthlyChart.windowStart, endAt: monthlyChart.windowEnd }
   const paces: LineChartPace[] = []

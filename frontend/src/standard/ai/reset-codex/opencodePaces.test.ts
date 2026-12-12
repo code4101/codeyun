@@ -43,7 +43,7 @@ function fixture() {
   }
 }
 
-test('the monthly green line opens at 100 on its reset', () => {
+test('the monthly green line keeps measured points only', () => {
   const chart = opencodeMonthlyChart(fixture())
   assert.ok(chart)
   assert.equal(chart.actualLabel, '实际额度')
@@ -51,7 +51,15 @@ test('the monthly green line opens at 100 on its reset', () => {
     '5 小时匀速消耗基准（占月 20%）', '每周匀速消耗基准（占月 50%）', '每月匀速消耗基准（占月 100%）',
   ])
   assert.equal(chart.max, 100)
-  assert.deepEqual(chart.points[0], { at: MONTH_START, value: 100 })
+  assert.deepEqual(chart.points[0], { at: '2026-11-28T12:00:00+08:00', value: 100 })
+})
+
+test('the monthly chart never invents a 100% point at the cycle start', () => {
+  const measured = fixture()
+  measured.window_histories.monthly.points = [{ at: NOW, remaining_percent: 98 }]
+  const chart = opencodeMonthlyChart(measured)
+  assert.ok(chart)
+  assert.deepEqual(chart.points, [{ at: NOW, value: 98 }])
 })
 
 test('short-window envelopes start on the monthly line and fall by their share', () => {

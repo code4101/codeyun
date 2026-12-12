@@ -34,6 +34,7 @@ export interface BenchAgent {
   id: string
   taskId: string
   name: string
+  displayName?: string
   harness: string
   resource: string
   model: string

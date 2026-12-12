@@ -142,7 +142,7 @@ function NoteEditorProperties({ view }: { view: NoteProperties }) {
 
   return <>
     <div ref={grid} className="header-row secondary-row property-grid" style={{ gridTemplateColumns: tracks }}
-      onContextMenu={openPropertyMenu}>
+      title={view.addField ? '右键添加自定义属性' : undefined} onContextMenu={openPropertyMenu}>
       <NoteScalarFields {...view.scalar} />
       <div className="property-field category-field"><NoteCategorySelector {...view.category} /></div>
       <div className="property-field form-field"><NoteFormSelector {...view.form} /></div>

@@ -11,7 +11,7 @@ from .catalog import build_catalog
 from .runner import launch_run, validate_agent
 from . import tasks
 from .store import (
-    list_agents, list_runtime_runs, next_agent_id, normalize_agent,
+    decorate_agents, list_agents, list_runtime_runs, next_agent_id, normalize_agent,
     runs_root, save_agents, seed_agents,
 )
 
@@ -21,8 +21,6 @@ PUBLIC_RUNS = ROOT / "frontend" / "public" / "bench" / "runs"
 
 
 def _validate(agent: dict[str, Any], catalog: dict[str, Any]) -> None:
-    if not agent.get("name"):
-        raise HTTPException(400, "请填写 Agent 名称")
     if not tasks.task_exists(str(agent.get("taskId") or "")):
         raise HTTPException(400, "Agent 必须挂在存在的任务下")
     if agent.get("harness") == "api":
@@ -120,7 +118,8 @@ def save_task_instruction(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 def get_agents(task: str = "") -> list[dict[str, Any]]:
     catalog = build_catalog()
     seed_agents(catalog)
-    return list_agents(task)
+    rows = decorate_agents(list_agents(), catalog)
+    return [row for row in rows if not task or row.get("taskId") == task]
 
 
 @router.post("/agents")
@@ -132,7 +131,7 @@ def create_agent(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     rows = list_agents()
     rows.append(agent)
     save_agents(rows)
-    return agent
+    return next(row for row in decorate_agents(rows, catalog) if row.get("id") == agent["id"])
 
 
 @router.put("/agents/{agent_id}")
@@ -147,7 +146,7 @@ def update_agent(agent_id: str, body: dict[str, Any] = Body(...)) -> dict[str, A
     _validate(agent, catalog)
     rows[index] = agent
     save_agents(rows)
-    return agent
+    return next(row for row in decorate_agents(rows, catalog) if row.get("id") == agent_id)
 
 
 @router.delete("/agents/{agent_id}")
@@ -162,11 +161,11 @@ def delete_agent(agent_id: str) -> dict[str, Any]:
 
 @router.post("/agents/{agent_id}/run")
 def run_agent(agent_id: str) -> dict[str, Any]:
-    rows = list_agents()
+    catalog = build_catalog()
+    rows = decorate_agents(list_agents(), catalog)
     agent = next((row for row in rows if row.get("id") == agent_id), None)
     if not agent:
         raise HTTPException(404, "Agent 不存在")
-    catalog = build_catalog()
     _validate(agent, catalog)
     try:
         return launch_run(agent, catalog)

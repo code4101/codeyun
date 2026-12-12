@@ -104,9 +104,21 @@
 .codex-quota-subheading a { color: #475569; }
 
 .codex-quota-subheading > .codex-quota-values,
-.codex-quota-subheading > .codex-quota-tooltip {
+.codex-quota-subheading > .codex-quota-tooltip,
+.codex-quota-subheading > .codex-quota-balance {
   margin-inline-start: auto;
   margin-inline-end: 12px;
+}
+
+.codex-quota-subheading > .codex-quota-visible {
+  margin-inline-start: auto;
+}
+
+/* The value already owns the free space; keep the column switch beside it
+   instead of splitting the row into two unrelated right-aligned islands. */
+.codex-quota-subheading > :is(.codex-quota-values, .codex-quota-tooltip, .codex-quota-balance)
+  + .codex-quota-visible {
+  margin-inline-start: 0;
 }
 
 .codex-quota-heading {
