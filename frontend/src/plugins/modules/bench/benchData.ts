@@ -3,23 +3,12 @@
  * 运行记录与 Agent 配置由 /api/bench 提供；这里只保留任务详情和旧运行记录的显示兜底。
  */
 
-export type BenchModality = 'ui' | 'text' | 'code'
-export type BenchTaskStatus = 'ready' | 'running' | 'done'
 export type BenchRunStatus = 'success' | 'failed' | 'running'
-
-export interface BenchMaterial {
-  name: string
-  kind: 'image' | 'text' | 'brief' | 'pdf'
-  note: string
-}
 
 export interface BenchTask {
   id: string
   title: string
-  modality: BenchModality
   instruction: string
-  materials: BenchMaterial[]
-  status: BenchTaskStatus
 }
 
 /** 评测的两条独立轴：harness 负责怎么跑，model 负责谁来想。 */
@@ -82,19 +71,11 @@ export interface BenchRun {
 export const benchTasks: BenchTask[] = [{
   id: 'interface-patterns-reader',
   title: '界面设计模式',
-  modality: 'ui',
   instruction: `《界面设计模式》这本书（source/book.pdf），内容是比较“结构化”的，所以传统的pdf阅读并不是给用户效率最高的查阅方式。
 其实可以把它做成一个html静态网页工具，才是更人性化便捷的使用方式。
 
 materials/ 提供了这本书已经整理出来的一些结构化素材。
 你尝试理解这里的痛点是什么，思考设计后，交付一个排版简洁、清晰、优雅的html静态网站。`,
-  materials: [
-    { name: 'book.json', kind: 'text', note: '11 章 / 33 节 / 125 个模式，含正文与图注' },
-    { name: 'book.js', kind: 'text', note: '同一数据的浏览器全局版本 window.BOOK_DATA' },
-    { name: 'figures/', kind: 'image', note: '238 张插图；5.4 人工校订，其余按 OCR 图注裁切' },
-    { name: 'source/book.pdf', kind: 'pdf', note: '原始扫描件，用于核对素材瑕疵' },
-  ],
-  status: 'ready',
 }]
 
 /** 旧运行记录的显示兜底；真实记录从 /api/bench/runs 读取。 */

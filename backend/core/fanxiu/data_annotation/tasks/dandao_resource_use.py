@@ -156,6 +156,14 @@ def _read_recipe_capacity(context: Any, row: str) -> tuple[int, str]:
     raise RuntimeError(f"丹道「{row}」既无可炼数量也无上限标记：{row_text!r}")
 
 
+def open_alchemy_recipe_selection(context: Any):
+    """Open #625 from the furnace; only retry the non-consuming navigation."""
+    return (yield from context.wait_click_then_scene(
+        624, "前往炼丹", [625], timeout=12, max_clicks=3,
+        allow_already_at_target=True, label="丹道：返回丹方选择",
+    ))
+
+
 def _open_alchemy_selection(context: Any, activity_id: int, now: datetime):
     match = yield from context.wait_scene([625, 624, 597, 811], wait=5, required=False)
     scene_id = match.scene_id if match is not None else None
@@ -167,14 +175,12 @@ def _open_alchemy_selection(context: Any, activity_id: int, now: datetime):
     if scene_id == 625:
         return
     if scene_id == 624:
-        context.click_shape_center(624, "前往炼丹")
-        yield from _wait_alchemy_scene(context, [625], wait=20, label="丹道：等待丹方选择")
+        yield from open_alchemy_recipe_selection(context)
         return
     if scene_id == 597:
         context.click_shape_center(597, "前往炼丹")
         yield from _wait_alchemy_scene(context, [624], wait=25, label="丹道：等待炼丹首页")
-        context.click_shape_center(624, "前往炼丹")
-        yield from _wait_alchemy_scene(context, [625], wait=20, label="丹道：等待丹方选择")
+        yield from open_alchemy_recipe_selection(context)
         return
     adapter = next(item for item in RESOURCE_RANK_GIFT_ADAPTERS if item.key == "dandao-wending")
     scene = yield from open_resource_rank_activity_page(
@@ -188,8 +194,7 @@ def _open_alchemy_selection(context: Any, activity_id: int, now: datetime):
         yield from _wait_alchemy_scene(context, [597], wait=20, label="丹道：等待资源榜")
     context.click_shape_center(597, "前往炼丹")
     yield from _wait_alchemy_scene(context, [624], wait=25, label="丹道：等待炼丹首页")
-    context.click_shape_center(624, "前往炼丹")
-    yield from _wait_alchemy_scene(context, [625], wait=20, label="丹道：等待丹方选择")
+    yield from open_alchemy_recipe_selection(context)
 
 
 def _first_available_recipe_row(context: Any):
@@ -546,9 +551,8 @@ def _spend_one_base_batch(context: Any, target_base: int, *, activity_id: int):
     for _recipe_attempt in range(20):
         if spent >= target_base:
             return spent, recipes
-        context.click_shape_center(624, "前往炼丹") if spent else None
         if spent:
-            yield from _wait_alchemy_scene(context, [625], wait=20, label="丹道：返回丹方选择")
+            yield from open_alchemy_recipe_selection(context)
         choice = yield from _first_available_recipe_row(context)
         if choice is None:
             raise RuntimeError("丹道批次尚未达到基础目标，但分类已无红点")
@@ -678,6 +682,7 @@ __all__ = [
     "AlchemyRecipe",
     "craft_alchemy_recipe",
     "DANDAO_MIN_BASE_BATCH",
+    "open_alchemy_recipe_selection",
     "plan_dandao_base_batch",
     "plan_dandao_recipe_count",
     "run_dandao_resource_use_flow",

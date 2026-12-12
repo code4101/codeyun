@@ -57,8 +57,42 @@ export interface BenchTaskInfo {
   defaultInstruction: string
 }
 
+export type BenchTaskFileKind = 'dir' | 'text' | 'image' | 'pdf' | 'binary'
+
+export interface BenchTaskFile {
+  path: string
+  name: string
+  kind: BenchTaskFileKind
+  size: number
+}
+
+export interface BenchTaskFileContent {
+  path: string
+  size: number
+  kind: BenchTaskFileKind
+  text: string
+  truncated: boolean
+}
+
 export async function fetchBenchTask(taskId: string, signal?: AbortSignal): Promise<BenchTaskInfo> {
   const response = await api.get('/bench/task', { params: { task: taskId }, signal, timeout: 30_000 })
+  return response.data
+}
+
+export async function fetchBenchTaskFiles(taskId: string, signal?: AbortSignal): Promise<BenchTaskFile[]> {
+  const response = await api.get('/bench/task/files', { params: { task: taskId }, signal, timeout: 30_000 })
+  return response.data.files
+}
+
+export async function fetchBenchTaskFile(taskId: string, path: string): Promise<BenchTaskFileContent> {
+  const response = await api.get('/bench/task/file', { params: { task: taskId, path }, timeout: 30_000 })
+  return response.data
+}
+
+export async function fetchBenchTaskRaw(taskId: string, path: string): Promise<Blob> {
+  const response = await api.get('/bench/task/raw', {
+    params: { task: taskId, path }, responseType: 'blob', timeout: 60_000,
+  })
   return response.data
 }
 

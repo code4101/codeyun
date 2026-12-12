@@ -1,14 +1,12 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
-import type { BenchAgent } from './benchApi'
+import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
+import {
+  fetchBenchTaskFile, fetchBenchTaskFiles, fetchBenchTaskRaw,
+  type BenchAgent, type BenchTaskFile, type BenchTaskFileContent,
+} from './benchApi'
 import type { BenchRun, BenchTask } from './benchData'
 import { harnessById, modelById } from './benchData'
-
-const modalityLabel: Record<BenchTask['modality'], string> = {
-  ui: '界面设计',
-  text: '文本处理',
-  code: '代码工程',
-}
 
 /** Older run records store a CLI id; show the harness name users recognize. */
 const harnessAlias: Record<string, string> = {
@@ -16,30 +14,10 @@ const harnessAlias: Record<string, string> = {
   'deepseek-cli': 'DeepSeek Harness',
 }
 
-const taskStatusLabel: Record<BenchTask['status'], string> = {
-  ready: '可运行',
-  running: '运行中',
-  done: '已完成',
-}
-
-function taskStatus(task: BenchTask, runs: readonly BenchRun[]): BenchTask['status'] {
-  const taskRuns = runs.filter(run => run.taskId === task.id)
-  if (taskRuns.some(run => run.status === 'running')) return 'running'
-  if (taskRuns.some(run => run.status === 'success')) return 'done'
-  return task.status
-}
-
 export const runStatusLabel: Record<BenchRun['status'], string> = {
   success: '成功',
   failed: '失败',
   running: '运行中',
-}
-
-const materialKindLabel: Record<BenchTask['materials'][number]['kind'], string> = {
-  image: '图片',
-  text: '文本',
-  brief: '说明',
-  pdf: 'PDF',
 }
 
 export function formatDuration(ms: number): string {
@@ -61,56 +39,163 @@ export function runModelLabel(run: BenchRun): string {
   return run.modelLabel || modelById(run.modelId)?.name || run.modelId
 }
 
-export function BenchTaskList({ tasks, agents, runs, selectedId, selectedAgentId, onSelect, onSelectAgent, onCreateAgent }: {
+export function BenchTaskList({ tasks, selectedId, onSelect }: {
   tasks: readonly BenchTask[]
-  agents: readonly BenchAgent[]
-  runs: readonly BenchRun[]
   selectedId: string
-  selectedAgentId: string
   onSelect: (id: string) => void
-  onSelectAgent: (id: string) => void
-  onCreateAgent: (taskId: string) => void
 }) {
   return <div className="bench-list" aria-label="任务列表">
-    {tasks.map(task => {
-      const taskAgents = agents.filter(agent => agent.taskId === task.id)
-      const active = task.id === selectedId
-      return <div key={task.id} className="bench-task-group">
-        <button type="button" className="bench-list-item"
-          aria-current={active ? 'true' : undefined} onClick={() => onSelect(task.id)}>
-          <span className="bench-list-row">
-            <span className="bench-list-title">{task.title}</span>
-            <span className={`bench-status is-${taskStatus(task, runs)}`}>{taskStatusLabel[taskStatus(task, runs)]}</span>
-          </span>
-        </button>
-        {active && <div className="bench-subgroup" aria-label={`${task.title} 的 Agent`}>
-          <div className="bench-subgroup-head">
-            <span>Agents</span>
-            <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
-              aria-label="为这个任务新建 Agent" onClick={() => onCreateAgent(task.id)}>+</button>
-          </div>
-          {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-subitem"
-            title={`${agent.harness} · ${agent.model}`}
-            aria-current={agent.id === selectedAgentId ? 'true' : undefined} onClick={() => onSelectAgent(agent.id)}>
-            <span className="bench-subitem-title">{agent.name}</span>
-          </button>)}
-          {!taskAgents.length && <p className="bench-subitem-empty">还没有 Agent。</p>}
-        </div>}
-      </div>
-    })}
+    {tasks.map(task => <button key={task.id} type="button" className="bench-list-item"
+      aria-current={task.id === selectedId ? 'true' : undefined} onClick={() => onSelect(task.id)}>
+      <span className="bench-list-title">{task.title}</span>
+    </button>)}
   </div>
 }
 
-export function BenchTaskView({ task, instruction, onSaveInstruction }: {
-  task: BenchTask
-  instruction: string
-  onSaveInstruction: (text: string) => Promise<void>
+interface TaskTreeNode extends BenchTaskFile {
+  children: TaskTreeNode[]
+}
+
+function buildTaskTree(files: readonly BenchTaskFile[]): TaskTreeNode[] {
+  const nodes = new Map<string, TaskTreeNode>()
+  for (const file of files) nodes.set(file.path, { ...file, children: [] })
+  const roots: TaskTreeNode[] = []
+  for (const node of nodes.values()) {
+    const cut = node.path.lastIndexOf('/')
+    const parent = cut >= 0 ? nodes.get(node.path.slice(0, cut)) : undefined
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+  }
+  const sort = (items: TaskTreeNode[]) => {
+    items.sort((left, right) => left.kind === right.kind
+      ? left.name.localeCompare(right.name, 'zh-CN', { numeric: true })
+      : left.kind === 'dir' ? -1 : 1)
+    items.forEach(item => sort(item.children))
+  }
+  sort(roots)
+  return roots
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: {
+  nodes: readonly TaskTreeNode[]
+  depth: number
+  expanded: ReadonlySet<string>
+  selected: string
+  onToggle: (path: string) => void
+  onSelect: (path: string) => void
 }) {
+  return <>{nodes.map(node => {
+    const open = expanded.has(node.path)
+    const isDir = node.kind === 'dir'
+    return <React.Fragment key={node.path}>
+      <button type="button" className="bench-tree-row"
+        style={{ paddingLeft: `${8 + depth * 14}px` }}
+        aria-expanded={isDir ? open : undefined}
+        aria-current={!isDir && node.path === selected ? 'true' : undefined}
+        onClick={() => isDir ? onToggle(node.path) : onSelect(node.path)}>
+        <span className="bench-tree-caret">{isDir ? (open ? '▾' : '▸') : ''}</span>
+        <span className="bench-tree-name">{node.name}</span>
+      </button>
+      {isDir && open && <TaskTreeRows nodes={node.children} depth={depth + 1} expanded={expanded}
+        selected={selected} onToggle={onToggle} onSelect={onSelect} />}
+    </React.Fragment>
+  })}</>
+}
+
+export function BenchTaskView({ task, agents, instruction, defaultInstruction, onSaveInstruction,
+  onSelectAgent, onCreateAgent }: {
+  task: BenchTask
+  agents: readonly BenchAgent[]
+  instruction: string
+  defaultInstruction: string
+  onSaveInstruction: (text: string) => Promise<void>
+  onSelectAgent: (id: string) => void
+  onCreateAgent: (taskId: string) => void
+}) {
+  const [files, setFiles] = useState<BenchTaskFile[]>([])
+  const [filesError, setFilesError] = useState('')
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['environment', 'tests']))
+  const [selectedPath, setSelectedPath] = useState('instruction.md')
+  const [content, setContent] = useState<BenchTaskFileContent>()
+  const [fileError, setFileError] = useState('')
+  const [loadingFile, setLoadingFile] = useState(false)
+  const [imageUrl, setImageUrl] = useState('')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(instruction)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editor = useRef<PlateEditorHandle>(null)
+
+  const tree = useMemo(() => buildTaskTree(files), [files])
+  const selected = files.find(file => file.path === selectedPath)
+  const isInstruction = selectedPath === 'instruction.md'
+  const overridden = instruction.trim() !== defaultInstruction.trim()
+  const taskAgents = agents.filter(agent => agent.taskId === task.id)
+
+  useEffect(() => {
+    let active = true
+    setFilesError('')
+    void fetchBenchTaskFiles(task.id)
+      .then(rows => { if (active) setFiles(rows) })
+      .catch((cause: unknown) => {
+        if (active) setFilesError(cause instanceof Error ? cause.message : '任务包读取失败。')
+      })
+    return () => { active = false }
+  }, [task.id])
+
+  useEffect(() => {
+    if (isInstruction || !selected) return
+    let active = true
+    let objectUrl = ''
+    setContent(undefined)
+    setFileError('')
+    setImageUrl('')
+    setLoadingFile(selected.kind === 'text' || selected.kind === 'image')
+    if (selected.kind === 'text') {
+      void fetchBenchTaskFile(task.id, selected.path)
+        .then(data => { if (active) setContent(data) })
+        .catch((cause: unknown) => {
+          if (active) setFileError(cause instanceof Error ? cause.message : '文件读取失败。')
+        })
+        .finally(() => { if (active) setLoadingFile(false) })
+    } else if (selected.kind === 'image') {
+      void fetchBenchTaskRaw(task.id, selected.path)
+        .then(blob => {
+          if (!active) return
+          objectUrl = URL.createObjectURL(blob)
+          setImageUrl(objectUrl)
+        })
+        .catch((cause: unknown) => {
+          if (active) setFileError(cause instanceof Error ? cause.message : '图片读取失败。')
+        })
+        .finally(() => { if (active) setLoadingFile(false) })
+    }
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [task.id, selectedPath, selected, isInstruction])
+
+  function toggleDir(path: string) {
+    setExpanded(current => {
+      const next = new Set(current)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  function selectFile(path: string) {
+    if (editing) setEditing(false)
+    setSelectedPath(path)
+  }
 
   async function saveInstruction() {
     const text = (editor.current?.snapshotMarkdown() ?? draft).trim()
@@ -130,45 +215,74 @@ export function BenchTaskView({ task, instruction, onSaveInstruction }: {
     }
   }
 
-  return <div className="bench-doc-scroll">
-    <article className="bench-doc">
-      <header className="bench-doc-head">
-        <h1>{task.title}</h1>
-      </header>
-      <section>
-        <div className="bench-section-head">
-          <h2>任务说明</h2>
-          {!editing && <button type="button" className="bench-link"
-            onClick={() => { setDraft(instruction); setError(''); setEditing(true) }}>编辑</button>}
+  return <div className="bench-task-view">
+    <aside className="bench-file-tree" aria-label="任务结构与文件">
+      <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
+      {filesError
+        ? <p className="bench-file-tree-error">{filesError}</p>
+        : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
+          selected={selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
+      <div className="bench-task-agents">
+        <div className="bench-file-tree-head bench-task-agents-head">
+          <span>Agents</span>
+          <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
+            aria-label="为这个任务新建 Agent" onClick={() => onCreateAgent(task.id)}>+</button>
         </div>
-        {editing
-          ? <form className="bench-instruction-form" onSubmit={event => { event.preventDefault(); void saveInstruction() }}>
-            <div className="bench-instruction-editor">
-              <PlateEditor ref={editor} modelValue={instruction} markdown readOnly={busy}
-                onModelValueChange={setDraft} onSave={() => void saveInstruction()} />
-            </div>
-            {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
-            <div className="bench-form-actions">
-              <button type="submit" className="bench-action is-primary" disabled={busy || !draft.trim()}>
-                {busy ? '保存中…' : '保存说明'}
-              </button>
-              <button type="button" className="bench-action" disabled={busy}
-                onClick={() => { setEditing(false); setError('') }}>取消</button>
-              <span className="bench-form-note">保存后，新启动的运行都使用这段说明。</span>
-            </div>
-          </form>
-          : <p className="bench-task-instruction">{instruction}</p>}
-      </section>
-      <section>
-        <h2>材料</h2>
-        <ul className="bench-materials">
-          {task.materials.map(material => <li key={material.name}>
-            <span className="bench-material-kind">{materialKindLabel[material.kind]}</span>
-            <span className="bench-material-body"><strong>{material.name}</strong><small>{material.note}</small></span>
-          </li>)}
-        </ul>
-      </section>
-    </article>
+        {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-tree-row"
+          title={`${agent.harness} · ${agent.model}`} onClick={() => onSelectAgent(agent.id)}>
+          <span className="bench-tree-caret" />
+          <span className="bench-tree-name">{agent.name}</span>
+        </button>)}
+        {!taskAgents.length && <p className="bench-tree-empty">还没有 Agent。</p>}
+      </div>
+    </aside>
+    <section className="bench-file-pane">
+      <div className="bench-file-bar">
+        <span className="bench-file-path">{selectedPath}</span>
+        {selected && <span className="bench-file-size">{formatFileSize(selected.size)}</span>}
+        {isInstruction && overridden && <span className="bench-file-state">已修改</span>}
+        {isInstruction && !editing && <button type="button" className="bench-link bench-file-action"
+          onClick={() => { setDraft(instruction); setError(''); setEditing(true) }}>编辑</button>}
+      </div>
+      <div className="bench-file-body">
+        {isInstruction
+          ? editing
+            ? <form className="bench-instruction-form" onSubmit={event => { event.preventDefault(); void saveInstruction() }}>
+              <div className="bench-instruction-editor">
+                <PlateEditor ref={editor} modelValue={instruction} markdown readOnly={busy}
+                  onModelValueChange={setDraft} onSave={() => void saveInstruction()} />
+              </div>
+              {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
+              <div className="bench-form-actions">
+                <button type="submit" className="bench-action is-primary" disabled={busy || !draft.trim()}>
+                  {busy ? '保存中…' : '保存'}
+                </button>
+                <button type="button" className="bench-action" disabled={busy}
+                  onClick={() => { setEditing(false); setError('') }}>取消</button>
+                <span className="bench-form-note">运行使用保存后的说明，原任务包文件不变。</span>
+              </div>
+            </form>
+            : <div className="bench-file-markdown"><LingnetMarkdownContent text={instruction} /></div>
+          : !selected
+            ? <p className="bench-muted">正在读取任务包…</p>
+            : loadingFile
+              ? <p className="bench-muted">读取中…</p>
+              : fileError
+                ? <p className="bench-form-message is-error" role="alert">{fileError}</p>
+                : selected.kind === 'image'
+                  ? imageUrl
+                    ? <div className="bench-file-image"><img src={imageUrl} alt={selected.name} /></div>
+                    : <p className="bench-muted">图片读取失败。</p>
+                  : selected.kind === 'text'
+                    ? content
+                      ? <>
+                        {content.truncated && <p className="bench-file-note">文件较大，仅显示前 512 KB。</p>}
+                        {content.text ? <pre className="bench-file-code">{content.text}</pre> : <p className="bench-muted">文件为空。</p>}
+                      </>
+                      : <p className="bench-muted">文件读取失败。</p>
+                    : <p className="bench-file-empty">{selected.kind === 'pdf' ? 'PDF 原文件不在页面内展开。' : '二进制文件不在页面内展开。'}</p>}
+      </div>
+    </section>
   </div>
 }
 

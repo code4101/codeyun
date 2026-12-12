@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>chemfig → SVG 在线预览</title>
+<style>
+  :root{
+    --bg:#fbfaf8; --panel:#fff; --line:#e6e2dc; --ink:#1d1b19; --muted:#6f6a63;
+    --accent:#7a5c3e; --ok:#2f7d4f; --err:#b42318; --code:#f4f1ec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141312; --panel:#1c1a19; --line:#302c29; --ink:#efece8; --muted:#9d968e;
+           --accent:#c9a97f; --ok:#6cc48d; --err:#f2776c; --code:#221f1d; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;}
+  header{padding:22px 24px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+  h1{margin:0;font-size:20px;font-weight:650;letter-spacing:.2px}
+  header p{margin:6px 0 0;color:var(--muted);font-size:13px}
+  .badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;
+         border:1px solid var(--line);font-size:12px;color:var(--muted);vertical-align:2px}
+  main{max-width:1180px;margin:0 auto;padding:20px 24px 60px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:18px}
+  .card > h2{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--muted);letter-spacing:.4px}
+  textarea{width:100%;min-height:150px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;
+           background:var(--code);color:var(--ink);font:14px/1.6 Consolas,"Cascadia Mono",monospace;
+           resize:vertical;outline:none}
+  textarea:focus{border-color:var(--accent)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{font:inherit;font-size:13px;padding:5px 11px;border-radius:7px;border:1px solid var(--line);
+         background:var(--panel);color:var(--ink);cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  kbd{font:11px Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;
+      border-radius:4px;padding:0 4px;color:var(--muted)}
+  .hint{font-size:12.5px;color:var(--muted)}
+  .msg{margin-top:8px;font-size:13px;min-height:20px;color:var(--muted)}
+  .msg.err{color:var(--err)}
+  .msg.ok{color:var(--ok)}
+  #out{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  #out.single{grid-template-columns:1fr}
+  .fig{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;
+       display:flex;flex-direction:column;gap:8px}
+  .fig .cap{font:12px/1.45 Consolas,monospace;color:var(--muted);word-break:break-all;
+            display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .fig .cap b{color:var(--ink);font-weight:600;font-size:12px;white-space:nowrap}
+  .fig .box{min-height:150px;display:flex;align-items:center;justify-content:center;overflow:auto}
+  #out.single .fig .box{min-height:280px}
+  .fig svg{max-width:100%;height:auto}
+  .fig.bad{border-color:var(--err)}
+  .fig.bad .box{color:var(--err);font-size:12.5px;white-space:pre-wrap;word-break:break-all}
+  .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:14px}
+  .ex{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;
+      display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .15s}
+  .ex:hover{border-color:var(--accent)}
+  .ex .t{font-size:13px;font-weight:600}
+  .ex .f{font:12px/1.45 Consolas,monospace;color:var(--muted);word-break:break-all}
+  .ex .v{height:132px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .ex .v svg{max-width:100%;max-height:132px;height:auto}
+  details{margin-top:22px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:13px}
+  summary{cursor:pointer;font-weight:600;color:var(--ink)}
+  details ul{margin:8px 0 0;padding-left:20px}
+  code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px}
+  footer{max-width:1180px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>chemfig → SVG 在线预览 <span class="badge" id="ver">engine v3</span></h1>
+  <p>纯前端编译，边输入边出图。空一行（双回车）可写多个结构，并排渲染；<code>#src=</code> 可直接分享。</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>源码 <span class="hint">· <kbd>Alt</kbd>+<kbd>T</kbd> 聚焦编辑区 · <kbd>Alt</kbd>+<kbd>S</kbd> 或 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 立即渲染</span></h2>
+    <textarea id="src" spellcheck="false" accessKey="t" autofocus>**6(---(-OH)-)</textarea>
+    <div class="row">
+      <button class="primary" id="run" accessKey="s" title="Alt+S">渲染</button>
+      <button id="copy">复制全部 SVG</button>
+      <button id="dl">下载 SVG</button>
+      <button id="share">复制分享链接</button>
+      <span class="hint" id="count"></span>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <section id="out" class="single"></section>
+
+  <details open>
+    <summary>示例（点击载入编辑区，Shift+点击追加到末尾）</summary>
+    <div class="gal" id="gal"></div>
+  </details>
+
+  <details>
+    <summary>支持的语法与已知限制</summary>
+    <ul>
+      <li>节点：元素符号、<code>{...}</code> 分组、<code>_</code> 下标、<code>^</code> 上标。</li>
+      <li>键：<code>-</code> 单键、<code>=</code> 双键、<code>~</code> 三键、<code>&gt;</code>/<code>&lt;</code> 楔形键。</li>
+      <li>键选项：<code>[角度,长度,出发原子,到达原子,TikZ样式]</code>；角度 <code>:45</code> 绝对、<code>::30</code> 相对上一键、<code>2</code> 表示 2×角度增量。</li>
+      <li>支链 <code>(...)</code> 从当前原子出发，作用域独立，结束后回到分叉点。</li>
+      <li>环 <code>*n(...)</code>、芳香环 <code>**n(...)</code>；起始环末边竖直；节点可直接作环的起笔点。</li>
+      <li>键串里连续按键会自动补隐式碳，例如 <code>**6(-X--(-OH)-)</code> 的 OH 接在隐式 C 上。</li>
+      <li class="warn">暂不支持：稠合环/环上长环的共边几何、多原子组的 3/4 号位置参数、完整 TikZ 样式（目前仅少量颜色与线型）。</li>
+    </ul>
+  </details>
+</main>
+
+<footer>
+  jsChemfig2SVG · 源码 <code>chemfig2svg.js</code> · 核心是 <code>jsChemfig2SVG(src)</code>，本页只是测试壳。
+</footer>
+
+<script src="/static/chemfig.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var src = $('src'), out = $('out'), msg = $('msg');
+  var lastSVG = '', timer = null;
+
+  var EXAMPLES = [
+    { t: '苯酚', f: '**6(---(-OH)-)' },
+    { t: '六元环（骨架）', f: '*6(------)' },
+    { t: '三元环', f: '*3(---)' },
+    { t: '五元环', f: '*5(-----)' },
+    { t: '隐含碳支链', f: '**6(-X--(-OH)-)' },
+    { t: '乙酸片段', f: 'C-C(=O)-O-H' },
+    { t: '90° 羰基', f: 'C-C(=[2]O)-O-H' },
+    { t: '悬空键', f: 'C-' },
+    { t: '乙醇（上下标）', f: 'CH_3-CH_2-OH' },
+    { t: '环上甲基', f: '**6(---(-CH_3)-)' },
+    { t: '相对角 30°', f: 'C-C-[::30]-C' },
+    { t: '环起笔点即原子', f: 'C*3(---)' }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /* 双回车分块：每一块独立编译、独立展示，互不影响。 */
+  function splitBlocks(text) {
+    return String(text).split(/\n[ \t]*\n+/).map(function (s) { return s.trim(); })
+      .filter(function (s) { return s.length > 0; });
+  }
+
+  function figCard(code, index, total) {
+    var el = document.createElement('div');
+    el.className = 'fig';
+    var head = '<div class="cap"><span>' + esc(code) + '</span>' +
+               (total > 1 ? '<b>#' + (index + 1) + '</b>' : '') + '</div>';
+    var box = document.createElement('div');
+    box.className = 'box';
+    try {
+      box.innerHTML = jsChemfig2SVG(code);
+      lastSVG = box.innerHTML;
+    } catch (e) {
+      el.className = 'fig bad';
+      box.textContent = '解析失败：' + e.message;
+    }
+    el.innerHTML = head;
+    el.appendChild(box);
+    return el;
+  }
+
+  function render() {
+    var blocks = splitBlocks(src.value);
+    out.innerHTML = '';
+    lastSVG = '';
+    var ok = 0, fail = 0, svgs = [];
+    out.className = blocks.length > 1 ? '' : 'single';
+    blocks.forEach(function (code, i) {
+      var card = figCard(code, i, blocks.length);
+      if (card.className.indexOf('bad') >= 0) fail++; else { ok++; svgs.push(card.querySelector('svg')); }
+      out.appendChild(card);
+    });
+    if (!blocks.length) {
+      out.innerHTML = '<div class="fig"><div class="box" style="color:var(--muted)">输入 chemfig 代码后自动渲染</div></div>';
+    }
+    lastSVG = svgs.map(function (s) { return s.outerHTML; }).join('\n');
+    $('count').textContent = blocks.length > 1 ? (blocks.length + ' 个结构') : '';
+    msg.className = fail ? 'msg err' : 'msg ok';
+    msg.textContent = blocks.length
+      ? (fail ? ('渲染 ' + ok + ' 成功 / ' + fail + ' 失败') : ('渲染成功 · ' + ok + ' 个结构'))
+      : '';
+    history.replaceState(null, '', '#src=' + encodeURIComponent(src.value));
+  }
+
+  function renderSoon() {
+    clearTimeout(timer);
+    timer = setTimeout(render, 180);
+  }
+
+  function buildGallery() {
+    var gal = $('gal');
+    EXAMPLES.forEach(function (ex) {
+      var d = document.createElement('div');
+      d.className = 'ex';
+      d.innerHTML = '<div class="t">' + esc(ex.t) + '</div>' +
+                    '<div class="f">' + esc(ex.f) + '</div>' +
+                    '<div class="v"></div>';
+      var v = d.querySelector('.v');
+      try { v.innerHTML = jsChemfig2SVG(ex.f); }
+      catch (e) { d.className += ' bad'; v.textContent = e.message; }
+      d.onclick = function (ev) {
+        src.value = ev.shiftKey ? (src.value.trim() ? src.value.replace(/\s*$/, '') + '\n\n' + ex.f : ex.f) : ex.f;
+        render();
+        src.focus();
+      };
+      gal.appendChild(d);
+    });
+  }
+
+  $('run').onclick = render;
+  src.addEventListener('input', renderSoon);
+  src.addEventListener('change', render);
+  src.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); render(); }
+  });
+
+  $('copy').onclick = function () {
+    if (!lastSVG) return;
+    navigator.clipboard.writeText(lastSVG).then(function () {
+      msg.className = 'msg ok'; msg.textContent = 'SVG 已复制';
+    }, function () {
+      msg.className = 'msg err'; msg.textContent = '复制被浏览器拦截';
+    });
+  };
+  $('dl').onclick = function () {
+    if (!lastSVG) return;
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lastSVG], { type: 'image/svg+xml' }));
+    a.download = 'chemfig.svg';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  };
+  $('share').onclick = function () {
+    var url = location.href.split('#')[0] + '#src=' + encodeURIComponent(src.value);
+    navigator.clipboard.writeText(url).then(function () {
+      msg.className = 'msg ok'; msg.textContent = '分享链接已复制';
+    }, function () {
+      msg.className = 'msg err'; msg.textContent = '复制被浏览器拦截';
+    });
+  };
+
+  var h = location.hash.match(/^#src=(.*)$/);
+  if (h) { try { src.value = decodeURIComponent(h[1]); } catch (e) {} }
+
+  buildGallery();
+  render();
+})();
+</script>
+</body>
+</html>

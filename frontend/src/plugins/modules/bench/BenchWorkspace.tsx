@@ -72,6 +72,7 @@ export default function BenchWorkspace() {
   const [agents, setAgents] = useState<BenchAgent[]>([])
   const [runs, setRuns] = useState<BenchRun[]>(benchRuns)
   const [instruction, setInstruction] = useState(initialTask.instruction)
+  const [defaultInstruction, setDefaultInstruction] = useState(initialTask.instruction)
   const [loadError, setLoadError] = useState('')
   const [dock] = useState(() => createWorkbenchDockState(null, benchDockTools))
   const dockState = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
@@ -79,7 +80,6 @@ export default function BenchWorkspace() {
   const [activeTab, setActiveTab] = useState('agent:new:0')
   const [selectedTaskId, setSelectedTaskId] = useState(initialTask.id)
   const [selectedRunId, setSelectedRunId] = useState('')
-  const [selectedAgentId, setSelectedAgentId] = useState('new')
   const sequence = useRef(0)
 
   useEffect(() => {
@@ -89,11 +89,11 @@ export default function BenchWorkspace() {
         if (!current) return
         setCatalog(nextCatalog)
         if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
+        if (taskInfo?.defaultInstruction) setDefaultInstruction(taskInfo.defaultInstruction)
         setAgents(nextAgents)
         const loadedRuns = (Array.isArray(runRows) ? runRows : []).map((row: Record<string, unknown>) => normalizeRun(row))
         setRuns(loadedRuns)
         if (nextAgents[0]) {
-          setSelectedAgentId(nextAgents[0].id)
           const id = `agent:${nextAgents[0].id}`
           setTabs(currentTabs => currentTabs.map(tab => tab.id === 'agent:new:0'
             ? { id, kind: 'agent', agentId: nextAgents[0].id, title: `Agent · ${nextAgents[0].name}` }
@@ -148,7 +148,6 @@ export default function BenchWorkspace() {
     const agent = agents.find(item => item.id === agentId)
     if (!agent) return
     const id = `agent:${agent.id}`
-    setSelectedAgentId(agent.id)
     setSelectedTaskId(agent.taskId)
     setTabs(current => current.some(tab => tab.id === id)
       ? current
@@ -159,7 +158,6 @@ export default function BenchWorkspace() {
   function openNewAgent(taskId = selectedTaskId) {
     const id = `agent:new:${++sequence.current}`
     setSelectedTaskId(taskId)
-    setSelectedAgentId('new')
     setTabs(current => [...current, { id, kind: 'agent', agentId: 'new', title: 'Agent 配置' }])
     setActiveTab(id)
   }
@@ -198,7 +196,6 @@ export default function BenchWorkspace() {
     const tab = tabs.find(item => item.id === id)
     if (tab?.kind === 'result' && tab.runId) setSelectedRunId(tab.runId)
     if (tab?.kind === 'task' && tab.taskId) setSelectedTaskId(tab.taskId)
-    if (tab?.kind === 'agent' && tab.agentId) setSelectedAgentId(tab.agentId)
   }
 
   function closeTab(id: string) {
@@ -235,7 +232,6 @@ export default function BenchWorkspace() {
       const exists = current.some(agent => agent.id === saved.id)
       return exists ? current.map(agent => agent.id === saved.id ? saved : agent) : [...current, saved]
     })
-    setSelectedAgentId(saved.id)
     setTabs(current => current.map(tab => tab.id === activeTab
       ? { ...tab, title: `Agent · ${saved.name}` }
       : tab))
@@ -253,7 +249,6 @@ export default function BenchWorkspace() {
     await deleteBenchAgent(agent.id)
     setAgents(current => current.filter(item => item.id !== agent.id))
     setTabs(current => current.filter(tab => !(tab.kind === 'agent' && tab.agentId === agent.id)))
-    setSelectedAgentId('new')
     openNewAgent()
   }
 
@@ -287,9 +282,8 @@ export default function BenchWorkspace() {
   }
 
   function renderTool(id: string): ReactNode {
-    if (id === 'tasks') return <BenchTaskList tasks={benchTasks} agents={agents} runs={runs}
-      selectedId={selectedTaskId} selectedAgentId={selectedAgentId}
-      onSelect={openTask} onSelectAgent={openAgent} onCreateAgent={openNewAgent} />
+    if (id === 'tasks') return <BenchTaskList tasks={benchTasks}
+      selectedId={selectedTaskId} onSelect={openTask} />
     return null
   }
 
@@ -313,8 +307,9 @@ export default function BenchWorkspace() {
     }
     if (currentTab.kind === 'task') {
       const task = benchTasks.find(item => item.id === currentTab.taskId)
-      return task ? <BenchTaskView task={task}
-        instruction={instruction} onSaveInstruction={text => saveInstruction(task.id, text)} />
+      return task ? <BenchTaskView task={task} agents={agents} defaultInstruction={defaultInstruction}
+        instruction={instruction} onSaveInstruction={text => saveInstruction(task.id, text)}
+        onSelectAgent={openAgent} onCreateAgent={openNewAgent} />
         : <BenchMissingView message="任务不存在或已被移除。" />
     }
     if (currentTab.kind === 'result') {

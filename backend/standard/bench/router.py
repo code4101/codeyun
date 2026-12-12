@@ -74,6 +74,33 @@ def get_task(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
     }
 
 
+@router.get("/task/files")
+def get_task_files(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
+    try:
+        rows = tasks.package_files(task)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    return {"taskId": task, "root": "task", "files": rows}
+
+
+@router.get("/task/file")
+def get_task_file(task: str = tasks.DEFAULT_TASK_ID, path: str = "") -> dict[str, Any]:
+    try:
+        return tasks.read_package_file(task, path)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/task/raw")
+def get_task_raw(task: str = tasks.DEFAULT_TASK_ID, path: str = "") -> FileResponse:
+    try:
+        target = tasks.package_file(task, path)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    return FileResponse(target, filename=target.name, content_disposition_type="inline",
+                        headers={"Cache-Control": "no-store"})
+
+
 @router.put("/task/instruction")
 def save_task_instruction(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     task = str(body.get("taskId") or tasks.DEFAULT_TASK_ID)
