@@ -7,7 +7,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
+from backend.core.access.auth import (
+    get_current_active_user,
+    get_optional_current_user_from_token,
+    get_password_hash,
+)
 from backend.db import get_session
 from backend.models import User
 from backend.plugins.modules.vault import api as vault_api
@@ -137,6 +141,18 @@ def test_sample_accounts_fill_empty_vault_once(vault_env):
 
     current["user"] = users["b"]
     assert client.get("/api/vault/accounts").json()["total"] == 0
+
+
+def test_unlock_requires_the_account_login_password(vault_env):
+    client, session, _, users = vault_env
+    user = users["a"]
+    user.hashed_password = get_password_hash("open-sesame")
+    session.add(user)
+    session.commit()
+
+    assert client.post("/api/vault/unlock", json={"password": ""}).status_code == 403
+    assert client.post("/api/vault/unlock", json={"password": "wrong"}).status_code == 403
+    assert client.post("/api/vault/unlock", json={"password": "open-sesame"}).status_code == 204
 
 
 def test_create_validation_and_site_key_normalization(vault_env):

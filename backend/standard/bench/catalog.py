@@ -20,6 +20,13 @@ _CACHE_LOCK = threading.Lock()
 _CACHE: tuple[float, dict[str, Any]] | None = None
 _CACHE_SECONDS = 45
 
+# The harness accepts these values even when the selected third-party model has
+# no model-level capability entry. Known models below still narrow the choices.
+_HARNESS_EFFORTS = {
+    "claude-code": ["low", "medium", "high", "xhigh", "max"],
+    "codex": ["low", "medium", "high", "xhigh"],
+}
+
 
 def _read_json(path: Path) -> dict[str, Any]:
     try:
@@ -59,9 +66,11 @@ def _codex_effort(caps: dict[str, Any], model: str) -> dict[str, Any]:
 
 def _efforts_for(harness: str, model: str, claude: dict[str, Any], codex: dict[str, Any]) -> dict[str, Any]:
     if harness == "claude-code":
-        return _claude_effort(claude, model)
+        known = _claude_effort(claude, model)
+        return known if known["levels"] else {"levels": _HARNESS_EFFORTS[harness], "default": ""}
     if harness == "codex":
-        return _codex_effort(codex, model)
+        known = _codex_effort(codex, model)
+        return known if known["levels"] else {"levels": _HARNESS_EFFORTS[harness], "default": ""}
     # OpenCode/DSH/API have no verified, model-level effort catalog here.
     # Leave the field empty instead of presenting invented choices.
     return {"levels": [], "default": ""}

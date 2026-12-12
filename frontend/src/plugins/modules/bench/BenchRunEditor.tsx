@@ -159,12 +159,11 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
 }
 
 /** One submission form. A run is an immutable snapshot; there is no Agent directory. */
-export function BenchRunEditor({ catalog, taskId, seed, onRun, onCancel }: {
+export function BenchRunEditor({ catalog, taskId, seed, onRun }: {
   catalog: BenchCatalog
   taskId: string
   seed?: BenchRun
   onRun: (draft: BenchRunDraft) => Promise<void>
-  onCancel: () => void
 }) {
   const [draft, setDraft] = useState<BenchRunDraft>(() => seed
     ? draftFromRun(seed, catalog, taskId)
@@ -222,47 +221,42 @@ export function BenchRunEditor({ catalog, taskId, seed, onRun, onCancel }: {
     }
   }
 
-  return <div className="bench-doc-scroll">
-    <article className="bench-doc bench-run-doc">
-      <section className="bench-agent-form" aria-label="运行配置">
-        <div className="bench-agent-form-row">
-          <label className="bench-field bench-agent-harness">
-            <span>Harness</span>
-            <select value={draft.harness} onChange={event => chooseHarness(event.target.value)}>
-              {catalog.harnesses.map(item => <option key={item.id} value={item.id}
-                disabled={!item.installed}>{harnessLabel(item)}{item.installed ? '' : '（未安装）'}</option>)}
-            </select>
-          </label>
-          <label className="bench-field bench-agent-supply">
-            <span>供应</span>
-            <select value={draft.resource} onChange={event => chooseResource(event.target.value)}
-              disabled={!harness?.resources.length}>
-              {(harness?.resources ?? []).map(item => <option key={item.id} value={item.id}>
-                {item.label}
-              </option>)}
-            </select>
-          </label>
-          <div className="bench-field bench-agent-model">
-            <span>模型</span>
-            <BenchModelPicker value={draft.model} options={resource?.models ?? []}
-              disabled={!resource || !resource.models.length} onChange={chooseModel} />
-          </div>
-          {effortLevels.length > 0 && <label className="bench-field bench-agent-effort">
-            <span>推理强度</span>
-            <select value={draft.effort} onChange={event => update({ effort: event.target.value })}>
-              <option value="">默认（由 Harness 决定）</option>
-              {effortLevels.map(level => <option key={level} value={level}>{level}</option>)}
-            </select>
-          </label>}
-        </div>
-        <div className="bench-agent-form-actions">
-          <button type="button" className="bench-action is-primary"
-            disabled={busy || !draft.harness || !draft.resource || !draft.model}
-            onClick={() => void submit()}>{busy ? '启动中…' : '启动运行'}</button>
-          <button type="button" className="bench-action" disabled={busy} onClick={onCancel}>取消</button>
-        </div>
-      </section>
-      {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
-    </article>
-  </div>
+  return <section className="bench-agent-form bench-run-inline" aria-label="运行配置">
+    <div className="bench-agent-form-row">
+      <label className="bench-field bench-agent-harness">
+        <span>Harness</span>
+        <select value={draft.harness} onChange={event => chooseHarness(event.target.value)}>
+          {catalog.harnesses.map(item => <option key={item.id} value={item.id}
+            disabled={!item.installed}>{harnessLabel(item)}{item.installed ? '' : '（未安装）'}</option>)}
+        </select>
+      </label>
+      <label className="bench-field bench-agent-supply">
+        <span>供应</span>
+        <select value={draft.resource} onChange={event => chooseResource(event.target.value)}
+          disabled={!harness?.resources.length}>
+          {(harness?.resources ?? []).map(item => <option key={item.id} value={item.id}>
+            {item.label}
+          </option>)}
+        </select>
+      </label>
+      <div className="bench-field bench-agent-model">
+        <span>模型</span>
+        <BenchModelPicker value={draft.model} options={resource?.models ?? []}
+          disabled={!resource || !resource.models.length} onChange={chooseModel} />
+      </div>
+      {effortLevels.length > 0 && <label className="bench-field bench-agent-effort">
+        <span>推理强度</span>
+        <select value={draft.effort} onChange={event => update({ effort: event.target.value })}>
+          <option value="">默认（Harness）</option>
+          {effortLevels.map(level => <option key={level} value={level}>{level}</option>)}
+        </select>
+      </label>}
+    </div>
+    <div className="bench-agent-form-actions">
+      <button type="button" className="bench-action is-primary"
+        disabled={busy || !draft.harness || !draft.resource || !draft.model}
+        onClick={() => void submit()}>{busy ? '启动中…' : '启动运行'}</button>
+    </div>
+    {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
+  </section>
 }

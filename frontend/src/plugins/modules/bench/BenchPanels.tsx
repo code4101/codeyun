@@ -1,11 +1,13 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import {
   fetchBenchTaskFile, fetchBenchTaskFiles, fetchBenchTaskRaw,
-  type BenchTaskFile, type BenchTaskFileContent,
+  type BenchCatalog, type BenchRunDraft, type BenchTaskFile, type BenchTaskFileContent,
 } from './benchApi'
 import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
+import BenchCodeView from './BenchCodeView'
+import { BenchRunEditor } from './BenchRunEditor'
 
 /** Older run records store a CLI id; show the harness name users recognize. */
 const harnessAlias: Record<string, string> = {
@@ -139,8 +141,8 @@ function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: 
 }
 
 export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instruction,
-  defaultInstruction, onSaveInstruction, detail, deliveriesActive, runsActive,
-  onClearDetail, onOpenDeliveries, onOpenRuns }: {
+  defaultInstruction, onSaveInstruction, detail, runsActive,
+  onClearDetail, onOpenRuns }: {
   task: BenchTask
   tasks: readonly BenchTask[]
   selectedTaskId: string
@@ -149,10 +151,8 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
   defaultInstruction: string
   onSaveInstruction: (text: string) => Promise<void>
   detail?: React.ReactNode
-  deliveriesActive: boolean
   runsActive: boolean
   onClearDetail: () => void
-  onOpenDeliveries: () => void
   onOpenRuns: () => void
 }) {
   const [files, setFiles] = useState<BenchTaskFile[]>([])
@@ -312,21 +312,16 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
           onClick={() => onSelectTask(item.id)}>{item.title}</button>)}
       </div>
       <div className="bench-task-resources">
-        <button type="button" className="bench-tree-row bench-delivery-link"
-          aria-current={runsActive ? 'true' : undefined} onClick={onOpenRuns}>
-          <span className="bench-runs-mark" aria-hidden="true" />
-          <span className="bench-tree-name">运行</span>
-        </button>
-        <button type="button" className="bench-tree-row bench-delivery-link"
-          aria-current={deliveriesActive ? 'true' : undefined} onClick={onOpenDeliveries}>
-          <span className="bench-delivery-mark" aria-hidden="true" />
-          <span className="bench-tree-name">交付预览</span>
-        </button>
         <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
         {filesError
           ? <p className="bench-file-tree-error">{filesError}</p>
           : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
             selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
+        <button type="button" className="bench-tree-row bench-resource-link"
+          aria-current={runsActive ? 'true' : undefined} onClick={onOpenRuns}>
+          <span className="bench-runs-mark" aria-hidden="true" />
+          <span className="bench-tree-name">运行</span>
+        </button>
       </div>
     </aside>
     <div className="bench-splitter" role="separator" aria-label="调整工具面板宽度" aria-orientation="vertical"
@@ -387,7 +382,7 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
                     ? content
                       ? <>
                         {content.truncated && <p className="bench-file-note">文件较大，仅显示前 512 KB。</p>}
-                        {content.text ? <pre className="bench-file-code">{content.text}</pre> : <p className="bench-muted">文件为空。</p>}
+                        {content.text ? <BenchCodeView text={content.text} path={selected.path} /> : <p className="bench-muted">文件为空。</p>}
                       </>
                       : <p className="bench-muted">文件读取失败。</p>
                     : <p className="bench-file-empty">{selected.kind === 'pdf' ? 'PDF 原文件不在页面内展开。' : '二进制文件不在页面内展开。'}</p>}
@@ -398,19 +393,24 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
 }
 
 
-/** 运行清单：主区域表格，点击任意一行查看该次结果。 */
-export function BenchRunsView({ task, runs, onOpenRun, onCompose }: {
+const RUNS_PAGE_SIZE = 20
+
+/** 运行清单：上方表格，提交配置固定在下方；记录多时在表格下分页。 */
+export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOpenRun }: {
   task: BenchTask
   runs: readonly BenchRun[]
+  catalog?: BenchCatalog
+  loadError: string
+  onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string) => void
-  onCompose: () => void
 }) {
+  const [page, setPage] = useState(1)
   const taskRuns = runs.filter(run => run.taskId === task.id)
+  const pageCount = Math.max(1, Math.ceil(taskRuns.length / RUNS_PAGE_SIZE))
+  const pageIndex = Math.min(page, pageCount)
+  const pageRuns = taskRuns.slice((pageIndex - 1) * RUNS_PAGE_SIZE, pageIndex * RUNS_PAGE_SIZE)
+
   return <div className="bench-runs-view">
-    <header className="bench-runs-head">
-      <h1>运行</h1>
-      <button type="button" className="bench-action is-primary" onClick={onCompose}>新建运行</button>
-    </header>
     {taskRuns.length === 0
       ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
       : <div className="bench-runs-table-wrap">
@@ -424,7 +424,7 @@ export function BenchRunsView({ task, runs, onOpenRun, onCompose }: {
             <th>推理强度</th>
             <th>状态</th>
           </tr></thead>
-          <tbody>{taskRuns.map(run => {
+          <tbody>{pageRuns.map(run => {
             const harness = runHarnessLabel(run)
             const provider = runProviderLabel(run)
             const model = runModelLabel(run)
@@ -452,111 +452,21 @@ export function BenchRunsView({ task, runs, onOpenRun, onCompose }: {
           })}</tbody>
         </table>
       </div>}
-  </div>
-}
-
-
-interface Delivery {
-  key: string
-  run: BenchRun
-}
-
-const DELIVERY_WIDTH = 1280
-
-function deliverySource(run: BenchRun): { src?: string; html?: string } {
-  const src = run.outputUrl.startsWith('/') ? run.outputUrl : undefined
-  return { src, html: src ? undefined : benchRunOutputHtml[run.id] }
-}
-
-/** 每个 Harness × 供应 × 模型 × 推理强度只展示最新一份可用交付。 */
-function latestDeliveries(runs: readonly BenchRun[]): Delivery[] {
-  const groups = new Map<string, BenchRun>()
-  for (const run of runs) {
-    const key = `${run.harnessId}:${run.resourceId ?? ''}:${run.modelId}:${run.effort ?? ''}`
-    const current = groups.get(key)
-    if (!current) {
-      groups.set(key, run)
-      continue
-    }
-    const currentReady = Boolean(deliverySource(current).src || deliverySource(current).html)
-    const nextReady = Boolean(deliverySource(run).src || deliverySource(run).html)
-    if ((nextReady && !currentReady) || (nextReady === currentReady && run.startedAt > current.startedAt)) {
-      groups.set(key, run)
-    }
-  }
-  return [...groups.entries()]
-    .map(([key, run]) => ({ key, run }))
-    .sort((left, right) => right.run.startedAt.localeCompare(left.run.startedAt))
-}
-
-/** 交付页面按 1280×800 渲染，缩放到卡片宽度，保留桌面排版。 */
-function BenchDeliveryPreview({ src, html, title }: { src?: string; html?: string; title: string }) {
-  const host = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(0)
-  useLayoutEffect(() => {
-    const element = host.current
-    if (!element) return
-    const update = () => setScale(element.clientWidth / DELIVERY_WIDTH)
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  return <div ref={host} className="bench-delivery-preview">
-    <iframe className="bench-delivery-frame" title={`${title} 页面预览`}
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
-      referrerPolicy="no-referrer" loading="lazy" scrolling="no" tabIndex={-1} aria-hidden="true"
-      style={{ transform: `scale(${scale})`, visibility: scale ? 'visible' : 'hidden' }}
-      {...(src ? { src } : { srcDoc: html ?? '' })} />
-  </div>
-}
-
-function BenchDeliveryCard({ run, onOpen }: { run: BenchRun; onOpen: () => void }) {
-  const { src, html } = deliverySource(run)
-  const ready = Boolean(src || html)
-  const harness = runHarnessLabel(run)
-  const model = runModelLabel(run)
-  const title = model ? `${harness} · ${model}` : harness
-  const started = formatStartTime(run.startedAt)
-  const status = run.status === 'success' ? '' : runStatusLabel[run.status]
-  const meta = [
-    started && `开始 ${started}`,
-    run.durationMs ? formatDuration(run.durationMs) : '',
-    status,
-  ].filter(Boolean).join(' · ')
-  return <article className={`bench-delivery-card${ready ? '' : ' is-empty'}`}>
-    <div className="bench-delivery-head">
-      <span className="bench-delivery-agent">{title}</span>
-      <span className="bench-delivery-meta">{meta}</span>
-    </div>
-    {ready
-      ? <BenchDeliveryPreview src={src} html={html} title={title} />
-      : <div className="bench-delivery-empty">
-        {run.status === 'running' ? '运行中，暂无交付' : '没有可预览的交付'}
-      </div>}
-    {ready && <button type="button" className="bench-delivery-hit" title="打开完整页面"
-      aria-label={`打开 ${title} 的交付页面`} onClick={onOpen} />}
-  </article>
-}
-
-export function BenchDeliveriesView({ task, runs, onOpenRun }: {
-  task: BenchTask
-  runs: readonly BenchRun[]
-  onOpenRun: (id: string) => void
-}) {
-  const deliveries = useMemo(
-    () => latestDeliveries(runs.filter(run => run.taskId === task.id)),
-    [runs, task.id],
-  )
-  if (!deliveries.length) {
-    return <div className="bench-deliveries">
-      <p className="bench-muted bench-deliveries-empty">还没有运行记录。</p>
-    </div>
-  }
-  return <div className="bench-deliveries">
-    <div className="bench-deliveries-grid">
-      {deliveries.map(({ key, run }) => <BenchDeliveryCard key={key} run={run}
-        onOpen={() => onOpenRun(run.id)} />)}
+    {pageCount > 1 && <nav className="bench-runs-pager" aria-label="运行记录分页">
+      <button type="button" className="bench-action" disabled={pageIndex === 1}
+        onClick={() => setPage(pageIndex - 1)}>上一页</button>
+      <span>第 {pageIndex} / {pageCount} 页</span>
+      <button type="button" className="bench-action" disabled={pageIndex === pageCount}
+        onClick={() => setPage(pageIndex + 1)}>下一页</button>
+    </nav>}
+    <div className="bench-run-compose">
+      {catalog
+        ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]}
+          onRun={async draft => {
+            await onStartRun(draft)
+            setPage(1)
+          }} />
+        : <p className="bench-form-note">{loadError || '正在读取 Harness 与供应目录…'}</p>}
     </div>
   </div>
 }

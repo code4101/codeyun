@@ -149,6 +149,7 @@ def probe(client: httpx.Client, url: str, kind: str = 'json', method: str = 'GET
                             result['ok'] = True
                         else:
                             # Read through EOF. A 200 header can precede a truncated or stalled bundle.
+                            result['content_encoding'] = response.headers.get('content-encoding', 'identity')
                             try:
                                 result['ok'] = sum(len(chunk) for chunk in response.iter_bytes()) > 0
                             finally:
@@ -253,6 +254,7 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
     return {
         'at': datetime.now().astimezone().isoformat(timespec='seconds'),
         'checks': results,
+        'accept_encoding': client.headers['accept-encoding'],
         'public_dns': {name: job.result() for name, job in dns.items()},
         **({'dns_during_delay': wire_dns.result()} if wire_dns else {}),
         'failed': [name for name, item in results.items() if not item['ok']],
@@ -263,17 +265,20 @@ def run_probe(lingnet_origin: str, mount: str = LINGNET_MOUNT) -> dict:
 
 
 def recent_ingress_errors(now: datetime, *, check_edge: bool = False, mount: str = LINGNET_MOUNT,
-                          assets: dict[str, str] | None = None, stop_session: str | None = None) -> dict:
+                          assets: dict[str, str] | None = None, stop_session: str | None = None,
+                          accept_encoding: str = 'gzip') -> dict:
     """Retry a timed-out read once, preserving the window and the first failure."""
-    result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets, stop_session=stop_session)
+    options = dict(check_edge=check_edge, mount=mount, assets=assets, stop_session=stop_session,
+                   accept_encoding=accept_encoding)
+    result = _read_ingress_errors(now, **options)
     if result.get('error') == 'TimeoutError':
-        result = _read_ingress_errors(now, check_edge=check_edge, mount=mount, assets=assets, stop_session=stop_session)
+        result = _read_ingress_errors(now, **options)
         result['first_error'] = 'TimeoutError'
     return result
 
 
 def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets: dict[str, str] | None,
-                         stop_session: str | None = None) -> dict:
+                         stop_session: str | None = None, accept_encoding: str = 'gzip') -> dict:
     """Return aggregate errors and, when requested, one session's successful stop timestamp."""
     import paramiko
     from pyxllib.prog.xlenv import XlHosts
@@ -310,17 +315,18 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
     '''
     if check_edge:
         # At the edge, skip public DNS and the external TCP path while still using Nginx and its real route.
-        # On bundle failures download the same compressed bytes as the public recheck.
+        # Let Nginx select the same cached representation as the original HTTPX request.
         targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_api': PUBLIC + mount + '/api/health',
                    'access_context': PUBLIC + ACCESS_CONTEXT}
         # Preserve the control names used in historical samples and probe each additional URL once.
         for name, url in (assets or {}).items():
             if url not in targets.values():
                 targets[name] = url
+        command += '\nencoding=' + shlex.quote('Accept-Encoding: ' + accept_encoding)
         command += '\nset -- ' + shlex.join(arg for pair in targets.items() for arg in pair) + r'''
         while [ "$#" -ge 2 ]; do
             (metrics=$(curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
-                -H 'Accept-Encoding: gzip' -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' \
+                -H "$encoding" -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' \
                 "$2" 2>/dev/null); printf '%s %s %s\n' "$1" "$?" "$metrics") &
             shift 2
         done
@@ -365,13 +371,13 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
     return result
 
 
-def external_connection(url: str) -> dict:
+def external_connection(url: str, accept_encoding: str = 'gzip') -> dict:
     """Measure which connection phase completes on a fresh direct connection."""
     from backend.core.services.launcher import run_quiet
 
     command = ['curl.exe' if sys.platform == 'win32' else 'curl', '--noproxy', '*',
                '--silent', '--connect-timeout', '8', '--max-time', '8', '--output', 'NUL' if sys.platform == 'win32' else '/dev/null',
-               '--header', 'Accept-Encoding: gzip',
+               '--header', 'Accept-Encoding: ' + accept_encoding,
                '--write-out', '%{http_code} %{size_download} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}', url]
     try:
         response = run_quiet(command, capture_output=True, text=True, timeout=10)
@@ -445,11 +451,12 @@ def main() -> None:
 
         queues = pool.submit(check_queues, queue_origin, log, mount, read_stop=read_stop if args.ingress_errors else None)
         targets = external_recheck_targets(abnormal, report['checks'], mount) if compare_edge else {}
+        accept_encoding = report['accept_encoding']
         ingress = (pool.submit(recent_ingress_errors, datetime.fromisoformat(report['at']),
-                               check_edge=compare_edge, mount=mount, assets=targets)
+                               check_edge=compare_edge, mount=mount, assets=targets, accept_encoding=accept_encoding)
                    if args.ingress_errors else None)
         if compare_edge:
-            checks = {name: pool.submit(external_connection, url) for name, url in targets.items()}
+            checks = {name: pool.submit(external_connection, url, accept_encoding) for name, url in targets.items()}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()

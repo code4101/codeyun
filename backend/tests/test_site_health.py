@@ -114,6 +114,35 @@ def test_javascript_get_checks_whole_body(body, expected_ok, wire_bytes):
     assert result['asset_path'] == '/entry.js'
     assert result['ok'] is expected_ok
     assert result['download_bytes'] == wire_bytes
+    assert result['content_encoding'] == 'identity'
+
+
+def test_compressed_script_timeout_rechecks_the_same_representation(monkeypatch):
+    import gzip
+    from subprocess import CompletedProcess
+    from backend.core.services import launcher
+    from scripts.runtime.site_health import external_connection
+
+    compressed = gzip.compress(b'export default 1')
+    def interrupted():
+        yield compressed[:12]
+        raise httpx.ReadTimeout('stalled script')
+
+    def serve(request):
+        return httpx.Response(200, headers={'content-type': 'text/javascript', 'content-encoding': 'gzip'},
+                              content=interrupted())
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        negotiated = client.headers['accept-encoding']
+        result, _ = probe(client, 'https://example.test/entry.js', 'javascript')
+    assert (result['error'], result['content_encoding'], result['download_bytes']) == ('ReadTimeout', 'gzip', 12)
+
+    def curl(command, **kwargs):
+        assert command[command.index('--header') + 1] == 'Accept-Encoding: ' + negotiated
+        return CompletedProcess(command, 0, stdout=f'200 {len(compressed)} 0 0 0 0.1 0.2')
+
+    monkeypatch.setattr(launcher, 'run_quiet', curl)
+    assert external_connection('https://example.test/entry.js', negotiated)['download_bytes'] == len(compressed)
 
 
 def test_recheck_uses_the_versioned_assets_even_when_api_is_also_slow():

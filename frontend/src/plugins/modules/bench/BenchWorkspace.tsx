@@ -6,9 +6,8 @@ import {
   type BenchCatalog, type BenchRunDraft,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
-import { BenchRunEditor } from './BenchRunEditor'
 import {
-  BenchDeliveriesView, BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
+  BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
   BenchRunsView, BenchTaskView,
 } from './BenchPanels'
 import '@/features/reader/readerTheme.css'
@@ -19,10 +18,8 @@ const initialTask = benchTasks[0]
 
 /** 单视图：同一时刻只显示文件、运行配置、结果或评审之一。 */
 type BenchPane =
-  | { kind: 'compose'; seed?: BenchRun }
-  | { kind: 'run'; runId: string; from: 'compose' | 'matrix' | 'deliveries' | 'list' }
+  | { kind: 'run'; runId: string; from: 'matrix' | 'list' }
   | { kind: 'runs' }
-  | { kind: 'deliveries' }
   | { kind: 'review' }
   | { kind: 'matrix' }
   | null
@@ -84,28 +81,12 @@ function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, ru
   onPane: (pane: BenchPane) => void
   onSaveInstruction: (text: string) => Promise<void>
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
-  onOpenRun: (id: string, from: 'list' | 'matrix' | 'deliveries') => void
+  onOpenRun: (id: string, from: 'list' | 'matrix') => void
 }) {
-  const taskRuns = runs.filter(run => run.taskId === task.id)
-
   let detail: ReactNode = null
-  if (pane?.kind === 'compose') {
-    detail = catalog
-      ? <BenchRunEditor key={pane.seed?.id ?? `new:${task.id}`} catalog={catalog} taskId={task.id}
-        seed={pane.seed} onCancel={() => onPane({ kind: 'runs' })}
-        onRun={async draft => {
-          const run = await onStartRun(draft)
-          onPane({ kind: 'run', runId: run.id, from: 'list' })
-        }} />
-      : <BenchMissingView message={loadError || '正在读取 Harness 与供应目录…'} />
-  } else if (pane?.kind === 'run') {
+  if (pane?.kind === 'run') {
     const run = runs.find(item => item.id === pane.runId)
-    const back = () => {
-      if (pane.from === 'matrix') onPane({ kind: 'matrix' })
-      else if (pane.from === 'deliveries') onPane({ kind: 'deliveries' })
-      else if (pane.from === 'list') onPane({ kind: 'runs' })
-      else onPane(null)
-    }
+    const back = () => onPane(pane.from === 'matrix' ? { kind: 'matrix' } : { kind: 'runs' })
     if (!run) {
       detail = <BenchPaneBack onBack={back}><BenchMissingView message="运行结果不存在或缺少可预览产物。" /></BenchPaneBack>
     } else {
@@ -119,9 +100,8 @@ function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, ru
         </BenchPaneBack>
     }
   } else if (pane?.kind === 'runs') {
-    detail = <BenchRunsView task={task} runs={runs}
-      onOpenRun={id => onOpenRun(id, 'list')}
-      onCompose={() => onPane({ kind: 'compose', seed: taskRuns[0] })} />
+    detail = <BenchRunsView task={task} runs={runs} catalog={catalog} loadError={loadError}
+      onStartRun={onStartRun} onOpenRun={id => onOpenRun(id, 'list')} />
   } else if (pane?.kind === 'review') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
       <BenchReviewView task={task} runs={runs} selectedRun={runs.find(run => run.id === selectedRunId)} />
@@ -130,17 +110,13 @@ function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, ru
     detail = <BenchPaneBack onBack={() => onPane(null)}>
       <BenchMatrixView runs={runs} onOpenRun={id => onOpenRun(id, 'matrix')} />
     </BenchPaneBack>
-  } else if (pane?.kind === 'deliveries') {
-    detail = <BenchDeliveriesView task={task} runs={runs}
-      onOpenRun={id => onOpenRun(id, 'deliveries')} />
   }
 
   return <BenchTaskView task={task} tasks={tasks} selectedTaskId={selectedTaskId}
     onSelectTask={onSelectTask} instruction={instruction}
     defaultInstruction={defaultInstruction} onSaveInstruction={onSaveInstruction}
-    detail={detail} deliveriesActive={pane?.kind === 'deliveries'}
+    detail={detail}
     runsActive={pane?.kind === 'runs'}
-    onOpenDeliveries={() => onPane({ kind: 'deliveries' })}
     onOpenRuns={() => onPane({ kind: 'runs' })}
     onClearDetail={() => onPane(null)} />
 }
@@ -219,7 +195,7 @@ export default function BenchWorkspace() {
     setInstruction(saved.instruction)
   }
 
-  function openRun(runId: string, from: 'list' | 'matrix' | 'deliveries') {
+  function openRun(runId: string, from: 'list' | 'matrix') {
     const run = runs.find(item => item.id === runId)
     if (!run) return
     setSelectedRunId(run.id)
