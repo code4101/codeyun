@@ -46,3 +46,25 @@ def test_reconcile_moves_opencode_go1_agent_to_go2(tmp_path, monkeypatch) -> Non
     rows = store.reconcile_agents(catalog)
 
     assert rows[0]["resource"] == "custom-opencode-go-go2"
+
+
+def test_create_run_uses_transient_configuration(monkeypatch) -> None:
+    from backend.standard.bench import router
+
+    catalog = {"harnesses": [{
+        "id": "claude-code", "installed": True, "efforts": {},
+        "resources": [{"id": "supply", "models": ["model-a"]}],
+    }]}
+    captured: list[dict] = []
+    monkeypatch.setattr(router, "build_catalog", lambda: catalog)
+    monkeypatch.setattr(router, "launch_run", lambda agent, _catalog: captured.append(agent) or {"id": "run-1"})
+
+    result = router.create_run({
+        "taskId": "interface-patterns-reader", "harness": "claude-code",
+        "resource": "supply", "model": "model-a", "effort": "",
+    })
+
+    assert result == {"id": "run-1"}
+    assert captured[0]["id"] == ""
+    assert captured[0]["taskId"] == "interface-patterns-reader"
+    assert captured[0]["model"] == "model-a"

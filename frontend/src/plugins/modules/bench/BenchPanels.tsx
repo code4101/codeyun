@@ -3,7 +3,7 @@ import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/Plat
 import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import {
   fetchBenchTaskFile, fetchBenchTaskFiles, fetchBenchTaskRaw,
-  type BenchAgent, type BenchTaskFile, type BenchTaskFileContent,
+  type BenchTaskFile, type BenchTaskFileContent,
 } from './benchApi'
 import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
 
@@ -13,10 +13,31 @@ const harnessAlias: Record<string, string> = {
   'deepseek-cli': 'DeepSeek Harness',
 }
 
+const providerAlias: Record<string, string> = {
+  'opencode-go': 'OpenCode Go',
+  'origincode': 'Origincode',
+  'deepseek': 'DeepSeek',
+  'openai': 'OpenAI',
+  'anthropic': 'Anthropic',
+}
+
 export const runStatusLabel: Record<BenchRun['status'], string> = {
   success: '成功',
   failed: '失败',
   running: '运行中',
+}
+
+const PANEL_WIDTH_KEY = 'codeyun.bench.panelWidth.v1'
+const PANEL_WIDTH_DEFAULT = 250
+const PANEL_WIDTH_MIN = 190
+const CONTENT_MIN = 320
+
+function restoredPanelWidth(): number {
+  try {
+    const saved = Number(localStorage.getItem(PANEL_WIDTH_KEY))
+    if (Number.isFinite(saved) && saved >= PANEL_WIDTH_MIN) return saved
+  } catch { /* Default width is fine. */ }
+  return PANEL_WIDTH_DEFAULT
 }
 
 export function formatDuration(ms: number): string {
@@ -46,11 +67,18 @@ export function formatStartTime(value: string): string {
 
 export function runHarnessLabel(run: BenchRun): string {
   const alias = harnessAlias[run.harnessLabel ?? '']
-  return alias || run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
+  const base = alias || run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
+  const version = run.harnessVersion || harnessById(run.harnessId)?.version || ''
+  return version && !base.includes(version) ? `${base} ${version}` : base
 }
 
 export function runModelLabel(run: BenchRun): string {
-  return run.modelLabel || modelById(run.modelId)?.name || run.modelId
+  return modelById(run.modelId)?.name || run.modelLabel || run.modelId
+}
+
+export function runProviderLabel(run: BenchRun): string {
+  const raw = run.resourceLabel || run.resourceId || ''
+  return providerAlias[raw] || raw || '—'
 }
 
 interface TaskTreeNode extends BenchTaskFile {
@@ -110,21 +138,22 @@ function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: 
   })}</>
 }
 
-export function BenchTaskView({ task, agents, instruction, defaultInstruction, onSaveInstruction,
-  selectedAgentId, detail, deliveriesActive, onSelectAgent, onClearAgent, onCreateAgent,
-  onOpenDeliveries }: {
+export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instruction,
+  defaultInstruction, onSaveInstruction, detail, deliveriesActive, runsActive,
+  onClearDetail, onOpenDeliveries, onOpenRuns }: {
   task: BenchTask
-  agents: readonly BenchAgent[]
+  tasks: readonly BenchTask[]
+  selectedTaskId: string
+  onSelectTask: (id: string) => void
   instruction: string
   defaultInstruction: string
   onSaveInstruction: (text: string) => Promise<void>
-  selectedAgentId: string
   detail?: React.ReactNode
   deliveriesActive: boolean
-  onSelectAgent: (id: string) => void
-  onClearAgent: () => void
-  onCreateAgent: () => void
+  runsActive: boolean
+  onClearDetail: () => void
   onOpenDeliveries: () => void
+  onOpenRuns: () => void
 }) {
   const [files, setFiles] = useState<BenchTaskFile[]>([])
   const [filesError, setFilesError] = useState('')
@@ -138,13 +167,17 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
   const [draft, setDraft] = useState(instruction)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [panelWidth, setPanelWidth] = useState(restoredPanelWidth)
+  const [resizing, setResizing] = useState(false)
+  const workspace = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const resize = useRef<{ id: number; startX: number; startWidth: number } | null>(null)
   const editor = useRef<PlateEditorHandle>(null)
 
   const tree = useMemo(() => buildTaskTree(files), [files])
   const selected = files.find(file => file.path === selectedPath)
   const isInstruction = selectedPath === 'instruction.md'
   const overridden = instruction.trim() !== defaultInstruction.trim()
-  const taskAgents = agents.filter(agent => agent.taskId === task.id)
 
   useEffect(() => {
     let active = true
@@ -190,6 +223,52 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
     }
   }, [task.id, selectedPath, selected, isInstruction])
 
+  useEffect(() => {
+    try { localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(panelWidth))) } catch { /* Width is optional. */ }
+  }, [panelWidth])
+
+  useEffect(() => {
+    const node = workspace.current
+    if (!node) return
+    const observer = new ResizeObserver(() => setPanelWidth(current => clampPanelWidth(current)))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  function clampPanelWidth(width: number): number {
+    const total = workspace.current?.getBoundingClientRect().width ?? 1200
+    const maximum = Math.max(PANEL_WIDTH_MIN, Math.min(total - CONTENT_MIN, total * .6))
+    return Math.min(Math.max(width, PANEL_WIDTH_MIN), maximum)
+  }
+
+  function startResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    resize.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startWidth: panel.current?.getBoundingClientRect().width ?? panelWidth,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setResizing(true)
+  }
+
+  function continueResize(event: React.PointerEvent<HTMLDivElement>) {
+    const session = resize.current
+    if (!session || session.id !== event.pointerId) return
+    if (!(event.buttons & 1)) {
+      finishResize()
+      return
+    }
+    setPanelWidth(clampPanelWidth(session.startWidth + event.clientX - session.startX))
+  }
+
+  function finishResize() {
+    if (!resize.current) return
+    resize.current = null
+    setResizing(false)
+  }
+
   function toggleDir(path: string) {
     setExpanded(current => {
       const next = new Set(current)
@@ -201,7 +280,7 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
 
   function selectFile(path: string) {
     if (editing) setEditing(false)
-    onClearAgent()
+    onClearDetail()
     setSelectedPath(path)
   }
 
@@ -223,33 +302,49 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
     }
   }
 
-  return <div className="bench-task-view">
-    <aside className="bench-file-tree" aria-label="任务结构与文件">
-      <button type="button" className="bench-tree-row bench-delivery-link"
-        aria-current={deliveriesActive ? 'true' : undefined} onClick={onOpenDeliveries}>
-        <span className="bench-delivery-mark" aria-hidden="true" />
-        <span className="bench-tree-name">交付预览</span>
-      </button>
-      <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
-      {filesError
-        ? <p className="bench-file-tree-error">{filesError}</p>
-        : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
-          selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
-      <div className="bench-task-agents">
-        <div className="bench-file-tree-head bench-task-agents-head">
-          <span>Agents</span>
-          <button type="button" className="bench-icon-button" title="为这个任务新建 Agent"
-            aria-label="为这个任务新建 Agent" onClick={onCreateAgent}>+</button>
-        </div>
-        {taskAgents.map(agent => <button key={agent.id} type="button" className="bench-tree-row"
-          title={`${agent.harness} · ${agent.model}`} aria-current={agent.id === selectedAgentId ? 'true' : undefined}
-          onClick={() => onSelectAgent(agent.id)}>
-          <span className="bench-tree-caret" />
-          <span className="bench-tree-name">{agent.displayName || agent.name || 'Agent'}</span>
-        </button>)}
-        {!taskAgents.length && <p className="bench-tree-empty">还没有 Agent。</p>}
+  return <div ref={workspace} className={`bench-task-view${resizing ? ' is-resizing' : ''}`}
+    style={{ '--bench-panel-width': `${panelWidth}px` } as React.CSSProperties}>
+    <aside ref={panel} className="bench-tool-panel" aria-label="题目与任务结构">
+      <div className="bench-task-list">
+        <div className="bench-file-tree-head"><span>题目</span></div>
+        {tasks.map(item => <button key={item.id} type="button" className="bench-tree-row bench-task-row"
+          aria-current={item.id === selectedTaskId ? 'true' : undefined}
+          onClick={() => onSelectTask(item.id)}>{item.title}</button>)}
+      </div>
+      <div className="bench-task-resources">
+        <button type="button" className="bench-tree-row bench-delivery-link"
+          aria-current={runsActive ? 'true' : undefined} onClick={onOpenRuns}>
+          <span className="bench-runs-mark" aria-hidden="true" />
+          <span className="bench-tree-name">运行</span>
+        </button>
+        <button type="button" className="bench-tree-row bench-delivery-link"
+          aria-current={deliveriesActive ? 'true' : undefined} onClick={onOpenDeliveries}>
+          <span className="bench-delivery-mark" aria-hidden="true" />
+          <span className="bench-tree-name">交付预览</span>
+        </button>
+        <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
+        {filesError
+          ? <p className="bench-file-tree-error">{filesError}</p>
+          : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
+            selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
       </div>
     </aside>
+    <div className="bench-splitter" role="separator" aria-label="调整工具面板宽度" aria-orientation="vertical"
+      aria-valuemin={PANEL_WIDTH_MIN} aria-valuenow={Math.round(panelWidth)} tabIndex={0}
+      onPointerDown={startResize} onPointerMove={continueResize} onPointerUp={finishResize}
+      onPointerCancel={finishResize} onLostPointerCapture={finishResize}
+      onDoubleClick={() => setPanelWidth(PANEL_WIDTH_DEFAULT)}
+      onKeyDown={event => {
+        if (event.key === 'Home') {
+          event.preventDefault()
+          setPanelWidth(PANEL_WIDTH_DEFAULT)
+          return
+        }
+        const step = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0
+        if (!step) return
+        event.preventDefault()
+        setPanelWidth(current => clampPanelWidth(current + step))
+      }} />
     <section className="bench-file-pane">
       {detail ?? <>
       <div className="bench-file-bar">
@@ -303,6 +398,64 @@ export function BenchTaskView({ task, agents, instruction, defaultInstruction, o
 }
 
 
+/** 运行清单：主区域表格，点击任意一行查看该次结果。 */
+export function BenchRunsView({ task, runs, onOpenRun, onCompose }: {
+  task: BenchTask
+  runs: readonly BenchRun[]
+  onOpenRun: (id: string) => void
+  onCompose: () => void
+}) {
+  const taskRuns = runs.filter(run => run.taskId === task.id)
+  return <div className="bench-runs-view">
+    <header className="bench-runs-head">
+      <h1>运行</h1>
+      <button type="button" className="bench-action is-primary" onClick={onCompose}>新建运行</button>
+    </header>
+    {taskRuns.length === 0
+      ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
+      : <div className="bench-runs-table-wrap">
+        <table className="bench-runs-table">
+          <thead><tr>
+            <th>提交时间</th>
+            <th>时长</th>
+            <th>Harness</th>
+            <th>供应</th>
+            <th>模型</th>
+            <th>推理强度</th>
+            <th>状态</th>
+          </tr></thead>
+          <tbody>{taskRuns.map(run => {
+            const harness = runHarnessLabel(run)
+            const provider = runProviderLabel(run)
+            const model = runModelLabel(run)
+            const effort = run.effort?.trim() || '默认'
+            const title = [run.id, formatStartTime(run.startedAt), harness, provider, model, effort,
+              runStatusLabel[run.status]].filter(Boolean).join(' · ')
+            return <tr key={run.id} tabIndex={0} title={title}
+              onClick={() => onOpenRun(run.id)}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                onOpenRun(run.id)
+              }}>
+              <td><time dateTime={run.startedAt || undefined}>{formatStartTime(run.startedAt)}</time></td>
+              <td>{formatDuration(run.durationMs)}</td>
+              <td>{harness}</td>
+              <td>{provider}</td>
+              <td>{model}</td>
+              <td>{effort}</td>
+              <td><span className={`bench-runs-status is-${run.status}`}>
+                <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
+                {runStatusLabel[run.status]}
+              </span></td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>}
+  </div>
+}
+
+
 interface Delivery {
   key: string
   run: BenchRun
@@ -315,11 +468,11 @@ function deliverySource(run: BenchRun): { src?: string; html?: string } {
   return { src, html: src ? undefined : benchRunOutputHtml[run.id] }
 }
 
-/** 每个 Agent 只展示最新一份可用交付；没有产物时回退到最新一次运行。 */
+/** 每个 Harness × 供应 × 模型 × 推理强度只展示最新一份可用交付。 */
 function latestDeliveries(runs: readonly BenchRun[]): Delivery[] {
   const groups = new Map<string, BenchRun>()
   for (const run of runs) {
-    const key = run.agentId ? `agent:${run.agentId}` : `legacy:${run.agentName || run.harnessId}:${run.modelId}`
+    const key = `${run.harnessId}:${run.resourceId ?? ''}:${run.modelId}:${run.effort ?? ''}`
     const current = groups.get(key)
     if (!current) {
       groups.set(key, run)
@@ -358,37 +511,31 @@ function BenchDeliveryPreview({ src, html, title }: { src?: string; html?: strin
   </div>
 }
 
-function nameIncludesModel(name: string, ...models: (string | undefined)[]): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s\-_.·/]+/g, '')
-  const normalized = normalize(name)
-  return models.some(model => Boolean(model && normalized.includes(normalize(model))))
-}
-
 function BenchDeliveryCard({ run, onOpen }: { run: BenchRun; onOpen: () => void }) {
   const { src, html } = deliverySource(run)
   const ready = Boolean(src || html)
-  const agent = run.agentName || run.harnessLabel || run.harnessId
-  const model = run.modelLabel || run.modelId
+  const harness = runHarnessLabel(run)
+  const model = runModelLabel(run)
+  const title = model ? `${harness} · ${model}` : harness
   const started = formatStartTime(run.startedAt)
   const status = run.status === 'success' ? '' : runStatusLabel[run.status]
   const meta = [
-    nameIncludesModel(agent, run.modelId, run.modelLabel) ? '' : model,
     started && `开始 ${started}`,
     run.durationMs ? formatDuration(run.durationMs) : '',
     status,
   ].filter(Boolean).join(' · ')
   return <article className={`bench-delivery-card${ready ? '' : ' is-empty'}`}>
     <div className="bench-delivery-head">
-      <span className="bench-delivery-agent">{agent}</span>
+      <span className="bench-delivery-agent">{title}</span>
       <span className="bench-delivery-meta">{meta}</span>
     </div>
     {ready
-      ? <BenchDeliveryPreview src={src} html={html} title={agent} />
+      ? <BenchDeliveryPreview src={src} html={html} title={title} />
       : <div className="bench-delivery-empty">
         {run.status === 'running' ? '运行中，暂无交付' : '没有可预览的交付'}
       </div>}
     {ready && <button type="button" className="bench-delivery-hit" title="打开完整页面"
-      aria-label={`打开 ${agent} 的交付页面`} onClick={onOpen} />}
+      aria-label={`打开 ${title} 的交付页面`} onClick={onOpen} />}
   </article>
 }
 
@@ -514,7 +661,7 @@ export function BenchReviewView({ task, runs, selectedRun }: {
       </section>
       <section>
         <h2>运行对照</h2>
-        {!taskRuns.length && <p className="bench-muted">还没有运行记录。完成后在 Agent 的运行列表里选择一次结果。</p>}
+        {!taskRuns.length && <p className="bench-muted">还没有运行记录。完成后在运行清单里选择一次结果。</p>}
         {success && <div className="bench-review-run">
           <div><span className={`bench-status is-${success.status}`}>成功</span> <span className="bench-mono">{success.id}</span></div>
           <p>{success.notes || '已完成，等待人工评审。'}</p>

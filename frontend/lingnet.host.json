@@ -1,0 +1,16 @@
+{
+  "format": "lingnet-host-v1",
+  "aliases": {
+    "@": "src"
+  },
+  "capabilities": {
+    "markdown": "src/components/rich-text/LingnetMarkdownContent.tsx",
+    "plateEditor": "src/components/rich-text/PlateEditor.tsx"
+  },
+  "documents": {
+    "plateEditor": {
+      "path": "/plugins/project-graph/plate.html",
+      "title": "<title>Plate 正文</title>"
+    }
+  }
+}

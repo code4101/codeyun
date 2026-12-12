@@ -177,6 +177,35 @@ def run_agent(agent_id: str) -> dict[str, Any]:
         raise HTTPException(400, f"启动失败：{str(error)[:300]}") from error
 
 
+@router.post("/runs")
+def create_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Start one submission from a transient configuration.
+
+    Runs are the single source of truth for a task. The UI no longer keeps a
+    separate Agent directory, so the configuration is validated and passed
+    straight to the runner; it is snapshotted into run metadata.
+    """
+    catalog = build_catalog()
+    agent = {
+        "id": "",
+        "taskId": str(body.get("taskId") or tasks.DEFAULT_TASK_ID),
+        "name": "",
+        "harness": str(body.get("harness") or ""),
+        "resource": str(body.get("resource") or ""),
+        "model": str(body.get("model") or ""),
+        "effort": str(body.get("effort") or ""),
+    }
+    _validate(agent, catalog)
+    try:
+        return launch_run(agent, catalog)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - surface harness startup errors to the UI
+        raise HTTPException(400, f"启动失败：{str(error)[:300]}") from error
+
+
 @router.get("/runs")
 def get_runs() -> list[dict[str, Any]]:
     catalog = build_catalog()

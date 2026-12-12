@@ -1,15 +1,13 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { BenchAgent, BenchAgentDraft, BenchCatalog, BenchCatalogHarness } from './benchApi'
+import type { BenchCatalog, BenchCatalogHarness, BenchRunDraft } from './benchApi'
 import type { BenchRun } from './benchData'
-import { formatDuration, formatStartTime, runStatusLabel } from './BenchPanels'
 
-function defaultDraft(catalog: BenchCatalog, taskId: string): BenchAgentDraft {
+function catalogDraft(catalog: BenchCatalog, taskId: string): BenchRunDraft {
   const harness = catalog.harnesses.find(item => item.installed) ?? catalog.harnesses[0]
   const resource = harness?.resources.find(item => item.models.includes(harness.defaultModel)) ?? harness?.resources[0]
   const model = resource?.models.includes(harness?.defaultModel ?? '') ? harness?.defaultModel ?? '' : resource?.models[0] ?? ''
   return {
     taskId,
-    name: '',
     harness: harness?.id ?? '',
     resource: resource?.id ?? '',
     model,
@@ -17,23 +15,25 @@ function defaultDraft(catalog: BenchCatalog, taskId: string): BenchAgentDraft {
   }
 }
 
-function draftFromAgent(agent: BenchAgent, catalog: BenchCatalog): BenchAgentDraft {
-  const harness = catalog.harnesses.find(item => item.id === agent.harness)
-  // Lingnet may rebuild a supply under a new id. Keep an existing Agent usable
-  // as long as its model is still offered by the same harness.
-  const resources = harness?.resources ?? []
-  const resource = resources.find(item => item.id === agent.resource && item.models.includes(agent.model))
-    ?? resources.find(item => item.models.includes(agent.model))
-    ?? resources.find(item => item.id === agent.resource)
+function draftFromRun(run: BenchRun, catalog: BenchCatalog, taskId: string): BenchRunDraft {
+  const harness = catalog.harnesses.find(item => item.id === run.harnessId)
+  if (!harness) return catalogDraft(catalog, taskId)
+  const resources = harness.resources
+  const preferred = run.resourceId ?? ''
+  const resource = resources.find(item => item.id === preferred && item.models.includes(run.modelId))
+    ?? resources.find(item => item.models.includes(run.modelId))
+    ?? resources.find(item => item.id === preferred)
     ?? resources[0]
-  const model = resource?.models.includes(agent.model) ? agent.model : resource?.models[0] ?? ''
+  const model = resource?.models.includes(run.modelId) ? run.modelId : resource?.models[0] ?? ''
+  const effortLevels = harness.efforts[model]?.levels ?? []
   return {
-    taskId: agent.taskId,
-    name: agent.name,
-    harness: agent.harness,
-    resource: resource?.id ?? agent.resource,
+    taskId,
+    harness: harness.id,
+    resource: resource?.id ?? '',
     model,
-    effort: resource?.models.includes(agent.model) ? agent.effort : '',
+    effort: model === run.modelId && run.effort && effortLevels.includes(run.effort)
+      ? run.effort
+      : harness.efforts[model]?.default ?? '',
   }
 }
 
@@ -48,15 +48,6 @@ function errorText(error: unknown): string {
 
 function harnessLabel(harness: BenchCatalogHarness): string {
   return harness.version ? `${harness.label} ${harness.version}` : harness.label
-}
-
-function defaultAgentName(label: string, taken: readonly string[]): string {
-  const base = label.trim() || 'Agent'
-  const used = new Set(taken.map(name => name.trim()).filter(Boolean))
-  if (!used.has(base)) return base
-  let index = 2
-  while (used.has(`${base} ${index}`)) index += 1
-  return `${base} ${index}`
 }
 
 const MODEL_LIST_LIMIT = 60
@@ -137,11 +128,12 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
           else setActive(current => Math.min(visible.length - 1, current + 1))
         } else if (event.key === 'ArrowUp') {
           event.preventDefault()
-          setActive(current => Math.max(0, current - 1))
+          if (!open) show(false)
+          else setActive(current => Math.max(0, current - 1))
         } else if (event.key === 'Enter' && open && visible[activeIndex]) {
           event.preventDefault()
           pick(visible[activeIndex])
-        } else if (event.key === 'Escape' && open) {
+        } else if (event.key === 'Escape') {
           event.preventDefault()
           close()
         } else if (event.key === 'Tab') {
@@ -166,35 +158,26 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
   </div>
 }
 
-export function BenchAgentEditor({ agent, catalog, taskId, otherNames, runs, onOpenRun,
-  onSave, onRun, onDelete }: {
-  agent?: BenchAgent
+/** One submission form. A run is an immutable snapshot; there is no Agent directory. */
+export function BenchRunEditor({ catalog, taskId, seed, onRun, onCancel }: {
   catalog: BenchCatalog
   taskId: string
-  otherNames: readonly string[]
-  runs: readonly BenchRun[]
-  onOpenRun: (id: string) => void
-  onSave: (draft: BenchAgentDraft, current?: BenchAgent) => Promise<BenchAgent>
-  onRun: (agent: BenchAgent) => Promise<void>
-  onDelete: (agent: BenchAgent) => Promise<void>
+  seed?: BenchRun
+  onRun: (draft: BenchRunDraft) => Promise<void>
+  onCancel: () => void
 }) {
-  const [draft, setDraft] = useState<BenchAgentDraft>(() => agent
-    ? draftFromAgent(agent, catalog)
-    : defaultDraft(catalog, taskId))
-  const [currentAgent, setCurrentAgent] = useState<BenchAgent | undefined>(agent)
-  const [busy, setBusy] = useState<'save' | 'run' | 'delete' | ''>('')
-  const [message, setMessage] = useState('')
+  const [draft, setDraft] = useState<BenchRunDraft>(() => seed
+    ? draftFromRun(seed, catalog, taskId)
+    : catalogDraft(catalog, taskId))
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   const harness = catalog.harnesses.find(item => item.id === draft.harness)
   const resource = harness?.resources.find(item => item.id === draft.resource)
-  const effort = harness?.efforts[draft.model]
-  const effortLevels = effort?.levels ?? []
-  const fallbackName = defaultAgentName(harness?.label ?? '', otherNames)
+  const effortLevels = harness?.efforts[draft.model]?.levels ?? []
 
-  function update(patch: Partial<BenchAgentDraft>) {
+  function update(patch: Partial<BenchRunDraft>) {
     setDraft(current => ({ ...current, ...patch }))
-    setMessage('')
     setError('')
   }
 
@@ -223,66 +206,26 @@ export function BenchAgentEditor({ agent, catalog, taskId, otherNames, runs, onO
     update({ model, effort: harness?.efforts[model]?.default ?? '' })
   }
 
-  async function save(): Promise<BenchAgent | undefined> {
+  async function submit() {
     if (!draft.harness || !draft.resource || !draft.model) {
       setError('请选择 Harness、供应和模型。')
-      return undefined
+      return
     }
-    setBusy('save')
+    setBusy(true)
     setError('')
-    setMessage('')
     try {
-      const saved = await onSave({ ...draft, name: draft.name.trim() }, currentAgent)
-      setCurrentAgent(saved)
-      setMessage('已保存。')
-      return saved
-    } catch (reason) {
-      setError(errorText(reason))
-      return undefined
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function run() {
-    setBusy('run')
-    setError('')
-    setMessage('')
-    try {
-      const saved = await onSave({ ...draft, name: draft.name.trim() }, currentAgent)
-      setCurrentAgent(saved)
-      await onRun(saved)
-      setMessage('运行已启动。完成后会在左侧“运行”里出现结果。')
+      await onRun(draft)
     } catch (reason) {
       setError(errorText(reason))
     } finally {
-      setBusy('')
-    }
-  }
-
-  async function remove() {
-    const displayName = currentAgent?.displayName || currentAgent?.name || fallbackName
-    if (!currentAgent || !window.confirm(`删除 Agent“${displayName}”？`)) return
-    setBusy('delete')
-    setError('')
-    try {
-      await onDelete(currentAgent)
-    } catch (reason) {
-      setError(errorText(reason))
-    } finally {
-      setBusy('')
+      setBusy(false)
     }
   }
 
   return <div className="bench-doc-scroll">
-    <article className="bench-doc bench-agent-doc">
-      <section className="bench-agent-form">
+    <article className="bench-doc bench-run-doc">
+      <section className="bench-agent-form" aria-label="运行配置">
         <div className="bench-agent-form-row">
-          <label className="bench-field bench-agent-name">
-            <span>昵称</span>
-            <input value={draft.name} placeholder={fallbackName}
-              onChange={event => update({ name: event.target.value })} />
-          </label>
           <label className="bench-field bench-agent-harness">
             <span>Harness</span>
             <select value={draft.harness} onChange={event => chooseHarness(event.target.value)}>
@@ -313,35 +256,13 @@ export function BenchAgentEditor({ agent, catalog, taskId, otherNames, runs, onO
           </label>}
         </div>
         <div className="bench-agent-form-actions">
-          <button type="button" className="bench-action is-primary" disabled={busy !== ''} onClick={() => void save()}>
-            {busy === 'save' ? '保存中…' : '保存'}
-          </button>
-          <button type="button" className="bench-action" disabled={busy !== '' || !draft.harness || !draft.resource || !draft.model}
-            onClick={() => void run()}>{busy === 'run' ? '启动中…' : '启动运行'}</button>
-          {currentAgent && <button type="button" className="bench-action is-danger" disabled={busy !== ''}
-            onClick={() => void remove()}>{busy === 'delete' ? '删除中…' : '删除'}</button>}
+          <button type="button" className="bench-action is-primary"
+            disabled={busy || !draft.harness || !draft.resource || !draft.model}
+            onClick={() => void submit()}>{busy ? '启动中…' : '启动运行'}</button>
+          <button type="button" className="bench-action" disabled={busy} onClick={onCancel}>取消</button>
         </div>
       </section>
-      {message && <p className="bench-form-message is-ok" role="status">{message}</p>}
       {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
-      {currentAgent && <section>
-        <div className="bench-section-head"><h2>运行</h2></div>
-        {runs.length ? <ul className="bench-agent-rows">
-          {runs.map(run => {
-            const started = formatStartTime(run.startedAt)
-            const meta = [started && `开始 ${started}`, formatDuration(run.durationMs), runStatusLabel[run.status]]
-              .filter(Boolean).join(' · ')
-            return <li key={run.id}>
-              <button type="button" className="bench-agent-row"
-                title={[run.id, started && `开始 ${started}`].filter(Boolean).join(' · ')}
-                onClick={() => onOpenRun(run.id)}>
-                <span className="bench-agent-row-name">{run.id}</span>
-                <span className="bench-agent-row-meta">{meta}</span>
-              </button>
-            </li>
-          })}
-        </ul> : <p className="bench-muted">还没有运行记录。</p>}
-      </section>}
     </article>
   </div>
 }
