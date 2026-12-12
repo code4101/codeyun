@@ -100,7 +100,7 @@ function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: 
         aria-expanded={isDir ? open : undefined}
         aria-current={!isDir && node.path === selected ? 'true' : undefined}
         onClick={() => isDir ? onToggle(node.path) : onSelect(node.path)}>
-        <span className="bench-tree-caret">{isDir ? (open ? '▾' : '▸') : ''}</span>
+        <span className={`bench-tree-caret${isDir ? ' is-dir' : ''}`} aria-hidden="true" />
         <span className="bench-tree-name">{node.name}</span>
       </button>
       {isDir && open && <TaskTreeRows nodes={node.children} depth={depth + 1} expanded={expanded}

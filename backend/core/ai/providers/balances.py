@@ -206,10 +206,12 @@ def _hahamodel_balance() -> dict[str, Any] | None:
     return {**_usd(float(payload["balance"])), "observed_at": _unix(snapshot.get("observed_at"))}
 
 
-def _opencode_balance() -> dict[str, Any] | None:
+def opencode_balance_for(credential_id: str) -> dict[str, Any] | None:
+    """One credential's tightest window, used by resource cards and Lingnet."""
+
     from backend.core.ai.providers.opencode_usage import load_opencode_usage_snapshot
 
-    snapshot = load_opencode_usage_snapshot()
+    snapshot = load_opencode_usage_snapshot(credential_id=credential_id)
     windows = [
         w for w in (snapshot.get("payload") or {}).get("windows") or []
         if isinstance(w.get("remaining_percent"), (int, float))
@@ -224,6 +226,12 @@ def _opencode_balance() -> dict[str, Any] | None:
         "low": percent <= _LOW_PERCENT,
         "observed_at": _unix(snapshot.get("observed_at")),
     }
+
+
+def _opencode_balance() -> dict[str, Any] | None:
+    # Provider-level fallback uses the legacy branch; resource_service replaces
+    # it with each credential's own reading for Go1/Go2 cards.
+    return opencode_balance_for("")
 
 
 def _openai_balance() -> dict[str, Any] | None:

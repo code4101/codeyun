@@ -192,6 +192,16 @@ def _list_model_resources() -> list[dict[str, Any]]:
             except Exception:  # noqa: BLE001
                 pass
         balance = balances.get(provider_id or "")
+        if provider_id == "opencode-go":
+            # Google/GitHub logins are separate OpenCode Go quota accounts even
+            # though they share one provider type. Each resource card must show
+            # the reading of its own credential, not the provider aggregate.
+            from backend.core.ai.providers.balances import opencode_balance_for
+            from backend.core.ai.providers.opencode_usage import find_opencode_go_account
+
+            account = find_opencode_go_account(item["id"])
+            if account:
+                balance = opencode_balance_for(account["credential_id"])
         if balance:
             item["balance"] = dict(balance)
     return items
@@ -212,6 +222,49 @@ def provider_api_key(provider_id: str) -> str:
         if not items or any(item["disabled"] for item in items):
             return ""
         return str(get_user_ai_chat_provider_runtime_config(session, user_id, provider_id)["api_key"] or "")
+
+
+def list_model_resource_credentials(provider_id: str = "") -> list[dict[str, Any]]:
+    """Resource cards plus resolved keys, without balance/network side effects.
+
+    Quota collectors need one key per resource. Using ``list_model_resources``
+    would also refresh provider balances, whose OpenCode reader needs the same
+    quota accounts, so this projection stays on the credential layer only.
+    ``provider_id`` narrows decryption to the one provider being collected.
+    """
+
+    from sqlmodel import Session
+
+    from backend.core.ai.chat_user_config import get_user_ai_chat_provider_runtime_config
+    from backend.db import engine
+
+    with Session(engine) as session:
+        user_id = _resource_owner_id(session)
+        if user_id is None:
+            return []
+        items = _model_resource_items(session, user_id)
+        if provider_id:
+            from backend.core.ai.providers.balances import balance_provider_for
+
+            items = [item for item in items
+                     if balance_provider_for(str(item.get("base_url") or "")) == provider_id]
+        credentials: list[dict[str, Any]] = []
+        for item in items:
+            try:
+                runtime = get_user_ai_chat_provider_runtime_config(
+                    session, user_id, item["_provider_id"], key_id=item.get("_key_id")
+                )
+                api_key = str(runtime.get("api_key") or "")
+            except Exception:  # noqa: BLE001 - disabled/broken resources stay unavailable
+                api_key = ""
+            credentials.append({
+                "id": item["id"],
+                "label": item["label"],
+                "base_url": item["base_url"],
+                "disabled": item["disabled"],
+                "api_key": api_key,
+            })
+    return credentials
 
 
 def _get_model_resource(resource_id: str) -> dict[str, Any] | None:
@@ -283,6 +336,20 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
         user_id = _resource_writer_id(session)
         if user_id is None:
             raise ValueError("本机没有可写入 AI 配置的超级管理员")
+        if not resource_id and fields.get("sibling"):
+            source_id = str(fields["sibling"])
+            source = next((item for item in _model_resource_items(session, user_id) if item["id"] == source_id), None)
+            if source is None:
+                raise ValueError(f"资源不存在：{source_id}")
+            if not api_key:
+                raise ValueError("新 Key 要填 Key")
+            # Give the credential its own resource so the existing source keeps
+            # the ID and credentials already pinned by sessions.
+            suffix = str(fields.get("label") or "").strip() or "新 Key"
+            fields = {**fields, "label": f"{source['label']} · {suffix}",
+                      "kind": source["kind"], "base_url": source["base_url"]}
+            models = models or list(source["models"])
+            default_model = default_model or (models[0] if models else source["default_model"])
         from backend.core.ai.resource_model_catalog import (
             read_resource_model_catalog, save_resource_model_catalog, merge_resource_model_catalog,
             select_resource_families)
@@ -318,8 +385,6 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
             catalog['error'] = ''
         pending_catalog = catalog if models is not None or fields.get('catalog_error') or changed_source else None
         try:
-            if not resource_id and fields.get("sibling"):
-                return _add_sibling_key(session, user_id, str(fields["sibling"]), str(fields.get("label") or ""), api_key, models)
             if resource_id and fields.get("disabled") is not None:
                 item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == resource_id), None)
                 if item is None:
@@ -379,38 +444,6 @@ def _save_model_resource(resource_id: str, fields: dict[str, Any]) -> dict[str, 
             # 按 Key 展开的资源 id 由 Key 标签派生，改动后仍可按来源前缀找回
             saved = next((entry for entry in _model_resource_items(session, user_id) if entry["_provider_id"] == resource_id), None)
     return _public_resource(saved) if saved is not None else None
-
-
-def _add_sibling_key(session: Any, user_id: int, sibling: str, label: str, api_key: str,
-                     models: list[str] | None) -> dict[str, Any] | None:
-    """给 sibling 所属来源再加一把 Key（带自己的模型清单）；原来启用的 Key 不变。"""
-    from backend.core.ai.chat_user_config import (
-        activate_user_ai_chat_provider_api_key,
-        list_user_ai_chat_provider_configs,
-        save_user_ai_chat_provider_config,
-        update_user_ai_chat_provider_api_key,
-    )
-
-    if not api_key:
-        raise ValueError("新 Key 要填 Key")
-    item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == sibling), None)
-    if item is None:
-        raise ValueError(f"资源不存在：{sibling}")
-    provider_id = item["_provider_id"]
-
-    def config() -> dict[str, Any]:
-        return next(c for c in list_user_ai_chat_provider_configs(session, user_id) if c["provider"] == provider_id)
-
-    before = config()
-    old_ids = {key["id"] for key in before["keys"]}
-    save_user_ai_chat_provider_config(session, user_id, provider_id, api_key=api_key, api_key_label=label.strip() or None)
-    new_id = next(key["id"] for key in config()["keys"] if key["id"] not in old_ids)
-    if before["active_key_id"]:
-        activate_user_ai_chat_provider_api_key(session, user_id, provider_id, before["active_key_id"])
-    if models:
-        update_user_ai_chat_provider_api_key(session, user_id, provider_id, new_id, models=models)
-    saved = next((entry for entry in _model_resource_items(session, user_id) if entry["_key_id"] == new_id), None)
-    return _public_resource(saved or item)
 
 
 # ---------- 业务：AI 配置「业务」里各功能用哪个来源、模型，在灵网「应用」里看和改 ----------

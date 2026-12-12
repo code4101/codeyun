@@ -9,7 +9,9 @@ from backend.core.codex.official_setup import PROVIDER_ID, read_existing_deepsee
 from backend.core.codex.weekly_quota import collect_codex_quota_snapshot
 from backend.core.ai.providers.deepseek_balance import collect_deepseek_balance_snapshot
 from backend.core.ai.providers.hahamodel_usage import collect_hahamodel_usage_snapshot
-from backend.core.ai.providers.opencode_usage import collect_opencode_usage_snapshot
+from backend.core.ai.providers.opencode_usage import (
+    collect_opencode_usage_accounts_snapshot as collect_opencode_usage_snapshot,
+)
 from backend.core.ai.system_resources import SystemAiResourceError, resolve_system_ai_resource
 
 AI_QUOTA_REFRESH_TASK_KEY = "ai_quota_refresh"

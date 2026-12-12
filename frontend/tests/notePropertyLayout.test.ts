@@ -16,3 +16,10 @@ test('editing a longer expression and hiding progress recompute intrinsic requir
   assert.equal(notePropertyColumns([94,94,94],305,12),2);
   assert.equal(notePropertyColumns([],100,12),1);
 });
+test('scalar and selector properties share one line when they fit', () => {
+  const fields = [130,70,70,100,100,120];
+  assert.equal(notePropertyColumns(fields,630,8),6);
+  assert.equal(notePropertyColumns(fields,629,8),3);
+  assert.equal(notePropertyColumns(fields,366,8),3);
+  assert.equal(notePropertyColumns(fields,365,8),2);
+});

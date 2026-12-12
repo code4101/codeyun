@@ -1380,6 +1380,46 @@ def test_opencode_usage_snapshot_roundtrip(tmp_path):
     assert snapshot["payload"]["available"] is True
 
 
+def test_opencode_accounts_keep_independent_snapshots(tmp_path, monkeypatch):
+    """Google and GitHub logins are separate quota branches even with one provider type."""
+
+    google_id = opencode_usage.credential_id_for_key("key-google")
+    github_id = opencode_usage.credential_id_for_key("key-github")
+    accounts = [
+        {"resource": "custom-opencode-go", "label": "OpenCode Go1", "credential_id": google_id, "key": "key-google"},
+        {"resource": "custom-opencode-go-go2", "label": "OpenCode Go2", "credential_id": github_id, "key": "key-github"},
+    ]
+    monkeypatch.setattr(opencode_usage, "list_opencode_go_accounts", lambda **_: accounts)
+    monkeypatch.setattr(opencode_usage, "read_opencode_go_key", lambda: "key-github")
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_snapshot_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}.json",
+    )
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_history_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}_history.json",
+    )
+
+    def usage(key: str = "", timeout_seconds: float = 0):
+        percent = 20 if key == "key-google" else 90
+        return {"available": True, "windows": [
+            {"id": "monthly", "label": "每月", "remaining_percent": percent, "reset_at": "2026-12-28T11:05:28Z"},
+        ], "error": ""}
+
+    monkeypatch.setattr(opencode_usage, "read_opencode_go_usage", usage)
+    result = opencode_usage.collect_opencode_usage_accounts_snapshot(now=dt.datetime(2026, 12, 12, 12, 0))
+
+    assert [item["credential_id"] for item in result["accounts"]] == [google_id, github_id]
+    google = opencode_usage.load_opencode_usage_snapshot(credential_id=google_id)
+    github = opencode_usage.load_opencode_usage_snapshot(credential_id=github_id)
+    assert google["payload"]["windows"][0]["remaining_percent"] == 20
+    assert github["payload"]["windows"][0]["remaining_percent"] == 90
+    # The CLI's active auth key is mirrored to the legacy single-account path.
+    assert opencode_usage.load_opencode_usage_snapshot()["payload"]["windows"][0]["remaining_percent"] == 90
+
+
 def test_api_opencode_usage_serves_stored_snapshot(monkeypatch):
     monkeypatch.setattr(
         codex_setup_api,

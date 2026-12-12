@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { createEditor, createToolbar, DomEditor, SlateEditor, SlateElement, type IDomEditor } from '@wangeditor/editor'
+import { createEditor, createToolbar, DomEditor, SlateEditor, SlateElement, SlateTransforms, type IDomEditor } from '@wangeditor/editor'
 import { decreaseExpandedSelectionIndent, registerWangEditorPlugins } from './wangEditorPlugins'
-import { normalizeEditorInputHtml } from './htmlNoteContent'
+import { normalizeEditorInputHtml, stripPendingEditorImages } from './htmlNoteContent'
 import { buildAttachmentLinkHtml, uploadAttachmentFile, uploadEditorImage, type UploadedAttachmentData } from './htmlEditorUploads'
 import type { HtmlEditorNotice } from './HtmlNoteEditor'
 
@@ -22,6 +22,40 @@ interface Binding {
   onChange?: (html: string) => void
   onNotice: (notice: HtmlEditorNotice) => void
   onMerge: (sources: string[]) => void
+}
+
+type EditorImageNode = SlateElement & {
+  type?: string
+  src?: string
+  url?: string
+  href?: string
+  alt?: string
+}
+
+const isEditorImage = (node: unknown): node is EditorImageNode =>
+  SlateElement.isElement(node) && (node as EditorImageNode).type === 'image'
+
+function findImagePaths(editor: IDomEditor, source: string) {
+  const paths: number[][] = []
+  for (const [node, path] of SlateEditor.nodes(editor, {
+    at: [],
+    match: node => isEditorImage(node) && (node.src === source || node.url === source),
+  })) paths.push(path)
+  return paths
+}
+
+function replacePreviewImage(editor: IDomEditor, source: string, image: { url: string; alt: string; href: string }) {
+  const paths = findImagePaths(editor, source)
+  for (const path of paths) {
+    SlateTransforms.setNodes<EditorImageNode>(editor, { src: image.url, href: image.href, alt: image.alt }, { at: path })
+  }
+  return paths.length > 0
+}
+
+function removePreviewImage(editor: IDomEditor, source: string) {
+  const paths = findImagePaths(editor, source).reverse()
+  for (const path of paths) SlateTransforms.removeNodes(editor, { at: path })
+  return paths.length > 0
 }
 
 function selectedImages(editor: IDomEditor) {
@@ -55,12 +89,14 @@ export function useHtmlNoteEditor(binding: Binding) {
   const applyingModel = useRef(false)
   const writes = useRef<AbortController | null>(null)
   const attachmentRequest = useRef<AbortSignal | null>(null)
+  const pendingPreviews = useRef(new Set<string>())
+  const previewObjectUrls = useRef(new Set<string>())
   const [uploading, setUploading] = useState(false)
   useLayoutEffect(() => { current.current = binding })
 
   function publish(editor: IDomEditor) {
     if (instance.current !== editor || applyingModel.current || current.current.readOnly) return
-    const html = editor.getHtml()
+    const html = stripPendingEditorImages(editor.getHtml(), pendingPreviews.current)
     if (html === lastHtml.current) return
     lastHtml.current = html
     current.current.onChange?.(html)
@@ -79,16 +115,40 @@ export function useHtmlNoteEditor(binding: Binding) {
         async customUpload(file: File, insert: (url: string, alt: string, href: string) => void) {
           const signal = writes.current?.signal
           if (!signal || signal.aborted) return
-          try {
-            const images = await uploadEditorImage(file, signal)
-            if (signal.aborted || instance.current !== editor) return
-            for (const image of images) insert(image.url!, image.alt || file.name, image.href || image.url!)
-            queueMicrotask(() => publish(editor))
-          } catch (reason) {
-            if (signal.aborted) return
-            current.current.onNotice({ kind: 'error', message: errorMessage(reason, '图片上传失败') })
-            throw reason
+          // Show the clipboard bytes immediately. WangEditor's default path waits for
+          // the upload before inserting anything, and uploads multiple pasted files
+          // serially, which makes a paste look frozen. The local preview is stripped
+          // from every published snapshot until the real attachment URL is ready.
+          const previewUrl = URL.createObjectURL(file)
+          pendingPreviews.current.add(previewUrl)
+          previewObjectUrls.current.add(previewUrl)
+          insert(previewUrl, file.name, previewUrl)
+          queueMicrotask(() => publish(editor))
+          const onAbort = () => {
+            pendingPreviews.current.delete(previewUrl)
+            if (instance.current === editor) {
+              removePreviewImage(editor, previewUrl)
+              queueMicrotask(() => publish(editor))
+            }
           }
+          signal.addEventListener('abort', onAbort, { once: true })
+          void uploadEditorImage(file, signal).then(images => {
+            if (signal.aborted || instance.current !== editor) return
+            const image = images[0]
+            replacePreviewImage(editor, previewUrl, {
+              url: image.url!,
+              alt: image.alt || file.name,
+              href: image.href || image.url!,
+            })
+            pendingPreviews.current.delete(previewUrl)
+            publish(editor)
+          }).catch(reason => {
+            if (signal.aborted || instance.current !== editor) return
+            removePreviewImage(editor, previewUrl)
+            pendingPreviews.current.delete(previewUrl)
+            publish(editor)
+            current.current.onNotice({ kind: 'error', message: errorMessage(reason, '图片上传失败') })
+          })
         },
       } },
       hoverbarKeys: {
@@ -120,6 +180,9 @@ export function useHtmlNoteEditor(binding: Binding) {
       window.clearTimeout(focusTimer)
       host.removeEventListener('keydown', handleIndent)
       instance.current = null
+      pendingPreviews.current.clear()
+      for (const url of previewObjectUrls.current) URL.revokeObjectURL(url)
+      previewObjectUrls.current.clear()
       // WangEditor registers its DOM listeners in microtasks after creation.
       queueMicrotask(() => editor.destroy())
     }

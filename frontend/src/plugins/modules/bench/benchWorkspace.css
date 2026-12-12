@@ -311,11 +311,31 @@
 }
 
 .bench-tree-caret {
+  display: inline-flex;
   flex: none;
-  width: 9px;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
   color: var(--reader-muted);
-  font-size: 9px;
-  text-align: center;
+}
+
+.bench-tree-caret.is-dir::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+  transition: transform .12s ease;
+}
+
+.bench-tree-row[aria-expanded="true"] .bench-tree-caret.is-dir::before {
+  transform: rotate(90deg);
+}
+
+.bench-tree-row:hover .bench-tree-caret {
+  color: var(--reader-text);
 }
 
 .bench-tree-row[aria-current="true"] .bench-tree-caret {
@@ -385,14 +405,14 @@
 }
 
 .bench-file-markdown {
-  max-width: 760px;
+  max-width: none;
   color: var(--reader-text);
   font-size: 14px;
   line-height: 1.8;
 }
 
 .bench-file-code {
-  max-width: 920px;
+  max-width: none;
   margin: 0;
   color: var(--reader-text);
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;

@@ -92,6 +92,28 @@ def resource_engine(monkeypatch):
     engine.dispose()
 
 
+def test_adding_sibling_keeps_existing_resource_identity_and_credentials(resource_engine, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from backend.core import settings
+
+    monkeypatch.setattr(settings, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    original = resource_service.save_model_resource("", {
+        "label": "OpenCode Go", "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "models": ["deepseek-v4.1-flash"], "api_key": "go1-test-key",
+    })
+    go2 = resource_service.save_model_resource("", {
+        "sibling": original["id"], "label": "Go2", "models": ["deepseek-v4-pro"], "api_key": "go2-test-key",
+    })
+
+    assert resource_service.get_model_resource(original["id"]) == {**original, "api_key": "go1-test-key"}
+    assert resource_service.get_model_resource(go2["id"]) == {**go2, "api_key": "go2-test-key"}
+    assert go2["id"] != original["id"]
+    assert go2["base_url"] == original["base_url"]
+    assert go2["models"] == ["deepseek-v4-pro"]
+    assert "api_key" not in go2
+
+
 def test_application_projection_uses_current_policy_and_preserves_reset(resource_engine):
     from backend.core.ai import app_config
     from backend.core.devices.lingnet_directory import LingnetError

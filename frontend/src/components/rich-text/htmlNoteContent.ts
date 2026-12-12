@@ -101,3 +101,33 @@ const normalizeAdjacentInlineSpans = (html: string) => {
 }
 
 export const normalizeEditorInputHtml = (html: string) => normalizeAdjacentInlineSpans(sanitizeLegacyLakeHtml(html))
+
+/** Drop local-only image previews before HTML leaves the editor. */
+export const stripPendingEditorImages = (html: string, sources: ReadonlySet<string>) => {
+    if (!html || !sources.size) return html
+    if (typeof DOMParser !== 'undefined') {
+        try {
+            const doc = new DOMParser().parseFromString(html, 'text/html')
+            let stripped = false
+            doc.body.querySelectorAll('img[src]').forEach(image => {
+                const src = image.getAttribute('src') || ''
+                if (!sources.has(src)) return
+                stripped = true
+                const parent = image.parentElement
+                image.remove()
+                if (parent?.tagName.toLowerCase() === 'p' && !parent.firstChild) parent.remove()
+            })
+            return stripped ? doc.body.innerHTML : html
+        } catch { /* Fall back to the string form below. */ }
+    }
+
+    let stripped = false
+    const result = html.replace(/<img\b[^>]*>/gi, tag => {
+        const match = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag)
+        const src = match?.[1] ?? match?.[2] ?? ''
+        if (!sources.has(src)) return tag
+        stripped = true
+        return ''
+    })
+    return stripped ? result : html
+}

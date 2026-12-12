@@ -68,6 +68,7 @@
 /* A subject owns one row; its parts unfold as columns so mixed owners such as
    OpenAI (account quota + API credits) stay compact instead of stacking. */
 .codex-quota-panel[data-quota-card="openai"] { max-width: var(--quota-panel-max-width); }
+.codex-quota-panel[data-quota-card="opencode"] { max-width: var(--quota-panel-max-width); }
 
 .codex-quota-columns {
   display: grid;

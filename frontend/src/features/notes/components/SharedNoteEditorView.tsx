@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { NoteEditorHeaderTargets, NoteEditorToolTargets } from '../noteEditorHeader'
 import { notePropertyColumns } from '../notePropertyLayout'
@@ -78,7 +78,9 @@ export function SharedNoteEditorView({ model, outlet }: {
 
 function NoteEditorProperties({ view }: { view: NoteProperties }) {
   const grid = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState('minmax(0, max-content)')
+  const [propertyMenu, setPropertyMenu] = useState<{ x: number; y: number } | null>(null)
   useLayoutEffect(() => {
     const element = grid.current
     if (!element) return
@@ -104,23 +106,56 @@ function NoteEditorProperties({ view }: { view: NoteProperties }) {
     update()
     return () => observer.disconnect()
   }, [])
+  useLayoutEffect(() => {
+    const element = menu.current
+    if (!propertyMenu || !element) return
+    element.style.left = `${Math.max(8, Math.min(propertyMenu.x, window.innerWidth - element.offsetWidth - 8))}px`
+    element.style.top = `${Math.max(8, Math.min(propertyMenu.y, window.innerHeight - element.offsetHeight - 8))}px`
+    element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+  }, [propertyMenu])
+  useEffect(() => {
+    if (!propertyMenu) return
+    const dismiss = () => setPropertyMenu(null)
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && menu.current?.contains(event.target)) return
+      dismiss()
+    }
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('blur', dismiss)
+    return () => {
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('blur', dismiss)
+    }
+  }, [propertyMenu])
+  useEffect(() => { setPropertyMenu(null) }, [view.scalar.identity])
+
+  function openPropertyMenu(event: React.MouseEvent<HTMLDivElement>) {
+    if (!view.addField) return
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+    event.preventDefault()
+    setPropertyMenu({ x: event.clientX, y: event.clientY })
+  }
 
   return <>
-    <div className="header-row secondary-row">
-      <div className="meta-group">
-        <NoteScalarFields {...view.scalar} />
-        {view.addField && <button type="button" className="add-custom-field add-empty-custom-field"
-          aria-label="添加自定义属性" title="添加自定义属性" onClick={view.addField}>+</button>}
-      </div>
-      {view.scalar.readonly && <span className="status-readonly">只读</span>}
-    </div>
-    <div ref={grid} className="header-row tertiary-row property-grid" style={{ gridTemplateColumns: tracks }}>
+    <div ref={grid} className="header-row secondary-row property-grid" style={{ gridTemplateColumns: tracks }}
+      onContextMenu={openPropertyMenu}>
+      <NoteScalarFields {...view.scalar} />
       <div className="property-field category-field"><NoteCategorySelector {...view.category} /></div>
       <div className="property-field form-field"><NoteFormSelector {...view.form} /></div>
       <div className="inline-control property-field progress-control">
         <span className="label" title={NOTE_PROGRESS_HELP}>进度:</span>
         <span className="progress-expr-input"><NoteProgressField {...view.progress} /></span>
       </div>
+      {view.scalar.readonly && <span className="status-readonly">只读</span>}
     </div>
+    {propertyMenu && createPortal(<div ref={menu} className="note-property-context-menu" role="menu" aria-label="笔记属性操作"
+      style={{ left: propertyMenu.x, top: propertyMenu.y }} onContextMenu={event => event.preventDefault()}
+      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setPropertyMenu(null) } }}>
+      <button type="button" role="menuitem" onClick={() => { setPropertyMenu(null); view.addField?.() }}>添加自定义属性</button>
+    </div>, document.body)}
   </>
 }

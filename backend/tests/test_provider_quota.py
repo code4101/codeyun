@@ -45,3 +45,21 @@ def test_forced_refresh_deduplicates_across_same_provider(monkeypatch):
     provider_quota.refresh_resource_quota('a', resources, force=True)
     provider_quota.refresh_resource_quota('b', resources, force=True)
     assert calls == [1]
+
+
+def test_opencode_resource_reads_its_own_credential(monkeypatch):
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    calls = []
+    monkeypatch.setattr(provider_quota, 'read_quota_data', lambda provider: calls.append(provider) or {'observed_at': now})
+    monkeypatch.setattr(provider_quota, '_quota_cache', {})
+    monkeypatch.setattr(
+        'backend.core.ai.providers.opencode_usage.find_opencode_go_account',
+        lambda resource_id: {'credential_id': 'google-branch'} if resource_id == 'go1' else None,
+    )
+    resources = [{'id': 'go1', 'label': 'OpenCode Go1', 'base_url': 'https://opencode.ai/inference/go/openai/v1'}]
+
+    result = provider_quota.resource_quota('go1', resources)
+
+    assert result['provider'] == 'opencode'
+    assert calls == ['opencode:google-branch']
+    assert result['stale'] is False

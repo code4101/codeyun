@@ -57,7 +57,9 @@ from backend.core.ai.providers.hahamodel_usage import (
 from backend.core.ai.providers.opencode_usage import (
     build_opencode_monthly_window,
     build_opencode_window_histories,
+    collect_opencode_usage_accounts_snapshot,
     collect_opencode_usage_snapshot,
+    list_opencode_go_accounts,
     load_opencode_usage_snapshot,
     read_opencode_usage_history,
 )
@@ -325,6 +327,20 @@ class OpenCodeUsageResponse(BaseModel):
     last_success_at: str = ""
     last_error: str = ""
     last_error_at: str = ""
+
+
+class OpenCodeUsageAccount(OpenCodeUsageResponse):
+    """One independent quota branch; OpenCode Go1 and Go2 never share counters."""
+
+    resource: str = ""
+    label: str = ""
+    credential_id: str = ""
+
+
+class OpenCodeUsageAccountsResponse(BaseModel):
+    accounts: list[OpenCodeUsageAccount] = Field(default_factory=list)
+    observed_at: str = ""
+    error: str = ""
 
 
 class DeepSeekBalanceItem(BaseModel):
@@ -619,6 +635,77 @@ def refresh_opencode_usage(
         monthly_window=CodexQuotaWindowHistory(**monthly),
         **failure,
     )
+
+
+def _opencode_account_response(account: dict[str, Any]) -> OpenCodeUsageAccount:
+    """Render one credential's branch; an empty snapshot never borrows another."""
+
+    credential_id = str(account.get("credential_id") or "")
+    snapshot = load_opencode_usage_snapshot(credential_id=credential_id)
+    payload = snapshot["payload"]
+    failure = {"last_error": snapshot.get("last_error", ""), "last_error_at": snapshot.get("last_error_at", "")}
+    identity = {"resource": account.get("resource", ""), "label": account.get("label", ""),
+                "credential_id": credential_id}
+    if not payload:
+        return OpenCodeUsageAccount(
+            **identity, error=failure["last_error"] or "尚未采集 opencode 用量，点击刷新", **failure
+        )
+    histories = build_opencode_window_histories(
+        payload, read_opencode_usage_history(credential_id=credential_id),
+        latest_at=snapshot["observed_at"]
+    )
+    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
+    return OpenCodeUsageAccount(
+        **identity,
+        **{**payload, "error": failure["last_error"] or payload.get("error", "")},
+        observed_at=snapshot["observed_at"],
+        last_success_at=snapshot["observed_at"] if payload.get("available") else "",
+        window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
+        monthly_window=CodexQuotaWindowHistory(**monthly),
+        **failure,
+    )
+
+
+def _opencode_accounts_response(accounts: list[dict[str, Any]]) -> OpenCodeUsageAccountsResponse:
+    items = [_opencode_account_response(account) for account in accounts]
+    observed_at = max((item.observed_at for item in items if item.observed_at), default="")
+    errors = [f"{item.label}：{item.error}" for item in items if item.error]
+    return OpenCodeUsageAccountsResponse(
+        accounts=items, observed_at=observed_at, error="；".join(errors)
+    )
+
+
+@router.get("/opencode-usage/accounts", response_model=OpenCodeUsageAccountsResponse)
+def get_opencode_usage_accounts(
+    current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+):
+    """Two OpenCode Go logins are two independent quota branches, not one pool."""
+
+    _ensure_codex_setup_access(current_user)
+    accounts = list_opencode_go_accounts()
+    if not accounts:
+        legacy = get_opencode_usage(current_user=current_user)
+        item = OpenCodeUsageAccount(**legacy.model_dump(), label="OpenCode Go")
+        return OpenCodeUsageAccountsResponse(
+            accounts=[item], observed_at=legacy.observed_at, error=legacy.error
+        )
+    return _opencode_accounts_response(accounts)
+
+
+@router.post("/opencode-usage/accounts/refresh", response_model=OpenCodeUsageAccountsResponse)
+def refresh_opencode_usage_accounts(
+    current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+):
+    _ensure_codex_setup_access(current_user)
+    collect_opencode_usage_accounts_snapshot()
+    accounts = list_opencode_go_accounts(refresh=True)
+    if not accounts:
+        legacy = refresh_opencode_usage(current_user=current_user)
+        item = OpenCodeUsageAccount(**legacy.model_dump(), label="OpenCode Go")
+        return OpenCodeUsageAccountsResponse(
+            accounts=[item], observed_at=legacy.observed_at, error=legacy.error
+        )
+    return _opencode_accounts_response(accounts)
 
 
 @router.get("/deepseek-balance", response_model=DeepSeekBalanceResponse)

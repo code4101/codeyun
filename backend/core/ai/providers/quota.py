@@ -19,6 +19,11 @@ def invalidate_quota_data(provider: str) -> None:
     """采集完成后丢弃该 provider 的快照缓存，下一次读取必须看到新结果。"""
     with _quota_cache_guard:
         _quota_cache.pop(provider, None)
+        if provider == "opencode":
+            # OpenCode Go keeps one cache branch per credential; a collection
+            # refreshes every account, so all branches are invalidated together.
+            for key in [key for key in _quota_cache if key.startswith("opencode:")]:
+                _quota_cache.pop(key, None)
 
 
 def cached_quota_data(provider: str) -> dict[str, Any]:
@@ -28,8 +33,11 @@ def cached_quota_data(provider: str) -> dict[str, Any]:
         if entry and now - entry[0] < _QUOTA_DATA_TTL:
             return entry[1]
     data = read_quota_data(provider)
-    with _quota_cache_guard:
-        _quota_cache[provider] = (now, data)
+    # An empty reading usually means "not collected yet" and may become a real
+    # snapshot moments later; caching it would make a forced refresh look stale.
+    if data:
+        with _quota_cache_guard:
+            _quota_cache[provider] = (now, data)
     return data
 
 
@@ -58,8 +66,8 @@ def refresh_resource_quota(resource_id: str, resources: list[dict[str, Any]], *,
                 from backend.core.codex.weekly_quota import collect_codex_quota_snapshot
                 collect_codex_quota_snapshot()
             elif provider == "opencode":
-                from backend.core.ai.providers.opencode_usage import collect_opencode_usage_snapshot
-                collect_opencode_usage_snapshot()
+                from backend.core.ai.providers.opencode_usage import collect_opencode_usage_accounts_snapshot
+                collect_opencode_usage_accounts_snapshot()
             elif provider == "deepseek":
                 from backend.core.ai.quota_refresh import resolve_deepseek_key
                 from backend.core.ai.providers.deepseek_balance import collect_deepseek_balance_snapshot
@@ -96,15 +104,17 @@ def read_quota_data(provider: str) -> dict[str, Any]:
     if provider == "openai":
         from backend.core.ai.providers.openai_credit_usage import get_openai_credit_usage
         return get_openai_credit_usage()
-    if provider == "opencode":
+    if provider == "opencode" or provider.startswith("opencode:"):
         from backend.core.ai.providers.opencode_usage import (
             build_opencode_monthly_window, build_opencode_window_histories,
             load_opencode_usage_snapshot, read_opencode_usage_history,
         )
-        snapshot = load_opencode_usage_snapshot()
+        credential_id = provider.partition(":")[2]
+        snapshot = load_opencode_usage_snapshot(credential_id=credential_id)
         payload = snapshot["payload"]
         histories = build_opencode_window_histories(
-            payload, read_opencode_usage_history(), latest_at=snapshot["observed_at"]
+            payload, read_opencode_usage_history(credential_id=credential_id),
+            latest_at=snapshot["observed_at"]
         ) if payload else {}
         return {**payload, "observed_at": snapshot["observed_at"],
                 "error": snapshot.get("last_error") or payload.get("error", ""),
@@ -147,8 +157,15 @@ def resource_quota(resource_id: str, resources: list[dict[str, Any]]) -> dict[st
         provider = balance_provider_for(item.get("base_url", "")) or ""
         provider = {"opencode-go": "opencode"}.get(provider, provider)
         label = item.get("label") or resource_id
-        # 当前采集器按供应账户采集。多 Key 行沿用账户快照，并在详情标明口径。
-    data = cached_quota_data(provider)
+        # OpenCode Go 的同一上游类型下，Google/GitHub 登录是两个独立额度账户。
+        # 资源 id 先解析到凭证，再读该凭证自己的快照分支。
+    quota_key = provider
+    if provider == "opencode":
+        from backend.core.ai.providers.opencode_usage import find_opencode_go_account
+        account = find_opencode_go_account(resource_id)
+        if account:
+            quota_key = f"opencode:{account['credential_id']}"
+    data = cached_quota_data(quota_key)
     observed = data.get("observed_at")
     try:
         stamp = float(observed) if isinstance(observed, (int, float)) else dt.datetime.fromisoformat(observed).timestamp()

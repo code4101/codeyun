@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '@/api/httpErrors'
 import {
-  fetchCodexQuota, fetchDeepSeekBalance, fetchHahaModelUsage, fetchOpenAiApiCredits, fetchOpenCodeUsage, fetchOriginCoderBalance,
+  fetchCodexQuota, fetchDeepSeekBalance, fetchHahaModelUsage, fetchOpenAiApiCredits, fetchOpenCodeUsageAccounts, fetchOriginCoderBalance,
   type CodexQuotaResponse, type DeepSeekBalanceResponse, type HahaModelUsageResponse, type OpenAiApiCredits,
-  type OpenCodeUsageResponse, type OriginCoderBalance,
+  type OpenCodeUsageAccountsResponse, type OriginCoderBalance,
 } from '@/api/codexSetup'
 
 interface Quotas {
   codex: CodexQuotaResponse
   openai: OpenAiApiCredits
   origin: OriginCoderBalance
-  opencode: OpenCodeUsageResponse
+  opencode: OpenCodeUsageAccountsResponse
   deepseek: DeepSeekBalanceResponse
   hahamodel: HahaModelUsageResponse
 }
@@ -44,7 +44,7 @@ export function useQuotaSnapshots() {
         read('codex', () => fetchCodexQuota(signal)),
         read('openai', () => fetchOpenAiApiCredits(false, signal)),
         read('origin', () => fetchOriginCoderBalance(false, signal)),
-        read('opencode', () => fetchOpenCodeUsage(signal)),
+        read('opencode', () => fetchOpenCodeUsageAccounts(signal)),
         read('deepseek', () => fetchDeepSeekBalance(signal)),
         read('hahamodel', () => fetchHahaModelUsage(signal)),
       ])

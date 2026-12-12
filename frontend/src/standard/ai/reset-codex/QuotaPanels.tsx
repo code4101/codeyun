@@ -3,6 +3,7 @@ import { fetchQuotaCardLayout, saveQuotaCardLayout } from '@/api/codexSetup'
 import { formatChineseCompactNumber } from '@/utils/numberFormat'
 import { useControlledSortable } from '@/utils/useControlledSortable'
 import type { LineChartData } from './chartTypes'
+import type { OpenCodeUsageAccount } from '@/lib/lingnet/quota/types'
 import {
   buildCodexGraph, buildDeepSeekGraph, buildOpenAiGraph, buildOpenCodeGraph, buildOriginGraph,
   chartNotes, notesLines, type TooltipLine,
@@ -93,6 +94,41 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
   </header>
 }
 
+/** One OpenCode Go login = one quota branch. Go1 (Google) and Go2 (GitHub)
+ *  keep their own windows, histories, stale state and pace toggles. */
+function OpenCodeSubsection({ account, hiddenPaces, onTogglePace, now }: {
+  account: OpenCodeUsageAccount
+  hiddenPaces: ReadonlySet<string>
+  onTogglePace(card: string, label: string): void
+  now: number
+}) {
+  const cardKey = `opencode:${account.credential_id || account.label}`
+  const graph = useMemo(() => buildOpenCodeGraph(account), [account])
+  const notes = chartNotes(graph)
+  const lastSuccess = account.last_success_at || account.observed_at || ''
+  const successAt = Date.parse(lastSuccess)
+  const stale = Number.isFinite(successAt)
+    && (Date.parse(account.last_error_at ?? '') > successAt || now - successAt > 2 * 60 * 60 * 1000)
+  const error = account.error || (stale ? account.last_error || '最近两小时没有采集成功' : '')
+  const hidden = useMemo(() => hiddenWindowLabels(hiddenPaces, cardKey), [hiddenPaces, cardKey])
+  const displayGraph = useMemo(() => withoutHiddenWindowPaces(graph, hidden), [graph, hidden])
+  const canToggle = (label: string) =>
+    !!graph?.paces?.some(pace => pace.showFloor && pace.label.startsWith(label))
+  return <div className="codex-quota-subsection" id={`quota-opencode-${account.credential_id || 'default'}`}>
+    <div className="codex-quota-subheading">
+      <h3><External href="https://opencode.ai/zh/go">{account.label || 'OpenCode Go'}</External></h3>
+      {error && <QuotaStatusHint error={error} hasData={!!account.windows.length} />}
+      {!!account.windows.length && <Windows windows={account.windows} stale={stale} lastSuccess={lastSuccess}
+        notes={notes}
+        isPaceHidden={label => hidden.has(label)}
+        isPaceToggleable={canToggle}
+        onTogglePace={label => onTogglePace(cardKey, label)} />}
+    </div>
+    {!account.windows.length && <p>{error || '未找到 OpenCode Go 凭证'}</p>}
+    <Chart data={displayGraph} label={account.label || 'OpenCode Go'} />
+  </div>
+}
+
 export function QuotaPanels({ snapshots, now }: {
   snapshots: ReturnType<typeof useQuotaSnapshots>['snapshots']; now: number
 }) {
@@ -106,6 +142,7 @@ export function QuotaPanels({ snapshots, now }: {
       : origin.text
     : undefined
   const opencode = snapshots.opencode?.value
+  const opencodeAccounts = opencode?.accounts ?? []
   const deepseek = snapshots.deepseek?.value
   const haha = snapshots.hahamodel?.value
   const codexError = snapshots.codex?.error || codex?.error
@@ -113,21 +150,15 @@ export function QuotaPanels({ snapshots, now }: {
   const originError = snapshots.origin?.error || origin?.error
   const deepseekError = snapshots.deepseek?.error || deepseek?.error
   const hahaError = haha?.available && haha.stale ? '历史快照' : snapshots.hahamodel?.error || haha?.error
-  const lastOpenCodeAt = opencode?.last_success_at || opencode?.observed_at || ''
-  const successAt = Date.parse(lastOpenCodeAt)
-  const stale = Number.isFinite(successAt) && (Date.parse(opencode?.last_error_at ?? '') > successAt || now - successAt > 2 * 60 * 60 * 1000)
-  const opencodeError = snapshots.opencode?.error || opencode?.error
-    || (stale ? opencode?.last_error || '最近两小时没有采集成功' : '')
+  const opencodeError = snapshots.opencode?.error || opencode?.error || ''
   const codexGraph = useMemo(() => buildCodexGraph(codex), [codex])
   const openaiGraph = useMemo(() => buildOpenAiGraph(openai), [openai])
-  const opencodeGraph = useMemo(() => buildOpenCodeGraph(opencode), [opencode])
   const deepseekGraph = useMemo(() => buildDeepSeekGraph(deepseek), [deepseek])
   const originGraph = useMemo(() => buildOriginGraph(origin), [origin])
   const codexNotes = chartNotes(codexGraph)
   const openaiNotes = chartNotes(openaiGraph)
   const openaiTooltipLines = notesLines(openaiNotes)
   const originNotes = chartNotes(originGraph)
-  const opencodeNotes = chartNotes(opencodeGraph)
   const originPaceTone = originNotes.paces[0]?.color
   const originTooltipLines: TooltipLine[] = [
     ...notesLines(originNotes),
@@ -145,14 +176,8 @@ export function QuotaPanels({ snapshots, now }: {
   const availableOrder = order.filter(id => id !== 'hahamodel' || hahaVisible)
   const displayOrder = availableOrder.filter(id => !hidden.includes(id))
   const renderedOrder = configuring ? availableOrder : displayOrder
-  const hiddenOpenCodePaces = useMemo(() => hiddenWindowLabels(hiddenPaces, 'opencode'), [hiddenPaces])
-  const opencodeDisplayGraph = useMemo(
-    () => withoutHiddenWindowPaces(opencodeGraph, hiddenOpenCodePaces),
-    [opencodeGraph, hiddenOpenCodePaces])
-  const toggleOpenCodePace = (label: string) => setHiddenPaces(current =>
-    togglePaceVisibility(current, 'opencode', label))
-  const canToggleOpenCodePace = (label: string) =>
-    !!opencodeGraph?.paces?.some(pace => pace.showFloor && pace.label.startsWith(label))
+  const togglePace = (card: string, label: string) => setHiddenPaces(current =>
+    togglePaceVisibility(current, card, label))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -245,16 +270,13 @@ export function QuotaPanels({ snapshots, now }: {
       <Chart data={originGraph} label={titles.origin} />
     </section>,
     opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
-      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" error={opencodeError} hasData={!!opencode?.windows.length}
+      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0}
         configuring={configuring} visible={!hidden.includes('opencode')}
-        onVisibleChange={visible => toggleVisible('opencode', visible)}>
-        {!!opencode?.windows.length && <Windows windows={opencode.windows} stale={stale}
-          lastSuccess={lastOpenCodeAt} notes={opencodeNotes}
-          isPaceHidden={label => hiddenOpenCodePaces.has(label)}
-          isPaceToggleable={canToggleOpenCodePace} onTogglePace={toggleOpenCodePace} />}
-      </QuotaHeader>
-      {!opencode?.windows.length && <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取')}</p>}
-      <Chart data={opencodeDisplayGraph} label={titles.opencode} />
+        onVisibleChange={visible => toggleVisible('opencode', visible)} />
+      {opencodeAccounts.length ? <div className="codex-quota-columns">
+        {opencodeAccounts.map(account => <OpenCodeSubsection key={account.credential_id || account.resource || account.label}
+          account={account} hiddenPaces={hiddenPaces} onTogglePace={togglePace} now={now} />)}
+      </div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取')}</p>}
     </section>,
     deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length}

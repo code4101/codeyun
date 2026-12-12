@@ -1,5 +1,5 @@
-import type { CodexQuotaWindow, CodexQuotaGroup, CodexQuotaPoint, CodexQuotaPeriod, CodexQuotaWindowHistory, CodexQuotaResponse, OpenCodeUsageWindow, DeepSeekBalanceItem, BalancePoint, BalanceWindow, DeepSeekBalanceResponse, OpenCodeUsageResponse, HahaModelWeekPeriod, HahaModelWeek, HahaModelWeeklyWindow, HahaModelDay, HahaModelUsageResponse, OpenAiApiCredits } from '@/lib/lingnet/quota/types'
-export type { CodexQuotaWindow, CodexQuotaGroup, CodexQuotaPoint, CodexQuotaPeriod, CodexQuotaWindowHistory, CodexQuotaResponse, OpenCodeUsageWindow, DeepSeekBalanceItem, BalancePoint, BalanceWindow, DeepSeekBalanceResponse, OpenCodeUsageResponse, HahaModelWeekPeriod, HahaModelWeek, HahaModelWeeklyWindow, HahaModelDay, HahaModelUsageResponse, OpenAiApiCredits } from '@/lib/lingnet/quota/types'
+import type { CodexQuotaWindow, CodexQuotaGroup, CodexQuotaPoint, CodexQuotaPeriod, CodexQuotaWindowHistory, CodexQuotaResponse, OpenCodeUsageWindow, DeepSeekBalanceItem, BalancePoint, BalanceWindow, DeepSeekBalanceResponse, OpenCodeUsageResponse, OpenCodeUsageAccount, OpenCodeUsageAccountsResponse, HahaModelWeekPeriod, HahaModelWeek, HahaModelWeeklyWindow, HahaModelDay, HahaModelUsageResponse, OpenAiApiCredits } from '@/lib/lingnet/quota/types'
+export type { CodexQuotaWindow, CodexQuotaGroup, CodexQuotaPoint, CodexQuotaPeriod, CodexQuotaWindowHistory, CodexQuotaResponse, OpenCodeUsageWindow, DeepSeekBalanceItem, BalancePoint, BalanceWindow, DeepSeekBalanceResponse, OpenCodeUsageResponse, OpenCodeUsageAccount, OpenCodeUsageAccountsResponse, HahaModelWeekPeriod, HahaModelWeek, HahaModelWeeklyWindow, HahaModelDay, HahaModelUsageResponse, OpenAiApiCredits } from '@/lib/lingnet/quota/types'
 import api from './index'
 import { isAxiosError } from 'axios'
 
@@ -131,6 +131,10 @@ export async function fetchOpenCodeUsage(signal?: AbortSignal) {
   return readSetup<OpenCodeUsageResponse>('/codex-setup/opencode-usage', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
+export async function fetchOpenCodeUsageAccounts(signal?: AbortSignal) {
+  return readSetup<OpenCodeUsageAccountsResponse>('/codex-setup/opencode-usage/accounts', CODEX_QUOTA_TIMEOUT_MS, signal)
+}
+
 export async function fetchDeepSeekBalance(signal?: AbortSignal) {
   return readSetup<DeepSeekBalanceResponse>('/codex-setup/deepseek-balance', CODEX_QUOTA_TIMEOUT_MS, signal)
 }
@@ -147,6 +151,15 @@ export async function refreshDeepSeekBalance(signal?: AbortSignal) {
 export async function refreshOpenCodeUsage(signal?: AbortSignal) {
   const response = await api.post<OpenCodeUsageResponse>(
     '/codex-setup/opencode-usage/refresh',
+    {},
+    { timeout: CODEX_QUOTA_TIMEOUT_MS, signal },
+  )
+  return response.data
+}
+
+export async function refreshOpenCodeUsageAccounts(signal?: AbortSignal) {
+  const response = await api.post<OpenCodeUsageAccountsResponse>(
+    '/codex-setup/opencode-usage/accounts/refresh',
     {},
     { timeout: CODEX_QUOTA_TIMEOUT_MS, signal },
   )

@@ -17,6 +17,13 @@ from .tasks import DEFAULT_TASK_ID
 _AGENT_LOCK = threading.RLock()
 _RUN_LOCK = threading.RLock()
 
+# Starter agents used to be named after their full harness/model combination.
+# Keep the tab and tree readable by migrating only those exact seed names.
+_LEGACY_SEED_NAMES = {
+    "Claude Code · DeepSeek V4 Pro": "Claude Code",
+    "Codex · DeepSeek Flash": "Codex",
+}
+
 
 def bench_root() -> Path:
     return Path(get_settings().data_dir) / "bench"
@@ -61,6 +68,60 @@ def save_agents(rows: list[dict[str, Any]]) -> None:
         _write_json(agents_file(), rows)
 
 
+def _migrate_seed_names() -> None:
+    rows = list_agents()
+    changed = False
+    now = datetime.now().astimezone().isoformat()
+    for row in rows:
+        replacement = _LEGACY_SEED_NAMES.get(str(row.get("name") or ""))
+        if replacement:
+            row["name"] = replacement
+            row["updatedAt"] = now
+            changed = True
+    if changed:
+        save_agents(rows)
+
+
+def reconcile_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    """Repair Agent records whose supply resource was renamed upstream.
+
+    Lingnet resource ids are not stable across catalog rebuilds (for example
+    ``custom-opencode-go`` became ``custom-opencode-go-go1``). An Agent is
+    still valid when its model exists on another resource of the same
+    harness, so move it to the first matching resource instead of leaving the
+    UI with an empty model list. Never guess a different model.
+    """
+    with _AGENT_LOCK:
+        rows = list_agents()
+        harnesses = {str(item.get("id") or ""): item for item in catalog.get("harnesses") or []}
+        changed = False
+        now = datetime.now().astimezone().isoformat()
+        for row in rows:
+            harness = harnesses.get(str(row.get("harness") or ""))
+            if not harness:
+                continue
+            resources = harness.get("resources") or []
+            model = str(row.get("model") or "")
+            exact = next((item for item in resources
+                          if str(item.get("id") or "") == str(row.get("resource") or "")), None)
+            if exact and model in (exact.get("models") or []):
+                continue
+            candidates = [item for item in resources if model in (item.get("models") or [])]
+            if not candidates:
+                continue
+            previous = str(row.get("resource") or "")
+            candidates.sort(key=lambda item: (
+                not str(item.get("id") or "").startswith(previous),
+                str(item.get("id") or ""),
+            ))
+            row["resource"] = str(candidates[0].get("id") or "")
+            row["updatedAt"] = now
+            changed = True
+        if changed:
+            save_agents(rows)
+        return rows
+
+
 def next_agent_id() -> str:
     return "agent-" + uuid.uuid4().hex[:10]
 
@@ -86,10 +147,11 @@ def seed_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
     """Create two real starter configurations once; users can rename or delete them."""
     with _AGENT_LOCK:
         if agents_file().exists():
-            return list_agents()
+            _migrate_seed_names()
+            return reconcile_agents(catalog)
         seeds = [
-            ("Claude Code · DeepSeek V4 Pro", "claude-code", "custom-opencode-go", "deepseek-v4-pro"),
-            ("Codex · DeepSeek Flash", "codex", "custom-opencode-go", "deepseek-v4.1-flash"),
+            ("Claude Code", "claude-code", "custom-opencode-go", "deepseek-v4-pro"),
+            ("Codex", "codex", "custom-opencode-go", "deepseek-v4.1-flash"),
         ]
         by_harness = {row["id"]: row for row in catalog.get("harnesses") or []}
         rows: list[dict[str, Any]] = []

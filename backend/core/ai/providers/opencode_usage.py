@@ -7,8 +7,12 @@ usage endpoint returns the rolling (5h), weekly and monthly quota windows.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
+import re
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -37,9 +41,105 @@ _WINDOW_RESET_KEYS = {
 }
 _WINDOW_ID_BY_LABEL = {label: window_id for window_id, label in _WINDOW_LABELS.items()}
 
+# The same OpenCode Go key may appear as a provider-level resource and as a
+# key-level resource. Quota identity is the credential, not the resource id.
+_ACCOUNT_CACHE_SECONDS = 5.0
+_account_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
+_account_cache_guard = threading.Lock()
+
 
 class OpenCodeUsageError(RuntimeError):
     """Raised when the OpenCode Go usage response cannot be parsed."""
+
+
+def credential_id_for_key(key: str) -> str:
+    """Stable, non-reversible identity used for per-account snapshot files."""
+
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _label_sort_key(label: str) -> tuple[tuple[int, int, str], ...]:
+    """Natural ordering so Go1 stays left of Go2 regardless of resource order."""
+
+    return tuple(
+        (0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+        for part in re.split(r"(\d+)", label or "")
+    )
+
+
+def invalidate_opencode_accounts_cache() -> None:
+    global _account_cache
+    with _account_cache_guard:
+        _account_cache = (0.0, [])
+
+
+def list_opencode_go_accounts(*, refresh: bool = False) -> list[dict[str, Any]]:
+    """Configured OpenCode Go credentials, one entry per distinct API key.
+
+    OpenCode Go is the same upstream type for a Google login and a GitHub login,
+    but their quota counters are independent. A credential therefore owns its
+    own snapshot/history branch; resource ids only point at that branch. When no
+    resource is configured, fall back to OpenCode CLI's auth.json so a single
+    account keeps working exactly as before.
+    """
+
+    global _account_cache
+    now = time.monotonic()
+    with _account_cache_guard:
+        cached_at, cached = _account_cache
+        if not refresh and cached_at and now - cached_at < _ACCOUNT_CACHE_SECONDS:
+            return [{**account} for account in cached]
+
+    try:
+        from backend.core.ai.providers.balances import balance_provider_for
+        from backend.core.ai.resource_service import list_model_resource_credentials
+
+        resources = list_model_resource_credentials(provider_id="opencode-go")
+    except Exception:  # noqa: BLE001 - quota page must stay usable without the host DB
+        resources = []
+
+    accounts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in resources:
+        if item.get("disabled"):
+            continue
+        if balance_provider_for(str(item.get("base_url") or "")) != "opencode-go":
+            continue
+        key = str(item.get("api_key") or "").strip()
+        if not key:
+            continue
+        credential_id = credential_id_for_key(key)
+        if credential_id in seen:
+            continue
+        seen.add(credential_id)
+        accounts.append({
+            "resource": str(item.get("id") or ""),
+            "label": str(item.get("label") or "OpenCode Go"),
+            "credential_id": credential_id,
+            "key": key,
+        })
+
+    if not accounts:
+        key = read_opencode_go_key()
+        if key:
+            accounts.append({
+                "resource": "",
+                "label": "OpenCode Go",
+                "credential_id": credential_id_for_key(key),
+                "key": key,
+            })
+
+    accounts.sort(key=lambda account: _label_sort_key(account["label"]))
+    with _account_cache_guard:
+        _account_cache = (now, accounts)
+    return [{**account} for account in accounts]
+
+
+def find_opencode_go_account(resource_id: str) -> dict[str, Any] | None:
+    return next(
+        (account for account in list_opencode_go_accounts() if account["resource"] == resource_id),
+        None,
+    )
 
 
 def resolve_opencode_auth_path() -> Path:
@@ -153,16 +253,38 @@ def _window_by_id(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return result
 
 
-def get_opencode_usage_snapshot_path() -> Path:
-    return get_settings().data_dir / "codex" / "opencode_usage.json"
+def get_opencode_usage_snapshot_path(*, credential_id: str = "") -> Path:
+    base = get_settings().data_dir / "codex"
+    if credential_id:
+        return base / "opencode_usage" / f"{credential_id}.json"
+    return base / "opencode_usage.json"
 
 
-def get_opencode_usage_history_path() -> Path:
-    return get_settings().data_dir / "codex" / "opencode_usage_history.json"
+def get_opencode_usage_history_path(*, credential_id: str = "") -> Path:
+    base = get_settings().data_dir / "codex"
+    if credential_id:
+        return base / "opencode_usage_history" / f"{credential_id}.json"
+    return base / "opencode_usage_history.json"
 
 
-def read_opencode_usage_history(*, path: Path | None = None) -> list[dict[str, Any]]:
-    resolved_path = path or get_opencode_usage_history_path()
+def _resolve_snapshot_path(path: Path | None, credential_id: str) -> Path:
+    if path:
+        return path
+    # Keep the zero-argument call for legacy callers/tests that patch the path
+    # resolver; a credential-specific path is only requested when needed.
+    return get_opencode_usage_snapshot_path(credential_id=credential_id) if credential_id else get_opencode_usage_snapshot_path()
+
+
+def _resolve_history_path(path: Path | None, credential_id: str) -> Path:
+    if path:
+        return path
+    return get_opencode_usage_history_path(credential_id=credential_id) if credential_id else get_opencode_usage_history_path()
+
+
+def read_opencode_usage_history(
+    *, path: Path | None = None, credential_id: str = ""
+) -> list[dict[str, Any]]:
+    resolved_path = _resolve_history_path(path, credential_id)
     if not resolved_path.exists():
         return []
     try:
@@ -178,8 +300,9 @@ def record_opencode_usage_snapshot(
     observed_at: dt.datetime,
     *,
     path: Path | None = None,
+    credential_id: str = "",
 ) -> dict[str, Any]:
-    resolved_path = path or get_opencode_usage_history_path()
+    resolved_path = _resolve_history_path(path, credential_id)
     windows = _window_by_id(payload)
     observed_text = observed_at.replace(microsecond=0).isoformat()
     bucket = _history_bucket(observed_at)
@@ -453,14 +576,16 @@ def save_opencode_usage_snapshot(
     observed_at: dt.datetime,
     *,
     path: Path | None = None,
+    credential_id: str = "",
 ) -> dict[str, Any]:
-    resolved_path = path or get_opencode_usage_snapshot_path()
+    resolved_path = _resolve_snapshot_path(path, credential_id)
     data = {
         "version": 1,
         "observed_at": observed_at.replace(microsecond=0).isoformat(),
         "payload": payload,
         "last_error": "",
         "last_error_at": "",
+        "credential_id": credential_id,
     }
     return _write_opencode_usage_snapshot(resolved_path, data)
 
@@ -470,10 +595,11 @@ def record_opencode_usage_failure(
     failed_at: dt.datetime,
     *,
     path: Path | None = None,
+    credential_id: str = "",
 ) -> dict[str, Any]:
     """Remember the latest failed probe next to the last successful reading."""
 
-    resolved_path = path or get_opencode_usage_snapshot_path()
+    resolved_path = _resolve_snapshot_path(path, credential_id)
     current = load_opencode_usage_snapshot(path=resolved_path)
     data = {
         "version": 1,
@@ -481,6 +607,7 @@ def record_opencode_usage_failure(
         "payload": current["payload"],
         "last_error": error or "额度采集不可用",
         "last_error_at": failed_at.replace(microsecond=0).isoformat(),
+        "credential_id": credential_id,
     }
     return _write_opencode_usage_snapshot(resolved_path, data)
 
@@ -493,8 +620,10 @@ def _write_opencode_usage_snapshot(resolved_path: Path, data: dict[str, Any]) ->
     return data
 
 
-def load_opencode_usage_snapshot(*, path: Path | None = None) -> dict[str, Any]:
-    resolved_path = path or get_opencode_usage_snapshot_path()
+def load_opencode_usage_snapshot(
+    *, path: Path | None = None, credential_id: str = ""
+) -> dict[str, Any]:
+    resolved_path = _resolve_snapshot_path(path, credential_id)
     empty = {"observed_at": "", "payload": {}, "last_error": "", "last_error_at": ""}
     if not resolved_path.exists():
         return empty
@@ -518,10 +647,13 @@ def load_opencode_usage_snapshot(*, path: Path | None = None) -> dict[str, Any]:
         "payload": payload,
         "last_error": str(data.get("last_error") or ""),
         "last_error_at": str(data.get("last_error_at") or ""),
+        "credential_id": str(data.get("credential_id") or ""),
     }
 
 
 def collect_opencode_usage_snapshot(*, now: dt.datetime | None = None) -> dict[str, Any]:
+    """Legacy single-account probe for OpenCode CLI's active auth.json key."""
+
     payload = read_opencode_go_usage()
     observed_at = (now or dt.datetime.now()).replace(microsecond=0)
     # Keep the last successful reading: an unavailable probe must not overwrite a
@@ -534,8 +666,95 @@ def collect_opencode_usage_snapshot(*, now: dt.datetime | None = None) -> dict[s
     return {"observed_at": observed_at.isoformat(), "payload": payload}
 
 
-def read_opencode_go_usage(*, timeout_seconds: float = _OPENCODE_GO_TIMEOUT_SECONDS) -> dict[str, Any]:
-    key = read_opencode_go_key()
+def _persist_opencode_account_reading(
+    account: dict[str, Any],
+    payload: dict[str, Any],
+    observed_at: dt.datetime,
+    *,
+    mirror_legacy: bool,
+) -> None:
+    credential_id = str(account.get("credential_id") or "")
+    if payload.get("available"):
+        save_opencode_usage_snapshot(
+            payload, observed_at, credential_id=credential_id
+        )
+        record_opencode_usage_snapshot(
+            payload, observed_at, credential_id=credential_id
+        )
+        if mirror_legacy:
+            # OpenCode CLI / the legacy balance reader still look at the single
+            # auth.json branch. Mirror only the credential CLI actually uses.
+            save_opencode_usage_snapshot(payload, observed_at)
+            record_opencode_usage_snapshot(payload, observed_at)
+    else:
+        error = str(payload.get("error") or "")
+        record_opencode_usage_failure(
+            error, observed_at, credential_id=credential_id
+        )
+        if mirror_legacy:
+            record_opencode_usage_failure(error, observed_at)
+
+
+def collect_opencode_usage_accounts_snapshot(
+    *, now: dt.datetime | None = None
+) -> dict[str, Any]:
+    """Probe every configured OpenCode Go credential independently.
+
+    One expired key must not hide the other account's usage: each credential
+    persists its own last success and error, while this aggregate result is used
+    by the hourly job to decide whether any branch still needs a retry.
+    """
+
+    observed_at = (now or dt.datetime.now()).replace(microsecond=0)
+    accounts = list_opencode_go_accounts(refresh=True)
+    if not accounts:
+        return {**collect_opencode_usage_snapshot(now=observed_at), "accounts": []}
+
+    auth_credential = credential_id_for_key(read_opencode_go_key())
+    results: list[dict[str, Any]] = []
+    for account in accounts:
+        payload = read_opencode_go_usage(key=account["key"])
+        _persist_opencode_account_reading(
+            account,
+            payload,
+            observed_at,
+            mirror_legacy=account["credential_id"] == auth_credential,
+        )
+        results.append({
+            "resource": account["resource"],
+            "label": account["label"],
+            "credential_id": account["credential_id"],
+            "observed_at": observed_at.isoformat(),
+            "payload": payload,
+        })
+
+    primary = next(
+        (item for item in results if item["credential_id"] == auth_credential),
+        results[0],
+    )
+    errors = [
+        f"{item['label']}：{item['payload'].get('error')}"
+        for item in results
+        if item["payload"].get("error")
+    ]
+    payload = {
+        **primary["payload"],
+        "available": any(item["payload"].get("available") for item in results),
+        "error": "；".join(errors),
+    }
+    return {
+        "observed_at": observed_at.isoformat(),
+        "payload": payload,
+        "accounts": results,
+    }
+
+
+def read_opencode_go_usage(
+    *,
+    key: str = "",
+    timeout_seconds: float = _OPENCODE_GO_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    key = key or read_opencode_go_key()
     if not key:
         return {"available": False, "windows": [], "error": "未找到 OpenCode Go 凭证"}
 

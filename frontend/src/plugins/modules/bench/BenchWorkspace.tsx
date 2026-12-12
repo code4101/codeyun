@@ -56,11 +56,12 @@ function normalizeRun(row: Record<string, unknown>): BenchRun {
   }
 }
 
+function agentTabTitle(agent: { name?: string }): string {
+  return (agent.name || '').trim() || 'Agent'
+}
+
 function baseTabs(): BenchViewTab[] {
-  return [
-    { id: 'agent:new:0', kind: 'agent', agentId: 'new', title: 'Agent 配置' },
-    { id: `task:${initialTask.id}`, kind: 'task', taskId: initialTask.id, title: '任务详情' },
-  ]
+  return [{ id: `task:${initialTask.id}`, kind: 'task', taskId: initialTask.id, title: '任务详情' }]
 }
 
 /**
@@ -77,7 +78,7 @@ export default function BenchWorkspace() {
   const [dock] = useState(() => createWorkbenchDockState(null, benchDockTools))
   const dockState = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
   const [tabs, setTabs] = useState<BenchViewTab[]>(baseTabs)
-  const [activeTab, setActiveTab] = useState('agent:new:0')
+  const [activeTab, setActiveTab] = useState(`task:${initialTask.id}`)
   const [selectedTaskId, setSelectedTaskId] = useState(initialTask.id)
   const [selectedRunId, setSelectedRunId] = useState('')
   const sequence = useRef(0)
@@ -93,13 +94,6 @@ export default function BenchWorkspace() {
         setAgents(nextAgents)
         const loadedRuns = (Array.isArray(runRows) ? runRows : []).map((row: Record<string, unknown>) => normalizeRun(row))
         setRuns(loadedRuns)
-        if (nextAgents[0]) {
-          const id = `agent:${nextAgents[0].id}`
-          setTabs(currentTabs => currentTabs.map(tab => tab.id === 'agent:new:0'
-            ? { id, kind: 'agent', agentId: nextAgents[0].id, title: `Agent · ${nextAgents[0].name}` }
-            : tab))
-          setActiveTab(current => current === 'agent:new:0' ? id : current)
-        }
       })
       .catch((error: unknown) => {
         if (current) setLoadError(error instanceof Error ? error.message : '加载失败')
@@ -151,7 +145,7 @@ export default function BenchWorkspace() {
     setSelectedTaskId(agent.taskId)
     setTabs(current => current.some(tab => tab.id === id)
       ? current
-      : [...current, { id, kind: 'agent', agentId: agent.id, title: `Agent · ${agent.name}` }])
+      : [...current, { id, kind: 'agent', agentId: agent.id, title: agentTabTitle(agent) }])
     setActiveTab(id)
   }
 
@@ -233,7 +227,7 @@ export default function BenchWorkspace() {
       return exists ? current.map(agent => agent.id === saved.id ? saved : agent) : [...current, saved]
     })
     setTabs(current => current.map(tab => tab.id === activeTab
-      ? { ...tab, title: `Agent · ${saved.name}` }
+      ? { ...tab, title: agentTabTitle(saved) }
       : tab))
     return saved
   }

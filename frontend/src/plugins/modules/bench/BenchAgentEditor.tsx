@@ -19,13 +19,20 @@ function defaultDraft(catalog: BenchCatalog, taskId: string): BenchAgentDraft {
 
 function draftFromAgent(agent: BenchAgent, catalog: BenchCatalog): BenchAgentDraft {
   const harness = catalog.harnesses.find(item => item.id === agent.harness)
-  const resource = harness?.resources.find(item => item.id === agent.resource)
+  // Lingnet may rebuild a supply under a new id. Keep an existing Agent usable
+  // as long as its model is still offered by the same harness.
+  const resources = harness?.resources ?? []
+  const resource = resources.find(item => item.id === agent.resource && item.models.includes(agent.model))
+    ?? resources.find(item => item.models.includes(agent.model))
+    ?? resources.find(item => item.id === agent.resource)
+    ?? resources[0]
+  const model = resource?.models.includes(agent.model) ? agent.model : resource?.models[0] ?? ''
   return {
     taskId: agent.taskId,
     name: agent.name,
     harness: agent.harness,
-    resource: agent.resource,
-    model: agent.model,
+    resource: resource?.id ?? agent.resource,
+    model,
     effort: resource?.models.includes(agent.model) ? agent.effort : '',
   }
 }
@@ -179,7 +186,7 @@ export function BenchAgentEditor({ agent, catalog, taskId, taskTitle, runs, onOp
       <section className="bench-form-section">
         <label className="bench-field bench-field-wide">
           <span>名称</span>
-          <input value={draft.name} placeholder="例如 Claude Code · OriginCoder"
+          <input value={draft.name} placeholder="给这个 Agent 起个名字"
             onChange={event => update({ name: event.target.value })} />
         </label>
         <div className="bench-form-grid">
