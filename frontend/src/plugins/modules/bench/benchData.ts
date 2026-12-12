@@ -33,8 +33,8 @@ export const benchHarnesses: BenchHarness[] = [
 ]
 
 export const benchModels: BenchModel[] = [
-  { id: 'opencode-go-deepseek-flash', name: 'DeepSeek Flash', provider: 'OpenCode Go' },
-  { id: 'opencode-go-deepseek-v4-pro', name: 'DeepSeek V4 Pro', provider: 'OpenCode Go' },
+  { id: 'opencode-go-deepseek-flash', name: 'deepseek-v4.1-flash', provider: 'OpenCode Go' },
+  { id: 'opencode-go-deepseek-v4-pro', name: 'deepseek-v4-pro', provider: 'OpenCode Go' },
   { id: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5', provider: 'Origincode' },
   { id: 'gpt-5.1-codex', name: 'GPT-5.1 Codex', provider: 'OpenAI' },
   { id: 'claude-opus-4.5', name: 'Claude Opus 4.5', provider: 'Anthropic' },

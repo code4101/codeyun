@@ -45,6 +45,7 @@ def _section_sample(section: dict[str, Any], limit: int = 2) -> dict[str, Any]:
             "id": pattern.get("id"),
             "no": pattern.get("no"),
             "title": pattern.get("title"),
+            "leadFigures": [figure for figure in pattern.get("leadFigures", []) if figure.get("image")][:1],
             "content": (pattern.get("content") or [])[:2],
             "raw": (pattern.get("raw") or [])[:1],
         })
@@ -94,14 +95,15 @@ def _write_material_guide(materials: Path, book: dict[str, Any]) -> None:
         "  meta: {title, subtitle, edition, author, translator, chapterCount, sectionCount, patternCount}\n"
         "  chapters[]: {id, title, sections[]}\n"
         "    sections[]: {id, no, title, intro: string[], introFigures: Figure[], patterns[]}\n"
-        "      patterns[]: {id, no, title, content: Block[], raw: string[], rawFigures?: Figure[]}\n"
+        "      patterns[]: {id, no, title, leadFigures?: Figure[], content: Block[], raw: string[], rawFigures?: Figure[]}\n"
         "        Block: {label: string, paras: string[], figures: Figure[]}\n"
         "        Figure: {caption: string, image: string|null, confidence: high|medium|missing}\n"
         "  appendices[]: {id, title, parts[]} 或 {id, title, paras: string[]}\n"
         "    parts[]: {id, title, paras: string[], figures?: Figure[]}\n"
         "```\n\n"
         "- `content` 的五个 Block：它是什么 / 什么时候使用 / 为什么使用 / 如何使用 / 示例；短篇用 `raw`。\n"
-        "- 短篇的插图在 `rawFigures`；结构化模式的首段插图在 `introFigures`。\n"
+        "- `leadFigures` 是模式正文主图，固定排在「它是什么」之前；有图就必须渲染。\n"
+        "- 短篇的插图在 `rawFigures`；节导语插图在 `introFigures`。\n"
         "- `image` 相对 `materials/`，例如 `figures/5.4/fig-5-1.webp`；`null` 表示图未裁出，只保留图注。\n"
         "- 不展示原书页码或印刷目录；素材中的页眉页脚断句可按上下文清理，但不要编造。\n"
         "- 推荐 `<script src=\"../materials/book.js\"></script>`，从 `window.BOOK_DATA` 渲染；图片用 `../materials/figures/...`。\n",

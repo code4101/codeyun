@@ -135,6 +135,14 @@ def combination_manager():
     return _manager()
 
 
+def canonical_model_name(model: str) -> str:
+    """Return the shared logical model identity for display and selection."""
+    _load_lingnet()
+    from lingnet.model_identity import canonical_model
+
+    return canonical_model(str(model or "").strip())
+
+
 @router.put('/routes/{model:path}')
 def save_route(model: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return _call(_manager().save_verified_route, model, body.get('cells') or {})

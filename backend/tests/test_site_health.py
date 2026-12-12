@@ -46,6 +46,20 @@ def test_access_log_failures_cover_completed_http_responses_across_rotation():
                         input='\n'.join(newest_first), text=True, capture_output=True, check=True)
     assert stopped.stdout.splitlines()[-1] == 'stop 2027-01-01T00:01:57+0800'
 
+    shell_reads = [
+        line('01/Jan/2027:00:01:58', 'GET', '/api/access/context/revision', 200),
+        line('01/Jan/2027:00:01:57', 'GET', '/api/access/context/revision?poll=1', 504),
+        line('01/Jan/2027:00:01:56', 'GET', '/api/access/context/revision-extra', 502),
+        line('01/Jan/2027:00:01:55', 'PUT', '/api/access/context/revision', 503),
+        line('31/Dec/2026:23:58:03', 'HEAD', '/api/access/context/revision', 502),
+    ]
+    result = run_quiet([awk, '-v', 'mount=/lingnet', '-v', 'context_path=/api/access/context',
+                        '-v', 'release_path=/api/lingnet-host/release', '-v', 'since=2026-12-31T23:58:02',
+                        '-v', 'until=2027-01-01T00:02:00', ACCESS_FAILURE_COUNTS],
+                       input='\n'.join(shell_reads), text=True, capture_output=True, check=True)
+    assert result.stdout.splitlines() == [
+        '0 0 0 - - 0 0', 'shell /api/access/context/revision 2 2026-12-31T23:58:03 2027-01-01T00:01:57']
+
 
 def test_staged_release_probes_the_last_observed_queue(tmp_path):
     log = tmp_path / 'log'

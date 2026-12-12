@@ -91,6 +91,10 @@ def figure_entry(raw: dict[str, Any]) -> dict[str, Any]:
 def pattern_payload(pid: str) -> dict[str, Any]:
     raw = load(SRC / "patterns" / f"{pid}.json")
     payload: dict[str, Any] = {"id": pid, "no": raw.get("no") or "", "title": clean(raw.get("title") or "")}
+    # The 5.4 reader stores the pattern's main artwork at the top level, before
+    # the five-part body. Keep it explicit instead of dropping it on conversion.
+    if raw.get("image") or raw.get("caption"):
+        payload["leadFigures"] = [figure_entry(raw)]
     content = []
     for block in raw.get("content") or []:
         figures = [figure_entry(item) for item in block.get("figures") or []]
@@ -149,6 +153,12 @@ def build_book() -> tuple[dict[str, Any], dict[str, Any]]:
                     structured += 1
                 else:
                     short += 1
+                for figure in payload.get("leadFigures") or []:
+                    figure_total += 1
+                    if figure.get("image"):
+                        image_total += 1
+                    else:
+                        defects.append({"kind": "figure-missing", "pattern": payload["id"], "caption": figure["caption"]})
                 blocks = payload["content"] + [{"figures": payload.get("rawFigures") or []}]
                 for block in blocks:
                     for figure in block.get("figures") or []:
@@ -213,6 +223,8 @@ def rewrite_image_paths(book: dict[str, Any]) -> None:
             for entry in section.get("introFigures") or []:
                 fix(entry)
             for pattern in section["patterns"]:
+                for entry in pattern.get("leadFigures") or []:
+                    fix(entry)
                 for entry in pattern.get("rawFigures") or []:
                     fix(entry)
                 for block in pattern["content"]:
@@ -228,6 +240,8 @@ def assemble() -> None:
     for chapter in book["chapters"]:
         for section in chapter["sections"]:
             for pattern in section["patterns"]:
+                for entry in pattern.get("leadFigures") or []:
+                    entry.pop("_page", None)
                 index = 0
                 for block in pattern["content"]:
                     for entry in block.get("figures") or []:

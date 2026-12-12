@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BenchCatalog, BenchCatalogHarness, BenchRunDraft } from './benchApi'
 import type { BenchRun } from './benchData'
 
@@ -64,6 +64,8 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
   const [filtering, setFiltering] = useState(false)
   const [text, setText] = useState('')
   const [active, setActive] = useState(0)
+  const [dropUp, setDropUp] = useState(false)
+  const [listMaxHeight, setListMaxHeight] = useState(260)
   const listId = useId()
   const root = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -89,6 +91,7 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
     setOpen(false)
     setFiltering(false)
     setText('')
+    setDropUp(false)
   }
 
   function pick(model: string) {
@@ -109,6 +112,27 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
     if (!open) return
     list.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [open, activeIndex])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    function place() {
+      const anchor = input.current?.getBoundingClientRect()
+      if (!anchor) return
+      const gap = 8
+      const above = Math.max(0, anchor.top - gap)
+      const below = Math.max(0, window.innerHeight - anchor.bottom - gap)
+      const up = below < 220 && above > below
+      setDropUp(up)
+      setListMaxHeight(Math.max(96, Math.min(260, up ? above : below)))
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
 
   return <div className="bench-combobox" ref={root}>
     <input ref={input} role="combobox" aria-label="模型" aria-expanded={open} aria-controls={listId}
@@ -145,7 +169,8 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
       onClick={() => { if (open) close(); else show(true) }}>
       <span aria-hidden="true" />
     </button>
-    {open && <div className="bench-combobox-list" id={listId} role="listbox" ref={list}>
+    {open && <div className={`bench-combobox-list${dropUp ? ' is-up' : ''}`} id={listId}
+      role="listbox" ref={list} style={{ maxHeight: listMaxHeight }}>
       {visible.map((model, index) => <div key={model} role="option" data-index={index}
         aria-selected={model === value} className={`bench-combobox-option${index === activeIndex ? ' is-active' : ''}`}
         onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)}
@@ -255,7 +280,7 @@ export function BenchRunEditor({ catalog, taskId, seed, onRun }: {
     <div className="bench-agent-form-actions">
       <button type="button" className="bench-action is-primary"
         disabled={busy || !draft.harness || !draft.resource || !draft.model}
-        onClick={() => void submit()}>{busy ? '启动中…' : '启动运行'}</button>
+        onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
     </div>
     {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
   </section>

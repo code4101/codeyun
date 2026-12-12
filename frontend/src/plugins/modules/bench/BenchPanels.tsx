@@ -75,7 +75,7 @@ export function runHarnessLabel(run: BenchRun): string {
 }
 
 export function runModelLabel(run: BenchRun): string {
-  return modelById(run.modelId)?.name || run.modelLabel || run.modelId
+  return run.modelLabel || modelById(run.modelId)?.name || run.modelId
 }
 
 export function runProviderLabel(run: BenchRun): string {
@@ -305,24 +305,30 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
   return <div ref={workspace} className={`bench-task-view${resizing ? ' is-resizing' : ''}`}
     style={{ '--bench-panel-width': `${panelWidth}px` } as React.CSSProperties}>
     <aside ref={panel} className="bench-tool-panel" aria-label="题目与任务结构">
-      <div className="bench-task-list">
-        <div className="bench-file-tree-head"><span>题目</span></div>
-        {tasks.map(item => <button key={item.id} type="button" className="bench-tree-row bench-task-row"
-          aria-current={item.id === selectedTaskId ? 'true' : undefined}
-          onClick={() => onSelectTask(item.id)}>{item.title}</button>)}
-      </div>
-      <div className="bench-task-resources">
-        <div className="bench-file-tree-head"><span className="bench-mono">task/</span></div>
-        {filesError
-          ? <p className="bench-file-tree-error">{filesError}</p>
-          : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
-            selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
-        <button type="button" className="bench-tree-row bench-resource-link"
-          aria-current={runsActive ? 'true' : undefined} onClick={onOpenRuns}>
-          <span className="bench-runs-mark" aria-hidden="true" />
-          <span className="bench-tree-name">运行</span>
-        </button>
-      </div>
+      <section className="bench-panel-section bench-task-section" aria-label="题目">
+        <div className="bench-panel-head"><span>题目</span></div>
+        <div className="bench-task-list">
+          {tasks.map(item => <button key={item.id} type="button" className="bench-tree-row bench-task-row"
+            aria-current={item.id === selectedTaskId ? 'true' : undefined}
+            onClick={() => onSelectTask(item.id)}>{item.title}</button>)}
+        </div>
+      </section>
+      <section className="bench-panel-section bench-files-section" aria-label="目录与运行">
+        <div className="bench-panel-head">
+          <span>目录</span>
+          <button type="button" className="bench-panel-action"
+            aria-current={runsActive ? 'true' : undefined} onClick={onOpenRuns}>
+            <span className="bench-runs-mark" aria-hidden="true" />
+            <span>运行记录</span>
+          </button>
+        </div>
+        <div className="bench-task-resources">
+          {filesError
+            ? <p className="bench-file-tree-error">{filesError}</p>
+            : <TaskTreeRows nodes={tree} depth={0} expanded={expanded}
+              selected={detail ? '' : selectedPath} onToggle={toggleDir} onSelect={selectFile} />}
+        </div>
+      </section>
     </aside>
     <div className="bench-splitter" role="separator" aria-label="调整工具面板宽度" aria-orientation="vertical"
       aria-valuemin={PANEL_WIDTH_MIN} aria-valuenow={Math.round(panelWidth)} tabIndex={0}
@@ -349,7 +355,7 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
         {isInstruction && !editing && <button type="button" className="bench-link bench-file-action"
           onClick={() => { setDraft(instruction); setError(''); setEditing(true) }}>编辑</button>}
       </div>
-      <div className="bench-file-body">
+      <div className={`bench-file-body${!isInstruction && selected?.kind === 'text' ? ' is-code' : ''}`}>
         {isInstruction
           ? editing
             ? <form className="bench-instruction-form" onSubmit={event => { event.preventDefault(); void saveInstruction() }}>
@@ -480,9 +486,10 @@ export function BenchMatrixView({ runs, onOpenRun }: {
   const harnesses = [...new Map(runs.map(run => [run.harnessId, {
     id: run.harnessId, label: runHarnessLabel(run),
   }])).values()]
-  const models = [...new Map(runs.map(run => [run.modelLabel || run.modelId, {
-    id: run.modelLabel || run.modelId, label: runModelLabel(run),
-  }])).values()]
+  const models = [...new Map(runs.map(run => {
+    const label = runModelLabel(run)
+    return [label, { id: label, label }] as const
+  })).values()]
   return <div className="bench-doc-scroll">
     <article className="bench-doc bench-matrix-doc">
       <header className="bench-doc-head">

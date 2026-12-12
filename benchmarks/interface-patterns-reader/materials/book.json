@@ -3252,6 +3252,15 @@
        "id": "two-panel",
        "no": "01",
        "title": "双面板选择器",
+       "leadFigures": [
+        {
+         "caption": "图 5-1 Mac OS系统属性设置",
+         "image": "figures/5.4/fig-5-1.webp",
+         "confidence": "high",
+         "w": 1200,
+         "h": 506
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3313,6 +3322,15 @@
        "id": "drilldown",
        "no": "02",
        "title": "单窗口深入",
+       "leadFigures": [
+        {
+         "caption": "图 5-4 iPhone版Mac Mail",
+         "image": "figures/5.4/fig-5-4.webp",
+         "confidence": "high",
+         "w": 1200,
+         "h": 833
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3373,6 +3391,15 @@
        "id": "inlay",
        "no": "03",
        "title": "列表嵌入",
+       "leadFigures": [
+        {
+         "caption": "图 5-7 Kayak预订网站的可展开列表",
+         "image": "figures/5.4/fig-5-7.webp",
+         "confidence": "high",
+         "w": 1200,
+         "h": 751
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3432,6 +3459,15 @@
        "id": "thumbnail",
        "no": "04",
        "title": "缩略图网格",
+       "leadFigures": [
+        {
+         "caption": "图 5-10 Hanna Andersson网站的产品列表",
+         "image": "figures/5.4/fig-5-10.webp",
+         "confidence": "high",
+         "w": 1200,
+         "h": 629
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3514,6 +3550,15 @@
        "id": "carousel",
        "no": "05",
        "title": "传送带",
+       "leadFigures": [
+        {
+         "caption": "图 5-16 Marriott",
+         "image": "figures/5.4/fig-5-16.webp",
+         "confidence": "high",
+         "w": 1158,
+         "h": 717
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3603,6 +3648,15 @@
        "id": "striping",
        "no": "06",
        "title": "斑马行",
+       "leadFigures": [
+        {
+         "caption": "图 5-23 JetBlue上的表格斑马行效果",
+         "image": "figures/5.4/fig-5-23.webp",
+         "confidence": "high",
+         "w": 1102,
+         "h": 732
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3673,6 +3727,15 @@
        "id": "pagination",
        "no": "07",
        "title": "分页",
+       "leadFigures": [
+        {
+         "caption": "图 5-27 Songza网站的分页控件",
+         "image": "figures/5.4/fig-5-27.webp",
+         "confidence": "high",
+         "w": 917,
+         "h": 68
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3737,6 +3800,15 @@
        "id": "jump",
        "no": "08",
        "title": "条目跳转",
+       "leadFigures": [
+        {
+         "caption": "图 5-30 Mac OS上的字体对话框",
+         "image": "figures/5.4/fig-5-30.webp",
+         "confidence": "high",
+         "w": 690,
+         "h": 430
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3790,6 +3862,15 @@
        "id": "alphabet",
        "no": "09",
        "title": "字母表滚动条",
+       "leadFigures": [
+        {
+         "caption": "图 5-32 About.com",
+         "image": "figures/5.4/fig-5-32.webp",
+         "confidence": "high",
+         "w": 642,
+         "h": 772
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3841,6 +3922,15 @@
        "id": "cascade",
        "no": "10",
        "title": "级联列表",
+       "leadFigures": [
+        {
+         "caption": "图 5-34 Mac OS字体对话框",
+         "image": "figures/5.4/fig-5-34.webp",
+         "confidence": "high",
+         "w": 1200,
+         "h": 800
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3900,6 +3990,15 @@
        "id": "tree",
        "no": "11",
        "title": "树表",
+       "leadFigures": [
+        {
+         "caption": "图 5-37 Mac OS Finder",
+         "image": "figures/5.4/fig-5-37.webp",
+         "confidence": "high",
+         "w": 1081,
+         "h": 693
+        }
+       ],
        "content": [
         {
          "label": "它是什么",
@@ -3951,6 +4050,15 @@
        "id": "new",
        "no": "12",
        "title": "新列表行",
+       "leadFigures": [
+        {
+         "caption": "图 5-39 Microsoft Outlook",
+         "image": "figures/5.4/fig-5-39.webp",
+         "confidence": "high",
+         "w": 770,
+         "h": 358
+        }
+       ],
        "content": [
         {
          "label": "它是什么",

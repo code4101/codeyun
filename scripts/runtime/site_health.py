@@ -56,12 +56,18 @@ ACCESS_FAILURE_COUNTS = r'''
         if (stop_path && $7 == stop_path && $6 == "\"POST" && $9 == 200 && !stopped)
             stopped = stamp substr($5,1,5)
         if ($9 !~ /^5[0-9][0-9]$/) next
+        path = $7
+        sub(/[?].*$/, "", path)
+        if (($6 == "\"GET" || $6 == "\"HEAD") && (path == context_path || path == context_path "/revision" || path == release_path)) {
+            shell[path]++
+            if (!shell_last[path]) shell_last[path] = stamp
+            shell_first[path] = stamp
+            next
+        }
         if ($7 != mount && index($7, mount "/") != 1 && index($7, mount "?") != 1) next
         if ($6 == "\"GET" || $6 == "\"HEAD") reads++
         else {
             other_methods++
-            path = $7
-            sub(/[?].*$/, "", path)
             if ($6 == "\"POST" && path == mount "/api/host-session") host_sessions++
             if ($6 == "\"POST" && path == mount "/api/submissions") submissions++
         }
@@ -70,7 +76,8 @@ ACCESS_FAILURE_COUNTS = r'''
         if (stamp > last_failure) last_failure = stamp
     }
     END { print reads+0, other_methods+0, unavailable+0, (first_failure ? first_failure : "-"), (last_failure ? last_failure : "-"), host_sessions+0, submissions+0
-          if (stopped) print "stop", stopped }
+          if (stopped) print "stop", stopped
+          for (path in shell) print "shell", path, shell[path], shell_first[path], shell_last[path] }
 '''
 SCRIPT = re.compile(r'<script\b[^>]*\bsrc="((?:/|\./)?assets/[\w.-]+\.js)"')
 TRANSPORT_PHASES = {'connect_tcp': 'dns_and_tcp', 'start_tls': 'tls', 'receive_response_headers': 'response_headers'}
@@ -310,6 +317,7 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
         set -- "$log"
         if test -r "$log.1"; then set -- "$log" "$log.1"; fi
         tac "$@" | awk -v mount={shlex.quote(mount)} -v stop_path={shlex.quote(stop_path)} \
+            -v context_path={shlex.quote(ACCESS_CONTEXT)} -v release_path={shlex.quote(HOST_RELEASE)} \
             -v since="$(date -d @{int(since.timestamp())} +%Y-%m-%dT%H:%M:%S)" \
             -v until="$(date -d @{int(now.timestamp())} +%Y-%m-%dT%H:%M:%S)" {shlex.quote(ACCESS_FAILURE_COUNTS)}
     '''
@@ -357,14 +365,19 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
                 }
             if stop_session and len(lines) > 2 and lines[2].startswith('stop '):
                 result['stop_at'] = round(datetime.fromisoformat(lines.pop(2)[5:]).timestamp() * 1000)
-            if check_edge:
-                edge = {}
-                for line in lines[2:]:
+            edge = {}
+            for line in lines[2:]:
+                if line.startswith('shell '):
+                    _, path, count, first, last = line.split()
+                    result.setdefault('host_shell_read_failures', {})[path] = {
+                        'count': int(count), 'first': first, 'last': last}
+                elif check_edge:
                     name, exit_code, code, first_byte, total, size = line.split()
                     status = int(code) or None
                     edge[name] = {'status': status, 'exit_code': int(exit_code), 'download_bytes': int(size),
                                   'first_byte_ms': round(float(first_byte) * 1000) if status else None,
                                   'total_ms': round(float(total) * 1000)}
+            if check_edge:
                 result['edge_recheck'] = edge
     except (OSError, ValueError, RuntimeError, KeyError, IndexError, paramiko.SSHException) as error:
         return {'error': type(error).__name__}
@@ -465,6 +478,8 @@ def main() -> None:
             elif (any(report['ingress_errors'].get('before_response_headers', {}).values())
                     or any(report['ingress_errors'].get('http_5xx', {}).values())):
                 report['failed'].append('recent_lingnet_upstream')
+            if report['ingress_errors'].get('host_shell_read_failures'):
+                report['failed'].append('recent_host_shell_reads')
         try:
             report['queue_health'] = queues.result()
         except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as error:

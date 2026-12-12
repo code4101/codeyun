@@ -7,11 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend.core.access.auth import (
-    get_current_active_user,
-    get_optional_current_user_from_token,
-    get_password_hash,
-)
+from backend.core.access.auth import get_current_active_user, get_optional_current_user_from_token
 from backend.db import get_session
 from backend.models import User
 from backend.plugins.modules.vault import api as vault_api
@@ -143,16 +139,27 @@ def test_sample_accounts_fill_empty_vault_once(vault_env):
     assert client.get("/api/vault/accounts").json()["total"] == 0
 
 
-def test_unlock_requires_the_account_login_password(vault_env):
-    client, session, _, users = vault_env
-    user = users["a"]
-    user.hashed_password = get_password_hash("open-sesame")
-    session.add(user)
-    session.commit()
+def test_lock_password_is_optional_and_isolated(vault_env):
+    client, _, current, users = vault_env
+    assert client.get("/api/vault/lock").json() == {"has_password": False}
+    # 没设置解锁密码时，空密码直接解锁。
+    assert client.post("/api/vault/unlock", json={"password": ""}).status_code == 204
 
-    assert client.post("/api/vault/unlock", json={"password": ""}).status_code == 403
+    assert client.put("/api/vault/lock", json={"password": "open-sesame"}).status_code == 204
+    assert client.get("/api/vault/lock").json() == {"has_password": True}
     assert client.post("/api/vault/unlock", json={"password": "wrong"}).status_code == 403
     assert client.post("/api/vault/unlock", json={"password": "open-sesame"}).status_code == 204
+
+    # 解锁密码按用户隔离。
+    current["user"] = users["b"]
+    assert client.get("/api/vault/lock").json() == {"has_password": False}
+    assert client.post("/api/vault/unlock", json={"password": ""}).status_code == 204
+
+    # 空字符串清除密码。
+    current["user"] = users["a"]
+    assert client.put("/api/vault/lock", json={"password": ""}).status_code == 204
+    assert client.get("/api/vault/lock").json() == {"has_password": False}
+    assert client.post("/api/vault/unlock", json={"password": ""}).status_code == 204
 
 
 def test_create_validation_and_site_key_normalization(vault_env):

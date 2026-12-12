@@ -7,6 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 
+from backend.core.runtime.lingnet_combinations import canonical_model_name
+
 from .catalog import build_catalog
 from .runner import launch_run, validate_agent
 from . import tasks
@@ -48,7 +50,8 @@ def _decorate_runs(rows: list[dict[str, Any]], catalog: dict[str, Any]) -> list[
         row["harnessLabel"] = row.get("harnessLabel") or harness.get("label") or row.get("harnessId")
         row["harnessVersion"] = row.get("harnessVersion") or harness.get("version") or ""
         row["resourceLabel"] = row.get("resourceLabel") or row.get("provider") or row.get("resourceId") or "—"
-        row["modelLabel"] = row.get("modelLabel") or row.get("model") or row.get("modelId") or "—"
+        model = str(row.get("model") or row.get("modelId") or row.get("modelLabel") or "").strip()
+        row["modelLabel"] = canonical_model_name(model) if model else "—"
         result.append(row)
     result.sort(key=lambda item: str(item.get("startedAt") or ""), reverse=True)
     return result

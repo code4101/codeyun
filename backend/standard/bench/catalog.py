@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from backend.core.runtime.lingnet_combinations import combination_manager, combination_view
+from backend.core.runtime.lingnet_combinations import canonical_model_name, combination_manager, combination_view
 from backend.core.settings import get_settings
 
 _CACHE_LOCK = threading.Lock()
@@ -99,8 +99,10 @@ def _build_catalog() -> dict[str, Any]:
             if not rid:
                 continue
             models = [str(model) for model in raw.get("models") or [] if model]
-            compatible = [model for model in models
-                          if manager.check(raw, harness, model).get("status") == "ok"]
+            compatible = list(dict.fromkeys(
+                canonical_model_name(model) for model in models
+                if manager.check(raw, harness, model).get("status") == "ok"
+            ))
             if not compatible:
                 continue
             all_models.update(compatible)
