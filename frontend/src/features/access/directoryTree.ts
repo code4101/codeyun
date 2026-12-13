@@ -11,7 +11,6 @@ export interface AppDirectoryNode {
   icon?: FeatureDirectoryMenuIcon
   slot: 'main' | 'footer'
   menuItems: AppDirectoryMenuItem[]
-  disabled?: boolean
   menuItemsInline: boolean
   children: AppDirectoryNode[]
 }

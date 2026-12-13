@@ -77,7 +77,7 @@ def test_unknown_feature_never_granted_even_to_superuser():
 
 
 @pytest.mark.parametrize("subject", ["anonymous", "member", "superuser"])
-def test_hidden_allows_direct_access_and_deny_remains_visible(subject):
+def test_hidden_allows_direct_access_and_deny_hides_menu_entry(subject):
     user = None if subject == "anonymous" else SimpleNamespace(
         id=7, username="member", is_superuser=subject == "superuser",
     )
@@ -90,7 +90,7 @@ def test_hidden_allows_direct_access_and_deny_remains_visible(subject):
     assert hidden["visible"] is False
     assert hidden["effective_decision"] == "hidden"
     assert denied["effective_value"] is False
-    assert denied["visible"] is True
+    assert denied["visible"] is False
     assert denied["effective_decision"] == "deny"
     assert access.is_feature_access_allowed(session, feature_key="home", current_user=user)
 
@@ -102,5 +102,20 @@ def test_hidden_group_hides_descendants_without_revoking_access():
     assert child["visible"] is False
     assert child["effective_value"] is True
     assert access.is_feature_access_allowed(
+        session, feature_key="tools.password-generator", current_user=None,
+    )
+
+
+def test_denied_group_hides_descendants_and_preserves_their_configuration():
+    session = PolicySession({"tools": "deny", "tools.password-generator": "allow"})
+    context = access.build_feature_access_subject_context(session, current_user=None)
+    group = context["flat_items"]["tools"]
+    child = context["flat_items"]["tools.password-generator"]
+    assert group["visible"] is False
+    assert child["visible"] is False
+    assert child["effective_value"] is False
+    assert child["configured_decision"] == "allow"
+    assert child["source"] == "ancestor_denied"
+    assert not access.is_feature_access_allowed(
         session, feature_key="tools.password-generator", current_user=None,
     )

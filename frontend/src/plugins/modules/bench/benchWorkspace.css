@@ -280,6 +280,20 @@
   font-weight: 500;
 }
 
+.bench-task-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-task-row .bench-task-version-badge { flex: none; }
+
+.bench-tree-row[aria-current="true"] .bench-task-version-badge {
+  background: transparent;
+  color: inherit;
+}
+
 .bench-splitter {
   position: relative;
   flex: 0 0 7px;
@@ -434,6 +448,27 @@
 .bench-runs-status.is-success { color: #1f7a4d; }
 .bench-runs-status.is-failed { color: #b42318; }
 .bench-runs-status.is-running { color: var(--reader-active-text); }
+
+.bench-run-version-code {
+  color: var(--reader-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-task-version-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--reader-hover);
+  color: var(--reader-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.bench-task-version-badge.is-dirty {
+  background: #b4231812;
+  color: #b42318;
+}
 
 .bench-tree-row {
   display: flex;
@@ -1052,11 +1087,27 @@
 }
 
 .bench-agent-form-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px 10px;
   min-width: 0;
+}
+
+/* Run configuration controls follow their current value instead of
+   filling equal-width columns. Narrow panels still wrap by field. */
+.bench-run-inline .bench-agent-form-row > .bench-field {
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: 100%;
+}
+
+.bench-run-inline .bench-field select,
+.bench-run-inline .bench-field input {
+  width: auto;
+  min-width: 8ch;
+  max-width: 100%;
+  field-sizing: content;
 }
 
 .bench-agent-form-actions {
@@ -1075,6 +1126,21 @@
 .bench-agent-form-actions .bench-action.is-danger {
   margin-left: 0;
 }
+
+.bench-run-version {
+  color: var(--reader-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.bench-run-version.is-blocked { color: #b42318; }
+
+.bench-run-version code {
+  color: inherit;
+  font-size: 11px;
+}
+
+.bench-run-version-refresh { flex: none; }
 
 .bench-field {
   display: flex;
@@ -1122,6 +1188,105 @@
   color: var(--reader-muted);
   font-size: 11px;
   line-height: 1.6;
+}
+
+.bench-select {
+  position: relative;
+  min-width: 0;
+}
+
+.bench-field .bench-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--reader-border);
+  border-radius: 6px;
+  background: var(--reader-content);
+  color: var(--reader-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bench-run-inline .bench-select-trigger { width: auto; }
+
+.bench-field .bench-select-trigger:focus-visible {
+  outline: 2px solid var(--reader-active-text);
+  outline-offset: -2px;
+}
+
+.bench-field .bench-select-trigger:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.bench-select-trigger > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-select-chevron {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--reader-muted);
+}
+
+.bench-select-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--reader-border);
+  border-radius: 6px;
+  background: var(--reader-content);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .12);
+}
+
+.bench-select-list.is-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.bench-select-option {
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--reader-text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bench-select-option.is-active {
+  background: var(--reader-hover);
+}
+
+.bench-select-option[aria-selected="true"] {
+  color: var(--reader-active-text);
+}
+
+.bench-select-option[aria-disabled="true"] {
+  opacity: .45;
+  cursor: default;
 }
 
 .bench-combobox {

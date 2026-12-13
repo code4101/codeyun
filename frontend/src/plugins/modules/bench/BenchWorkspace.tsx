@@ -2,8 +2,8 @@ import React, { useEffect, useState, type ReactNode } from 'react'
 import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuView'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import {
-  fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, saveBenchTaskInstruction, startBenchRun,
-  type BenchCatalog, type BenchRunDraft,
+  fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, fetchBenchTasks, saveBenchTaskInstruction, startBenchRun,
+  type BenchCatalog, type BenchRunDraft, type BenchTaskVersion,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
 import {
@@ -28,6 +28,10 @@ function normalizeRun(row: Record<string, unknown>): BenchRun {
   return {
     id: String(row.id),
     taskId: String(row.taskId ?? initialTask.id),
+    taskVersion: row.taskVersion ? String(row.taskVersion) : undefined,
+    taskVersionNumber: Number(row.taskVersionNumber ?? 0),
+    taskCommit: row.taskCommit ? String(row.taskCommit) : undefined,
+    taskTree: row.taskTree ? String(row.taskTree) : undefined,
     harnessId: String(row.harnessId ?? ''),
     harnessLabel: row.harnessLabel ? String(row.harnessLabel) : undefined,
     harnessVersion: row.harnessVersion ? String(row.harnessVersion) : undefined,
@@ -64,22 +68,26 @@ function BenchPaneBack({ onBack, children }: { onBack: () => void; children: Rea
 }
 
 /** 任务内部：Tool Panel 是题目、任务数据与运行入口，右侧一次只显示一个视图。 */
-function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, runs, instruction,
-  defaultInstruction, loadError, selectedRunId, pane, onPane, onSaveInstruction, onStartRun,
+function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, catalog, runs, instruction,
+  defaultInstruction, version, loadError, selectedRunId, pane, onPane, onSaveInstruction,
+  onRefreshVersion, onStartRun,
   onOpenRun }: {
   task: BenchTask
   tasks: readonly BenchTask[]
+  versions: Record<string, BenchTaskVersion>
   selectedTaskId: string
   onSelectTask: (id: string) => void
   catalog?: BenchCatalog
   runs: readonly BenchRun[]
   instruction: string
   defaultInstruction: string
+  version?: BenchTaskVersion
   loadError: string
   selectedRunId: string
   pane: BenchPane
   onPane: (pane: BenchPane) => void
   onSaveInstruction: (text: string) => Promise<void>
+  onRefreshVersion: () => Promise<void>
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string, from: 'list' | 'matrix') => void
 }) {
@@ -100,7 +108,8 @@ function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, ru
         </BenchPaneBack>
     }
   } else if (pane?.kind === 'runs') {
-    detail = <BenchRunsView task={task} runs={runs} catalog={catalog} loadError={loadError}
+    detail = <BenchRunsView task={task} runs={runs} catalog={catalog} version={version}
+      loadError={loadError} onRefreshVersion={onRefreshVersion}
       onStartRun={onStartRun} onOpenRun={id => onOpenRun(id, 'list')} />
   } else if (pane?.kind === 'review') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
@@ -112,9 +121,9 @@ function BenchTaskPanel({ task, tasks, selectedTaskId, onSelectTask, catalog, ru
     </BenchPaneBack>
   }
 
-  return <BenchTaskView task={task} tasks={tasks} selectedTaskId={selectedTaskId}
+  return <BenchTaskView task={task} tasks={tasks} versions={versions} selectedTaskId={selectedTaskId}
     onSelectTask={onSelectTask} instruction={instruction}
-    defaultInstruction={defaultInstruction} onSaveInstruction={onSaveInstruction}
+    defaultInstruction={defaultInstruction} version={version} onSaveInstruction={onSaveInstruction}
     detail={detail}
     runsActive={pane?.kind === 'runs'}
     onOpenRuns={() => onPane({ kind: 'runs' })}
@@ -131,6 +140,8 @@ export default function BenchWorkspace() {
   const [runs, setRuns] = useState<BenchRun[]>(benchRuns)
   const [instruction, setInstruction] = useState(initialTask.instruction)
   const [defaultInstruction, setDefaultInstruction] = useState(initialTask.instruction)
+  const [taskVersion, setTaskVersion] = useState<BenchTaskVersion>()
+  const [taskVersions, setTaskVersions] = useState<Record<string, BenchTaskVersion>>({})
   const [loadError, setLoadError] = useState('')
   const [pane, setPane] = useState<BenchPane>(null)
   const [selectedRunId, setSelectedRunId] = useState('')
@@ -146,6 +157,13 @@ export default function BenchWorkspace() {
       .catch((error: unknown) => {
         if (current) setLoadError(error instanceof Error ? error.message : '加载失败')
       })
+    // The task list only decorates rows with versions; its failure must not
+    // block the catalog and run table.
+    void fetchBenchTasks()
+      .then(taskRows => {
+        if (current) setTaskVersions(Object.fromEntries(taskRows.map(row => [row.id, row.version])))
+      })
+      .catch(() => undefined)
     return () => { current = false }
   }, [])
 
@@ -157,6 +175,7 @@ export default function BenchWorkspace() {
     const task = benchTasks.find(item => item.id === selectedTaskId)
     setInstruction(task?.instruction ?? '')
     setDefaultInstruction(task?.instruction ?? '')
+    setTaskVersion(undefined)
     setPane(null)
     setSelectedRunId('')
     let current = true
@@ -165,6 +184,10 @@ export default function BenchWorkspace() {
         if (!current) return
         if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
         if (taskInfo?.defaultInstruction) setDefaultInstruction(taskInfo.defaultInstruction)
+        if (taskInfo?.version) {
+          setTaskVersion(taskInfo.version)
+          setTaskVersions(current => ({ ...current, [selectedTaskId]: taskInfo.version }))
+        }
       })
       .catch((error: unknown) => {
         if (current) setLoadError(error instanceof Error ? error.message : '任务说明读取失败')
@@ -193,6 +216,19 @@ export default function BenchWorkspace() {
   async function saveInstruction(taskId: string, text: string) {
     const saved = await saveBenchTaskInstruction(taskId, text)
     setInstruction(saved.instruction)
+    setDefaultInstruction(saved.defaultInstruction)
+    setTaskVersion(saved.version)
+    setTaskVersions(current => ({ ...current, [taskId]: saved.version }))
+  }
+
+  async function refreshTaskVersion(taskId: string) {
+    const taskInfo = await fetchBenchTask(taskId)
+    if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
+    if (taskInfo?.defaultInstruction) setDefaultInstruction(taskInfo.defaultInstruction)
+    if (taskInfo?.version) {
+      setTaskVersion(taskInfo.version)
+      setTaskVersions(current => ({ ...current, [taskId]: taskInfo.version }))
+    }
   }
 
   function openRun(runId: string, from: 'list' | 'matrix') {
@@ -229,12 +265,13 @@ export default function BenchWorkspace() {
     </div>
     <div className="bench-main">
       {selectedTask
-        ? <BenchTaskPanel key={selectedTask.id} task={selectedTask} tasks={benchTasks}
+        ? <BenchTaskPanel key={selectedTask.id} task={selectedTask} tasks={benchTasks} versions={taskVersions}
           selectedTaskId={selectedTaskId} onSelectTask={selectTask}
           catalog={catalog} runs={runs} instruction={instruction}
-          defaultInstruction={defaultInstruction} loadError={loadError}
+          defaultInstruction={defaultInstruction} version={taskVersion} loadError={loadError}
           selectedRunId={selectedRunId} pane={pane} onPane={setPane}
           onSaveInstruction={text => saveInstruction(selectedTask.id, text)}
+          onRefreshVersion={() => refreshTaskVersion(selectedTask.id)}
           onStartRun={startRun} onOpenRun={openRun} />
         : <BenchMissingView message="任务不存在或已被移除。" />}
     </div>

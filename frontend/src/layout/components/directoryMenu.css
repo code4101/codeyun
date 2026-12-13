@@ -37,12 +37,11 @@
   text-decoration: none;
 }
 .directory-control:last-child { padding-inline-end: 14px; }
-.directory-control[href], .directory-disclosure:not(:disabled) { cursor: pointer; }
+.directory-control[href], .directory-disclosure { cursor: pointer; }
 .directory-control:focus-visible, .directory-disclosure:focus-visible {
   outline: 2px solid var(--el-color-primary, #409eff);
   outline-offset: -3px;
 }
-.directory-control[aria-disabled], .directory-disclosure:disabled { opacity: .45; }
 .directory-label { min-width: 0; overflow-wrap: anywhere; }
 .directory-icon { width: 16px; height: 16px; flex: none; }
 .directory-disclosure {

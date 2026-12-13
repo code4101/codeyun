@@ -83,7 +83,7 @@ function QuotaStatusHint({ error, hasData }: { error: string; hasData: boolean }
 
 function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisibleChange, children }: {
   title: string; href: string; error?: string; hasData?: boolean; configuring: boolean
-  visible: boolean; onVisibleChange(visible: boolean): void; children?: React.ReactNode
+  visible?: boolean; onVisibleChange?(visible: boolean): void; children?: React.ReactNode
 }) {
   return <header className="codex-quota-heading">
     <div className="codex-quota-heading-main">
@@ -92,8 +92,8 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
       {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
       <div className="codex-quota-heading-actions">
         {children}
-        {configuring && <label className="codex-quota-visible" title="在页面中显示整行">
-          <input type="checkbox" checked={visible} aria-label={`显示 ${title}`}
+        {configuring && onVisibleChange && <label className="codex-quota-visible" title="在页面中显示">
+          <input type="checkbox" checked={visible ?? true} aria-label={`显示 ${title}`}
             onChange={event => onVisibleChange(event.target.checked)} />
           <span>显示</span>
         </label>}
@@ -110,7 +110,7 @@ function SubsectionVisible({ configuring, visible, label, onVisibleChange }: {
   onVisibleChange(visible: boolean): void
 }) {
   if (!configuring) return null
-  return <label className="codex-quota-visible" title="在页面中显示这张卡片">
+  return <label className="codex-quota-visible" title="在页面中显示">
     <input type="checkbox" checked={visible} aria-label={`显示 ${label}`}
       onChange={event => onVisibleChange(event.target.checked)} />
     <span>显示</span>
@@ -217,7 +217,15 @@ export function QuotaPanels({ snapshots, now }: {
   const gridRef = useRef<HTMLDivElement>(null)
   const hahaVisible = !!haha?.available
   const availableOrder = order.filter(id => id !== 'hahamodel' || hahaVisible)
-  const displayOrder = availableOrder.filter(id => !hidden.includes(id))
+  // Every block owns its switch. A row survives only while one of its blocks
+  // is visible; hiding the last block hides the row itself.
+  const rowBlocks = (id: QuotaCardId): string[] => id === 'openai' ? [...OPENAI_PARTS]
+    : id === 'opencode' ? opencodeAccounts.map(openCodeAccountId) : [id]
+  const rowVisible = (id: QuotaCardId) => !hidden.includes(id)
+    && (rowBlocks(id).length === 0 || rowBlocks(id).some(block => !hidden.includes(block)))
+  const blockVisible = (rowId: QuotaCardId, blockId: string) =>
+    !hidden.includes(rowId) && !hidden.includes(blockId)
+  const displayOrder = availableOrder.filter(rowVisible)
   const renderedOrder = configuring ? availableOrder : displayOrder
   const togglePace = (card: string, label: string) => setHiddenPaces(current =>
     togglePaceVisibility(current, card, label))
@@ -247,9 +255,20 @@ export function QuotaPanels({ snapshots, now }: {
     return next
   })
   const toggleHidden = (id: string, visible: boolean) => {
-    const nextHidden = visible
-      ? hidden.filter(item => item !== id)
-      : [...new Set([...hidden, id])]
+    const rowId = id.split(':')[0]
+    let nextHidden: string[]
+    if (!visible) nextHidden = [...new Set([...hidden, id])]
+    else if (rowId === id) nextHidden = hidden.filter(item => item !== id)
+    else {
+      // Re-enabling one block of a legacy row-hidden preference keeps the
+      // other blocks hidden instead of revealing the whole row.
+      const siblings = rowBlocks(rowId as QuotaCardId)
+      nextHidden = hidden.filter(item => item !== id && item !== rowId)
+      if (hidden.includes(rowId)) {
+        nextHidden = [...nextHidden, ...siblings.filter(block => block !== id
+          && !nextHidden.includes(block))]
+      }
+    }
     setHidden(nextHidden)
     void saveQuotaCardLayout({ order, hidden: nextHidden })
       .then(() => setOrderError(''))
@@ -269,25 +288,24 @@ export function QuotaPanels({ snapshots, now }: {
   const cards: Record<QuotaCardId, React.ReactNode> = {
     openai: <section className="codex-quota-panel" data-quota-card="openai" id="quota-openai">
       <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
-        configuring={configuring} visible={!hidden.includes('openai')}
-        onVisibleChange={visible => toggleVisible('openai', visible)}>
+        configuring={configuring}>
         <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
       </QuotaHeader>
       <div className="codex-quota-columns">
-        {(configuring || !hidden.includes('openai:codex')) && <div className="codex-quota-subsection" id="quota-codex">
+        {(configuring || blockVisible('openai', 'openai:codex')) && <div className="codex-quota-subsection" id="quota-codex">
           <div className="codex-quota-subheading">
             <h3><External href="https://chatgpt.com/codex/cloud/settings/analytics#usage">{titles.codex}</External></h3>
             {codexError && <QuotaStatusHint error={codexError} hasData={!!codex?.groups.length || !!snapshots.codex} />}
             {!!codex?.groups.length && <div className="codex-quota-values">
               {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
             </div>}
-            <SubsectionVisible configuring={configuring} visible={!hidden.includes('openai:codex')}
+            <SubsectionVisible configuring={configuring} visible={blockVisible('openai', 'openai:codex')}
               label={titles.codex} onVisibleChange={visible => toggleHidden('openai:codex', visible)} />
           </div>
           {!codex?.groups.length && <p>{codexError || (snapshots.codex ? '暂无数据' : '正在读取')}</p>}
           <Chart data={codexGraph} label="Codex 账号额度" />
         </div>}
-        {(configuring || !hidden.includes('openai:api')) && <div className="codex-quota-subsection" id="quota-openai-api">
+        {(configuring || blockVisible('openai', 'openai:api')) && <div className="codex-quota-subsection" id="quota-openai-api">
           <div className="codex-quota-subheading">
             <h3><External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External></h3>
             {openaiError && <QuotaStatusHint error={openaiError} hasData={!!openai?.available || !!snapshots.openai} />}
@@ -297,14 +315,12 @@ export function QuotaPanels({ snapshots, now }: {
                 {openaiBalance}
               </QuotaHint>
               : <span className="codex-quota-balance">{openaiBalance}</span>)}
-            <SubsectionVisible configuring={configuring} visible={!hidden.includes('openai:api')}
+            <SubsectionVisible configuring={configuring} visible={blockVisible('openai', 'openai:api')}
               label={titles.openaiApi} onVisibleChange={visible => toggleHidden('openai:api', visible)} />
           </div>
           {!openai?.available && <p>{snapshots.openai ? '暂无数据' : '正在读取'}</p>}
           <Chart data={openaiGraph} label="OpenAI API" />
         </div>}
-        {!configuring && hidden.includes('openai:codex') && hidden.includes('openai:api')
-          && <p>账号与 API 卡片均已隐藏</p>}
       </div>
     </section>,
     origin: <section className="codex-quota-panel" data-quota-card="origin">
@@ -321,11 +337,10 @@ export function QuotaPanels({ snapshots, now }: {
     </section>,
     opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
       <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0}
-        configuring={configuring} visible={!hidden.includes('opencode')}
-        onVisibleChange={visible => toggleVisible('opencode', visible)} />
+        configuring={configuring} />
       {opencodeAccounts.length ? <div className="codex-quota-columns">
         {opencodeAccounts.map((account, index) => {
-          const visible = !hidden.includes(openCodeAccountId(account))
+          const visible = blockVisible('opencode', openCodeAccountId(account))
           if (!configuring && !visible) return null
           return <OpenCodeSubsection key={account.credential_id || account.resource || account.label}
             account={account} name={openCodeAccountName(account, index)}
@@ -333,8 +348,6 @@ export function QuotaPanels({ snapshots, now }: {
             onVisibleChange={next => toggleHidden(openCodeAccountId(account), next)}
             hiddenPaces={hiddenPaces} onTogglePace={togglePace} now={now} />
         })}
-        {!configuring && opencodeAccounts.every(account => hidden.includes(openCodeAccountId(account)))
-          && <p>go1 与 go2 均已隐藏</p>}
       </div> : <p>{opencodeError || (snapshots.opencode ? '未找到 OpenCode Go 凭证' : '正在读取')}</p>}
     </section>,
     deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">

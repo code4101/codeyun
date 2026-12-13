@@ -132,60 +132,101 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
     harness, resource = validate_agent(agent, catalog)
 
     task_id = str(agent.get("taskId") or tasks.DEFAULT_TASK_ID)
-    task_path = tasks.task_dir(task_id)
-    meta = tasks.task_meta(task_id)
-    materials = (task_path / str(meta.get("materials") or "../materials")).resolve()
+    version = tasks.require_clean_task(task_id)
+    working_task = tasks.task_dir(task_id)
     run_dir = runs_root() / run_id
     if run_dir.exists():
         raise ValueError("运行目录已存在，请重试。")
-    for name in ("output", "logs", ".home", ".tmp"):
-        (run_dir / name).mkdir(parents=True, exist_ok=True)
-    shutil.copytree(materials, run_dir / "materials")
-    readme = materials.parent / "README.md"
-    if readme.exists():
-        shutil.copyfile(readme, run_dir / "materials" / "README.md")
-    book_file = run_dir / "materials" / "book.json"
-    if book_file.is_file():
-        _write_material_guide(run_dir / "materials", json.loads(book_file.read_text(encoding="utf-8")))
-    (run_dir / "source").mkdir()
-    source_dir = task_path / "environment" / "source"
-    if source_dir.is_dir():
-        for source in source_dir.iterdir():
-            if source.is_file():
-                try:
-                    os.link(source, run_dir / "source" / source.name)
-                except OSError:
-                    shutil.copyfile(source, run_dir / "source" / source.name)
+    snapshot_parent = run_dir / ".task-snapshot"
+    try:
+        for name in ("output", "logs", ".home", ".tmp"):
+            (run_dir / name).mkdir(parents=True, exist_ok=True)
+        snapshot_root = tasks.export_task_snapshot(task_id, version, snapshot_parent)
+        task_path = snapshot_root / "task"
+        meta = tasks.task_meta_from_dir(task_path)
+        materials = (task_path / str(meta.get("materials") or "../materials")).resolve()
+        if not materials.is_dir():
+            raise ValueError("题目素材目录不存在")
+        shutil.copytree(materials, run_dir / "materials")
+        readme = materials.parent / "README.md"
+        if readme.exists():
+            shutil.copyfile(readme, run_dir / "materials" / "README.md")
+        book_file = run_dir / "materials" / "book.json"
+        if book_file.is_file():
+            _write_material_guide(run_dir / "materials", json.loads(book_file.read_text(encoding="utf-8")))
 
-    prompt = (
-        "你当前的工作目录是任务根目录。素材在 `materials/`，产物写入 `output/`，"
-        "入口为 `output/index.html`。\n\n" + tasks.read_instruction(task_id) + "\n"
-    )
-    (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
-    now = datetime.now().astimezone().isoformat()
-    record = {
-        "id": run_id,
-        "taskId": task_id,
-        "agentId": agent.get("id"),
-        "agentName": agent.get("displayName") or agent.get("name") or "",
-        "harnessId": agent["harness"],
-        "harnessLabel": harness.get("label") or agent["harness"],
-        "harnessVersion": harness.get("version") or "",
-        "resourceId": agent["resource"],
-        "resourceLabel": resource.get("label") or agent["resource"],
-        "modelId": agent["model"],
-        "modelLabel": agent["model"],
-        "model": agent["model"],
-        "effort": agent.get("effort") or "",
-        "startedAt": now,
-        "timeoutSeconds": int(meta.get("timeout_seconds") or 3600),
-        "status": "running",
-        "durationMs": 0,
-        "outputUrl": "",
-        "notes": "",
-        "_checkPath": str(task_path / str((meta.get("tests") or ["tests/check_output.py"])[0])),
-    }
-    return run_dir, record
+        (run_dir / "source").mkdir()
+        # The original PDF is an ignored local input; link it after checking the
+        # tracked task tree so runs still receive the same source file.
+        source_dir = working_task / "environment" / "source"
+        if source_dir.is_dir():
+            for source in source_dir.iterdir():
+                if source.is_file():
+                    try:
+                        os.link(source, run_dir / "source" / source.name)
+                    except OSError:
+                        shutil.copyfile(source, run_dir / "source" / source.name)
+
+        tests_src = task_path / "tests"
+        checks_dir = run_dir / "checks"
+        if tests_src.is_dir():
+            shutil.copytree(tests_src, checks_dir)
+        test_relative = str((meta.get("tests") or ["tests/check_output.py"])[0])
+        if test_relative.startswith("tests/"):
+            check_path = checks_dir.joinpath(*test_relative.split("/")[1:])
+        else:
+            source_check = task_path / test_relative
+            if not source_check.is_file():
+                raise ValueError("题目检查脚本不存在")
+            checks_dir.mkdir(parents=True, exist_ok=True)
+            check_path = checks_dir / source_check.name
+            shutil.copyfile(source_check, check_path)
+        if not check_path.is_file():
+            raise ValueError("题目检查脚本不存在")
+
+        prompt = (
+            "你当前的工作目录是任务根目录。素材在 `materials/`，产物写入 `output/`，"
+            "入口为 `output/index.html`。\n\n" + tasks.read_instruction_from_dir(task_path) + "\n"
+        )
+        (run_dir / "prompt.md").write_text(prompt, encoding="utf-8")
+
+        after = tasks.task_version(task_id)
+        if after.get("error") or after.get("dirty") or after.get("tree") != version.get("tree"):
+            raise ValueError("题目在准备运行期间发生变化，请重新提交。")
+
+        now = datetime.now().astimezone().isoformat()
+        record = {
+            "id": run_id,
+            "taskId": task_id,
+            "taskVersion": str(version.get("versionLabel") or ""),
+            "taskVersionNumber": int(version.get("versionNumber") or 0),
+            "taskCommit": str(version.get("commit") or ""),
+            "taskTree": str(version.get("tree") or ""),
+            "agentId": agent.get("id"),
+            "agentName": agent.get("displayName") or agent.get("name") or "",
+            "harnessId": agent["harness"],
+            "harnessLabel": harness.get("label") or agent["harness"],
+            "harnessVersion": harness.get("version") or "",
+            "resourceId": agent["resource"],
+            "resourceLabel": resource.get("label") or agent["resource"],
+            "modelId": agent["model"],
+            "modelLabel": agent["model"],
+            "model": agent["model"],
+            "effort": agent.get("effort") or "",
+            "startedAt": now,
+            "timeoutSeconds": int(meta.get("timeout_seconds") or 3600),
+            "status": "running",
+            "durationMs": 0,
+            "outputUrl": "",
+            "notes": "",
+            "_checkPath": str(check_path),
+        }
+        return run_dir, record
+    except Exception:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(snapshot_parent, ignore_errors=True)
 
 
 def _clean_environment(source: dict[str, str], run_dir: Path, harness: str) -> dict[str, str]:

@@ -43,7 +43,8 @@ function projectVisibleNode(
   node: FeaturePermissionTreeNode,
   context: AppDirectoryVisibilityContext,
 ): AppDirectoryNode | null {
-  if (context.layout?.[node.key]?.visible === false || (!context.layout?.[node.key] && !context.isAllowed(node.key))) {
+  // Denied features leave the menu entirely; they are not rendered as disabled rows.
+  if (context.layout?.[node.key]?.visible === false || !context.isAllowed(node.key)) {
     return null
   }
 
@@ -63,7 +64,6 @@ function projectVisibleNode(
 
   return {
     key: node.key,
-    disabled: !context.isAllowed(node.key),
     title: node.title,
     icon: node.menu_icon,
     slot: node.menu_slot ?? 'main',

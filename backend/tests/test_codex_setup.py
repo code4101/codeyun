@@ -819,9 +819,10 @@ def test_build_general_quota_window_breaks_at_early_reset(remaining):
         ("2026-09-22T00:00:00+00:00", 100),
         ("2026-09-22T01:00:00+00:00", remaining),
     ]
-    # Preserve the original deadline: the renderer clips, never re-slopes it.
+    # Each reference line ends at the next real reset, so it reaches 0 exactly
+    # where the green line jumps instead of running past the early reset.
     assert window["periods"] == [
-        {"start_at": "2026-09-20T00:00:00+00:00", "reset_at": "2026-09-27T00:00:00+00:00"},
+        {"start_at": "2026-09-20T00:00:00+00:00", "reset_at": "2026-09-22T00:00:00+00:00"},
         {"start_at": "2026-09-22T00:00:00+00:00", "reset_at": "2026-09-29T00:00:00+00:00"},
     ]
 
@@ -871,9 +872,55 @@ def test_build_general_quota_window_deduplicates_reset_timestamp_drift():
     window = weekly_quota.build_codex_general_quota_window([], snapshots)
     assert [item["reset_at"] for item in window["periods"]] == [
         "2026-09-19T16:09:42+00:00",
-        "2026-09-26T16:10:36+00:00",
+        "2026-09-23T10:07:30+00:00",
         "2026-09-30T10:07:30+00:00",
     ]
+
+
+def test_build_general_quota_window_ignores_marker_change_without_restored_quota():
+    """A replaced schedule must not draw a jump to 100% that never happened."""
+
+    snapshots = [
+        {"observed_at": "2026-09-05T12:09:00+00:00", "remaining_percent": 17,
+         "reset_at": "2026-09-07T02:56:38+00:00"},
+        {"observed_at": "2026-09-15T10:00:00+00:00", "remaining_percent": 13,
+         "reset_at": "2026-09-19T08:09:41+00:00"},
+    ]
+
+    window = weekly_quota.build_codex_general_quota_window([], snapshots)
+
+    assert [(item["at"], item["remaining_percent"]) for item in window["points"]] == [
+        ("2026-09-05T12:09:00+00:00", 17),
+        ("2026-09-15T10:00:00+00:00", 13),
+    ]
+
+
+def test_build_general_quota_window_keeps_recent_frequent_resets_visible():
+    """When resets are shorter than the nominal period, show the last few cycles."""
+
+    groups = [{
+        "id": "codex", "name": "通用使用限额", "windows": [{
+            "label": "每周", "remaining_percent": 50,
+            "reset_at": "2026-09-19T08:09:41+00:00", "window_minutes": 10080,
+        }],
+    }]
+    snapshots = [
+        {"observed_at": "2026-09-01T00:00:00+00:00", "remaining_percent": 0,
+         "reset_at": "2026-09-08T00:00:00+00:00"},
+        {"observed_at": "2026-09-02T00:00:00+00:00", "remaining_percent": 100,
+         "reset_at": "2026-09-09T00:00:00+00:00"},
+        {"observed_at": "2026-09-04T00:00:00+00:00", "remaining_percent": 0,
+         "reset_at": "2026-09-11T00:00:00+00:00"},
+        {"observed_at": "2026-09-05T00:00:00+00:00", "remaining_percent": 100,
+         "reset_at": "2026-09-12T00:00:00+00:00"},
+    ]
+
+    window = weekly_quota.build_codex_general_quota_window(groups, snapshots)
+
+    start = dt.datetime.fromisoformat(window["window_start"])
+    assert start.astimezone(dt.timezone.utc) <= dt.datetime(2026, 9, 1, tzinfo=dt.timezone.utc)
+    assert window["periods"][0]["start_at"] == "2026-09-01T00:00:00+00:00"
+    assert len(window["periods"]) == 5
 
 
 def test_api_quota_serves_history_without_snapshot(monkeypatch):

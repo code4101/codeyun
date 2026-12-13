@@ -20,9 +20,18 @@ CODEX_USAGE_URL = "https://chatgpt.com/codex/cloud/settings/analytics#usage"
 CODEX_WEEKLY_QUOTA_SOURCE = f"codex_app_server:{CODEX_RATE_LIMITS_METHOD}"
 CODEX_WEEKLY_QUOTA_HISTORY_VERSION = 2
 DEFAULT_GENERAL_QUOTA_WINDOW_DAYS = 7
-# Show the current reset period plus the one before it, so the chart carries the
-# previous cycle's burn rhythm for comparison instead of a single period.
+# Show at least the current reset period plus the one before it. When upstream
+# resets early, several short cycles can fit in that span; keep up to five real
+# cycles visible so the chart still shows the recent resets the user observed.
 GENERAL_QUOTA_WINDOW_PERIODS = 2
+GENERAL_QUOTA_WINDOW_RECENT_CYCLES = 5
+GENERAL_QUOTA_WINDOW_MAX_DAYS = 21
+GENERAL_QUOTA_FREQUENT_RESET_RATIO = 0.6
+# A reset must lift the remaining quota. A moving reset timestamp without a
+# rise is only a schedule change; it must not create a fake cycle or a fake
+# jump back to 100%.
+QUOTA_RESET_MIN_JUMP_PERCENT = 10
+QUOTA_RESET_MARKER_GAP_LIMIT = dt.timedelta(hours=48)
 QUOTA_HISTORY_DEDUP_MINUTES = 10
 
 
@@ -248,139 +257,189 @@ def _general_quota_window(groups: list[dict[str, Any]]) -> dict[str, Any] | None
     return max(windows, key=lambda item: int(item.get("window_minutes") or 0), default=None)
 
 
+def _reset_break_points(
+    previous: dict[str, Any], current: dict[str, Any], period: dt.timedelta,
+) -> tuple[dt.datetime, dt.datetime] | None:
+    """Return ``(close_at, open_at)`` when ``current`` continues a real reset.
+
+    A reset is accepted only when it lifts the remaining quota. Upstream can
+    move ``reset_at`` for a replaced schedule without restoring any quota;
+    treating that as a reset creates phantom cycles and a fake jump to 100%.
+
+    ``close_at`` holds the old reading until its deadline expires. ``open_at``
+    is the new cycle's own first-use start (``reset_at - period``), which may be
+    before the old deadline after an early reset or later while the account is
+    idle. Both fall back to the observation time when no marker is available.
+    """
+
+    try:
+        previous_value = int(previous.get("remaining_percent"))
+        current_value = int(current.get("remaining_percent"))
+    except (TypeError, ValueError):
+        return None
+
+    previous_at = _parse_iso_timestamp(previous.get("at"))
+    current_at = _parse_iso_timestamp(current.get("at"))
+    if previous_at is None or current_at is None or current_at <= previous_at:
+        return None
+
+    tolerance = dt.timedelta(minutes=5)
+    old_reset = _parse_iso_timestamp(previous.get("reset_at"))
+    new_reset = _parse_iso_timestamp(current.get("reset_at"))
+    new_start = new_reset - period if new_reset is not None else None
+    marker_changed = (
+        new_reset is not None
+        and (old_reset is None or abs(new_reset - old_reset) > dt.timedelta(seconds=60))
+    )
+    marker_start_in_gap = (
+        marker_changed and new_start is not None
+        and previous_at < new_start <= current_at + tolerance
+    )
+    # A positive jump is direct evidence. A marker move inside a short sampling
+    # gap is also a real reset even when usage immediately consumed the restored
+    # quota (net value can fall). A marker move across a long outage is only a
+    # schedule change: there is no observation that quota was restored.
+    jump = current_value - previous_value
+    if jump < QUOTA_RESET_MIN_JUMP_PERCENT and not (
+        marker_start_in_gap
+        and current_at - previous_at <= QUOTA_RESET_MARKER_GAP_LIMIT
+    ):
+        return None
+
+    close_at = current_at
+    if old_reset is not None and previous_at < old_reset <= current_at:
+        close_at = old_reset
+    open_at = close_at
+    if new_start is not None and previous_at < new_start <= current_at + tolerance:
+        if new_start < close_at:
+            close_at = new_start
+            open_at = new_start
+        else:
+            open_at = min(new_start, current_at)
+    return close_at, open_at
+
+
 def _expand_reset_breaks(points: list[dict[str, Any]], period: dt.timedelta) -> list[dict[str, Any]]:
-    """Split the polyline where a quota reset falls between two samples.
+    """Split the polyline where a measured quota reset falls between samples.
 
-    History is sampled sparsely, so a raw series slopes from the last pre-reset
-    reading up to the post-reset one and lands the jump in the middle of the gap.
-    Each snapshot carries the reset time of its own period, so when that value
-    changes, close the old segment at the earlier of its scheduled reset and the
-    new cycle's start: hold the old reading until then and open from 100%.
-
-    The new period does not start at the old reset: the next timer only begins on
-    first use after the reset, so its start is the new ``reset_at`` minus one
-    ``period`` (both come from the API).  That start is usually a little later
-    than the old reset, but can be earlier after an unscheduled reset. The null
-    break keeps separate cycles from being connected.
+    The jump itself is the evidence. A changed reset marker alone is not enough:
+    sparse history can span a replaced schedule and would otherwise draw a jump
+    to 100% that never happened.
     """
 
     expanded: list[dict[str, Any]] = []
-    previous_reset = ""
-    previous_value: int | None = None
+    previous: dict[str, Any] | None = None
     for item in points:
-        reset_at = str(item.get("reset_at") or "")
-        item_at = str(item.get("at") or "")
-        last_at = str(expanded[-1].get("at") or "") if expanded else ""
-        previous_moment = _parse_iso_timestamp(previous_reset)
-        new_reset = _parse_iso_timestamp(reset_at)
-        new_start = new_reset - period if new_reset is not None else None
-        last_moment = _parse_iso_timestamp(last_at)
-        item_moment = _parse_iso_timestamp(item_at)
-        # Reset markers and observation clocks can differ by a few seconds.
-        # Ignore marker drift within one minute; clamp a new cycle's inferred
-        # start to the sample span so clock skew cannot hide a real reset.
-        tolerance = dt.timedelta(seconds=60)
-        cycle_changed = (
-            previous_moment is not None and new_reset is not None
-            and abs(new_reset - previous_moment) > tolerance
-        )
-        # An early reset opens a new cycle before the old scheduled end. Use the
-        # new cycle's own start, not the now-obsolete old deadline, as the break.
-        close_at = previous_reset
-        if (
-            new_start is not None and previous_moment is not None
-            and last_moment is not None and item_moment is not None
-            and last_moment < new_start <= item_moment + tolerance
-            and new_start < previous_moment
-        ):
-            close_at = min(new_start, item_moment).isoformat()
-        # A real reset moved the marker to a new period and happened between the
-        # previous sample and this one; a bare drift of the timestamp (a second or
-        # two) or a marker outside that span is not a reset.
-        if (
-            cycle_changed
-            and previous_value is not None
-            and last_moment is not None and item_moment is not None
-            and last_moment < _parse_iso_timestamp(close_at) <= item_moment
-        ):
-            # Close the old period at the reset instant, break the line, then open
-            # the new period at its own start (100%). The break (null) keeps the
-            # two periods as separate polylines instead of drawing a vertical
-            # connector across the idle gap.
-            expanded.append({"at": close_at, "remaining_percent": previous_value})
-            expanded.append({"at": close_at, "remaining_percent": None})
-            close_moment = _parse_iso_timestamp(close_at)
-            open_at = (
-                min(new_start, item_moment).isoformat()
-                if new_start is not None and close_moment is not None and new_start > close_moment
-                else close_at
-            )
-            expanded.append({"at": open_at, "remaining_percent": 100})
+        if previous is not None:
+            moments = _reset_break_points(previous, item, period)
+            if moments is not None:
+                try:
+                    previous_value = int(previous.get("remaining_percent"))
+                except (TypeError, ValueError):
+                    previous_value = None
+                if previous_value is not None:
+                    close_at, open_at = moments
+                    close_iso = close_at.isoformat()
+                    expanded.append({"at": close_iso, "remaining_percent": previous_value})
+                    expanded.append({"at": close_iso, "remaining_percent": None})
+                    expanded.append({"at": open_at.isoformat(), "remaining_percent": 100})
         expanded.append(item)
-        try:
-            previous_value = int(item.get("remaining_percent"))
-        except (TypeError, ValueError):
-            previous_value = None
-        if reset_at:
-            previous_reset = reset_at
+        previous = item
     return expanded
 
 
-def _build_reset_periods(
-    points: list[dict[str, Any]],
-    end: dt.datetime | None,
-    period: dt.timedelta,
-    span: dt.timedelta,
-) -> list[dict[str, str]]:
-    """Distinct reset cycles in the display range as ``{start_at, reset_at}``.
+def _reset_cycles(
+    points: list[dict[str, Any]], end: dt.datetime | None, period: dt.timedelta,
+) -> list[dict[str, dt.datetime]]:
+    """Measured cycles as ``{start, scheduled_end}``, including the live one."""
 
-    A cycle's ``start_at`` is its own ``reset_at`` minus one ``period`` (the
-    first-use trigger), so the previous cycle's end and the current cycle's start
-    stay separate instead of being collapsed into one timestamp.
+    if end is None:
+        return []
+    cycles: list[dict[str, dt.datetime]] = []
+    for previous, current in zip(points, points[1:]):
+        moments = _reset_break_points(previous, current, period)
+        if moments is not None:
+            new_reset = _parse_iso_timestamp(current.get("reset_at"))
+            cycles.append({
+                "start": moments[1],
+                "scheduled_end": new_reset or moments[1] + period,
+            })
+    cycles.append({"start": end - period, "scheduled_end": end})
+    # Reconstruct the cycle immediately before the first measured reset so the
+    # left edge keeps a reference line for the quota already in use there.
+    if cycles and points:
+        first_reset = _parse_iso_timestamp(points[0].get("reset_at"))
+        if first_reset is not None:
+            seed = {"start": first_reset - period, "scheduled_end": first_reset}
+            if seed["start"] < min(item["start"] for item in cycles):
+                cycles.append(seed)
+    cycles.sort(key=lambda item: item["start"])
+    distinct: list[dict[str, dt.datetime]] = []
+    for start in cycles:
+        if start["start"] > end + dt.timedelta(minutes=5):
+            continue
+        if distinct and start["start"] - distinct[-1]["start"] <= dt.timedelta(seconds=60):
+            distinct[-1]["scheduled_end"] = max(
+                distinct[-1]["scheduled_end"], start["scheduled_end"]
+            )
+            continue
+        distinct.append(start)
+    return distinct
+
+
+def _build_reset_periods(
+    cycles: list[dict[str, dt.datetime]], end: dt.datetime | None,
+    window_start: dt.datetime | None,
+) -> list[dict[str, str]]:
+    """Cycles as ``{start_at, reset_at}``, each ending at the next real reset.
+
+    The final cycle ends at the live scheduled reset. A cycle is kept when any
+    part of it touches the display window, so the first visible reference line
+    keeps its true slope even when its start is left of the axis.
     """
 
     if end is None:
         return []
-    moments: list[dt.datetime] = []
-    for item in points:
-        moment = _parse_iso_timestamp(item.get("reset_at"))
-        if moment is None or moment > end or moment <= end - span:
+    periods: list[dict[str, str]] = []
+    for index, cycle in enumerate(cycles):
+        start = cycle["start"]
+        cycle_end = cycle["scheduled_end"]
+        if index + 1 < len(cycles):
+            cycle_end = min(cycle_end, cycles[index + 1]["start"])
+        if end is not None:
+            cycle_end = min(cycle_end, end)
+        if cycle_end <= start:
             continue
-        moments.append(moment)
-    moments.append(end)
-    moments.sort()
-    # The upstream reset timestamp can drift by a second between collections.
-    # Treat such readings as one cycle, keeping the latest deadline.
-    distinct: list[dt.datetime] = []
-    for moment in moments:
-        if distinct and moment - distinct[-1] <= dt.timedelta(seconds=60):
-            distinct[-1] = moment
-        else:
-            distinct.append(moment)
-    moments = distinct
-    return [
-        {"start_at": (moment - period).isoformat(), "reset_at": moment.isoformat()}
-        for moment in moments
-    ]
+        if window_start is not None and cycle_end <= window_start:
+            continue
+        periods.append({
+            "start_at": start.isoformat(),
+            "reset_at": cycle_end.isoformat(),
+        })
+    return periods
 
 
 def build_codex_general_quota_window(
     groups: list[dict[str, Any]],
     snapshots: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Plot the general quota for the current reset window and the previous one.
+    """Plot the general quota across recent measured reset cycles.
 
-    All history stays persisted; the chart only shows ``[reset - span, reset]`` where
-    ``span`` is ``GENERAL_QUOTA_WINDOW_PERIODS`` reset periods, so the previous
-    cycle's burn rhythm stays visible next to the current one.  The time axis is
-    rounded outward to local midnight so the daily 00:00 snapshots land on day
-    boundaries, while ``reset_at`` stays precise to the minute.
+    All history stays persisted. The chart normally covers the current period
+    plus the one before it. When resets happen early, several short cycles fit in
+    that span; the window then extends to the last few real cycles (bounded by
+    ``GENERAL_QUOTA_WINDOW_MAX_DAYS``) so recent resets stay visible instead of
+    disappearing behind the nominal two-period calendar.
 
-    ``period_minutes`` is the reset period itself (7 days for the weekly limit).
-    ``periods`` lists each visible reset cycle individually as ``{start_at, reset_at}``:
-    the timer only starts on first use after a reset, so a period's ``start_at`` is
-    its own ``reset_at`` minus one period and is *not* the previous period's reset.
-    The client draws one even-burn reference line per period from that pair.
+    The time axis is rounded outward to local midnight so the daily 00:00
+    snapshots land on day boundaries, while ``reset_at`` stays precise to the
+    minute.
+
+    ``period_minutes`` is the nominal reset period (7 days for the weekly limit).
+    ``periods`` lists each visible measured cycle as ``{start_at, reset_at}``.
+    A cycle starts on first use after a real reset and ends at the next real
+    reset, so every even-burn reference line reaches 0 at the same instant the
+    green line actually jumps.
     """
 
     general = next((item for item in groups if isinstance(item, dict) and item.get("id") == "codex"), None)
@@ -425,17 +484,26 @@ def build_codex_general_quota_window(
     if end is None and history_points:
         end = dt.datetime.fromisoformat(history_points[-1]["at"])
 
-    periods = _build_reset_periods(history_points, end, period, span)
-
+    cycles = _reset_cycles(history_points, end, period)
+    cycle_starts = [item["start"] for item in cycles]
     raw_start = end - span if end else None
+    if end is not None and cycle_starts:
+        gaps = [later - earlier for earlier, later in zip(cycle_starts, cycle_starts[1:])]
+        if len(gaps) >= 2:
+            recent_gaps = sorted(gaps[-4:], key=lambda gap: gap.total_seconds())
+            median_gap = recent_gaps[len(recent_gaps) // 2]
+            if median_gap < period * GENERAL_QUOTA_FREQUENT_RESET_RATIO:
+                raw_start = min(raw_start, cycle_starts[-GENERAL_QUOTA_WINDOW_RECENT_CYCLES])
+        raw_start = max(raw_start, end - dt.timedelta(days=GENERAL_QUOTA_WINDOW_MAX_DAYS))
     local_tz = dt.datetime.now().astimezone().tzinfo
     start = _floor_to_local_day(raw_start, local_tz) if raw_start else None
     axis_end = _ceil_to_local_day(end, local_tz) if end else None
+    periods = _build_reset_periods(cycles, end, start)
 
     points = [
         item
         for item in history_points
-        if raw_start is None or end is None or raw_start <= dt.datetime.fromisoformat(item["at"]) <= end
+        if start is None or end is None or start <= dt.datetime.fromisoformat(item["at"]) <= end
     ]
     points = _expand_reset_breaks(points, period)
 

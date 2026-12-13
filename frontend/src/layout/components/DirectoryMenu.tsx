@@ -33,7 +33,7 @@ export function DirectoryMenu(props: Props) {
   const popupContent = useRef<HTMLDivElement>(null)
   const focusPopup = useRef(false)
   const closeTimer = useRef<number | undefined>(undefined)
-  const popupNode = collapsed && popup ? nodes.find(node => node.key === popup.key && !node.disabled) : null
+  const popupNode = collapsed && popup ? nodes.find(node => node.key === popup.key) : null
 
   function cancelClose() {
     window.clearTimeout(closeTimer.current)
@@ -117,42 +117,43 @@ export function DirectoryMenu(props: Props) {
     navigate(path)
   }
 
-  function link(path: string, title: string, disabled: boolean, compact: boolean, icon?: FeatureDirectoryMenuIcon, activeKey = path) {
-    const content = <><Icon icon={icon} /><span className="directory-label">{title}</span></>
-    return disabled
-      ? <span className="directory-control" aria-disabled="true">{content}</span>
-      : <a className="directory-control" href={resolveHref(path)} aria-label={compact ? title : undefined}
-        aria-current={active === activeKey ? 'page' : undefined} onClick={event => activate(path, event)}>{content}</a>
+  function link(path: string, title: string, compact: boolean, icon?: FeatureDirectoryMenuIcon, activeKey = path) {
+    // target="_self" opts out of the site-wide new-window default so in-app
+    // navigation stays in the current tab.
+    return <a className="directory-control" href={resolveHref(path)} target="_self"
+      aria-label={compact ? title : undefined}
+      aria-current={active === activeKey ? 'page' : undefined} onClick={event => activate(path, event)}>
+      <Icon icon={icon} /><span className="directory-label">{title}</span>
+    </a>
   }
 
-  function item(path: string, title: string, disabled: boolean, compact: boolean, icon?: FeatureDirectoryMenuIcon) {
+  function item(path: string, title: string, compact: boolean, icon?: FeatureDirectoryMenuIcon) {
     return <li key={path}>
       <div className="directory-row" data-directory-row data-active={active === path}
         data-personal-nav-key={`path:${path}`} data-personal-nav-title={title}
         title={compact ? title : undefined}>
-        {link(path, title, disabled, compact, icon)}
+        {link(path, title, compact, icon)}
       </div>
     </li>
   }
 
-  function groupChildren(node: AppDirectoryNode, disabled: boolean) {
+  function groupChildren(node: AppDirectoryNode) {
     return <ul className="directory-children">
-      {node.menuItems.length > 1 && node.menuItems.map(entry => item(entry.path, entry.title, disabled, false))}
-      {node.children.map(child => row(child, false, disabled))}
+      {node.menuItems.length > 1 && node.menuItems.map(entry => item(entry.path, entry.title, false))}
+      {node.children.map(child => row(child, false))}
     </ul>
   }
 
-  function row(node: AppDirectoryNode, compact: boolean, parentDisabled = false): React.ReactNode {
-    const disabled = parentDisabled || Boolean(node.disabled)
+  function row(node: AppDirectoryNode, compact: boolean): React.ReactNode {
     if (!isDirectorySubmenu(node)) {
       return <React.Fragment key={node.key}>
-        {node.menuItems.map(entry => item(entry.path, entry.title, disabled, compact, node.icon))}
-        {node.children.map(child => row(child, compact, disabled))}
+        {node.menuItems.map(entry => item(entry.path, entry.title, compact, node.icon))}
+        {node.children.map(child => row(child, compact))}
       </React.Fragment>
     }
 
     const path = getDirectoryNodeEntryPath(node)
-    const open = !disabled && (compact ? popupNode?.key === node.key : openKeys.has(node.key))
+    const open = compact ? popupNode?.key === node.key : openKeys.has(node.key)
     const toggle = (event: MouseEvent<HTMLButtonElement>) => {
       if (compact) {
         if (open) setPopup(null)
@@ -168,21 +169,21 @@ export function DirectoryMenu(props: Props) {
     return <li key={node.key}>
       <div className="directory-row" data-directory-row data-active={active === node.key}
         data-personal-nav-key={`node:${node.key}`} data-personal-nav-title={node.title}
-        onPointerEnter={compact && !disabled ? event => {
+        onPointerEnter={compact ? event => {
           if (event.pointerType === 'mouse') openPopup(node.key, event.currentTarget)
         } : undefined}
-        onPointerLeave={compact && !disabled ? event => {
+        onPointerLeave={compact ? event => {
           if (event.pointerType === 'mouse') closeSoon()
         } : undefined}>
-        {path && link(path, node.title, disabled, compact, node.icon, node.key)}
+        {path && link(path, node.title, compact, node.icon, node.key)}
         <button type="button" className={path ? 'directory-disclosure' : 'directory-control directory-disclosure'}
           aria-expanded={open} aria-label={path || compact ? `${open ? '收起' : '展开'}${node.title}` : undefined}
-          onClick={toggle} disabled={disabled}>
+          onClick={toggle}>
           {!path && <><Icon icon={node.icon} /><span className="directory-label">{node.title}</span></>}
           {chevron}
         </button>
       </div>
-      {open && !compact && groupChildren(node, disabled)}
+      {open && !compact && groupChildren(node)}
     </li>
   }
 
@@ -196,7 +197,7 @@ export function DirectoryMenu(props: Props) {
         onPointerLeave={event => { if (event.pointerType === 'mouse') closeSoon() }}>
         <div ref={popupContent}>
           <p className="directory-popup-title">{popupNode.title}</p>
-          {groupChildren(popupNode, false)}
+          {groupChildren(popupNode)}
         </div>
         {popupTail > 0 && <div aria-hidden="true" style={{ height: popupTail }} />}
       </nav>,

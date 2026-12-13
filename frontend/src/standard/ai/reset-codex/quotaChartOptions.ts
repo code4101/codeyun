@@ -8,7 +8,9 @@ function formatClock(value: string | number) {
     return value
   }
   const pad = (input: number) => String(input).padStart(2, '0')
-  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  // 与页面其它读数一致：今年的记录省掉年份，跨年时才补上。
+  const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}/`
+  return `${year}${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 function formatValue(value: number, unit: string) {
@@ -181,33 +183,27 @@ export function quotaChartOptions(data: LineChartData | null) {
       trigger: 'axis',
       axisPointer: {
         type: 'line',
-        ...(showWeekday
-          ? { label: { formatter: (params: { value: number }) => formatClock(Number(params.value)) } }
-          : {}),
+        label: { formatter: (params: { value: number }) => formatClock(Number(params.value)) },
       },
       valueFormatter: (value: unknown) => formatValue(Number(value), unit),
-      // A value axis has no date notion, so spell out both the axis bubble and
-      // the tooltip header from the raw timestamp.
-      ...(showWeekday
-        ? {
-            formatter: (params: unknown) => {
-              const list = Array.isArray(params) ? params : [params]
-              const raw = (list[0] as { value?: unknown } | undefined)?.value
-              const moment = Array.isArray(raw) ? raw[0] : raw
-              const rows = list
-                .filter((item) => (item as { seriesType?: string }).seriesType === 'line')
-                .map((item) => {
-                  const entry = item as { marker?: string; value?: unknown }
-                  const value = Array.isArray(entry.value) ? entry.value[1] : entry.value
-                  return value === null || value === undefined
-                    ? ''
-                    : `${entry.marker ?? ''}${formatValue(Number(value), unit)}`
-                })
-                .filter((row) => row !== '')
-              return [formatClock(Number(moment)), ...rows].join('<br/>')
-            },
-          }
-        : {}),
+      // 时间轴没有日期语义，轴气泡和悬浮标题都从原始时间戳统一格式化；
+      // 长跨度的时间轴也要走这里，否则会回落到带秒的完整时间戳。
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [params]
+        const raw = (list[0] as { value?: unknown } | undefined)?.value
+        const moment = Array.isArray(raw) ? raw[0] : raw
+        const rows = list
+          .filter((item) => (item as { seriesType?: string }).seriesType === 'line')
+          .map((item) => {
+            const entry = item as { marker?: string; value?: unknown }
+            const value = Array.isArray(entry.value) ? entry.value[1] : entry.value
+            return value === null || value === undefined
+              ? ''
+              : `${entry.marker ?? ''}${formatValue(Number(value), unit)}`
+          })
+          .filter((row) => row !== '')
+        return [formatClock(Number(moment)), ...rows].join('<br/>')
+      },
     },
     xAxis: {
       // A time axis can only scale through ECharts' nice intervals and would skip

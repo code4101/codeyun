@@ -25,6 +25,8 @@ class MockAdmin:
     def __init__(self, baseline):
         self.baseline = baseline
         self.accounts = {3: user(3, 'admin-fixture', True), 5: user(5, 'member-fixture')}
+        for index in range(23):
+            self.accounts[100 + index] = user(100 + index, f'page-fixture-{index:02d}')
         self.overrides = {'users/5': {'leaf': 'hidden'}}
         self.moves = []
         self.calls = []
@@ -134,6 +136,15 @@ async def verify_accounts(page, mock):
     member = page.get_by_role('row').filter(has_text='member-fixture')
     await expect(member).to_be_visible(timeout=25000)
     assert ('GET', 'accounts/5/password') not in mock.calls
+    first_page = page.get_by_role('row').filter(has_text='page-fixture-00')
+    last_page = page.get_by_role('row').filter(has_text='page-fixture-22')
+    await expect(first_page).to_be_visible()
+    await expect(last_page).to_have_count(0)
+    await page.get_by_role('button', name='下一页').click()
+    await expect(last_page).to_be_visible()
+    await expect(first_page).to_have_count(0)
+    await page.get_by_role('button', name='上一页').click()
+    await expect(first_page).to_be_visible()
     current = page.get_by_role('row').filter(has_text='admin-fixture')
     await expect(current.get_by_role('button', name='删除')).to_be_disabled()
     await current.get_by_role('button', name='编辑').click()
@@ -172,6 +183,7 @@ async def verify_accounts(page, mock):
     page.on('dialog', lambda dialog: dialog.accept())
     await added.get_by_role('button', name='删除').click()
     await expect(added).to_have_count(0)
+    await page.get_by_role('button', name='上一页').click()
     await member.get_by_role('button', name='权限').click()
     await expect(page.get_by_role('heading', name='权限管理')).to_be_visible()
     assert parse_qs(urlsplit(page.url).query)['user'] == ['5']

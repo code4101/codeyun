@@ -511,7 +511,7 @@ def _build_registry_tree_items(
     current_user: Optional[User],
     local_overrides: dict[str, FeatureAccessDecision],
     anonymous_effective_map: dict[str, bool] | None = None,
-    anonymous_visibility_map: dict[str, bool] | None = None,
+    anonymous_hidden_map: dict[str, bool] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     flat_items: dict[str, dict[str, Any]] = {}
 
@@ -524,6 +524,7 @@ def _build_registry_tree_items(
             local_decision: FeatureAccessDecision = local_overrides.get(key, "inherit")
             inherited_effective_value = None
             base_value = local_decision != "deny"
+            policy_hidden = local_decision == "hidden"
             source: FeatureAccessSource = (
                 "explicit_deny" if local_decision == "deny" else
                 "explicit_allow" if local_decision == "allow" else "superuser"
@@ -531,6 +532,7 @@ def _build_registry_tree_items(
         elif current_user is None:
             local_decision = local_overrides.get(key, "inherit")
             inherited_effective_value = None
+            policy_hidden = local_decision == "hidden"
             if local_decision in {"allow", "hidden"}:
                 base_value = True
                 source = "explicit_allow"
@@ -543,6 +545,9 @@ def _build_registry_tree_items(
         else:
             local_decision = local_overrides.get(key, "inherit")
             inherited_effective_value = bool((anonymous_effective_map or {}).get(key, False))
+            policy_hidden = local_decision == "hidden" or (
+                local_decision == "inherit" and bool((anonymous_hidden_map or {}).get(key, False))
+            )
             if local_decision in {"allow", "hidden"}:
                 base_value = True
                 source = "explicit_allow"
@@ -556,14 +561,14 @@ def _build_registry_tree_items(
         effective_value = base_value if parent_effective is None else bool(parent_effective and base_value)
         effective_source: FeatureAccessSource = "ancestor_denied" if disabled_by_ancestor else source
 
-        # Visibility and authorization are independent: hidden features accept direct
-        # access, while denied features remain visible as disabled entries.
-        visible = local_decision != "hidden"
-        if local_decision == "inherit" and current_user is not None and not current_user.is_superuser:
-            visible = (anonymous_visibility_map or {}).get(key, True)
-        configured_decision = "hidden" if not visible else "allow" if base_value else "deny"
-        visible = parent_visible and visible
-        effective_decision = "hidden" if not visible else "allow" if effective_value else "deny"
+        # Hiding and denying both remove a feature from the menu, but only hiding keeps
+        # direct access: denied features are also removed from every menu projection.
+        configured_decision = "hidden" if policy_hidden else "allow" if base_value else "deny"
+        visible = parent_visible and not policy_hidden and effective_value
+        effective_decision = (
+            "hidden" if not parent_visible or policy_hidden
+            else "allow" if effective_value else "deny"
+        )
 
         flat_item = {
             "key": node.key,
@@ -620,6 +625,10 @@ def build_feature_access_subject_context(
         key: bool(item["effective_value"])
         for key, item in anonymous_flat_items.items()
     }
+    anonymous_hidden_map = {
+        key: item["configured_decision"] == "hidden"
+        for key, item in anonymous_flat_items.items()
+    }
 
     if current_user is None:
         return {
@@ -654,7 +663,7 @@ def build_feature_access_subject_context(
         current_user=current_user,
         local_overrides=user_overrides,
         anonymous_effective_map=anonymous_effective_map,
-        anonymous_visibility_map={key: item["visible"] for key, item in anonymous_flat_items.items()},
+        anonymous_hidden_map=anonymous_hidden_map,
     )
     return {
         "registry_version": registry.version,

@@ -51,6 +51,10 @@ export function modelById(id: string): BenchModel | undefined {
 export interface BenchRun {
   id: string
   taskId: string
+  taskVersion?: string
+  taskVersionNumber?: number
+  taskCommit?: string
+  taskTree?: string
   harnessId: string
   modelId: string
   harnessLabel?: string

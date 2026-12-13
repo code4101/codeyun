@@ -17,6 +17,7 @@ import time
 from datetime import timedelta
 from typing import Any
 
+from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 from backend.core.fanxiu.instrumentation.xinghai_runtime import read_xinghai_ui
 
 PURIFICATION_SCENE = 737
@@ -106,6 +107,29 @@ def ensure_daily_charge(context: Any, *, skip_purchase: bool = False):
     yield from _cancel_charge_dialog(context)
     yield from context.wait_scene([PURIFICATION_SCENE], wait=8)
     return {'purchased': True, 'today_count': 1}
+
+
+def return_to_purification(context: Any):
+    """Leave #737 even when the generic #227 reward page covers its 返回.
+
+    Charging and purification can both push a reward result. The guarded
+    返回 click correctly refuses while #227 owns the screen; dismiss its
+    继续 action and retry the same, still-idempotent navigation. Never
+    re-send the business click that produced the reward.
+    """
+    for _ in range(3):
+        try:
+            yield from context.wait_click(PURIFICATION_SCENE, '返回')
+            return
+        except SceneClickMismatch as exc:
+            if exc.actual_scene_id != 227:
+                raise
+            yield from context.wait_click_then_scene(
+                227, '继续', PURIFICATION_SCENE, timeout=12,
+                allow_already_at_target=True,
+                label='星海：关闭奖励过场并确认提纯页',
+            )
+    raise RuntimeError('星海：奖励过场连续出现，未能确认提纯页')
 
 
 def purify_default_materials(context: Any, *, max_batches: int = 128):
@@ -255,12 +279,12 @@ def execute_xinghai_task(runner: Any, ctx: dict, payload: dict, stop_event: Any)
     purchase = yield from ensure_daily_charge(context, skip_purchase=skip_purchase)
     # Charging refreshes max_count but may retain the earlier smaller choice.
     # Re-entering also restores the default list order after any prior scroll.
-    yield from context.wait_click(PURIFICATION_SCENE, '返回')
+    yield from return_to_purification(context)
     yield from context.wait_scene([259], wait=10)
     yield from context.wait_click(259, '提纯')
     yield from context.wait_scene([PURIFICATION_SCENE], wait=15)
     result = yield from purify_default_materials(context)
-    yield from context.wait_click(PURIFICATION_SCENE, '返回')
+    yield from return_to_purification(context)
     yield from context.wait_scene([259], wait=10)
     domains = yield from execute_xinghai_domains(context)
     next_time = (job_now() + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_RUNS = ROOT / "frontend" / "public" / "bench" / "runs"
 
 
-def _validate(agent: dict[str, Any], catalog: dict[str, Any]) -> None:
+def _validate(agent: dict[str, Any], catalog: dict[str, Any], *, require_clean: bool = False) -> None:
     if not tasks.task_exists(str(agent.get("taskId") or "")):
         raise HTTPException(400, "Agent 必须挂在存在的任务下")
     if agent.get("harness") == "api":
@@ -31,6 +31,11 @@ def _validate(agent: dict[str, Any], catalog: dict[str, Any]) -> None:
         validate_agent(agent, catalog)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+    if require_clean:
+        try:
+            tasks.require_clean_task(str(agent.get("taskId") or ""))
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
 
 
 def _published_runs() -> list[dict[str, Any]]:
@@ -62,6 +67,11 @@ def get_catalog() -> dict[str, Any]:
     return build_catalog()
 
 
+@router.get("/tasks")
+def get_tasks() -> list[dict[str, Any]]:
+    return tasks.list_task_versions()
+
+
 @router.get("/task")
 def get_task(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
     try:
@@ -71,7 +81,8 @@ def get_task(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
     return {
         "id": task,
         "instruction": tasks.read_instruction(task),
-        "defaultInstruction": tasks.default_instruction(task),
+        "defaultInstruction": tasks.committed_instruction(task) or tasks.read_instruction(task),
+        "version": tasks.task_version(task),
     }
 
 
@@ -114,7 +125,17 @@ def save_task_instruction(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         tasks.task_dir(task)
     except ValueError as error:
         raise HTTPException(404, "任务不存在") from error
-    return {"taskId": task, "instruction": tasks.write_instruction(task, text)}
+    try:
+        instruction = tasks.write_instruction(task, text)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {
+        "id": task,
+        "taskId": task,
+        "instruction": instruction,
+        "defaultInstruction": tasks.committed_instruction(task) or instruction,
+        "version": tasks.task_version(task),
+    }
 
 
 @router.get("/agents")
@@ -169,7 +190,7 @@ def run_agent(agent_id: str) -> dict[str, Any]:
     agent = next((row for row in rows if row.get("id") == agent_id), None)
     if not agent:
         raise HTTPException(404, "Agent 不存在")
-    _validate(agent, catalog)
+    _validate(agent, catalog, require_clean=True)
     try:
         return launch_run(agent, catalog)
     except HTTPException:
@@ -198,7 +219,7 @@ def create_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         "model": str(body.get("model") or ""),
         "effort": str(body.get("effort") or ""),
     }
-    _validate(agent, catalog)
+    _validate(agent, catalog, require_clean=True)
     try:
         return launch_run(agent, catalog)
     except HTTPException:

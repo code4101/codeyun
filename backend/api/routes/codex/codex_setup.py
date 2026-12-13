@@ -290,8 +290,9 @@ class CodexQuotaPoint(BaseModel):
 
 
 class CodexQuotaPeriod(BaseModel):
-    # One reset cycle: the timer starts on first use after a reset, so ``start_at``
-    # is ``reset_at`` minus one period and is distinct from the previous reset.
+    # One measured reset cycle: ``start_at`` is the cycle's first-use start
+    # (nominal reset minus one period) and ``reset_at`` is the next real reset,
+    # clipped to the cycle's own scheduled deadline.
     start_at: str = ""
     reset_at: str = ""
 

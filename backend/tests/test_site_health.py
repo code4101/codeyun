@@ -96,8 +96,23 @@ def test_recheck_keeps_the_host_bridge_when_another_native_route_is_selected():
     targets = external_recheck_targets(abnormal, {}, '/serving')
     assert targets['public_lingnet_api'] == PUBLIC + '/serving/api/health'
     assert targets['website_lingnet_bridge'] == PUBLIC + '/lingnet/host-preview.js'
-    same_mount = external_recheck_targets(['lingnet_bridge', 'website_lingnet_bridge'], {})
-    assert list(same_mount.values()).count(PUBLIC + '/lingnet/host-preview.js') == 1
+
+
+def test_bridge_rechecks_repeat_head_and_get_at_the_same_mount(monkeypatch):
+    from subprocess import CompletedProcess
+    from backend.core.services import launcher
+    from scripts.runtime.site_health import external_connection, recheck_method
+
+    def curl(command, **kwargs):
+        assert command[-1] == PUBLIC + '/lingnet/host-preview.js'
+        size = 0 if '--head' in command else 903
+        return CompletedProcess(command, 0, stdout=f'200 {size} 0 0 0 0.1 0.2')
+
+    monkeypatch.setattr(launcher, 'run_quiet', curl)
+    targets = external_recheck_targets(['lingnet_bridge', 'website_lingnet_bridge'], {})
+    for name, size in [('lingnet_bridge', 0), ('website_lingnet_bridge', 903)]:
+        result = external_connection(targets[name], method=recheck_method(name))
+        assert result['download_bytes'] == size
 
 
 def test_simultaneous_slow_host_routes_keep_both_measurements():

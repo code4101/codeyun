@@ -43,6 +43,12 @@ PUBLIC_CHECKS = public_checks(LINGNET_MOUNT)
 PUBLIC_FIRST_BYTE_MS = 2500
 LOCAL_FIRST_BYTE_MS = 500
 
+
+def recheck_method(name: str) -> str:
+    route = PUBLIC_CHECKS.get(name, ())
+    return route[2] if len(route) > 2 else 'GET'
+
+
 # Nginx writes a valid upstream HTTP 503 to the access log even when its error log is empty.
 # The combined log provides aggregate failures and an optional timestamp for an exact stop route.
 ACCESS_FAILURE_COUNTS = r'''
@@ -326,17 +332,22 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
         # Let Nginx select the same cached representation as the original HTTPX request.
         targets = {'website_html': PUBLIC + '/cluster/lingnet', 'lingnet_api': PUBLIC + mount + '/api/health',
                    'access_context': PUBLIC + ACCESS_CONTEXT}
-        # Preserve the control names used in historical samples and probe each additional URL once.
+        # Keep historical control names. The bridge checks share a URL but exercise HEAD and GET.
+        seen = {(recheck_method(name), url) for name, url in targets.items()}
         for name, url in (assets or {}).items():
-            if url not in targets.values():
+            request = (recheck_method(name), url)
+            if request not in seen:
                 targets[name] = url
+                seen.add(request)
         command += '\nencoding=' + shlex.quote('Accept-Encoding: ' + accept_encoding)
-        command += '\nset -- ' + shlex.join(arg for pair in targets.items() for arg in pair) + r'''
-        while [ "$#" -ge 2 ]; do
+        arguments = [(name, url, '--head' if recheck_method(name) == 'HEAD' else '--get')
+                     for name, url in targets.items()]
+        command += '\nset -- ' + shlex.join(arg for target in arguments for arg in target) + r'''
+        while [ "$#" -ge 3 ]; do
             (metrics=$(curl -sS --noproxy '*' --max-time 5 --resolve code4101.com:443:127.0.0.1 -o /dev/null \
-                -H "$encoding" -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' \
+                "$3" -H "$encoding" -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' \
                 "$2" 2>/dev/null); printf '%s %s %s\n' "$1" "$?" "$metrics") &
-            shift 2
+            shift 3
         done
         wait'''
     try:
@@ -384,7 +395,7 @@ def _read_ingress_errors(now: datetime, *, check_edge: bool, mount: str, assets:
     return result
 
 
-def external_connection(url: str, accept_encoding: str = 'gzip') -> dict:
+def external_connection(url: str, accept_encoding: str = 'gzip', *, method: str = 'GET') -> dict:
     """Measure which connection phase completes on a fresh direct connection."""
     from backend.core.services.launcher import run_quiet
 
@@ -392,6 +403,8 @@ def external_connection(url: str, accept_encoding: str = 'gzip') -> dict:
                '--silent', '--connect-timeout', '8', '--max-time', '8', '--output', 'NUL' if sys.platform == 'win32' else '/dev/null',
                '--header', 'Accept-Encoding: ' + accept_encoding,
                '--write-out', '%{http_code} %{size_download} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}', url]
+    if method == 'HEAD':
+        command.insert(1, '--head')
     try:
         response = run_quiet(command, capture_output=True, text=True, timeout=10)
         status, size, *timings = response.stdout.split()
@@ -417,8 +430,7 @@ def external_recheck_targets(abnormal: list[str], checks: dict, mount: str = LIN
             url = PUBLIC + checks[name]['asset_path']
         else:
             continue
-        if url not in targets.values():
-            targets[name] = url
+        targets[name] = url
     return targets
 
 
@@ -469,7 +481,8 @@ def main() -> None:
                                check_edge=compare_edge, mount=mount, assets=targets, accept_encoding=accept_encoding)
                    if args.ingress_errors else None)
         if compare_edge:
-            checks = {name: pool.submit(external_connection, url, accept_encoding) for name, url in targets.items()}
+            checks = {name: pool.submit(external_connection, url, accept_encoding, method=recheck_method(name))
+                      for name, url in targets.items()}
             report['external_recheck'] = {name: task.result() for name, task in checks.items()}
         if ingress is not None:
             report['ingress_errors'] = ingress.result()

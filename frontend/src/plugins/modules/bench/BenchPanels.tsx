@@ -3,7 +3,7 @@ import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/Plat
 import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import {
   fetchBenchTaskFile, fetchBenchTaskFiles, fetchBenchTaskRaw,
-  type BenchCatalog, type BenchRunDraft, type BenchTaskFile, type BenchTaskFileContent,
+  type BenchCatalog, type BenchRunDraft, type BenchTaskFile, type BenchTaskFileContent, type BenchTaskVersion,
 } from './benchApi'
 import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
 import BenchCodeView from './BenchCodeView'
@@ -83,6 +83,10 @@ export function runProviderLabel(run: BenchRun): string {
   return providerAlias[raw] || raw || '—'
 }
 
+export function runTaskVersionLabel(run: BenchRun): string {
+  return run.taskVersion?.trim() || '未记录'
+}
+
 interface TaskTreeNode extends BenchTaskFile {
   children: TaskTreeNode[]
 }
@@ -140,15 +144,28 @@ function TaskTreeRows({ nodes, depth, expanded, selected, onToggle, onSelect }: 
   })}</>
 }
 
-export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instruction,
-  defaultInstruction, onSaveInstruction, detail, runsActive,
+/** 版本属于单个题目，徽标紧跟在题目名后，不放在题目分组标题上。 */
+function TaskVersionBadge({ version }: { version?: BenchTaskVersion }) {
+  if (!version) return null
+  const dirty = version.dirty || !!version.error
+  const title = version.error || (version.dirtyFiles.length
+    ? `未提交：${version.dirtyFiles.join('、')}`
+    : `题目树 ${version.treeShort}`)
+  const label = version.error ? '版本不可用' : version.dirty ? '未提交' : version.versionLabel || '无版本'
+  return <span className={`bench-task-version-badge${dirty ? ' is-dirty' : ''}`} title={title}>{label}</span>
+}
+
+export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectTask, instruction,
+  defaultInstruction, version, onSaveInstruction, detail, runsActive,
   onClearDetail, onOpenRuns }: {
   task: BenchTask
   tasks: readonly BenchTask[]
+  versions: Record<string, BenchTaskVersion>
   selectedTaskId: string
   onSelectTask: (id: string) => void
   instruction: string
   defaultInstruction: string
+  version?: BenchTaskVersion
   onSaveInstruction: (text: string) => Promise<void>
   detail?: React.ReactNode
   runsActive: boolean
@@ -310,7 +327,10 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
         <div className="bench-task-list">
           {tasks.map(item => <button key={item.id} type="button" className="bench-tree-row bench-task-row"
             aria-current={item.id === selectedTaskId ? 'true' : undefined}
-            onClick={() => onSelectTask(item.id)}>{item.title}</button>)}
+            onClick={() => onSelectTask(item.id)}>
+            <span className="bench-task-row-name">{item.title}</span>
+            <TaskVersionBadge version={versions[item.id]} />
+          </button>)}
         </div>
       </section>
       <section className="bench-panel-section bench-files-section" aria-label="目录与运行">
@@ -370,7 +390,7 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
                 </button>
                 <button type="button" className="bench-action" disabled={busy}
                   onClick={() => { setEditing(false); setError('') }}>取消</button>
-                <span className="bench-form-note">运行使用保存后的说明，原任务包文件不变。</span>
+                <span className="bench-form-note">保存会修改题目包；提交 Git 后才能运行该版本。</span>
               </div>
             </form>
             : <div className="bench-file-markdown"><LingnetMarkdownContent text={instruction} /></div>
@@ -402,13 +422,16 @@ export function BenchTaskView({ task, tasks, selectedTaskId, onSelectTask, instr
 const RUNS_PAGE_SIZE = 20
 
 /** 运行清单：上方表格，提交配置固定在下方；记录多时在表格下分页。 */
-export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOpenRun }: {
+export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onOpenRun,
+  onRefreshVersion }: {
   task: BenchTask
   runs: readonly BenchRun[]
   catalog?: BenchCatalog
+  version?: BenchTaskVersion
   loadError: string
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string) => void
+  onRefreshVersion?: () => Promise<void>
 }) {
   const [page, setPage] = useState(1)
   const taskRuns = runs.filter(run => run.taskId === task.id)
@@ -423,6 +446,7 @@ export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOp
         <table className="bench-runs-table">
           <thead><tr>
             <th>提交时间</th>
+            <th>题目版本</th>
             <th>时长</th>
             <th>Harness</th>
             <th>供应</th>
@@ -435,7 +459,8 @@ export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOp
             const provider = runProviderLabel(run)
             const model = runModelLabel(run)
             const effort = run.effort?.trim() || '默认'
-            const title = [run.id, formatStartTime(run.startedAt), harness, provider, model, effort,
+            const taskVersion = runTaskVersionLabel(run)
+            const title = [run.id, formatStartTime(run.startedAt), `题目 ${taskVersion}`, harness, provider, model, effort,
               runStatusLabel[run.status]].filter(Boolean).join(' · ')
             return <tr key={run.id} tabIndex={0} title={title}
               onClick={() => onOpenRun(run.id)}
@@ -445,6 +470,10 @@ export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOp
                 onOpenRun(run.id)
               }}>
               <td><time dateTime={run.startedAt || undefined}>{formatStartTime(run.startedAt)}</time></td>
+              <td><code className="bench-run-version-code"
+                title={[run.taskCommit, run.taskTree && `tree ${run.taskTree}`].filter(Boolean).join(' · ') || undefined}>
+                {taskVersion}
+              </code></td>
               <td>{formatDuration(run.durationMs)}</td>
               <td>{harness}</td>
               <td>{provider}</td>
@@ -467,7 +496,8 @@ export function BenchRunsView({ task, runs, catalog, loadError, onStartRun, onOp
     </nav>}
     <div className="bench-run-compose">
       {catalog
-        ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]}
+        ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]} version={version}
+          onRefreshVersion={onRefreshVersion}
           onRun={async draft => {
             await onStartRun(draft)
             setPage(1)

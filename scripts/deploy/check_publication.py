@@ -1,14 +1,18 @@
 """Reject private material before publishing Git objects.
 
 Policies live in ignored plugin directories as publication-policy.json, with
-``patterns`` (case-insensitive regular expressions). No policy contents or
-matched source lines are printed. --staged checks the next commit; --refs
-checks every reachable blob, filename and commit message, including deletions.
-The latter is intended for a local pre-push hook, not only a HEAD scan.
+``patterns`` (case-insensitive regular expressions) and an optional ``allow``
+list. An allow entry names a path and the exact patterns that were reviewed as
+non-private references in that file; omitting ``patterns`` allows every policy
+pattern for that path. No policy contents or matched source lines are printed.
+--staged checks the next commit; --refs checks every reachable blob, filename
+and commit message, including deletions. The latter is intended for a local
+pre-push hook, not only a HEAD scan.
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 from pathlib import Path
 import re
@@ -20,10 +24,25 @@ def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args])
 
 
-def check(patterns: list[str], *, refs: list[str] | None = None) -> list[str]:
+def _allowed(path: str, matched: list[str], allow: list[dict]) -> bool:
+    """Return true only when every matched policy pattern is reviewed for path."""
+    for entry in allow:
+        pattern = entry.get('path')
+        if not isinstance(pattern, str) or not fnmatch.fnmatchcase(path, pattern):
+            continue
+        reviewed = entry.get('patterns')
+        if reviewed is None or set(matched).issubset(reviewed):
+            return True
+    return False
+
+
+def check(patterns: list[str], *, refs: list[str] | None = None,
+          allow: list[dict] | None = None) -> list[str]:
     if not patterns:
         return []
     matcher = re.compile("|".join(f"(?:{pattern})" for pattern in patterns), re.I)
+    regexes = [(pattern, re.compile(pattern, re.I)) for pattern in patterns]
+    allow = allow or []
     objects: dict[str, str] = {}
     failures: list[str] = []
     if refs:
@@ -33,8 +52,13 @@ def check(patterns: list[str], *, refs: list[str] | None = None) -> list[str]:
         # Enumerate all changed paths once, including merge changes and root
         # trees. rev-list --objects alone lists only one path per shared blob.
         paths = git("log", "--format=", "--name-only", "-z", "--root", "--no-renames", "--diff-merges=first-parent", *refs)
-        if matcher.search(paths.decode("utf-8", "replace")):
-            failures.append("private filename in history")
+        for path in paths.decode("utf-8", "replace").split("\0"):
+            if not path:
+                continue
+            matched = [pattern for pattern, regex in regexes if regex.search(path)]
+            if matched and not _allowed(path, matched, allow):
+                failures.append("private filename in history")
+                break
     else:
         for entry in git("ls-files", "--stage", "-z").decode("utf-8", "replace").split("\0"):
             if not entry:
@@ -43,7 +67,8 @@ def check(patterns: list[str], *, refs: list[str] | None = None) -> list[str]:
             _, oid, stage = metadata.split()
             if stage != "0":
                 failures.append("unmerged index")
-            if matcher.search(path):
+            matched = [pattern for pattern, regex in regexes if regex.search(path)]
+            if matched and not _allowed(path, matched, allow):
                 failures.append("private filename in index")
             objects[oid] = path
     with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
@@ -59,8 +84,12 @@ def check(patterns: list[str], *, refs: list[str] | None = None) -> list[str]:
             kind = header[1]
             if kind == b"commit":
                 content = content.partition(b"\n\n")[2]
-            if kind in (b"blob", b"commit", b"tag") and matcher.search(content.decode("utf-8", "replace")):
-                failures.append(f"private {kind.decode()} {oid[:12]}")
+            if kind in (b"blob", b"commit", b"tag"):
+                text = content.decode("utf-8", "replace")
+                if matcher.search(text):
+                    matched = [pattern for pattern, regex in regexes if regex.search(text)]
+                    if not _allowed(path, matched, allow):
+                        failures.append(f"private {kind.decode()} {oid[:12]}")
         process.stdin.close()
     return failures
 
@@ -75,8 +104,10 @@ def main() -> int:
     if policies is None:
         root = Path(git("rev-parse", "--show-toplevel").decode().strip())
         policies = sorted((root / "backend/plugins/modules").glob("*/publication-policy.json"))
-    patterns = [pattern for path in policies for pattern in json.loads(path.read_text(encoding="utf-8"))["patterns"]]
-    failures = check(patterns, refs=args.refs)
+    policy_data = [json.loads(path.read_text(encoding="utf-8")) for path in policies]
+    patterns = [pattern for data in policy_data for pattern in data["patterns"]]
+    allow = [entry for data in policy_data for entry in data.get("allow", [])]
+    failures = check(patterns, refs=args.refs, allow=allow)
     for failure in failures[:20]:
         print(failure, file=sys.stderr)
     print(f"Publication check: {len(policies)} policies; {len(failures)} violations")

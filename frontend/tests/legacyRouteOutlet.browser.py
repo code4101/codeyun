@@ -104,13 +104,18 @@ async def main():
             await expect(alias).to_have_url(BASE + '/tools/units?keep=1&keep=2&show&ui=1#unit')
             assert not alias_runtime, alias_runtime
 
-            context['flat_items'][DECISION].update(effective_value=False, visible=False)
+            # A denied feature must leave the menu even if a stale context still marks it visible.
+            context['flat_items'][DECISION].update(effective_value=False, visible=True)
             denied = await browser.new_page()
             await attach(denied, context)
             denied_requests = []
             denied.on('request', lambda request: denied_requests.append(request.url) if 'GraphWorkspace' in request.url else None)
             await denied.goto(BASE + GRAPH_PATH, wait_until='domcontentloaded')
             await expect(denied.locator('[data-page-access=denied]')).to_be_visible(timeout=30000)
+            note_group = denied.locator('.main-aside [data-personal-nav-key="node:note-tools"] button').first
+            if await note_group.count() and await note_group.get_attribute('aria-expanded') == 'false':
+                await note_group.click()
+            assert await denied.locator(f'.main-aside [data-personal-nav-key="path:{GRAPH_PATH}"]').count() == 0
             assert not denied_requests and denied.url == BASE + GRAPH_PATH, denied_requests
 
             context['flat_items'][DECISION].update(effective_value=True, visible=True)

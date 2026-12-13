@@ -22,3 +22,21 @@ def test_deleted_content_and_commit_messages_remain_blocked(tmp_path, monkeypatc
     failures = check(["local-only-marker"], refs=["HEAD"])
     assert any("blob" in item for item in failures)
     assert any("commit" in item for item in failures)
+
+
+def test_reviewed_reference_allows_only_the_named_path_and_pattern(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    git("init", "-q")
+    file = tmp_path / "reviewed-marker.txt"
+    file.write_text("reviewed-marker")
+    git("add", ".")
+    assert check(["reviewed-marker"])
+    allow = [{"path": "reviewed-marker.txt", "patterns": ["reviewed-marker"]}]
+    assert not check(["reviewed-marker"], allow=allow)
+    file.write_text("reviewed-marker other-marker")
+    git("add", ".")
+    assert check(["reviewed-marker", "other-marker"], allow=allow)

@@ -46,7 +46,8 @@ label.admin-account-actions { min-width: 0; max-width: 100%; }
 :where(.admin-account-console, .admin-account-dialog) :is(button, select):disabled { opacity: .55; }
 :where(.admin-account-console, .admin-account-dialog) :is(.admin-account-danger, [role="alert"]) { color: var(--account-danger); }
 :where(.admin-account-console, .admin-account-dialog) [role="alert"] { overflow-wrap: anywhere; }
-.admin-account-scroll, .admin-permission-scroll { max-height: 66vh; max-width: 100%; }
+.admin-account-scroll { max-width: 100%; }
+.admin-permission-scroll { max-height: 66vh; max-width: 100%; }
 .admin-account-table {
   width: max-content;
   border-collapse: separate;

@@ -38,10 +38,33 @@ export interface BenchRunDraft {
   effort: string
 }
 
+export interface BenchTaskVersion {
+  commit: string
+  commitShort: string
+  tree: string
+  treeShort: string
+  headCommit: string
+  headCommitShort: string
+  dirty: boolean
+  dirtyFiles: string[]
+  versionNumber: number
+  versionLabel: string
+  nextVersionLabel: string
+  error: string
+}
+
 export interface BenchTaskInfo {
   id: string
   instruction: string
   defaultInstruction: string
+  version: BenchTaskVersion
+}
+
+/** 题目清单：每题带自己的顺序版本，标题来自 task.yaml。 */
+export interface BenchTaskSummary {
+  id: string
+  title: string
+  version: BenchTaskVersion
 }
 
 export type BenchTaskFileKind = 'dir' | 'text' | 'image' | 'pdf' | 'binary'
@@ -59,6 +82,11 @@ export interface BenchTaskFileContent {
   kind: BenchTaskFileKind
   text: string
   truncated: boolean
+}
+
+export async function fetchBenchTasks(signal?: AbortSignal): Promise<BenchTaskSummary[]> {
+  const response = await api.get('/bench/tasks', { signal, timeout: 30_000 })
+  return Array.isArray(response.data) ? response.data : []
 }
 
 export async function fetchBenchTask(taskId: string, signal?: AbortSignal): Promise<BenchTaskInfo> {
@@ -83,7 +111,7 @@ export async function fetchBenchTaskRaw(taskId: string, path: string): Promise<B
   return response.data
 }
 
-export async function saveBenchTaskInstruction(taskId: string, instruction: string): Promise<{ taskId: string, instruction: string }> {
+export async function saveBenchTaskInstruction(taskId: string, instruction: string): Promise<BenchTaskInfo> {
   const response = await api.put('/bench/task/instruction', { taskId, instruction }, { timeout: 30_000 })
   return response.data
 }
