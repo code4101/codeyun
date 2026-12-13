@@ -76,6 +76,19 @@ def _efforts_for(harness: str, model: str, claude: dict[str, Any], codex: dict[s
     return {"levels": [], "default": ""}
 
 
+def _native_account_models(harness_id: str, codex: dict[str, Any]) -> list[str]:
+    """Models the signed-in official Codex account advertises to its own CLI.
+
+    Lingnet's host view only knows models declared by API resources. The native
+    account also accepts the models in the CLI's model cache, so include them
+    without inventing entries for other harnesses.
+    """
+    if harness_id != "codex":
+        return []
+    return [str(entry.get("slug")) for entry in codex.get("models") or []
+            if isinstance(entry, dict) and entry.get("slug")]
+
+
 def _build_catalog() -> dict[str, Any]:
     view = combination_view()
     manager = combination_manager()
@@ -99,6 +112,8 @@ def _build_catalog() -> dict[str, Any]:
             if not rid:
                 continue
             models = [str(model) for model in raw.get("models") or [] if model]
+            if rid == f"account:{hid}":
+                models = list(dict.fromkeys([*models, *_native_account_models(hid, codex)]))
             compatible = list(dict.fromkeys(
                 canonical_model_name(model) for model in models
                 if manager.check(raw, harness, model).get("status") == "ok"

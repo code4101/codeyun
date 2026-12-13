@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -240,8 +242,81 @@ def list_runtime_runs() -> list[dict[str, Any]]:
     for path in sorted(root.glob("*/meta.json"), key=lambda item: item.stat().st_mtime, reverse=True):
         meta = _read_json(path, {})
         if isinstance(meta, dict) and meta.get("id"):
-            rows.append(meta)
+            rows.append(_reconcile_interrupted_run(path.parent, meta))
     return rows
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            result = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                capture_output=True, text=True, timeout=10,
+            )
+            return str(pid) in (result.stdout or "")
+        os.kill(pid, 0)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    """Close runs whose in-process finalizer died with the backend.
+
+    The launcher finalizes a run from a daemon thread. If the backend restarts
+    mid-run that thread disappears and meta.json would stay "running" forever.
+    A recorded process that is gone and a log quiet for three minutes is enough
+    to mark the run interrupted; the evidence directory stays untouched.
+    """
+    if meta.get("status") != "running":
+        return meta
+
+    finished = run_dir / "logs" / "finished.txt"
+    if finished.is_file():
+        values: dict[str, str] = {}
+        try:
+            for line in finished.read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip()
+        except OSError:
+            values = {}
+        completed = values.get("checkPassed") == "true"
+        meta.update({
+            "status": "success" if completed else "failed",
+            "outputUrl": f"/api/bench/runs/{meta['id']}/output/index.html" if completed else "",
+            "notes": "运行完成，已通过结构检查。" if completed else "运行完成，但结构检查未通过。",
+        })
+        if values.get("durationMs", "").isdigit():
+            meta["durationMs"] = int(values["durationMs"])
+        write_run_meta(run_dir, meta)
+        return meta
+
+    log = run_dir / "logs" / "agent.log"
+    touched = [log.stat().st_mtime if log.exists() else 0.0]
+    meta_file = run_dir / "meta.json"
+    if meta_file.exists():
+        touched.append(meta_file.stat().st_mtime)
+    quiet_seconds = time.time() - max(touched)
+    if quiet_seconds < 180 or _pid_alive(int(meta.get("pid") or 0)):
+        return meta
+
+    started = str(meta.get("startedAt") or "")
+    duration_ms = 0
+    if started:
+        try:
+            duration_ms = max(0, int((datetime.now().astimezone() - datetime.fromisoformat(started)).total_seconds() * 1000))
+        except ValueError:
+            duration_ms = 0
+    meta.update({
+        "status": "failed",
+        "durationMs": duration_ms,
+        "outputUrl": "",
+        "notes": "运行中断：Harness 进程已退出，未完成收尾。",
+    })
+    write_run_meta(run_dir, meta)
+    return meta
 
 
 def write_run_meta(run_dir: Path, meta: dict[str, Any]) -> None:

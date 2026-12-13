@@ -24,6 +24,9 @@ GATEWAYS: list[tuple[str, str, str, dict[str, str]]] = [
      {'anthropic': 'https://opencode.ai/inference/go/anthropic', 'gemini': 'https://opencode.ai/inference/go/google'}),
     ('https://api.deepseek.com/v1', 'deepseek', 'DeepSeek', {'anthropic': 'https://api.deepseek.com/anthropic'}),
     ('https://openrouter.ai/api/v1', 'openrouter', 'OpenRouter', {'anthropic': 'https://openrouter.ai/api'}),
+    # 智谱 GLM Coding Plan：OpenAI 兼容与 Anthropic Messages 两个入口均已实测。
+    ('https://open.bigmodel.cn/api/coding/paas/v4', 'zhipu', '智谱',
+     {'anthropic': 'https://open.bigmodel.cn/api/anthropic'}),
 ]
 
 #: 模型家族：按名字前缀归（去掉 vendor/ 前缀），认不出的取第一段。

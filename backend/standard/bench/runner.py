@@ -229,7 +229,7 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
         shutil.rmtree(snapshot_parent, ignore_errors=True)
 
 
-def _clean_environment(source: dict[str, str], run_dir: Path, harness: str) -> dict[str, str]:
+def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, resource: str = "") -> dict[str, str]:
     env: dict[str, str] = {}
     for key, value in source.items():
         if key in _KEEP_ENV or key.upper() in _KEEP_ENV or key.startswith(_KEEP_PREFIXES):
@@ -251,14 +251,35 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str) -> d
     if harness == "claude-code":
         env["CLAUDE_CONFIG_DIR"] = str(run_dir / ".claude")
     elif harness == "codex":
-        target_home = run_dir / ".codex"
-        target_home.mkdir(exist_ok=True)
-        source_home = env.get("CODEX_HOME")
-        if source_home:
-            config = Path(source_home) / "config.toml"
-            if config.is_file():
-                shutil.copyfile(config, target_home / "config.toml")
-        env["CODEX_HOME"] = str(target_home)
+        if resource.startswith("account:"):
+            # The official account is authenticated by the daily Codex home; the
+            # clean run home has neither auth.json nor the model cache.
+            from backend.core.codex.official_setup import resolve_codex_home
+            env["CODEX_HOME"] = str(resolve_codex_home())
+        else:
+            target_home = run_dir / ".codex"
+            target_home.mkdir(exist_ok=True)
+            source_home = env.get("CODEX_HOME")
+            if source_home:
+                config = Path(source_home) / "config.toml"
+                if config.is_file():
+                    shutil.copyfile(config, target_home / "config.toml")
+            # Model metadata is a non-secret cache; without it the CLI falls
+            # back to generic metadata and may degrade context/reasoning setup.
+            from backend.core.codex.official_setup import resolve_codex_home
+            native_cache = resolve_codex_home() / "models_cache.json"
+            if native_cache.is_file():
+                shutil.copyfile(native_cache, target_home / "models_cache.json")
+                shutil.copyfile(native_cache, target_home / "models.json")
+            config_path = target_home / "config.toml"
+            if config_path.is_file() and (target_home / "models.json").is_file():
+                lines = [line for line in config_path.read_text(encoding="utf-8").splitlines()
+                         if not line.strip().startswith("model_catalog_json")]
+                entry = f"model_catalog_json = {json.dumps(str(target_home / 'models.json'))}"
+                index = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+                lines.insert(index, entry)
+                config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            env["CODEX_HOME"] = str(target_home)
     elif harness == "opencode":
         target = run_dir / "opencode.json"
         source_config = env.get("OPENCODE_CONFIG")
@@ -371,7 +392,8 @@ def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         log_path = run_dir / "logs" / "agent.log"
         with log_path.open("ab") as log:
-            proc = subprocess.Popen(command, cwd=run_dir, env=_clean_environment(env, run_dir, agent["harness"]),
+            proc = subprocess.Popen(command, cwd=run_dir,
+                                    env=_clean_environment(env, run_dir, agent["harness"], agent.get("resource") or ""),
                                     stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
     except Exception as error:
         meta.update({"status": "failed", "notes": f"启动失败：{str(error)[:300]}"})

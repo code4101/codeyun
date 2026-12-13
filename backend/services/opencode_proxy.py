@@ -16,6 +16,7 @@ import json
 import os
 import time
 import uuid
+import urllib.parse
 from typing import Any, Iterator
 
 import requests
@@ -57,15 +58,19 @@ def classify_model(model: str) -> str:
     return "chat"
 
 
-def _upstream_headers(surface: str) -> dict[str, str]:
-    key = read_opencode_go_key() or os.environ.get("OPENCODE_GO_API_KEY", "").strip()
-    if not key:
-        raise ProxyError("未找到 opencode-go 凭证")
+def _upstream_headers(surface: str, authorization: str = "") -> dict[str, str]:
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "codeyun-opencode-proxy/1.0",
         SESSION_HEADER: SESSION_VALUE,
     }
+    if authorization:
+        # 显式传入的凭据属于请求方指定的上游；不要混入 opencode-go 的 Key。
+        headers["Authorization"] = authorization
+        return headers
+    key = read_opencode_go_key() or os.environ.get("OPENCODE_GO_API_KEY", "").strip()
+    if not key:
+        raise ProxyError("未找到 opencode-go 凭证")
     if surface == "messages":
         headers["x-api-key"] = key
         headers["anthropic-version"] = "2023-06-01"
@@ -891,8 +896,9 @@ def _stream_messages_as_responses(response: requests.Response, model: str) -> It
             }})
 
 
-def _forward(surface: str, payload: dict[str, Any], stream: bool) -> requests.Response:
-    url = f"{OPENCODE_GO_BASE_URL}/{surface}"
+def _forward(surface: str, payload: dict[str, Any], stream: bool, *, upstream_base: str = "",
+             authorization: str = "") -> requests.Response:
+    url = f"{(upstream_base or OPENCODE_GO_BASE_URL).rstrip('/')}/{surface}"
     headers = None
     # Flash aliases all represent DS. Other Go models retain their own provider
     # transport; a Pro request is not silently reclassified as a DS resource.
@@ -911,6 +917,8 @@ def _forward(surface: str, payload: dict[str, Any], stream: bool) -> requests.Re
             # OpenCode Go requires its own key and session headers; both are
             # provided by the shared upstream header builder.
             headers = _upstream_headers(surface)
+    if headers is None and authorization:
+        headers = _upstream_headers(surface, authorization)
     response = requests.post(
         url,
         headers=headers if headers is not None else _upstream_headers(surface),
@@ -963,6 +971,12 @@ async def create_response(request: Request):
     model = str(body.get("model") or "")
     surface = classify_model(model)
     stream = bool(body.get("stream"))
+    upstream_base = (request.headers.get("x-upstream-base-url") or "").strip()
+    if upstream_base:
+        parsed = urllib.parse.urlsplit(upstream_base)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            return JSONResponse({"error": "invalid upstream base url"}, status_code=400)
+    authorization = (request.headers.get("authorization") or "").strip()
     upstream_path = {
         "responses": "responses",
         "chat": "chat/completions",
@@ -978,7 +992,10 @@ async def create_response(request: Request):
         payload["stream"] = stream
 
     try:
-        upstream = await run_in_threadpool(_forward, upstream_path, payload, stream)
+        upstream = await run_in_threadpool(
+            _forward, upstream_path, payload, stream,
+            upstream_base=upstream_base, authorization=authorization,
+        )
     except ProxyError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except requests.RequestException as exc:

@@ -1775,7 +1775,7 @@ async def check_combos(browser, width=1280, phase=None):
                    'label': 'OpenCode Go', 'kind': 'openai_compatible', 'protocols': ['openai'], 'models': [],
                    'default_model': '', 'key_hint': '•••', 'base_url': 'https://example.invalid/v1',
                    'supplier_group': 'fixture-opencode', 'supplier_group_label': 'OpenCode',
-                   'supplier_name': 'go', 'supplier_label': 'OpenCode go'}
+                   'supplier_name': 'Go', 'supplier_label': 'OpenCode Go'}
     opencode_free = {'id': 'fixture-free', 'provider': 'fixture-free', 'provider_label': 'OpenCode 免费',
                      'label': 'OpenCode 免费', 'kind': 'builtin', 'harness': 'opencode', 'protocols': [], 'models': [],
                      'default_model': '', 'key_hint': '', 'base_url': '', 'supplier_group': 'fixture-opencode',
@@ -1872,7 +1872,7 @@ async def check_combos(browser, width=1280, phase=None):
         await expect(remove).to_have_css('opacity', '0')
         await panel.screenshot(path=images / f'{phase}-idle-{width}.png', animations='disabled')
     # 同父节点下的多个独立供应各管各的开关，不能用一个父开关只改到第一项。
-    await expect(supply.get_by_role('switch', name='OpenCode go 启用', exact=True)).to_be_visible()
+    await expect(supply.get_by_role('switch', name='OpenCode Go 启用', exact=True)).to_be_visible()
     await expect(supply.get_by_role('switch', name='OpenCode 免费 启用', exact=True)).to_be_visible()
     tag = supply.get_by_role('button', name='GPT 187', exact=True)
     preview = page.get_by_role('region', name='GPT 供应型号')

@@ -192,17 +192,17 @@ export function quotaChartOptions(data: LineChartData | null) {
         const list = Array.isArray(params) ? params : [params]
         const raw = (list[0] as { value?: unknown } | undefined)?.value
         const moment = Array.isArray(raw) ? raw[0] : raw
+        // 读数之间只用空格分隔，不用彩色圆点或中点做分隔符。
         const rows = list
           .filter((item) => (item as { seriesType?: string }).seriesType === 'line')
           .map((item) => {
-            const entry = item as { marker?: string; value?: unknown }
+            const entry = item as { value?: unknown }
             const value = Array.isArray(entry.value) ? entry.value[1] : entry.value
-            return value === null || value === undefined
-              ? ''
-              : `${entry.marker ?? ''}${formatValue(Number(value), unit)}`
+            return value === null || value === undefined ? '' : formatValue(Number(value), unit)
           })
           .filter((row) => row !== '')
-        return [formatClock(Number(moment)), ...rows].join('<br/>')
+        const clock = formatClock(Number(moment))
+        return rows.length ? `${clock}&nbsp;&nbsp;&nbsp;${rows.join(' ')}` : clock
       },
     },
     xAxis: {

@@ -452,6 +452,18 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "guixu.crit-order",
+      "title": "暴击词条顺序",
+      "node_type": "feature",
+      "parent_key": "guixu",
+      "sort_order": 30,
+      "route_paths": ["/guixu/crit-order"],
+      "menu_paths": ["/guixu/crit-order"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",

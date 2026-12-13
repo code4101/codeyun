@@ -1,0 +1,179 @@
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1000px;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 26px clamp(20px, 2.5vw, 32px) 56px;
+  color: inherit;
+  line-height: 1.65;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.intro {
+  margin: 6px 0 16px;
+  font-size: 13px;
+  color: inherit;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.control > span:first-child {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+.control input[type='number'] {
+  box-sizing: border-box;
+  width: 60px;
+  height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.control input:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.planSection {
+  margin-bottom: 14px;
+}
+
+.plan {
+  margin: 0;
+  font-size: 15px;
+}
+
+.plan b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary {
+  margin: 6px 0 0;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+}
+
+.table td:first-child {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  text-align: left;
+}
+
+.table thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.table tbody th {
+  font-weight: 500;
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.method {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+
+.method summary {
+  color: inherit;
+  cursor: pointer;
+}
+
+.methodBody {
+  margin-top: 6px;
+}
+
+.methodBody p {
+  margin: 4px 0;
+}
+
+.method .tableWrap {
+  margin-top: 6px;
+}
+
+.note {
+  color: color-mix(in srgb, currentColor 50%, transparent);
+  font-size: 12px;
+}
+
+@media (max-width: 680px) {
+  .page {
+    padding: 18px 14px 40px;
+  }
+
+  .table {
+    font-size: 12.5px;
+  }
+
+  .table th,
+  .table td {
+    padding: 5px 6px;
+  }
+
+  .table thead th {
+    font-size: 11px;
+  }
+}
