@@ -13,14 +13,14 @@ def test_switch_only_changes_requested_profile(monkeypatch, tmp_path):
     path = tmp_path / 'config.json'
     path.write_text(json.dumps(config), encoding='utf-8')
     monkeypatch.setattr(policy, 'CONFIG', path)
-    for resource in ['cc', 'codex', 'cc', 'codex']:
+    for resource in ['cc', 'codex', 'ds', 'cc', 'codex']:
         result = policy.set_business_agent('fanxiu', resource)
         assert (result['main'], result['aux']) == (resource, None)
         expected = {**config, 'businesses': {**config['businesses'],
                     'fanxiu': {'main': resource, 'aux': None}}}
         assert json.loads(path.read_text(encoding='utf-8')) == expected
     before = path.read_bytes()
-    for business, resource in [('missing', 'cc'), ('fanxiu', 'ds'), ('attendance', 'cc')]:
+    for business, resource in [('missing', 'cc'), ('fanxiu', 'openai'), ('attendance', 'cc')]:
         with pytest.raises(ValueError):
             policy.set_business_agent(business, resource)
         assert path.read_bytes() == before
@@ -34,6 +34,51 @@ def test_codex_command_inherits_policy_and_resumes_exact_session(monkeypatch):
     assert 'CODEX_THREAD_ID' not in env
     resumed, _ = background.incident_command({'provider': 'codex', 'resume': True, 'session_id': 'exact-session'})
     assert resumed == ['codex.exe', 'exec', '--json', 'resume', 'exact-session', '-']
+
+
+def test_ds_incident_runs_opencode_go_and_resumes_recorded_session(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_cli_command(driver, args, env):
+        calls.append((driver, args))
+        return ['opencode', *args], env
+
+    monkeypatch.setattr('backend.core.agents.cli.cli_command', fake_cli_command)
+    first, _env = background.incident_command({'provider': 'opencode', 'workspace_dir': str(tmp_path)})
+    assert first[0] == 'opencode' and '--session' not in first
+    assert first[first.index('--model') + 1] == 'opencode-go/deepseek-v4.1-flash'
+    resumed, _env = background.incident_command({'provider': 'opencode', 'resume': True,
+                                                 'session_id': 'ses_exact', 'workspace_dir': str(tmp_path)})
+    assert resumed[resumed.index('--session') + 1] == 'ses_exact'
+    with pytest.raises(ValueError):
+        background.incident_command({'provider': 'opencode', 'resume': True, 'workspace_dir': str(tmp_path)})
+
+
+def test_opencode_worker_records_session_and_accepts_receipt(monkeypatch, tmp_path):
+    import os
+    import sys
+    root = tmp_path / 'incident'
+    root.mkdir()
+    monkeypatch.setattr(background, 'incident_root', lambda *a, **kw: root)
+    monkeypatch.setattr(background, 'incident_logs', lambda *a: root)
+    monkeypatch.setattr(background, 'launch_worker', lambda identity: background.read_record(identity))
+    request = AgentTaskRequest('probe', 'transport', 'receipt', mode='smoke', completion_criteria=('proof',))
+    record = background.dispatch_ds(request, workspace_dir=tmp_path)
+    assert record['provider'] == 'opencode' and record['resource'] == 'ds'
+    receipt = {'outcome': 'completed', 'criteria': [
+        {'criterion': 'proof', 'satisfied': True, 'evidence': 'transport'}], 'summary': 'done'}
+    events = [{'type': 'step_start', 'sessionID': 'ses_native'},
+              {'type': 'text', 'sessionID': 'ses_native',
+               'part': {'type': 'text', 'sessionID': 'ses_native', 'text': json.dumps(receipt)}},
+              {'type': 'step_finish', 'sessionID': 'ses_native', 'part': {'type': 'step-finish'}}]
+    command = [sys.executable, '-c', 'import sys;sys.stdin.read();' +
+               ';'.join('print(' + repr(json.dumps(e)) + ',flush=True)' for e in events)]
+    monkeypatch.setattr(background, 'incident_command', lambda record: (command, dict(os.environ)))
+    monkeypatch.setattr('backend.core.agents.cli.bootstrap', lambda config: None)
+    background.run_worker(record['dispatch_id'])
+    saved = background.read_record(record['dispatch_id'])
+    assert saved['acceptance'] == 'accepted'
+    assert saved['session_id'] == 'ses_native' and saved['session_created'] is True
 
 
 def test_profile_change_does_not_migrate_exited_owner(monkeypatch, tmp_path):
@@ -57,7 +102,7 @@ def test_profile_change_does_not_migrate_exited_owner(monkeypatch, tmp_path):
     assert persisted['generation'] == 1
 
 
-@pytest.mark.parametrize('resource', ['cc', 'codex'])
+@pytest.mark.parametrize('resource', ['cc', 'codex', 'ds'])
 def test_prompt_uses_shared_receipt_without_recursive_agents(resource):
     request = AgentTaskRequest('x', 'p', 'o', mode='smoke', completion_criteria=('proof',))
     text = background.build_incident_prompt(request, resource=resource)

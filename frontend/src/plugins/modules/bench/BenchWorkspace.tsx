@@ -25,6 +25,7 @@ type BenchPane =
   | null
 
 function normalizeRun(row: Record<string, unknown>): BenchRun {
+  const check = row.check as { passed?: unknown; output?: unknown } | undefined
   return {
     id: String(row.id),
     taskId: String(row.taskId ?? initialTask.id),
@@ -47,6 +48,7 @@ function normalizeRun(row: Record<string, unknown>): BenchRun {
     status: row.status === 'success' ? 'success' : row.status === 'running' ? 'running' : 'failed',
     outputUrl: String(row.outputUrl ?? ''),
     notes: String(row.notes ?? ''),
+    check: check ? { passed: check.passed === true, output: String(check.output ?? '') } : undefined,
   }
 }
 
@@ -70,7 +72,7 @@ function BenchPaneBack({ onBack, children }: { onBack: () => void; children: Rea
 /** 任务内部：Tool Panel 是题目、任务数据与运行入口，右侧一次只显示一个视图。 */
 function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, catalog, runs, instruction,
   defaultInstruction, version, loadError, selectedRunId, pane, onPane, onSaveInstruction,
-  onRefreshVersion, onStartRun,
+  onStartRun,
   onOpenRun }: {
   task: BenchTask
   tasks: readonly BenchTask[]
@@ -87,7 +89,6 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
   pane: BenchPane
   onPane: (pane: BenchPane) => void
   onSaveInstruction: (text: string) => Promise<void>
-  onRefreshVersion: () => Promise<void>
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string, from: 'list' | 'matrix') => void
 }) {
@@ -109,7 +110,7 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
     }
   } else if (pane?.kind === 'runs') {
     detail = <BenchRunsView task={task} runs={runs} catalog={catalog} version={version}
-      loadError={loadError} onRefreshVersion={onRefreshVersion}
+      loadError={loadError}
       onStartRun={onStartRun} onOpenRun={id => onOpenRun(id, 'list')} />
   } else if (pane?.kind === 'review') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
@@ -221,16 +222,6 @@ export default function BenchWorkspace() {
     setTaskVersions(current => ({ ...current, [taskId]: saved.version }))
   }
 
-  async function refreshTaskVersion(taskId: string) {
-    const taskInfo = await fetchBenchTask(taskId)
-    if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
-    if (taskInfo?.defaultInstruction) setDefaultInstruction(taskInfo.defaultInstruction)
-    if (taskInfo?.version) {
-      setTaskVersion(taskInfo.version)
-      setTaskVersions(current => ({ ...current, [taskId]: taskInfo.version }))
-    }
-  }
-
   function openRun(runId: string, from: 'list' | 'matrix') {
     const run = runs.find(item => item.id === runId)
     if (!run) return
@@ -271,7 +262,6 @@ export default function BenchWorkspace() {
           defaultInstruction={defaultInstruction} version={taskVersion} loadError={loadError}
           selectedRunId={selectedRunId} pane={pane} onPane={setPane}
           onSaveInstruction={text => saveInstruction(selectedTask.id, text)}
-          onRefreshVersion={() => refreshTaskVersion(selectedTask.id)}
           onStartRun={startRun} onOpenRun={openRun} />
         : <BenchMissingView message="任务不存在或已被移除。" />}
     </div>

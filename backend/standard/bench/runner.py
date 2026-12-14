@@ -251,14 +251,23 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, reso
     if harness == "claude-code":
         env["CLAUDE_CONFIG_DIR"] = str(run_dir / ".claude")
     elif harness == "codex":
+        target_home = run_dir / ".codex"
+        target_home.mkdir(exist_ok=True)
         if resource.startswith("account:"):
-            # The official account is authenticated by the daily Codex home; the
-            # clean run home has neither auth.json nor the model cache.
+            # Keep the official login but not the daily config: copying only
+            # auth.json and the model cache gives the run a clean home without
+            # global AGENTS.md, MCP servers, memories or session history.
             from backend.core.codex.official_setup import resolve_codex_home
-            env["CODEX_HOME"] = str(resolve_codex_home())
+            native_home = resolve_codex_home()
+            auth = native_home / "auth.json"
+            if not auth.is_file():
+                raise ValueError("官方 Codex 账号未登录：找不到 auth.json")
+            shutil.copyfile(auth, target_home / "auth.json")
+            native_cache = native_home / "models_cache.json"
+            if native_cache.is_file():
+                shutil.copyfile(native_cache, target_home / "models_cache.json")
+                shutil.copyfile(native_cache, target_home / "models.json")
         else:
-            target_home = run_dir / ".codex"
-            target_home.mkdir(exist_ok=True)
             source_home = env.get("CODEX_HOME")
             if source_home:
                 config = Path(source_home) / "config.toml"
@@ -279,7 +288,7 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, reso
                 index = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
                 lines.insert(index, entry)
                 config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            env["CODEX_HOME"] = str(target_home)
+        env["CODEX_HOME"] = str(target_home)
     elif harness == "opencode":
         target = run_dir / "opencode.json"
         source_config = env.get("OPENCODE_CONFIG")

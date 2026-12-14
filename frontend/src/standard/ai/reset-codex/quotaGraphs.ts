@@ -2,16 +2,17 @@ import { balanceWindowToChart, percentWindowToChart, quotaView } from '../../../
 import type {
   BalancePoint, BalanceWindow, CodexQuotaWindowHistory, QuotaData,
 } from '../../../lib/lingnet/quota/types.ts'
-import type { LineChartData, LineChartPace } from './chartTypes.ts'
+import type { LineChartData, LineChartPace, LineChartSeries } from './chartTypes.ts'
 import { opencodeMonthlyChart } from './opencodePaces.ts'
 
 /** 卡片与灵网供应详情共用同一份图表构建，避免两边窗口或基准线不一致。 */
 
 export const ACTUAL_LINE_COLOR = '#22c55e'
 const DEFAULT_PACE_COLOR = '#94a3b8'
+const FIVE_HOUR_COLOR = '#f59e0b'
 
 type ChartPaceNote = { label: string; color: string; durationMs: number }
-export type ChartNotes = { actual?: string; paces: ChartPaceNote[]; resetAt?: string }
+export type ChartNotes = { actual?: string; actualColor: string; paces: ChartPaceNote[]; series: ChartPaceNote[]; resetAt?: string }
 export type TooltipLine = { text: string; color?: string }
 
 export function formatClock(value: string | number) {
@@ -39,8 +40,14 @@ export function chartNotes(chart: LineChartData | null): ChartNotes {
       durationMs: Date.parse(pace.endAt) - Date.parse(pace.startAt),
     })
   }
-  return { actual: chart?.actualLabel,
+  const series = (chart?.series ?? []).map(line => ({
+    label: line.label,
+    color: line.color,
+    durationMs: 0,
+  }))
+  return { actual: chart?.actualLabel, actualColor: ACTUAL_LINE_COLOR,
     paces: [...paces.values()].sort((left, right) => right.durationMs - left.durationMs),
+    series,
     resetAt: chart?.resetAt }
 }
 
@@ -56,10 +63,32 @@ function pricePeriodLines(chart: LineChartData, label: string): LineChartData {
     paces: chart.paces?.map(pace => ({ ...pace, label })) }
 }
 
-export function buildCodexGraph(value?: { general_window?: CodexQuotaWindowHistory | null } | null): LineChartData | null {
-  const chart = percentWindowToChart(value?.general_window)
+export function buildCodexGraph(value?: {
+  general_window?: CodexQuotaWindowHistory | null
+  window_histories?: Record<string, CodexQuotaWindowHistory>
+} | null): LineChartData | null {
+  // The weekly balance is the long reference line; the 5-hour limit resets
+  // several times inside it and must stay visible as its own measured series.
+  const weekly = value?.window_histories?.['codex:10080'] ?? value?.general_window
+  const fiveHour = value?.window_histories?.['codex:300']
+  const weeklyChart = percentWindowToChart(weekly)
+  const fiveHourChart = percentWindowToChart(fiveHour)
+  const chart = weeklyChart ?? fiveHourChart
   if (!chart) return null
-  return pricePeriodLines(chart, `${pacePeriod(value?.general_window?.period_minutes)}匀速消耗基准`)
+  const series: LineChartSeries[] = weeklyChart && fiveHourChart ? [{
+    id: '5h', label: '5 小时余额', color: FIVE_HOUR_COLOR,
+    points: fiveHourChart.points,
+  }] : []
+  const weeklyPaces: LineChartPace[] = (weeklyChart?.paces ?? []).map(pace => ({
+    ...pace, color: DEFAULT_PACE_COLOR,
+    label: `${pacePeriod(weekly?.period_minutes)}匀速消耗基准`,
+  }))
+  const fiveHourPaces: LineChartPace[] = (fiveHourChart?.paces ?? []).map(pace => ({
+    ...pace, color: FIVE_HOUR_COLOR, group: '5h',
+    label: `${pacePeriod(fiveHour?.period_minutes)}匀速消耗基准`,
+  }))
+  return { ...chart, points: weeklyChart?.points ?? chart.points, actualLabel: '每周余额',
+    series, paces: [...fiveHourPaces, ...weeklyPaces] }
 }
 
 export function buildOpenAiGraph(value?: QuotaData | null): LineChartData | null {

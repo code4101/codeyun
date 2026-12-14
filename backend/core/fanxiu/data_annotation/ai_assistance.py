@@ -298,8 +298,10 @@ def request_ai_assistance(
             # continued in its own session (the provider re-checks the exact
             # worker/child identities, session and acceptance under its locks),
             # never replaced by a second writer or another provider.
-            resume_previous = (previous.get('provider') == 'claude' or
-                               (previous.get('provider') == 'codex' and previous.get('resource') == 'codex')) and state.get('agent_status') == 'failed'
+        resumable = (previous.get('provider') == 'claude'
+                     or (previous.get('provider') == 'codex' and previous.get('resource') == 'codex')
+                     or (previous.get('provider') == 'opencode' and previous.get('resource') == 'ds'))
+        resume_previous = resumable and state.get('agent_status') == 'failed'
         now = time.time()
         if resume_previous and now - float(state.get('requested_at') or 0) < 1800:
             # one same-session recovery per 30 minutes, whatever the error source

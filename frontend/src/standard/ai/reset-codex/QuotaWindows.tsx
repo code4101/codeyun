@@ -95,7 +95,11 @@ const defaultHint: HintRenderer = ({ lines, ...rest }) => <QuotaHint {...rest} t
  *  carries the color legend without a separate explanation block. */
 function windowTone(window: QuotaWindow, notes: ChartNotes) {
   const label = window.label?.trim()
-  return label ? notes.paces.find(pace => pace.label.startsWith(label))?.color : undefined
+  return label
+    ? (notes.actual?.startsWith(label) ? notes.actualColor : undefined)
+      ?? notes.series.find(line => line.label.startsWith(label))?.color
+      ?? notes.paces.find(pace => pace.label.startsWith(label))?.color
+    : undefined
 }
 
 export function Windows({ windows, stale = false, lastSuccess, notes, hint = defaultHint,

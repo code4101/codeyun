@@ -949,6 +949,33 @@ def test_api_quota_serves_history_without_snapshot(monkeypatch):
     assert response.observed_at == response.general_window.points[0].at
 
 
+def test_build_per_window_histories_keeps_5h_and_weekly_resets_independent():
+    groups = [{
+        "id": "codex", "name": "通用使用限额", "windows": [
+            {"label": "5 小时", "remaining_percent": 100,
+             "reset_at": "2026-12-14T06:00:09+00:00", "window_minutes": 300},
+            {"label": "每周", "remaining_percent": 21,
+             "reset_at": "2026-12-19T04:03:09+00:00", "window_minutes": 10080},
+        ],
+    }]
+    snapshots = [
+        {"observed_at": "2026-12-14T00:00:00+00:00", "windows": {
+            "codex:300": {"remaining_percent": 0, "reset_at": "2026-12-14T01:00:00+00:00"},
+            "codex:10080": {"remaining_percent": 40, "reset_at": "2026-12-19T04:03:09+00:00"},
+        }},
+        {"observed_at": "2026-12-14T01:00:00+00:00", "windows": {
+            "codex:300": {"remaining_percent": 100, "reset_at": "2026-12-14T06:00:09+00:00"},
+            "codex:10080": {"remaining_percent": 39, "reset_at": "2026-12-19T04:03:09+00:00"},
+        }},
+    ]
+
+    histories = weekly_quota.build_codex_window_histories(groups, snapshots)
+
+    assert histories["codex:300"]["period_minutes"] == 300
+    assert [(item["remaining_percent"]) for item in histories["codex:300"]["points"]] == [0, 0, None, 100, 100]
+    assert [item["remaining_percent"] for item in histories["codex:10080"]["points"]] == [40, 39]
+
+
 def test_detect_provider_maps_model_provider_ids():
     assert codex_switch.detect_provider("") == "openai"
     assert codex_switch.detect_provider("deepseek") == "deepseek"

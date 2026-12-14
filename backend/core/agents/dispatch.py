@@ -10,8 +10,8 @@ def dispatch_agent_task(request: AgentTaskRequest, **kwargs):
         raise ValueError('人工审批（approval=human）仅支持本机 cc 主 agent')
     if request.business == 'attendance' and (plan['main'] != 'codex' or plan['aux']):
         raise ValueError('考勤 AI 处理必须使用 codex 单 agent')
-    if request.business == 'fanxiu' and (plan['main'] not in {'codex', 'cc'} or plan['aux']):
-        raise ValueError('凡修 AI 处理必须使用 codex 或 cc 单 agent')
+    if request.business == 'fanxiu' and (plan['main'] not in {'codex', 'cc', 'ds'} or plan['aux']):
+        raise ValueError('凡修 AI 处理必须使用 codex、cc 或 ds 单 agent')
     if request.business in {'fanxiu', 'attendance'} and plan['main'] == 'codex':
         from dataclasses import replace
         from .contracts import required_acceptance_checks
@@ -26,6 +26,13 @@ def dispatch_agent_task(request: AgentTaskRequest, **kwargs):
             request.business, request.mode, request.acceptance_checks))
         from .background import dispatch_claude
         return dispatch_claude(request, **kwargs)
+    if plan['main'] == 'ds':
+        from dataclasses import replace
+        from backend.core.agents.contracts import required_acceptance_checks
+        request = replace(request, acceptance_checks=required_acceptance_checks(
+            request.business, request.mode, request.acceptance_checks))
+        from .background import dispatch_ds
+        return dispatch_ds(request, **kwargs)
     if plan["main"] != "codex":
         raise ValueError('该资源未接入后台事故执行器')
     from backend.core.codex import escalate_to_codex

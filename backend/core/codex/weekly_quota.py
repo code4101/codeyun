@@ -18,7 +18,7 @@ CODEX_WEEKLY_QUOTA_TASK_KEY = "codex_weekly_quota_snapshot"
 CODEX_WEEKLY_QUOTA_RUN_TIME = "00:00"
 CODEX_USAGE_URL = "https://chatgpt.com/codex/cloud/settings/analytics#usage"
 CODEX_WEEKLY_QUOTA_SOURCE = f"codex_app_server:{CODEX_RATE_LIMITS_METHOD}"
-CODEX_WEEKLY_QUOTA_HISTORY_VERSION = 2
+CODEX_WEEKLY_QUOTA_HISTORY_VERSION = 3
 DEFAULT_GENERAL_QUOTA_WINDOW_DAYS = 7
 # Show at least the current reset period plus the one before it. When upstream
 # resets early, several short cycles can fit in that span; keep up to five real
@@ -247,14 +247,90 @@ def _parse_iso_timestamp(raw: Any) -> dt.datetime | None:
         return None
 
 
-def _general_quota_window(groups: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _quota_group(groups: list[dict[str, Any]]) -> dict[str, Any] | None:
     general = next((item for item in groups if isinstance(item, dict) and item.get("id") == "codex"), None)
     if general is None and groups:
         general = groups[0]
-    if not isinstance(general, dict):
-        return None
-    windows = [item for item in general.get("windows") or [] if isinstance(item, dict)]
-    return max(windows, key=lambda item: int(item.get("window_minutes") or 0), default=None)
+    return general if isinstance(general, dict) else None
+
+
+def _window_key(group_id: str, window: dict[str, Any]) -> str:
+    return f"{group_id}:{int(window.get('window_minutes') or 0)}"
+
+
+def _window_measurements(groups: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Every measured window under its stable ``group:minutes`` key."""
+
+    measured: dict[str, dict[str, Any]] = {}
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        group_id = str(group.get("id") or "").strip()
+        if not group_id:
+            continue
+        for window in group.get("windows") or []:
+            if not isinstance(window, dict):
+                continue
+            try:
+                remaining = int(window.get("remaining_percent"))
+                minutes = int(window.get("window_minutes") or 0)
+            except (TypeError, ValueError):
+                continue
+            if minutes <= 0:
+                continue
+            measured[_window_key(group_id, window)] = {
+                "label": str(window.get("label") or ""),
+                "name": str(group.get("name") or ""),
+                "remaining_percent": max(0, min(100, remaining)),
+                "reset_at": str(window.get("reset_at") or "").strip(),
+                "window_minutes": minutes,
+            }
+    return measured
+
+
+def _window_minutes_from_key(window_key: str | None) -> int:
+    try:
+        return int(str(window_key or "").rpartition(":")[2])
+    except ValueError:
+        return 0
+
+
+def _select_quota_window(
+    groups: list[dict[str, Any]], window_key: str | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
+    """Resolve one ``group:window_minutes`` bucket.
+
+    The legacy chart has no key and always uses the longest window (the weekly
+    limit). Per-window histories pass the stable key so the 5-hour and weekly
+    buckets never get mixed even when both are measured at the same moment.
+    """
+
+    general = _quota_group(groups)
+    windows = [item for item in (general or {}).get("windows") or [] if isinstance(item, dict)]
+    if not window_key:
+        window = max(windows, key=lambda item: int(item.get("window_minutes") or 0), default=None)
+        group_id = str((general or {}).get("id") or "codex")
+        return general, window, _window_key(group_id, window) if window else "codex:10080"
+
+    requested_group, _, requested_minutes = window_key.rpartition(":")
+    group = next(
+        (item for item in groups if isinstance(item, dict) and str(item.get("id") or "") == requested_group),
+        general,
+    )
+    group_windows = [item for item in (group or {}).get("windows") or [] if isinstance(item, dict)]
+    try:
+        minutes = int(requested_minutes)
+    except ValueError:
+        minutes = 0
+    window = next(
+        (item for item in group_windows if int(item.get("window_minutes") or 0) == minutes),
+        None,
+    )
+    return group or general, window, window_key
+
+
+def _general_quota_window(groups: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return _select_quota_window(groups, None)[1]
 
 
 def _reset_break_points(
@@ -422,6 +498,8 @@ def _build_reset_periods(
 def build_codex_general_quota_window(
     groups: list[dict[str, Any]],
     snapshots: list[dict[str, Any]],
+    *,
+    window_key: str | None = None,
 ) -> dict[str, Any]:
     """Plot the general quota across recent measured reset cycles.
 
@@ -442,10 +520,8 @@ def build_codex_general_quota_window(
     green line actually jumps.
     """
 
-    general = next((item for item in groups if isinstance(item, dict) and item.get("id") == "codex"), None)
-    if general is None and groups:
-        general = groups[0]
-    weekly = _general_quota_window(groups)
+    general, weekly, target_key = _select_quota_window(groups, window_key)
+    is_legacy_weekly = target_key == "codex:10080"
 
     history_points: list[dict[str, Any]] = []
     for snapshot in snapshots:
@@ -454,18 +530,25 @@ def build_codex_general_quota_window(
         moment = _parse_history_timestamp(snapshot)
         if moment is None:
             continue
+        stored_windows = snapshot.get("windows")
+        entry = stored_windows.get(target_key) if isinstance(stored_windows, dict) else None
+        if not isinstance(entry, dict) and is_legacy_weekly:
+            # Version-2 history stored the weekly reading at the top level.
+            entry = snapshot
+        if not isinstance(entry, dict):
+            continue
         try:
-            remaining = int(snapshot.get("remaining_percent"))
+            remaining = int(entry.get("remaining_percent"))
         except (TypeError, ValueError):
             continue
         history_points.append({
             "at": moment.isoformat(),
             "remaining_percent": max(0, min(100, remaining)),
-            "reset_at": str(snapshot.get("reset_at") or "").strip(),
+            "reset_at": str(entry.get("reset_at") or "").strip(),
         })
     history_points.sort(key=lambda item: item["at"])
 
-    weekly_minutes = int(weekly.get("window_minutes") or 0) if weekly else 0
+    weekly_minutes = int(weekly.get("window_minutes") or 0) if weekly else _window_minutes_from_key(target_key)
     period = dt.timedelta(
         minutes=weekly_minutes or DEFAULT_GENERAL_QUOTA_WINDOW_DAYS * 24 * 60
     )
@@ -477,7 +560,11 @@ def build_codex_general_quota_window(
         for snapshot in reversed(snapshots):
             if not isinstance(snapshot, dict):
                 continue
-            candidate = _parse_iso_timestamp(snapshot.get("reset_at"))
+            stored_windows = snapshot.get("windows")
+            entry = stored_windows.get(target_key) if isinstance(stored_windows, dict) else None
+            if not isinstance(entry, dict) and is_legacy_weekly:
+                entry = snapshot
+            candidate = _parse_iso_timestamp(entry.get("reset_at")) if isinstance(entry, dict) else None
             if candidate is not None:
                 end = candidate
                 break
@@ -495,6 +582,12 @@ def build_codex_general_quota_window(
             if median_gap < period * GENERAL_QUOTA_FREQUENT_RESET_RATIO:
                 raw_start = min(raw_start, cycle_starts[-GENERAL_QUOTA_WINDOW_RECENT_CYCLES])
         raw_start = max(raw_start, end - dt.timedelta(days=GENERAL_QUOTA_WINDOW_MAX_DAYS))
+    # A shorter local window can reset dozens of times inside the weekly axis.
+    # Keep its measured points instead of clipping them to the nominal two
+    # cycles, otherwise overlaying it on the weekly chart hides those resets.
+    if end is not None and weekly_minutes and weekly_minutes < DEFAULT_GENERAL_QUOTA_WINDOW_DAYS * 24 * 60 and history_points:
+        first_measured = dt.datetime.fromisoformat(history_points[0]["at"])
+        raw_start = min(raw_start, first_measured) if raw_start else first_measured
     local_tz = dt.datetime.now().astimezone().tzinfo
     start = _floor_to_local_day(raw_start, local_tz) if raw_start else None
     axis_end = _ceil_to_local_day(end, local_tz) if end else None
@@ -526,6 +619,27 @@ def build_codex_general_quota_window(
         "periods": periods,
         "remaining_percent": remaining,
         "points": points,
+    }
+
+
+def build_codex_window_histories(
+    groups: list[dict[str, Any]],
+    snapshots: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Return one chart history for every measured window.
+
+    The 5-hour and weekly quotas reset independently. Sharing the weekly
+    history for both windows made the chart contradict the reset notifications,
+    so each stable ``group:minutes`` bucket now owns its samples and cycles.
+    """
+
+    keys = sorted(
+        _window_measurements(groups),
+        key=lambda key: _window_minutes_from_key(key),
+    )
+    return {
+        key: build_codex_general_quota_window(groups, snapshots, window_key=key)
+        for key in keys
     }
 
 
@@ -609,6 +723,7 @@ def record_codex_general_quota(groups: list[dict[str, Any]], *, now: dt.datetime
         remaining_percent=remaining,
         observed_at=now or dt.datetime.now(),
         reset_at=str(weekly.get("reset_at") or ""),
+        windows=_window_measurements(groups),
     )
     return True
 
@@ -707,6 +822,7 @@ def record_codex_weekly_quota_snapshot(
     remaining_percent: int,
     observed_at: dt.datetime,
     reset_at: str = "",
+    windows: dict[str, dict[str, Any]] | None = None,
     path: Path | None = None,
 ) -> dict[str, Any]:
     if not 0 <= int(remaining_percent) <= 100:
@@ -724,6 +840,10 @@ def record_codex_weekly_quota_snapshot(
         "source_url": CODEX_USAGE_URL,
         "source": CODEX_WEEKLY_QUOTA_SOURCE,
     }
+    if windows:
+        record["windows"] = {
+            str(key): dict(value) for key, value in windows.items() if isinstance(value, dict)
+        }
 
     lock_path = resolved_path.with_suffix(f"{resolved_path.suffix}.lock")
     with FileLock(str(lock_path), timeout=10):
@@ -760,15 +880,17 @@ def collect_codex_weekly_quota_snapshot(
         config_overrides=CODEX_CHATGPT_AUTH_OVERRIDE,
     )
     parsed = parse_codex_rate_limits_snapshot(payload)
+    groups = parse_codex_rate_limit_groups(payload)
     record = record_codex_weekly_quota_snapshot(
         remaining_percent=int(parsed["remaining_percent"]),
         observed_at=observed_at,
         reset_at=str(parsed.get("reset_at") or ""),
+        windows=_window_measurements(groups),
         path=history_path,
     )
     previous = load_codex_quota_snapshot(path=snapshot_path)
     snapshot = save_codex_quota_snapshot(
-        parse_codex_rate_limit_groups(payload),
+        groups,
         observed_at,
         path=snapshot_path,
     )

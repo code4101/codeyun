@@ -330,19 +330,17 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
 }
 
 /** One submission form. A run is an immutable snapshot; there is no Agent directory. */
-export function BenchRunEditor({ catalog, taskId, seed, version, onRun, onRefreshVersion }: {
+export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
   catalog: BenchCatalog
   taskId: string
   seed?: BenchRun
   version?: BenchTaskVersion
   onRun: (draft: BenchRunDraft) => Promise<void>
-  onRefreshVersion?: () => Promise<void>
 }) {
   const [draft, setDraft] = useState<BenchRunDraft>(() => seed
     ? draftFromRun(seed, catalog, taskId)
     : catalogDraft(catalog, taskId))
   const [busy, setBusy] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
 
   const harness = catalog.harnesses.find(item => item.id === draft.harness)
@@ -354,7 +352,7 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun, onRefres
     : version.error
       ? `题目版本不可用：${version.error}`
       : version.dirty
-        ? `题目有未提交的修改${dirtyCount ? `（${dirtyCount} 个文件）` : ''}，请先 git commit 后再运行，提交后为 ${version.nextVersionLabel}。`
+        ? `题目有未提交的修改${dirtyCount ? `（${dirtyCount} 个文件）` : ''}，请先 git commit 保存为 ${version.nextVersionLabel} 后再运行。`
         : !version.versionLabel ? '题目还没有 Git 版本，请先提交。' : ''
 
   function update(patch: Partial<BenchRunDraft>) {
@@ -407,19 +405,6 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun, onRefres
     }
   }
 
-  async function refreshVersion() {
-    if (!onRefreshVersion || refreshing) return
-    setRefreshing(true)
-    setError('')
-    try {
-      await onRefreshVersion()
-    } catch (reason) {
-      setError(errorText(reason))
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
   return <section className="bench-agent-form bench-run-inline" aria-label="运行配置">
     <div className="bench-agent-form-row">
       <div className="bench-field bench-agent-harness">
@@ -449,19 +434,15 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun, onRefres
           options={[{ value: '', label: '默认（Harness）' },
             ...effortLevels.map(level => ({ value: level, label: level }))]} />
       </div>}
-    </div>
-    <div className="bench-agent-form-actions">
-      <button type="button" className="bench-action is-primary"
-        disabled={busy || !!versionProblem || !draft.harness || !draft.resource || !draft.model}
-        onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
-      <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
-        title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
-        {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
-      </span>
-      {onRefreshVersion && <button type="button" className="bench-link bench-run-version-refresh"
-        disabled={refreshing} onClick={() => void refreshVersion()}>
-        {refreshing ? '检查中…' : '重新检查'}
-      </button>}
+      <div className="bench-agent-form-actions">
+        <button type="button" className="bench-action is-primary"
+          disabled={busy || !!versionProblem || !draft.harness || !draft.resource || !draft.model}
+          onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
+        <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
+          title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
+          {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
+        </span>
+      </div>
     </div>
     {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
   </section>

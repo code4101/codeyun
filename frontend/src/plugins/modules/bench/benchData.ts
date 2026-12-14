@@ -70,6 +70,7 @@ export interface BenchRun {
   status: BenchRunStatus
   outputUrl: string
   notes: string
+  check?: { passed: boolean; output: string }
 }
 
 export const benchTasks: BenchTask[] = [{

@@ -93,12 +93,15 @@ def read_quota_data(provider: str) -> dict[str, Any]:
     """provider 是额度来源，区分 ChatGPT 账号 codex 与 OpenAI API openai。"""
     if provider == "codex":
         from backend.core.codex.weekly_quota import (
-            load_codex_quota_snapshot, build_codex_general_quota_window, list_codex_weekly_quota_snapshots,
+            load_codex_quota_snapshot, build_codex_general_quota_window, build_codex_window_histories,
+            list_codex_weekly_quota_snapshots,
         )
         snapshot = load_codex_quota_snapshot()
-        window = build_codex_general_quota_window(snapshot["groups"], list_codex_weekly_quota_snapshots())
+        snapshots = list_codex_weekly_quota_snapshots()
+        window = build_codex_general_quota_window(snapshot["groups"], snapshots)
         points = window.get("points") or []
         return {"groups": snapshot["groups"], "general_window": window,
+                "window_histories": build_codex_window_histories(snapshot["groups"], snapshots),
                 "observed_at": snapshot["observed_at"] or (points[-1]["at"] if points else ""),
                 "error": "" if snapshot["groups"] or points else "尚未采集额度"}
     if provider == "openai":

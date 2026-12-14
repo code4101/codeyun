@@ -169,6 +169,20 @@ export function quotaChartOptions(data: LineChartData | null) {
       }
     : undefined
 
+  const measuredSeries = (data.series ?? []).map(line => ({
+    type: 'line',
+    showSymbol: false,
+    smooth: false,
+    itemStyle: { color: line.color },
+    lineStyle: { color: line.color, width: 1.5, type: line.dashed ? 'dashed' : 'solid' },
+    data: line.points
+      .map(point => ({ time: new Date(point.at).getTime(), value: point.value }))
+      .filter(point => Number.isFinite(point.time))
+      .sort((a, b) => a.time - b.time)
+      .map(point => [point.time, point.value]),
+    z: 2,
+  }))
+
   return {
     animation: false,
     // The reset time lives below the plot, so the top no longer reserves a
@@ -249,6 +263,7 @@ export function quotaChartOptions(data: LineChartData | null) {
     },
     series: [
       ...paceSeries,
+      ...measuredSeries,
       {
         type: 'line',
         showSymbol: false,

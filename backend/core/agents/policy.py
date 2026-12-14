@@ -31,8 +31,8 @@ def set_business_agent(business: str, resource: str) -> dict:
         config = load_config()
         if business not in config['businesses']:
             raise ValueError('未知业务')
-        if resource not in {'codex', 'cc'}:
-            raise ValueError('业务主 agent 须为 codex 或 cc')
+        if resource not in {'codex', 'cc', 'ds'}:
+            raise ValueError('业务主 agent 须为 codex、cc 或 ds')
         if business == 'attendance' and resource != 'codex':
             raise ValueError('考勤仅支持 codex')
         config['businesses'][business] = {'main': resource, 'aux': None}

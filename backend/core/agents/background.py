@@ -34,6 +34,11 @@ from backend.core.temp_paths import codeyun_temp_root
 TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Skill']
 DISALLOWED_TOOLS = ['CronCreate', 'CronDelete', 'ScheduleWakeup', 'Task']
 
+# One local incident resource owns one provider transport. ``ds`` runs the
+# OpenCode CLI on the configured DeepSeek route; it is not a Codex harness.
+INCIDENT_PROVIDERS = {'cc': 'claude', 'codex': 'codex', 'ds': 'opencode'}
+INCIDENT_AGENT_LABELS = {'codex': 'Codex', 'cc': 'Claude Code', 'ds': 'OpenCode DeepSeek'}
+
 
 def incident_root(dispatch_id: str, *, create: bool = False) -> Path:
     """Resolve only this provider's exact incident identity, never a path."""
@@ -96,7 +101,7 @@ def build_incident_prompt(request: AgentTaskRequest, *, resource: str = 'cc') ->
     if any(tool not in TOOLS for tool in request.approval_required_tools):
         raise ValueError('Required human approvals must name supported built-in tools')
     lines = [f'# {request.title}',
-        f'你是本机 {"Codex" if resource == "codex" else "Claude Code"}，独立负责本事故。读取项目 AGENTS.md 和 agent-collaboration 技能。',
+        f'你是本机 {INCIDENT_AGENT_LABELS.get(resource, resource)}，独立负责本事故。读取项目 AGENTS.md 和 agent-collaboration 技能。',
         f'本任务仅使用 {resource}；不得递归派生另一维修主 agent 或切换供应商。',
         '工程持久任务记录负责本任务生命周期；直接按最终业务回执结束，不建立另一套 Goal。',
         '持续完成真实问题修复和工程化收敛；代码修改与进程结束都不等于业务完成。',
@@ -138,8 +143,13 @@ def dispatch_codex(request: AgentTaskRequest, *, workspace_dir=None) -> AgentDis
     return dispatch_local(request, resource='codex', workspace_dir=workspace_dir)
 
 
+def dispatch_ds(request: AgentTaskRequest, *, workspace_dir=None) -> AgentDispatch:
+    """Durable incident on the OpenCode CLI and the configured DeepSeek route."""
+    return dispatch_local(request, resource='ds', workspace_dir=workspace_dir)
+
+
 def dispatch_local(request: AgentTaskRequest, *, resource: str, workspace_dir=None) -> AgentDispatch:
-    if resource not in {'cc', 'codex'}:
+    if resource not in INCIDENT_PROVIDERS:
         raise ValueError('Unsupported local incident resource')
     from backend.core.agents.policy import load_config
     settings = load_config().get('resources', {}).get(resource, {})
@@ -155,7 +165,7 @@ def dispatch_local(request: AgentTaskRequest, *, resource: str, workspace_dir=No
     session = str(uuid4()) if resource == 'cc' else None
     (root / 'prompt.md').write_text(prompt, encoding='utf-8')
     write_record(root / 'request.json', asdict(request))
-    record = dict(dispatch_id=identity, provider='claude' if resource == 'cc' else 'codex', resource=resource, session_id=session,
+    record = dict(dispatch_id=identity, provider=INCIDENT_PROVIDERS[resource], resource=resource, session_id=session,
                   workspace_dir=str(workspace), mode=request.mode, request=asdict(request),
                   state='starting', created_at=datetime.now(timezone.utc).isoformat(), generation=0,
                   prompt_path=str(root / 'prompt.md'), stdout_path=str(logs / 'stdout-0.jsonl'),
@@ -243,7 +253,7 @@ def resume_claude(dispatch_id: str, prompt: str, *, mode: str | None = None,
     with FileLock(str(root / 'resume.lock'), timeout=10):
         with FileLock(str(root / 'record.lock'), timeout=10):
             r = read_record(dispatch_id)
-            if r['provider'] not in {'claude', 'codex'}:
+            if r['provider'] not in set(INCIDENT_PROVIDERS.values()):
                 raise ValueError('Provider mismatch')
             if process_alive(r.get('worker', {})) or process_alive(r.get('child', {})):
                 raise RuntimeError('Cannot resume beside a live owner')
@@ -463,6 +473,20 @@ def incident_command(record: dict) -> tuple[list[str], dict]:
         if record.get('resume'):
             args += ['resume', record['session_id']]
         return [resolve_codex_executable(prefer_desktop=True), *args, '-'], environment
+    if record['provider'] == 'opencode':
+        from .cli import opencode_permission_environment, system_proxy_environment
+        from .policy import ds_route, load_config
+        route, _reason = ds_route(load_config(), {})
+        if route['provider'] != 'opencode-go':
+            raise ValueError('Incident DS route must stay on OpenCode Go')
+        args = ['run', '--format', 'json', '--model', f"{route['provider']}/{route['model']}",
+                '--dir', record['workspace_dir']]
+        if record.get('resume'):
+            if not record.get('session_id'):
+                raise ValueError('OpenCode resume requires the recorded session')
+            args += ['--session', record['session_id']]
+        environment = opencode_permission_environment(system_proxy_environment(environment))
+        return cli_command('opencode', args, environment)
     args = ['-p', '--output-format', 'stream-json', '--verbose',
             '--resume' if record.get('resume') else '--session-id', record['session_id'],
             '--disallowedTools', *DISALLOWED_TOOLS,
@@ -513,6 +537,7 @@ def run_worker(dispatch_id: str) -> None:
         command, environment = incident_command(r)
         result, p, timer = None, None, None
         codex_final, codex_error, codex_completed = '', False, False
+        opencode_final, opencode_error = '', False
         timed_out = threading.Event()
 
         def stop_child():
@@ -561,6 +586,21 @@ def run_worker(dispatch_id: str) -> None:
                         codex_completed |= event.get('type') == 'turn.completed'
                         result = {'result': codex_final,
                                   'is_error': codex_error or not codex_completed}
+                        update(last_event_type=event.get('type'))
+                        continue
+                    if r['provider'] == 'opencode':
+                        part = event.get('part') or {}
+                        session = event.get('sessionID') or part.get('sessionID')
+                        if session:
+                            if r.get('session_id') and session != r['session_id']:
+                                raise RuntimeError('OpenCode returned another session identity')
+                            if not r.get('session_id'):
+                                r = update(session_id=session, session_created=True)
+                        if event.get('type') == 'text' and part.get('text'):
+                            opencode_final = str(part['text'])
+                        opencode_error |= event.get('type') == 'error'
+                        result = {'result': opencode_final,
+                                  'is_error': opencode_error or not opencode_final}
                         update(last_event_type=event.get('type'))
                         continue
                     session = event.get('session_id')

@@ -29,6 +29,12 @@ export const runStatusLabel: Record<BenchRun['status'], string> = {
   running: '运行中',
 }
 
+/** Only failed rows keep a hover hint, and it carries the reason rather than repeating the row. */
+function runFailureTitle(run: BenchRun): string | undefined {
+  if (run.status !== 'failed') return undefined
+  return run.check?.output?.trim() || run.notes.trim() || undefined
+}
+
 const PANEL_WIDTH_KEY = 'codeyun.bench.panelWidth.v1'
 const PANEL_WIDTH_DEFAULT = 250
 const PANEL_WIDTH_MIN = 190
@@ -422,8 +428,7 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
 const RUNS_PAGE_SIZE = 20
 
 /** 运行清单：上方表格，提交配置固定在下方；记录多时在表格下分页。 */
-export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onOpenRun,
-  onRefreshVersion }: {
+export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onOpenRun }: {
   task: BenchTask
   runs: readonly BenchRun[]
   catalog?: BenchCatalog
@@ -431,7 +436,6 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   loadError: string
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string) => void
-  onRefreshVersion?: () => Promise<void>
 }) {
   const [page, setPage] = useState(1)
   const taskRuns = runs.filter(run => run.taskId === task.id)
@@ -460,9 +464,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
             const model = runModelLabel(run)
             const effort = run.effort?.trim() || '默认'
             const taskVersion = runTaskVersionLabel(run)
-            const title = [run.id, formatStartTime(run.startedAt), `题目 ${taskVersion}`, harness, provider, model, effort,
-              runStatusLabel[run.status]].filter(Boolean).join(' · ')
-            return <tr key={run.id} tabIndex={0} title={title}
+            return <tr key={run.id} tabIndex={0} title={runFailureTitle(run)}
               onClick={() => onOpenRun(run.id)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' && event.key !== ' ') return
@@ -497,7 +499,6 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
     <div className="bench-run-compose">
       {catalog
         ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]} version={version}
-          onRefreshVersion={onRefreshVersion}
           onRun={async draft => {
             await onStartRun(draft)
             setPage(1)

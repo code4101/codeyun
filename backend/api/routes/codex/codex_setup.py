@@ -33,6 +33,7 @@ from backend.core.codex.switch import (
 from backend.core.runtime.opencode_proxy_runtime import get_opencode_proxy_status
 from backend.core.codex.weekly_quota import (
     build_codex_general_quota_window,
+    build_codex_window_histories,
     collect_codex_quota_snapshot,
     describe_codex_quota_error,
     list_codex_weekly_quota_snapshots,
@@ -313,6 +314,7 @@ class CodexQuotaWindowHistory(BaseModel):
 class CodexQuotaResponse(BaseModel):
     groups: list[CodexQuotaGroup] = Field(default_factory=list)
     general_window: Optional[CodexQuotaWindowHistory] = None
+    window_histories: dict[str, CodexQuotaWindowHistory] = Field(default_factory=dict)
     observed_at: str = ""
     error: str = ""
 
@@ -546,10 +548,15 @@ def get_codex_setup_status(
 
 
 def _quota_response(groups: list[dict[str, Any]], observed_at: str, error: str = "") -> CodexQuotaResponse:
-    window = build_codex_general_quota_window(groups, list_codex_weekly_quota_snapshots())
+    snapshots = list_codex_weekly_quota_snapshots()
+    window = build_codex_general_quota_window(groups, snapshots)
     return CodexQuotaResponse(
         groups=[CodexQuotaGroup(**item) for item in groups],
         general_window=CodexQuotaWindowHistory(**window),
+        window_histories={
+            key: CodexQuotaWindowHistory(**history)
+            for key, history in build_codex_window_histories(groups, snapshots).items()
+        },
         observed_at=observed_at,
         error=error,
     )
@@ -563,7 +570,8 @@ def get_codex_quota(
     snapshot = load_codex_quota_snapshot()
     from backend.core.codex.weekly_quota import codex_quota_snapshot_warning
     groups = snapshot["groups"]
-    window = build_codex_general_quota_window(groups, list_codex_weekly_quota_snapshots())
+    snapshots = list_codex_weekly_quota_snapshots()
+    window = build_codex_general_quota_window(groups, snapshots)
     points = window.get("points") or []
     observed_at = snapshot["observed_at"] or (points[-1]["at"] if points else "")
     if not groups and not points:
@@ -571,6 +579,10 @@ def get_codex_quota(
     return CodexQuotaResponse(
         groups=[CodexQuotaGroup(**item) for item in groups],
         general_window=CodexQuotaWindowHistory(**window),
+        window_histories={
+            key: CodexQuotaWindowHistory(**history)
+            for key, history in build_codex_window_histories(groups, snapshots).items()
+        },
         observed_at=observed_at,
         error=codex_quota_snapshot_warning(snapshot),
     )
