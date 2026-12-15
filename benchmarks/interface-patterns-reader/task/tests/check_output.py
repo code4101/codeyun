@@ -19,8 +19,12 @@ def check(output: Path) -> list[str]:
     index = output / "index.html"
     if not index.is_file():
         return [f"缺少入口文件：{index}"]
-    if index.stat().st_size < 2000:
-        failures.append(f"入口文件过小：{index.stat().st_size} 字节")
+    # A multi-file static site may keep index.html as a small shell and put
+    # its content in sibling scripts/styles. Measure the delivered output
+    # instead of requiring the entry HTML alone to be large.
+    output_bytes = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
+    if output_bytes < 2000:
+        failures.append(f"产物文件总量过小：{output_bytes} 字节")
 
     html = index.read_text(encoding="utf-8", errors="replace")
     references = HTML_REF.findall(html)
