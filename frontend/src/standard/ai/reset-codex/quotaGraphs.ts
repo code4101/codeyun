@@ -4,6 +4,9 @@ import type {
 } from '../../../lib/lingnet/quota/types.ts'
 import type { LineChartData, LineChartPace } from './chartTypes.ts'
 import { assignPaceColors, NEUTRAL_PACE_COLOR } from './chartPaces.ts'
+import {
+  CODEX_FIVE_HOUR_MINUTES, codexFiveHourPaces, estimateCodexFiveHourShare,
+} from './codexPaces.ts'
 import { opencodeMonthlyChart } from './opencodePaces.ts'
 
 /** 卡片与灵网供应详情共用同一份图表构建，避免两边窗口或基准线不一致。 */
@@ -96,8 +99,8 @@ function codexWindowEntries(value?: CodexGraphValue | null): [string, CodexQuota
 }
 
 /** The longest window is the shared reference, just like OpenCode Go's monthly
- *  line. Shorter Codex windows do not share its percentage unit, so they stay on
- *  their own chart instead of being overlaid at 100% of the weekly axis. */
+ *  line. Shorter Codex windows stay on their own chart when selected directly;
+ *  on the shared chart their capacity is projected from measured history. */
 export function defaultCodexWindowKey(value?: CodexGraphValue | null): string | null {
   const entries = codexWindowEntries(value)
   const weekly = entries.find(([key]) => codexWindowMinutes(key) === 10080)
@@ -129,17 +132,36 @@ export function buildCodexGraph(
   const minutes = history?.period_minutes || codexWindowMinutes(key ?? '')
   const label = pacePeriod(minutes)
   const color = colors.get(key ?? '') ?? NEUTRAL_PACE_COLOR
-  const paces: LineChartPace[] = (chart.paces ?? []).map(pace => ({
+  const referencePaces: LineChartPace[] = (chart.paces ?? []).map(pace => ({
     ...pace,
     color,
     group: key ?? undefined,
     label: `${label}匀速消耗基准`,
   }))
+  const groupKey = (key ?? '').slice(0, Math.max(0, (key ?? '').lastIndexOf(':')))
+  const groupEntries = entries.filter(([entryKey]) =>
+    entryKey.slice(0, Math.max(0, entryKey.lastIndexOf(':'))) === groupKey)
+  const isLongestWindow = minutes >= Math.max(0, ...groupEntries.map(([entryKey, entry]) =>
+    entry.period_minutes || codexWindowMinutes(entryKey)))
+  const fiveHour = groupEntries.find(([entryKey, entry]) =>
+    (entry.period_minutes || codexWindowMinutes(entryKey)) === CODEX_FIVE_HOUR_MINUTES
+    && entryKey !== key)
+  const estimatedPaces = isLongestWindow && fiveHour
+    ? codexFiveHourPaces({
+        fiveHour: fiveHour[1],
+        reference: history,
+        sharePercent: estimateCodexFiveHourShare(fiveHour[1], history),
+        label: pacePeriod(fiveHour[1].period_minutes || CODEX_FIVE_HOUR_MINUTES),
+        referenceLabel: label,
+        group: fiveHour[0],
+        color: colors.get(fiveHour[0]) ?? NEUTRAL_PACE_COLOR,
+      })
+    : []
   return {
     ...chart,
     actualLabel: `${label}余额`,
     max: 100,
-    paces,
+    paces: [...estimatedPaces, ...referencePaces],
   }
 }
 

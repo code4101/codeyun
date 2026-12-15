@@ -196,7 +196,7 @@ def test_weekly_reset_announces_even_when_short_window_is_lower(tmp_path):
     assert len(calls) == 1 and "每周：16% ->额度重置" in calls[0][1]
 
 
-def test_short_window_reset_announces_when_it_unblocks_tightest_quota(tmp_path):
+def test_five_hour_reset_is_silent_under_weekly_limit(tmp_path):
     calls = []
     before = multi_window_snapshot(
         "2026-10-07T00:00:00+00:00", five_hour=0, five_reset="2026-10-07T01:00:00+00:00",
@@ -210,7 +210,7 @@ def test_short_window_reset_announces_when_it_unblocks_tightest_quota(tmp_path):
         sender=lambda *a, **k: calls.append(a))
     notices.notify_codex_quota_resets(after, path=tmp_path / "notices.json",
         sender=lambda *a, **k: calls.append(a))
-    assert len(calls) == 1 and "5 小时：0% ->额度重置" in calls[0][1]
+    assert calls == []
 
 
 def test_marker_shift_without_balance_recovery_does_not_announce(tmp_path):

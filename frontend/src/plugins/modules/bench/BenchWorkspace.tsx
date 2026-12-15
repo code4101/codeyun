@@ -3,7 +3,7 @@ import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuVi
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import {
   fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, fetchBenchTasks, saveBenchTaskInstruction, startBenchRun,
-  type BenchCatalog, type BenchRunDraft, type BenchTaskInfo, type BenchTaskVersion,
+  type BenchCatalog, type BenchRunDraft, type BenchTaskInfo, type BenchTaskSummary, type BenchTaskVersion,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
 import {
@@ -45,12 +45,29 @@ function normalizeRun(row: Record<string, unknown>): BenchRun {
   }
 }
 
-function restoredTaskId(): string {
+function savedTaskId(): string {
   try {
-    const saved = localStorage.getItem(BENCH_TASK_KEY)
-    if (saved && benchTasks.some(task => task.id === saved)) return saved
-  } catch { /* Default task is fine. */ }
-  return initialTask.id
+    return localStorage.getItem(BENCH_TASK_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function resolveTaskSelection(tasks: readonly BenchTask[], currentId: string): string {
+  if (tasks.some(task => task.id === currentId)) return currentId
+  return tasks[0]?.id ?? initialTask.id
+}
+
+function benchTaskList(rows: readonly BenchTaskSummary[]): BenchTask[] {
+  const fallback = new Map(benchTasks.map(task => [task.id, task]))
+  return rows.map(row => {
+    const local = fallback.get(row.id)
+    return {
+      id: row.id,
+      title: row.title || local?.title || row.id,
+      instruction: local?.instruction ?? '',
+    }
+  })
 }
 
 function BenchPaneBack({ onBack, children }: { onBack: () => void; children: ReactNode }) {
@@ -95,7 +112,7 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
       const html = benchRunOutputHtml[run.id]
       const src = run.outputUrl.startsWith('/') ? run.outputUrl : undefined
       detail = html || src
-        ? <BenchResultView run={run} task={benchTasks.find(item => item.id === run.taskId)}
+        ? <BenchResultView run={run} task={tasks.find(item => item.id === run.taskId)}
           html={html} src={src} onBack={back} />
         : <BenchPaneBack onBack={back}>
           <BenchMissingView
@@ -133,7 +150,9 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
  * 每次运行直接记录 Harness、供应、模型和推理强度的快照，不再维护 Agent 目录。
  */
 export default function BenchWorkspace() {
-  const [selectedTaskId, setSelectedTaskId] = useState(restoredTaskId)
+  const [tasks, setTasks] = useState<BenchTask[]>(benchTasks)
+  const [tasksReady, setTasksReady] = useState(false)
+  const [selectedTaskId, setSelectedTaskId] = useState(() => savedTaskId() || initialTask.id)
   const [catalog, setCatalog] = useState<BenchCatalog | undefined>()
   const [runs, setRuns] = useState<BenchRun[]>(benchRuns)
   const [instruction, setInstruction] = useState(initialTask.instruction)
@@ -155,13 +174,19 @@ export default function BenchWorkspace() {
       .catch((error: unknown) => {
         if (current) setLoadError(error instanceof Error ? error.message : '加载失败')
       })
-    // The task list only decorates rows with versions; its failure must not
-    // block the catalog and run table.
+    // 首屏先显示静态兜底题；接口返回后以真实题目清单覆盖，并恢复已选题目。
     void fetchBenchTasks()
       .then(taskRows => {
-        if (current) setTaskVersions(Object.fromEntries(taskRows.map(row => [row.id, row.version])))
+        if (!current) return
+        const nextTasks = benchTaskList(taskRows)
+        setTasks(nextTasks)
+        setTaskVersions(Object.fromEntries(taskRows.map(row => [row.id, row.version])))
+        setSelectedTaskId(currentId => resolveTaskSelection(nextTasks, currentId))
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (current) setSelectedTaskId(currentId => resolveTaskSelection(benchTasks, currentId))
+      })
+      .finally(() => { if (current) setTasksReady(true) })
     return () => { current = false }
   }, [])
 
@@ -174,7 +199,7 @@ export default function BenchWorkspace() {
   }, [selectedTaskId, pane, selectedRunId])
 
   useEffect(() => {
-    const task = benchTasks.find(item => item.id === selectedTaskId)
+    const task = tasks.find(item => item.id === selectedTaskId)
     setInstruction(task?.instruction ?? '')
     setDefaultInstruction(task?.instruction ?? '')
     setTaskVersion(undefined)
@@ -218,7 +243,7 @@ export default function BenchWorkspace() {
     return () => window.clearInterval(timer)
   }, [hasRunning])
 
-  const selectedTask = benchTasks.find(task => task.id === selectedTaskId)
+  const selectedTask = tasks.find(task => task.id === selectedTaskId)
 
   function selectTask(id: string) {
     if (id === selectedTaskId) {
@@ -273,14 +298,16 @@ export default function BenchWorkspace() {
     </div>
     <div className="bench-main">
       {selectedTask
-        ? <BenchTaskPanel key={selectedTask.id} task={selectedTask} tasks={benchTasks} versions={taskVersions}
+        ? <BenchTaskPanel key={selectedTask.id} task={selectedTask} tasks={tasks} versions={taskVersions}
           selectedTaskId={selectedTaskId} onSelectTask={selectTask}
           catalog={catalog} runs={runs} instruction={instruction}
           defaultInstruction={defaultInstruction} version={taskVersion} loadError={loadError}
           selectedRunId={selectedRunId} pane={pane} onPane={setPane}
           onSaveInstruction={text => saveInstruction(selectedTask.id, text)}
           onStartRun={startRun} onOpenRun={openRun} />
-        : <BenchMissingView message="任务不存在或已被移除。" />}
+        : tasksReady
+          ? <BenchMissingView message="任务不存在或已被移除。" />
+          : <BenchMissingView title="加载中" message="正在读取题目列表。" />}
     </div>
   </main>
 }

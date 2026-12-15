@@ -675,7 +675,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
         <table className="bench-runs-table">
           <thead><tr>
             <th>提交时间</th>
-            <th><BenchColumnFilter label="题目版本" value={filters.version}
+            <th className="bench-runs-version"><BenchColumnFilter label="题目版本" value={filters.version}
               options={buildRunFilterOptions(taskRuns, 'version')}
               onChange={value => setFilter('version', value)} /></th>
             <th className="bench-runs-duration">时长（分钟）</th>
@@ -717,7 +717,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
                 onOpenRun(run.id)
               }}>
               <td><time dateTime={run.startedAt || undefined}>{formatStartTime(run.startedAt)}</time></td>
-              <td><code className="bench-run-version-code"
+              <td className="bench-runs-version"><code className="bench-run-version-code"
                 title={[run.taskCommit, run.taskTree && `tree ${run.taskTree}`].filter(Boolean).join(' · ') || undefined}>
                 {taskVersion}
               </code></td>

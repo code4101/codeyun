@@ -539,6 +539,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.bench-runs-table th.bench-runs-version,
+.bench-runs-table td.bench-runs-version {
+  text-align: right;
+}
+
 .bench-runs-table tbody tr { cursor: pointer; }
 .bench-runs-table tbody tr:hover td { background: var(--reader-hover); }
 .bench-runs-table tbody tr.bench-runs-empty-row { cursor: default; }

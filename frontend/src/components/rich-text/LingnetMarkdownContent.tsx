@@ -1,12 +1,11 @@
-import React, { lazy, memo, Suspense, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyTextToClipboard } from '@/utils/codeyunLinks'
 import { renderMarkdownBlocks, type MarkdownBlock, type MarkdownCode, type MarkdownResource, type MarkdownResourcePolicy, type MarkdownWidget } from './lingnetMarkdown'
+import { FencePluginView, resolveFencePlugin } from './fencePlugins'
 import '@/lib/lingnet/chat/markdown.css'
 import 'katex/dist/katex.min.css'
 import './lingnetMarkdownContent.css'
-
-const Diagram = lazy(() => import('./LingnetMermaidDiagram'))
 
 function CodeBlock({ source, language }: MarkdownCode) {
   const [open, setOpen] = useState(true)
@@ -52,10 +51,9 @@ const Part = memo(function Part({ block, namespace, live, resource }: {
     {block.widgets.map((widget, index) => {
       const mount = mounts?.get(`${namespace}-${index}`)
       if (!mount) return null
-      const node = widget.kind !== 'code' ? resource?.(widget, !!mount.closest('a')) : widget.language.toLowerCase() === 'mermaid'
-        ? live ? <pre><code>{widget.source}</code></pre> : <Suspense fallback={<pre><code>{widget.source}</code></pre>}>
-          <Diagram source={widget.source} />
-        </Suspense>
+      const plugin = widget.kind === 'code' ? resolveFencePlugin(widget.language) : undefined
+      const node = widget.kind !== 'code' ? resource?.(widget, !!mount.closest('a')) : plugin
+        ? <FencePluginView plugin={plugin} source={widget.source} language={widget.language} live={live} />
         : <CodeBlock {...widget} />
       return createPortal(node, mount, String(index))
     })}

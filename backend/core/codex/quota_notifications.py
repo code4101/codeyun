@@ -107,20 +107,19 @@ def notify_codex_quota_resets(
     snapshot: dict, *, previous_snapshot: dict | None = None,
     path: Path | None = None, sender: Callable | None = None,
 ) -> list[dict]:
-    """Notify each observed window reset once, including early resets.
+    """Notify each real reset of a quota group's longest cycle once.
 
     First collection establishes a baseline; no historical announcements. A
-    scheduled deadline crossed for a materially consumed window, or a changed
-    cycle accompanied by a meaningful balance increase, is a reset. An unused
-    100% window may slide its deadline on every read: that is not quota
-    restoration. A shorter window only announces a reset that raises the
-    group's tightest remaining balance; its routine rollover must not mask a
-    longer weekly/monthly limit that is still the real constraint. Timestamp
-    drift within a minute is ignored. Missing windows retain their last
-    observation. Pending messages survive process restarts and retry on the
-    next collection; failures propagate so the existing quota job schedules
-    its five-minute retry. Provider owns recipient/account resolution and
-    sending; no GUI or account fallback.
+    scheduled deadline crossed after meaningful usage, or a changed cycle
+    accompanied by a meaningful balance increase, is a real reset. Shorter
+    rolling windows (for example Codex Plus's 5-hour window below its weekly
+    limit) only refresh routine availability and never produce a quota-reset
+    announcement. An unused 100% window may slide its deadline on every read:
+    that is not quota restoration. Timestamp drift within a minute is ignored.
+    Missing windows retain their last observation. Pending messages survive
+    process restarts and retry on the next collection; failures propagate so
+    the existing quota job schedules its five-minute retry. Provider owns
+    recipient/account resolution and sending; no GUI or account fallback.
     """
     resolved = path or get_settings().data_dir / "codex" / "quota_reset_notifications.json"
     resolved.parent.mkdir(parents=True, exist_ok=True)
@@ -146,16 +145,6 @@ def notify_codex_quota_resets(
                 if _window_group(key) == group_id
             }
             projected = {**prior_windows, **group_windows}
-            remaining = [
-                value for window in projected.values()
-                if (value := _remaining_percent(window)) is not None
-            ]
-            next_min = min(remaining) if remaining else None
-            prior_remaining = [
-                value for window in prior_windows.values()
-                if (value := _remaining_percent(window)) is not None
-            ]
-            prior_min = min(prior_remaining) if prior_remaining else None
             longest = max(
                 (int(window.get("window_minutes") or 0) for window in projected.values()),
                 default=0,
@@ -180,8 +169,10 @@ def notify_codex_quota_resets(
                         and before < new_start <= now and new_start < old_reset
                     )
                     raw_reset = scheduled or early
+                    is_longest = int(current.get("window_minutes") or 0) >= longest
                     if (
                         raw_reset
+                        and is_longest
                         and _materially_improved(previous, current)
                         and not previous.get("notified")
                     ):
@@ -190,13 +181,7 @@ def notify_codex_quota_resets(
                         False if changed else bool(previous.get("notified") or raw_reset)
                     )
                 updated_windows[key] = current
-            effective_gain = (
-                prior_min is not None and next_min is not None and next_min > prior_min
-            )
             for key, current, at, previous in candidates:
-                is_longest = int(current.get("window_minutes") or 0) >= longest
-                if not (is_longest or effective_gain):
-                    continue
                 events.append({
                     "window": key, "reset_at": at.isoformat(),
                     "name": current["name"], "label": current["label"],

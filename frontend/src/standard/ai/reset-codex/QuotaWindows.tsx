@@ -112,9 +112,7 @@ export function Windows({ windows, notes, hint = defaultHint,
         : windowLabel && onTogglePace && isPaceToggleable?.(windowLabel)
           ? () => onTogglePace(windowLabel)
           : undefined
-      const tone = selectableKey !== null
-        ? (active ? windowPaceColor(window.label, notes) : undefined)
-        : (paceHidden ? undefined : windowPaceColor(window.label, notes))
+      const tone = paceHidden ? undefined : windowPaceColor(window.label, notes)
       const windowClass = ['codex-quota-window', paceHidden ? 'is-pace-hidden' : '',
         active ? 'is-window-active' : ''].filter(Boolean).join(' ')
       return <React.Fragment key={selectableKey ?? windowLabel ?? index}>
