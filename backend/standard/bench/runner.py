@@ -308,7 +308,11 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, reso
         if source_home and Path(source_home).is_dir():
             shutil.copytree(source_home, target_home, dirs_exist_ok=True)
         env["DSH_HOME"] = str(target_home)
-    return env
+    # The background service may start without proxy variables; harnesses still
+    # need the OS proxy to reach region-restricted providers.
+    from backend.core.agents.cli import system_proxy_environment
+
+    return system_proxy_environment(env)
 
 
 def _invocation(harness: str, effort: str, prompt: str) -> list[str]:

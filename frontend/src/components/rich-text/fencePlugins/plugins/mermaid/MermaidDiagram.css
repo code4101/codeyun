@@ -37,16 +37,5 @@
 }
 .lingnet-mermaid-stage { position: relative; }
 .lingnet-mermaid-stage[hidden] { display: none; }
-.lingnet-mermaid-visimer {
-  height: clamp(280px, 46vh, 560px);
-  /* Visimer 默认深色浮层，这里对齐 CodeYun 的浅色界面。 */
-  --mw-chrome-bg: #fff;
-  --mw-chrome-border: #dcdfe6;
-  --mw-chrome-fg: #303133;
-  --mw-chrome-dim: #606266;
-  --mw-chrome-hover: #f0f2f5;
-}
-/* Visimer 自带红色错误徽标会截断信息，统一由上方错误条展示完整内容。 */
-.lingnet-mermaid-visimer .mw-error-badge { display: none !important; }
 .lingnet-mermaid-source { margin: 0; padding: 10px 12px; overflow: auto; background: #f6f7f9; white-space: pre; }
 .lingnet-mermaid-source code { padding: 0; background: none; }

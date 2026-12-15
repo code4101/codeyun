@@ -23,6 +23,9 @@ plate.html is an editor-only entry for Notes' format_type="plate". It shares
 PlateDocumentEditor with PG node details but starts no graph/file services. Notes
 persists a versioned codeyun.plate JSON envelope through its existing content API.
 HTML remains a separate, unchanged body format. Notes never become PRG files.
+Mermaid visual editing in the Markdown editor reuses the frontend's mermaid and
+Visimer dependencies and the shared frontend/src/components/rich-text/mermaid
+sources; install frontend dependencies before rebuilding the plugin.
 A node body is either legacy inline Plate or a reference to an independent note
 document (backend/core/project_graph/document_refs.py): one codeyun-document-ref
 block in the native details field, so the pinned serializer, undo/redo, clipboard
@@ -90,6 +93,11 @@ def main():
     # The host and embedded editor share the same empty-body semantics.
     plate_value = ROOT / 'frontend/src/components/rich-text/plateValue.ts'
     shutil.copy2(plate_value, destination / 'plateValue.ts')
+    # The Markdown editor's Mermaid visuals reuse the frontend's shared canvas.
+    shared_mermaid = ROOT / 'frontend/src/components/rich-text/mermaid'
+    shutil.copytree(shared_mermaid, destination / 'mermaid', dirs_exist_ok=True)
+    if not (ROOT / 'frontend/node_modules/mermaid').is_dir() or not (ROOT / 'frontend/node_modules/@visimer/dom').is_dir():
+        raise SystemExit('frontend dependencies are required: npm install --prefix frontend')
     pnpm_path = shutil.which('pnpm')
     corepack = shutil.which('corepack')
     pnpm = [pnpm_path] if pnpm_path else [corepack, 'pnpm'] if corepack else None
@@ -100,7 +108,9 @@ def main():
     from lucide_subset import generate as generate_lucide_subset  # noqa: E402
     generate_lucide_subset(checkout, HERE / 'overlay', destination / 'lucideSubset.ts')
     subprocess.run([*pnpm, '--filter', '@graphif/project-graph', 'type-check'], cwd=checkout, check=True)
-    subprocess.run([*pnpm, 'exec', 'vite', 'build', '--config', 'vite.embed.config.ts'], cwd=app, check=True)
+    vite_env = os.environ.copy()
+    vite_env['CODEYUN_FRONTEND_NODE_MODULES'] = str(ROOT / 'frontend' / 'node_modules')
+    subprocess.run([*pnpm, 'exec', 'vite', 'build', '--config', 'vite.embed.config.ts'], cwd=app, env=vite_env, check=True)
     output = ROOT / 'frontend/public/plugins/project-graph'
     output.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(ROOT))
@@ -125,6 +135,9 @@ def main():
             if source.is_file():
                 archive.write(source, 'codeyun/frontend/src/plugins/modules/project-graph/' + str(source.relative_to(host)))
         archive.write(plate_value, 'codeyun/frontend/src/components/rich-text/plateValue.ts')
+        for source in shared_mermaid.rglob('*'):
+            if source.is_file():
+                archive.write(source, 'codeyun/frontend/src/components/rich-text/mermaid/' + str(source.relative_to(shared_mermaid)))
         for source in shared_collaboration.glob('*.ts'):
             archive.write(source, 'codeyun/frontend/src/features/collaboration/' + source.name)
     print(f'Built {manifest["commit"]}: {output}')

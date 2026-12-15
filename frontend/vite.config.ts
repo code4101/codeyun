@@ -15,7 +15,6 @@ const devOptimizedDeps = [
   '@file-viewer/react',
   '@visimer/core',
   '@visimer/dom',
-  '@visimer/react',
   '@wangeditor/editor',
   'alien-signals',
   'axios',

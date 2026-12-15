@@ -1,0 +1,188 @@
+.codeyun-mermaid-block {
+  padding: 4px 0;
+}
+
+.codeyun-mermaid-shell {
+  overflow: hidden;
+  border: 1px solid var(--border, #dcdfe6);
+  border-radius: 6px;
+  background: var(--background, #fff);
+}
+
+.codeyun-mermaid-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border, #dcdfe6);
+  background: var(--muted, #f5f7fa);
+  color: var(--foreground, #303133);
+  font-size: 12px;
+  user-select: none;
+}
+
+.codeyun-mermaid-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  opacity: .75;
+}
+
+.codeyun-mermaid-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground, #909399);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.codeyun-mermaid-tabs {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--foreground, #303133) 8%, transparent);
+}
+
+.codeyun-mermaid-toolbar button {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.codeyun-mermaid-tabs button[aria-pressed='true'] {
+  background: var(--background, #fff);
+  color: var(--primary, #2168ad);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.codeyun-mermaid-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.codeyun-mermaid-actions button:hover:not(:disabled),
+.codeyun-mermaid-tabs button:hover {
+  background: color-mix(in srgb, var(--foreground, #303133) 10%, transparent);
+}
+
+.codeyun-mermaid-actions button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.codeyun-mermaid-toolbar button:focus-visible {
+  outline: 2px solid var(--ring, #91b5f4);
+  outline-offset: -2px;
+}
+
+.codeyun-mermaid-error {
+  max-height: 4.5em;
+  margin: 0;
+  padding: 5px 10px;
+  overflow: auto;
+  border-bottom: 1px solid #f1d6d6;
+  background: #fef4f4;
+  color: #a94442;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.codeyun-mermaid-stage {
+  position: relative;
+}
+
+.codeyun-mermaid-plate-canvas {
+  height: clamp(240px, 42vh, 520px);
+}
+
+.codeyun-mermaid-source-pre {
+  margin: 0;
+  padding: 8px 12px;
+  overflow-x: auto;
+  background: var(--muted, #f5f7fa);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  line-height: normal;
+  tab-size: 2;
+}
+
+.codeyun-mermaid-source-pre code {
+  white-space: pre;
+  background: none;
+}
+
+.codeyun-mermaid-source-pre .hljs-keyword,
+.codeyun-mermaid-source-pre .hljs-doctag,
+.codeyun-mermaid-source-pre .hljs-template-tag,
+.codeyun-mermaid-source-pre .hljs-template-variable,
+.codeyun-mermaid-source-pre .hljs-type,
+.codeyun-mermaid-source-pre .hljs-variable.language_ {
+  color: #d73a49;
+}
+
+.codeyun-mermaid-source-pre .hljs-comment,
+.codeyun-mermaid-source-pre .hljs-code,
+.codeyun-mermaid-source-pre .hljs-formula {
+  color: #6a737d;
+}
+
+.codeyun-mermaid-source-pre .hljs-string,
+.codeyun-mermaid-source-pre .hljs-regexp,
+.codeyun-mermaid-source-pre .hljs-meta .hljs-string {
+  color: #032f62;
+}
+
+.codeyun-mermaid-source-pre .hljs-title,
+.codeyun-mermaid-source-pre .hljs-title.class_,
+.codeyun-mermaid-source-pre .hljs-title.function_ {
+  color: #6f42c1;
+}
+
+.codeyun-mermaid-source-pre .hljs-attr,
+.codeyun-mermaid-source-pre .hljs-attribute,
+.codeyun-mermaid-source-pre .hljs-literal,
+.codeyun-mermaid-source-pre .hljs-meta,
+.codeyun-mermaid-source-pre .hljs-number,
+.codeyun-mermaid-source-pre .hljs-operator,
+.codeyun-mermaid-source-pre .hljs-variable {
+  color: #005cc5;
+}
+
+.dark .codeyun-mermaid-source-pre .hljs-keyword,
+.dark .codeyun-mermaid-source-pre .hljs-doctag,
+.dark .codeyun-mermaid-source-pre .hljs-template-tag,
+.dark .codeyun-mermaid-source-pre .hljs-template-variable,
+.dark .codeyun-mermaid-source-pre .hljs-type,
+.dark .codeyun-mermaid-source-pre .hljs-variable.language_ {
+  color: #ee6960;
+}
+
+.dark .codeyun-mermaid-source-pre .hljs-string,
+.dark .codeyun-mermaid-source-pre .hljs-regexp,
+.dark .codeyun-mermaid-source-pre .hljs-meta .hljs-string {
+  color: #3593ff;
+}
+
+.dark .codeyun-mermaid-source-pre .hljs-title,
+.dark .codeyun-mermaid-source-pre .hljs-title.class_,
+.dark .codeyun-mermaid-source-pre .hljs-title.function_ {
+  color: #a77bfa;
+}
+
+.dark .codeyun-mermaid-source-pre .hljs-attr,
+.dark .codeyun-mermaid-source-pre .hljs-attribute,
+.dark .codeyun-mermaid-source-pre .hljs-literal,
+.dark .codeyun-mermaid-source-pre .hljs-meta,
+.dark .codeyun-mermaid-source-pre .hljs-number,
+.dark .codeyun-mermaid-source-pre .hljs-operator,
+.dark .codeyun-mermaid-source-pre .hljs-variable {
+  color: #6596cf;
+}

@@ -1,30 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import mermaid from 'mermaid'
-import { MermaidWysiwyg, type MermaidCanvasView, type MermaidWysiwygEditor } from '@visimer/react'
 import { normalizeMermaidSource } from '@/lib/lingnet/chat/mermaidSource'
 import { copyTextToClipboard } from '@/utils/codeyunLinks'
+import MermaidCanvas from '../../../mermaid/MermaidCanvas'
+import { downloadMermaidSvg } from '../../../mermaid/downloadMermaidSvg'
 import type { FencePluginProps } from '../../types'
 import './MermaidDiagram.css'
 
 type Mode = 'diagram' | 'code'
-
-// Visimer 在 Mermaid 原生 SVG 上叠加编辑层；htmlLabels 为 true 时标签才能就地 contenteditable。
-// strict 安全级别由 Mermaid 自身清洗标签和 SVG。
-const MERMAID_CONFIG: Record<string, unknown> = {
-  startOnLoad: false,
-  securityLevel: 'strict',
-  suppressErrorRendering: true,
-  htmlLabels: true,
-  theme: 'default',
-}
-
-const ACCENT_COLOR = '#2168ad'
-
-const ZOOM_LABELS: Record<string, string> = {
-  'Zoom out': '缩小',
-  'Zoom in': '放大',
-  'Fit diagram': '适应画布',
-}
 
 export default function MermaidDiagram({ source, onSourceChange }: FencePluginProps) {
   const [code, setCode] = useState(() => normalizeMermaidSource(source))
@@ -57,41 +39,8 @@ export default function MermaidDiagram({ source, onSourceChange }: FencePluginPr
     onSourceChange?.(next)
   }, [onSourceChange])
 
-  const handleReady = useCallback((_editor: MermaidWysiwygEditor, view: MermaidCanvasView) => {
-    setEngineReady(true)
-    view.container.querySelectorAll<HTMLButtonElement>('.mw-zoom-btn').forEach(button => {
-      const label = ZOOM_LABELS[button.title]
-      if (!label) return
-      button.title = label
-      button.setAttribute('aria-label', label)
-    })
-    view.on('render', ({ ok, error }) => {
-      setRenderError(ok ? '' : (error || '图表暂时无法渲染，已保留源码'))
-    })
-  }, [])
-
   function download() {
-    const svg = stage.current?.querySelector('svg')
-    if (!svg) return
-    // Visimer 给实时 SVG 加了平移缩放和交互命中层；导出前还原成干净的独立 SVG。
-    const clone = svg.cloneNode(true) as SVGSVGElement
-    clone.style.removeProperty('transform')
-    clone.style.removeProperty('width')
-    clone.style.removeProperty('height')
-    clone.style.removeProperty('max-width')
-    clone.querySelectorAll('[data-mw-hit-overlay]').forEach(element => element.remove())
-    clone.querySelectorAll('[data-mw-entity]').forEach(element => element.removeAttribute('data-mw-entity'))
-    clone.querySelectorAll('.mw-selected').forEach(element => element.classList.remove('mw-selected'))
-    clone.querySelectorAll('[contenteditable]').forEach(element => element.removeAttribute('contenteditable'))
-    const box = clone.viewBox?.baseVal
-    if (box?.width && box?.height) {
-      clone.setAttribute('width', String(box.width))
-      clone.setAttribute('height', String(box.height))
-    }
-    const markup = new XMLSerializer().serializeToString(clone)
-    const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }))
-    Object.assign(document.createElement('a'), { href: url, download: 'mermaid.svg' }).click()
-    URL.revokeObjectURL(url)
+    downloadMermaidSvg(stage.current)
   }
 
   async function copy() {
@@ -132,15 +81,11 @@ export default function MermaidDiagram({ source, onSourceChange }: FencePluginPr
     </div>
     {renderError && <p className="lingnet-mermaid-error" role="status" title={renderError}>{renderError}</p>}
     <div ref={stage} className="lingnet-mermaid-stage" hidden={mode !== 'diagram'}>
-      <MermaidWysiwyg
-        className="lingnet-mermaid-visimer"
+      <MermaidCanvas
         code={code}
         onCodeChange={handleCodeChange}
-        mermaid={mermaid}
-        mermaidConfig={MERMAID_CONFIG}
-        accentColor={ACCENT_COLOR}
-        panZoom
-        onReady={handleReady}
+        onRenderError={setRenderError}
+        onReady={() => setEngineReady(true)}
       />
     </div>
     {mode === 'code' && <pre className="lingnet-mermaid-source"><code>{code}</code></pre>}

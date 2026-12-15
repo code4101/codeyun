@@ -5,6 +5,14 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+// Mermaid/Visimer are CodeYun frontend dependencies shared with the Plate code-block plugin.
+const frontendNodeModules = process.env.CODEYUN_FRONTEND_NODE_MODULES;
+const frontendDependencyAliases = frontendNodeModules ? [
+  { find: /^mermaid$/, replacement: path.resolve(frontendNodeModules, 'mermaid/dist/mermaid.core.mjs') },
+  { find: /^@visimer\/core$/, replacement: path.resolve(frontendNodeModules, '@visimer/core/dist/index.js') },
+  { find: /^@visimer\/dom$/, replacement: path.resolve(frontendNodeModules, '@visimer/dom/dist/index.js') },
+] : [];
+
 // Same split as upstream utils/yaml.tsx parseYamlWithFrontmatter, run once at build time with the
 // same parser the browser would use (yaml's ESM build).
 let themes: { metadata: unknown; content: unknown }[] | undefined;
@@ -287,6 +295,7 @@ export default mergeConfig(upstream, defineConfig({
     // lowlight's package exports hide lib/; the wrapper reaches its grammar sets by path.
     { find: /^lowlight$/, replacement: path.resolve('src/codeyun/lowlightLazy.ts') },
     { find: /^codeyun-lowlight\//, replacement: path.dirname(createRequire(import.meta.url).resolve('lowlight')) + '/' },
+    ...frontendDependencyAliases,
     ...Object.entries({
     '@tauri-apps/plugin-store': path.resolve('src/codeyun/store.ts'),
     '@tauri-apps/plugin-clipboard-manager': path.resolve('src/codeyun/clipboard.ts'),

@@ -1,0 +1,17 @@
+.codeyun-mermaid-canvas {
+  position: relative;
+  height: clamp(280px, 46vh, 560px);
+  min-height: 240px;
+  background: #fff;
+  /* Visimer defaults to dark chrome; align it with CodeYun's themed surfaces. */
+  --mw-chrome-bg: var(--popover, #fff);
+  --mw-chrome-border: var(--border, #dcdfe6);
+  --mw-chrome-fg: var(--popover-foreground, var(--foreground, #303133));
+  --mw-chrome-dim: var(--muted-foreground, #606266);
+  --mw-chrome-hover: var(--accent, #f0f2f5);
+}
+
+/* Visimer's compact error badge truncates messages; hosts render the full error. */
+.codeyun-mermaid-canvas .mw-error-badge {
+  display: none !important;
+}

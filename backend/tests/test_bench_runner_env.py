@@ -52,3 +52,33 @@ def test_official_codex_account_requires_login(tmp_path, monkeypatch) -> None:
         assert "未登录" in str(error)
     else:
         raise AssertionError("missing auth.json must fail before launching the harness")
+
+
+def test_clean_environment_inherits_os_proxy_when_missing(tmp_path, monkeypatch) -> None:
+    import urllib.request
+
+    from backend.standard.bench import runner
+
+    monkeypatch.setattr(urllib.request, "getproxies",
+                        lambda: {"http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"})
+    run_dir = tmp_path / "run-proxy"
+    run_dir.mkdir()
+
+    env = runner._clean_environment({"PATH": "x"}, run_dir, "claude-code", "custom-origincoder")
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:7897"
+    assert env["HTTP_PROXY"] == "http://127.0.0.1:7897"
+
+
+def test_clean_environment_keeps_explicit_proxy(tmp_path, monkeypatch) -> None:
+    import urllib.request
+
+    from backend.standard.bench import runner
+
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://127.0.0.1:7897"})
+    run_dir = tmp_path / "run-explicit-proxy"
+    run_dir.mkdir()
+
+    env = runner._clean_environment({"HTTPS_PROXY": "http://other:1"}, run_dir,
+                                    "claude-code", "custom-origincoder")
+    assert env["HTTPS_PROXY"] == "http://other:1"
+    assert "HTTP_PROXY" not in env
