@@ -352,7 +352,7 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
     : version.error
       ? `题目版本不可用：${version.error}`
       : version.dirty
-        ? `题目有未提交的修改${dirtyCount ? `（${dirtyCount} 个文件）` : ''}，请先 git commit 保存为 ${version.nextVersionLabel} 后再运行。`
+        ? `有未提交修改${dirtyCount ? `（${dirtyCount} 个文件）` : ''}，请先 git commit 保存为 ${version.nextVersionLabel}`
         : !version.versionLabel ? '题目还没有 Git 版本，请先提交。' : ''
 
   function update(patch: Partial<BenchRunDraft>) {
@@ -407,6 +407,9 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
 
   return <section className="bench-agent-form bench-run-inline" aria-label="运行配置">
     <div className="bench-agent-form-row">
+      <button type="button" className="bench-action is-primary bench-run-submit"
+        disabled={busy || !!versionProblem || !draft.harness || !draft.resource || !draft.model}
+        onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
       <div className="bench-field bench-agent-harness">
         <span>Harness</span>
         <BenchSelect label="Harness" value={draft.harness} onChange={chooseHarness}
@@ -434,15 +437,10 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
           options={[{ value: '', label: '默认（Harness）' },
             ...effortLevels.map(level => ({ value: level, label: level }))]} />
       </div>}
-      <div className="bench-agent-form-actions">
-        <button type="button" className="bench-action is-primary"
-          disabled={busy || !!versionProblem || !draft.harness || !draft.resource || !draft.model}
-          onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
-        <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
-          title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
-          {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
-        </span>
-      </div>
+      <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
+        title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
+        {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
+      </span>
     </div>
     {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
   </section>

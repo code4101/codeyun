@@ -24,4 +24,4 @@
 }
 .note-detail-action:hover:not(:disabled) { color: var(--el-color-primary, #246ac4); }
 .note-detail-action:disabled { opacity: .55; cursor: default; }
-.note-detail-action.body-mode-switch { border-color: transparent; padding: 4px 6px; }
+.note-detail-action.body-mode-switch { border-color: transparent; padding: 4px 6px; background: transparent; }

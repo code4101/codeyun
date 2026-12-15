@@ -57,6 +57,7 @@
   background: #fff;
   box-sizing: border-box;
   scroll-margin-block-start: 10px;
+  transition: border-color .16s ease;
 }
 
 .codex-quota-panel.is-dragging { opacity: .6; border-style: dashed; }
@@ -103,25 +104,28 @@
 
 .codex-quota-subheading a { color: #475569; }
 
-.codex-quota-subheading > .codex-quota-values,
-.codex-quota-subheading > .codex-quota-tooltip,
-.codex-quota-subheading > .codex-quota-balance {
+.codex-quota-subheading-tail {
+  position: relative;
+  display: flex;
+  align-items: center;
   margin-inline-start: auto;
   margin-inline-end: 12px;
 }
 
-.codex-quota-subheading > .codex-quota-visible {
-  margin-inline-start: auto;
+.codex-quota-subheading-tail > .codex-quota-visible {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  margin-inline-end: 8px;
+  transform: translate(4px, -50%);
 }
 
-/* The value already owns the free space; keep the column switch beside it
-   instead of splitting the row into two unrelated right-aligned islands. */
-.codex-quota-subheading > :is(.codex-quota-values, .codex-quota-tooltip, .codex-quota-balance)
-  + .codex-quota-visible {
-  margin-inline-start: 0;
+.codex-quota-grid.is-configuring .codex-quota-subheading-tail > .codex-quota-visible {
+  transform: translate(0, -50%);
 }
 
 .codex-quota-heading {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -148,6 +152,7 @@
 .codex-quota-heading h2 { flex: none; white-space: nowrap; }
 
 .codex-quota-heading-actions {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -157,14 +162,51 @@
   margin-inline-end: 12px;
 }
 
+.codex-quota-heading-actions > .codex-quota-visible {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  margin-inline-end: 10px;
+  transform: translate(4px, -50%);
+}
+
+.codex-quota-grid.is-configuring .codex-quota-heading-actions > .codex-quota-visible {
+  transform: translate(0, -50%);
+}
+
+/* Configure controls are overlays: toggling the mode fades and slides them in
+   without changing the flow or moving readings, titles and charts. */
+.codex-quota-grip,
+.codex-quota-visible {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s;
+}
+
+.codex-quota-grid.is-configuring .codex-quota-grip,
+.codex-quota-grid.is-configuring .codex-quota-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s;
+}
+
 .codex-quota-grip {
-  flex: none;
+  position: absolute;
+  left: -15px;
+  top: 50%;
+  transform: translate(-4px, -50%);
   color: #d3dce6;
   font-size: 13px;
   line-height: 1;
   letter-spacing: -2px;
   cursor: grab;
   user-select: none;
+}
+
+.codex-quota-grid.is-configuring .codex-quota-grip {
+  transform: translate(0, -50%);
 }
 
 .codex-quota-panel:hover .codex-quota-grip { color: #94a3b8; }
@@ -216,7 +258,7 @@
 .codex-quota-row > span:first-child { color: #64748b; }
 .codex-quota-values { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .codex-quota-value, .codex-quota-balance {
-  color: #475569;
+  color: #1f2937;
   font-size: 12px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -225,8 +267,6 @@
 .codex-quota-window { margin-inline-end: 4px; color: #94a3b8; }
 .codex-quota-window.is-pace-hidden { color: #334155; }
 .codex-quota-value[aria-pressed] { cursor: pointer; }
-.codex-quota-value[data-level="low"] { color: #dc2626; }
-.codex-quota-value[data-level="warn"] { color: #b45309; }
 
 .codex-quota-tooltip, .codex-quota-status-hint { display: inline-flex; flex: none; }
 .codex-quota-balance, .codex-quota-status-dot, button.codex-quota-value {

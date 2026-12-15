@@ -376,8 +376,13 @@ def _reset_break_points(
     # quota (net value can fall). A marker move across a long outage is only a
     # schedule change: there is no observation that quota was restored.
     jump = current_value - previous_value
+    # A full window that stays full while its deadline slides forward has no
+    # quota to restore. Upstream re-anchors the 5-hour marker every hour when
+    # the account is idle; treating that as a reset creates phantom cycles.
+    consumed = previous_value < 100
     if jump < QUOTA_RESET_MIN_JUMP_PERCENT and not (
-        marker_start_in_gap
+        consumed
+        and marker_start_in_gap
         and current_at - previous_at <= QUOTA_RESET_MARKER_GAP_LIMIT
     ):
         return None
@@ -580,7 +585,8 @@ def build_codex_general_quota_window(
             recent_gaps = sorted(gaps[-4:], key=lambda gap: gap.total_seconds())
             median_gap = recent_gaps[len(recent_gaps) // 2]
             if median_gap < period * GENERAL_QUOTA_FREQUENT_RESET_RATIO:
-                raw_start = min(raw_start, cycle_starts[-GENERAL_QUOTA_WINDOW_RECENT_CYCLES])
+                recent_start = cycle_starts[max(0, len(cycle_starts) - GENERAL_QUOTA_WINDOW_RECENT_CYCLES)]
+                raw_start = min(raw_start, recent_start)
         raw_start = max(raw_start, end - dt.timedelta(days=GENERAL_QUOTA_WINDOW_MAX_DAYS))
     # A shorter local window can reset dozens of times inside the weekly axis.
     # Keep its measured points instead of clipping them to the nominal two

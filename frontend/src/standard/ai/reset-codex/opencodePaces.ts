@@ -5,7 +5,7 @@ import { percentWindowToChart } from '../../../lib/lingnet/quota/view.ts'
 const OPENCODE_PACE_COLORS: Record<string, string> = {
   rolling: '#f59e0b',
   weekly: '#3b82f6',
-  monthly: '#94a3b8',
+  monthly: '#1f2937',
 }
 
 /**

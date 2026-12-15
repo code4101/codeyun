@@ -81,18 +81,18 @@ function QuotaStatusHint({ error, hasData }: { error: string; hasData: boolean }
   </span>
 }
 
-function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisibleChange, children }: {
-  title: string; href: string; error?: string; hasData?: boolean; configuring: boolean
+function QuotaHeader({ title, href, error, hasData, visible, onVisibleChange, children }: {
+  title: string; href: string; error?: string; hasData?: boolean
   visible?: boolean; onVisibleChange?(visible: boolean): void; children?: React.ReactNode
 }) {
   return <header className="codex-quota-heading">
     <div className="codex-quota-heading-main">
-      {configuring && <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>}
+      <span className="codex-quota-grip" aria-hidden="true" title="按住拖动调整卡片顺序">⠿</span>
       <h2><External href={href}>{title}</External></h2>
       {error && <QuotaStatusHint error={error} hasData={!!hasData} />}
       <div className="codex-quota-heading-actions">
         {children}
-        {configuring && onVisibleChange && <label className="codex-quota-visible" title="在页面中显示">
+        {onVisibleChange && <label className="codex-quota-visible" title="在页面中显示">
           <input type="checkbox" checked={visible ?? true} aria-label={`显示 ${title}`}
             onChange={event => onVisibleChange(event.target.checked)} />
           <span>显示</span>
@@ -103,13 +103,11 @@ function QuotaHeader({ title, href, error, hasData, configuring, visible, onVisi
 }
 
 /** Column-level switch; the row-level switch above still hides the whole panel. */
-function SubsectionVisible({ configuring, visible, label, onVisibleChange }: {
-  configuring: boolean
+function SubsectionVisible({ visible, label, onVisibleChange }: {
   visible: boolean
   label: string
   onVisibleChange(visible: boolean): void
 }) {
-  if (!configuring) return null
   return <label className="codex-quota-visible" title="在页面中显示">
     <input type="checkbox" checked={visible} aria-label={`显示 ${label}`}
       onChange={event => onVisibleChange(event.target.checked)} />
@@ -132,11 +130,10 @@ function openCodeAccountId(account: OpenCodeUsageAccount) {
 
 /** One OpenCode Go login = one quota branch. Go1 (Google) and Go2 (GitHub)
  *  keep their own windows, histories, stale state and pace toggles. */
-function OpenCodeSubsection({ account, name, configuring, visible, onVisibleChange,
+function OpenCodeSubsection({ account, name, visible, onVisibleChange,
   hiddenPaces, onTogglePace, now }: {
   account: OpenCodeUsageAccount
   name: string
-  configuring: boolean
   visible: boolean
   onVisibleChange(visible: boolean): void
   hiddenPaces: ReadonlySet<string>
@@ -161,12 +158,13 @@ function OpenCodeSubsection({ account, name, configuring, visible, onVisibleChan
     <div className="codex-quota-subheading">
       <h3><External href="https://opencode.ai/zh/go">{name}</External></h3>
       {error && <QuotaStatusHint error={error} hasData={!!account.windows.length} />}
-      {!!account.windows.length && <Windows windows={account.windows} notes={notes}
-        isPaceHidden={label => hidden.has(label)}
-        isPaceToggleable={canToggle}
-        onTogglePace={label => onTogglePace(cardKey, label)} />}
-      <SubsectionVisible configuring={configuring} visible={visible} label={name}
-        onVisibleChange={onVisibleChange} />
+      <div className="codex-quota-subheading-tail">
+        {!!account.windows.length && <Windows windows={account.windows} notes={notes}
+          isPaceHidden={label => hidden.has(label)}
+          isPaceToggleable={canToggle}
+          onTogglePace={label => onTogglePace(cardKey, label)} />}
+        <SubsectionVisible visible={visible} label={name} onVisibleChange={onVisibleChange} />
+      </div>
     </div>
     {!account.windows.length && <p>{error || '未找到 OpenCode Go 凭证'}</p>}
     <Chart data={displayGraph} label={name} />
@@ -288,8 +286,7 @@ export function QuotaPanels({ snapshots, now }: {
 
   const cards: Record<QuotaCardId, React.ReactNode> = {
     openai: <section className="codex-quota-panel" data-quota-card="openai" id="quota-openai">
-      <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
-        configuring={configuring}>
+      <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage">
         <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
       </QuotaHeader>
       <div className="codex-quota-columns">
@@ -297,11 +294,13 @@ export function QuotaPanels({ snapshots, now }: {
           <div className="codex-quota-subheading">
             <h3><External href="https://chatgpt.com/codex/cloud/settings/analytics#usage">{titles.codex}</External></h3>
             {codexError && <QuotaStatusHint error={codexError} hasData={!!codex?.groups.length || !!snapshots.codex} />}
-            {!!codex?.groups.length && <div className="codex-quota-values">
-              {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
-            </div>}
-            <SubsectionVisible configuring={configuring} visible={blockVisible('openai', 'openai:codex')}
-              label={titles.codex} onVisibleChange={visible => toggleHidden('openai:codex', visible)} />
+            <div className="codex-quota-subheading-tail">
+              {!!codex?.groups.length && <div className="codex-quota-values">
+                {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
+              </div>}
+              <SubsectionVisible visible={blockVisible('openai', 'openai:codex')}
+                label={titles.codex} onVisibleChange={visible => toggleHidden('openai:codex', visible)} />
+            </div>
           </div>
           {!codex?.groups.length && <p>{codexError || (snapshots.codex ? '暂无数据' : '正在读取')}</p>}
           <Chart data={codexGraph} label="Codex 账号额度" />
@@ -310,14 +309,16 @@ export function QuotaPanels({ snapshots, now }: {
           <div className="codex-quota-subheading">
             <h3><External href="https://platform.openai.com/settings/organization/billing/overview">{titles.openaiApi}</External></h3>
             {openaiError && <QuotaStatusHint error={openaiError} hasData={!!openai?.available || !!snapshots.openai} />}
-            {openai?.available && (openaiTooltipLines.length
-              ? <QuotaHint text={tooltipLines(openaiTooltipLines)}
-                label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
-                {openaiBalance}
-              </QuotaHint>
-              : <span className="codex-quota-balance">{openaiBalance}</span>)}
-            <SubsectionVisible configuring={configuring} visible={blockVisible('openai', 'openai:api')}
-              label={titles.openaiApi} onVisibleChange={visible => toggleHidden('openai:api', visible)} />
+            <div className="codex-quota-subheading-tail">
+              {openai?.available && (openaiTooltipLines.length
+                ? <QuotaHint text={tooltipLines(openaiTooltipLines)}
+                  label={`${titles.openaiApi} ${openaiBalance}`} className="codex-quota-balance">
+                  {openaiBalance}
+                </QuotaHint>
+                : <span className="codex-quota-balance">{openaiBalance}</span>)}
+              <SubsectionVisible visible={blockVisible('openai', 'openai:api')}
+                label={titles.openaiApi} onVisibleChange={visible => toggleHidden('openai:api', visible)} />
+            </div>
           </div>
           {!openai?.available && <p>{snapshots.openai ? '暂无数据' : '正在读取'}</p>}
           <Chart data={openaiGraph} label="OpenAI API" />
@@ -326,7 +327,7 @@ export function QuotaPanels({ snapshots, now }: {
     </section>,
     origin: <section className="codex-quota-panel" data-quota-card="origin">
       <QuotaHeader title={titles.origin} href="https://origincoder.com/keys" error={originError} hasData={!!origin?.text}
-        configuring={configuring} visible={!hidden.includes('origin')}
+        visible={!hidden.includes('origin')}
         onVisibleChange={visible => toggleVisible('origin', visible)}>
         {origin?.text && <QuotaHint text={tooltipLines(originTooltipLines)} label={`${titles.origin} ${originBalance}`}
           className="codex-quota-value">
@@ -337,15 +338,14 @@ export function QuotaPanels({ snapshots, now }: {
       <Chart data={originGraph} label={titles.origin} />
     </section>,
     opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
-      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0}
-        configuring={configuring} />
+      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0} />
       {opencodeAccounts.length ? <div className="codex-quota-columns">
         {opencodeAccounts.map((account, index) => {
           const visible = blockVisible('opencode', openCodeAccountId(account))
           if (!configuring && !visible) return null
           return <OpenCodeSubsection key={account.credential_id || account.resource || account.label}
             account={account} name={openCodeAccountName(account, index)}
-            configuring={configuring} visible={visible}
+            visible={visible}
             onVisibleChange={next => toggleHidden(openCodeAccountId(account), next)}
             hiddenPaces={hiddenPaces} onTogglePace={togglePace} now={now} />
         })}
@@ -353,7 +353,7 @@ export function QuotaPanels({ snapshots, now }: {
     </section>,
     deepseek: <section className="codex-quota-panel" data-quota-card="deepseek" id="quota-deepseek">
       <QuotaHeader title={titles.deepseek} href="https://platform.deepseek.com/usage" error={deepseekError} hasData={!!deepseek?.balances.length}
-        configuring={configuring} visible={!hidden.includes('deepseek')}
+        visible={!hidden.includes('deepseek')}
         onVisibleChange={visible => toggleVisible('deepseek', visible)}>
         {!!deepseek?.balances.length && <div className="codex-quota-values">
           {deepseek.balances.map(item => <span className="codex-quota-value" key={item.currency}>{formatCny(item.total_balance)}</span>)}
@@ -364,7 +364,7 @@ export function QuotaPanels({ snapshots, now }: {
     </section>,
     hahamodel: <section className="codex-quota-panel" data-quota-card="hahamodel" id="quota-hahamodel">
       <QuotaHeader title={titles.hahamodel} href="https://hahamodel.com/profile" error={hahaError} hasData={!!haha?.available}
-        configuring={configuring} visible={!hidden.includes('hahamodel')}
+        visible={!hidden.includes('hahamodel')}
         onVisibleChange={visible => toggleVisible('hahamodel', visible)}>
         {haha?.balance != null && <QuotaHint text={tooltipLines(hahaLines)} label={`${titles.hahamodel} ${hahaBalance}`}
           className="codex-quota-value">

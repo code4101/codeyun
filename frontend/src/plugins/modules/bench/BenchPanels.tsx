@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { PlateEditor, type PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import LingnetMarkdownContent from '@/components/rich-text/LingnetMarkdownContent'
 import {
@@ -8,6 +9,7 @@ import {
 import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
 import BenchCodeView from './BenchCodeView'
 import { BenchRunEditor } from './BenchRunEditor'
+import { formatCompactSignificant } from '@/utils/numberFormat'
 
 /** Older run records store a CLI id; show the harness name users recognize. */
 const harnessAlias: Record<string, string> = {
@@ -56,6 +58,12 @@ export function formatDuration(ms: number): string {
   const minutes = seconds / 60
   if (minutes < 60) return `${singleUnit(minutes)} min`
   return `${singleUnit(minutes / 60)} h`
+}
+
+/** 运行时长统一换算为分钟，最多保留 4 位有效数字。 */
+export function formatDurationMinutes(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  return formatCompactSignificant(ms / 60000, 4)
 }
 
 /** 保留一位小数，整数时去掉 .0，保证时长只用一个单位。 */
@@ -426,6 +434,193 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
 
 
 const RUNS_PAGE_SIZE = 20
+type RunFilterKey = 'version' | 'harness' | 'provider' | 'model' | 'effort' | 'status'
+type RunFilters = Record<RunFilterKey, string>
+
+const RUN_FILTER_KEYS: readonly RunFilterKey[] = ['version', 'harness', 'provider', 'model', 'effort', 'status']
+const EMPTY_RUN_FILTERS: RunFilters = {
+  version: '', harness: '', provider: '', model: '', effort: '', status: '',
+}
+
+interface ColumnFilterOption {
+  value: string
+  label: string
+  count: number
+}
+
+function runFilterValues(run: BenchRun): RunFilters {
+  return {
+    version: runTaskVersionLabel(run),
+    harness: runHarnessLabel(run),
+    provider: runProviderLabel(run),
+    model: runModelLabel(run),
+    effort: run.effort?.trim() || '默认',
+    status: run.status,
+  }
+}
+
+function runFilterLabel(key: RunFilterKey, value: string): string {
+  return key === 'status' ? runStatusLabel[value as BenchRun['status']] ?? value : value
+}
+
+function buildRunFilterOptions(runs: readonly BenchRun[], key: RunFilterKey): ColumnFilterOption[] {
+  const counts = new Map<string, number>()
+  for (const run of runs) {
+    const value = runFilterValues(run)[key]
+    counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+  const values = key === 'status'
+    ? (['success', 'failed', 'running'] as const).filter(value => counts.has(value))
+    : [...counts.keys()]
+  return [
+    { value: '', label: '全部', count: runs.length },
+    ...values.map(value => ({ value, label: runFilterLabel(key, value), count: counts.get(value) ?? 0 })),
+  ]
+}
+
+/** 列头筛选：点击字段名直接展开选单，不额外占用表格上方的空间。 */
+function BenchColumnFilter({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: readonly ColumnFilterOption[]
+  onChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [place, setPlace] = useState<{ left: number; top: number; maxHeight: number } | null>(null)
+  const listId = useId()
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const selectedIndex = options.findIndex(option => option.value === value)
+  const selected = selectedIndex >= 0 ? options[selectedIndex] : options[0]
+  const activeIndex = Math.min(active, Math.max(0, options.length - 1))
+
+  function close() {
+    setOpen(false)
+    setPlace(null)
+  }
+
+  function show() {
+    if (!options.length) return
+    setOpen(true)
+    setActive(Math.max(0, selectedIndex))
+  }
+
+  function pick(option: ColumnFilterOption | undefined) {
+    if (!option) return
+    onChange(option.value)
+    close()
+    triggerRef.current?.focus()
+  }
+
+  function move(delta: number) {
+    if (!options.length) return
+    setActive(index => (index + delta + options.length) % options.length)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    function outside(event: PointerEvent) {
+      const target = event.target as Node | null
+      if (target && (triggerRef.current?.contains(target) || menuRef.current?.contains(target))) return
+      close()
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      close()
+      triggerRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    menuRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeIndex])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    function position() {
+      const anchor = triggerRef.current?.getBoundingClientRect()
+      const menu = menuRef.current
+      if (!anchor || !menu) return
+      const margin = 8
+      const gap = 4
+      const below = window.innerHeight - anchor.bottom - margin - gap
+      const above = anchor.top - margin - gap
+      const contentHeight = menu.scrollHeight + 2
+      const maxAvailable = Math.max(80, Math.min(280, Math.max(below, above)))
+      const visibleHeight = Math.min(contentHeight, maxAvailable)
+      const up = below < visibleHeight && above > below
+      const maxHeight = Math.max(80, Math.min(280, up ? above : below))
+      const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - menu.offsetWidth - margin))
+      const top = up
+        ? Math.max(margin, anchor.top - Math.min(contentHeight, maxHeight) - gap)
+        : anchor.bottom + gap
+      setPlace({ left, top, maxHeight })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [open, options.length])
+
+  return <>
+    <button type="button" ref={triggerRef} className={`bench-column-filter-trigger${value ? ' is-active' : ''}`}
+      role="combobox" aria-label={`筛选${label}${value && selected ? `：${selected.label}` : ''}`}
+      title={value && selected ? `当前筛选：${selected.label}` : `筛选${label}`}
+      aria-haspopup="listbox" aria-expanded={open} aria-controls={listId}
+      aria-activedescendant={open && options[activeIndex] ? `${listId}-opt-${activeIndex}` : undefined}
+      onClick={() => { if (open) close(); else show() }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          if (!open) show()
+          else move(1)
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault()
+          if (!open) show()
+          else move(-1)
+        } else if ((event.key === 'Enter' || event.key === ' ') && open) {
+          event.preventDefault()
+          pick(options[activeIndex])
+        } else if (event.key === 'Escape' && open) {
+          event.preventDefault()
+          close()
+        } else if (event.key === 'Tab') {
+          close()
+        }
+      }}>
+      <span>{label}</span>
+      <span className="bench-column-filter-chevron" aria-hidden="true" />
+    </button>
+    {open && createPortal(<div ref={menuRef} id={listId} role="listbox" aria-label={`筛选${label}`}
+      className="bench-column-filter-menu"
+      style={place
+        ? { left: place.left, top: place.top, maxHeight: place.maxHeight }
+        : { left: 0, top: 0, maxHeight: 280, visibility: 'hidden' }}>
+      {options.map((option, index) => <div key={option.value || 'all'} role="option"
+        id={`${listId}-opt-${index}`} data-index={index} aria-selected={option.value === value}
+        className={`bench-column-filter-option${index === activeIndex ? ' is-active' : ''}`}
+        onPointerDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)}
+        onClick={() => pick(option)}>
+        <span className="bench-column-filter-option-label">{option.label}</span>
+        <span className="bench-column-filter-option-count">{option.count}</span>
+      </div>)}
+    </div>, document.body)}
+  </>
+}
 
 /** 运行清单：上方表格，提交配置固定在下方；记录多时在表格下分页。 */
 export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onOpenRun }: {
@@ -438,10 +633,29 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   onOpenRun: (id: string) => void
 }) {
   const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState<RunFilters>(EMPTY_RUN_FILTERS)
   const taskRuns = runs.filter(run => run.taskId === task.id)
-  const pageCount = Math.max(1, Math.ceil(taskRuns.length / RUNS_PAGE_SIZE))
+  const filteredRuns = taskRuns.filter(run => {
+    const values = runFilterValues(run)
+    return RUN_FILTER_KEYS.every(key => !filters[key] || values[key] === filters[key])
+  })
+  const pageCount = Math.max(1, Math.ceil(filteredRuns.length / RUNS_PAGE_SIZE))
   const pageIndex = Math.min(page, pageCount)
-  const pageRuns = taskRuns.slice((pageIndex - 1) * RUNS_PAGE_SIZE, pageIndex * RUNS_PAGE_SIZE)
+  const pageRuns = filteredRuns.slice((pageIndex - 1) * RUNS_PAGE_SIZE, pageIndex * RUNS_PAGE_SIZE)
+
+  useEffect(() => {
+    setFilters(EMPTY_RUN_FILTERS)
+    setPage(1)
+  }, [task.id])
+  useEffect(() => { setPage(1) }, [filters])
+
+  function clearFilters() {
+    setFilters(EMPTY_RUN_FILTERS)
+  }
+
+  function setFilter(key: RunFilterKey, value: string) {
+    setFilters(current => current[key] === value ? current : { ...current, [key]: value })
+  }
 
   return <div className="bench-runs-view">
     {taskRuns.length === 0
@@ -450,15 +664,34 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
         <table className="bench-runs-table">
           <thead><tr>
             <th>提交时间</th>
-            <th>题目版本</th>
-            <th>时长</th>
-            <th>Harness</th>
-            <th>供应</th>
-            <th>模型</th>
-            <th>推理强度</th>
-            <th>状态</th>
+            <th><BenchColumnFilter label="题目版本" value={filters.version}
+              options={buildRunFilterOptions(taskRuns, 'version')}
+              onChange={value => setFilter('version', value)} /></th>
+            <th className="bench-runs-duration">时长（分钟）</th>
+            <th><BenchColumnFilter label="Harness" value={filters.harness}
+              options={buildRunFilterOptions(taskRuns, 'harness')}
+              onChange={value => setFilter('harness', value)} /></th>
+            <th><BenchColumnFilter label="供应" value={filters.provider}
+              options={buildRunFilterOptions(taskRuns, 'provider')}
+              onChange={value => setFilter('provider', value)} /></th>
+            <th><BenchColumnFilter label="模型" value={filters.model}
+              options={buildRunFilterOptions(taskRuns, 'model')}
+              onChange={value => setFilter('model', value)} /></th>
+            <th><BenchColumnFilter label="推理强度" value={filters.effort}
+              options={buildRunFilterOptions(taskRuns, 'effort')}
+              onChange={value => setFilter('effort', value)} /></th>
+            <th><BenchColumnFilter label="状态" value={filters.status}
+              options={buildRunFilterOptions(taskRuns, 'status')}
+              onChange={value => setFilter('status', value)} /></th>
           </tr></thead>
-          <tbody>{pageRuns.map(run => {
+          <tbody>{filteredRuns.length === 0
+            ? <tr className="bench-runs-empty-row">
+              <td colSpan={8} className="bench-runs-empty-cell">
+                没有符合筛选条件的运行记录。
+                <button type="button" className="bench-link" onClick={clearFilters}>清除筛选</button>
+              </td>
+            </tr>
+            : pageRuns.map(run => {
             const harness = runHarnessLabel(run)
             const provider = runProviderLabel(run)
             const model = runModelLabel(run)
@@ -476,7 +709,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
                 title={[run.taskCommit, run.taskTree && `tree ${run.taskTree}`].filter(Boolean).join(' · ') || undefined}>
                 {taskVersion}
               </code></td>
-              <td>{formatDuration(run.durationMs)}</td>
+              <td className="bench-runs-duration">{formatDurationMinutes(run.durationMs)}</td>
               <td>{harness}</td>
               <td>{provider}</td>
               <td>{model}</td>
@@ -501,6 +734,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
         ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]} version={version}
           onRun={async draft => {
             await onStartRun(draft)
+            clearFilters()
             setPage(1)
           }} />
         : <p className="bench-form-note">{loadError || '正在读取 Harness 与供应目录…'}</p>}

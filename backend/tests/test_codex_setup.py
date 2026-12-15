@@ -909,6 +909,8 @@ def test_build_general_quota_window_keeps_recent_frequent_resets_visible():
          "reset_at": "2026-09-08T00:00:00+00:00"},
         {"observed_at": "2026-09-02T00:00:00+00:00", "remaining_percent": 100,
          "reset_at": "2026-09-09T00:00:00+00:00"},
+        {"observed_at": "2026-09-03T00:00:00+00:00", "remaining_percent": 30,
+         "reset_at": "2026-09-09T00:00:00+00:00"},
         {"observed_at": "2026-09-04T00:00:00+00:00", "remaining_percent": 0,
          "reset_at": "2026-09-11T00:00:00+00:00"},
         {"observed_at": "2026-09-05T00:00:00+00:00", "remaining_percent": 100,
@@ -974,6 +976,47 @@ def test_build_per_window_histories_keeps_5h_and_weekly_resets_independent():
     assert histories["codex:300"]["period_minutes"] == 300
     assert [(item["remaining_percent"]) for item in histories["codex:300"]["points"]] == [0, 0, None, 100, 100]
     assert [item["remaining_percent"] for item in histories["codex:10080"]["points"]] == [40, 39]
+
+
+def test_build_window_histories_ignore_sliding_deadline_while_quota_is_full():
+    """An idle window slides reset_at every hour; only real restores split cycles."""
+
+    groups = [{
+        "id": "codex", "name": "通用使用限额", "windows": [{
+            "label": "5 小时", "remaining_percent": 100,
+            "reset_at": "2026-12-15T13:00:00+00:00", "window_minutes": 300,
+        }],
+    }]
+    samples = [
+        ("2026-12-15T03:00:00+00:00", 100, "2026-12-15T08:00:00+00:00"),
+        ("2026-12-15T04:00:00+00:00", 100, "2026-12-15T09:00:00+00:00"),
+        ("2026-12-15T05:00:00+00:00", 100, "2026-12-15T10:00:00+00:00"),
+        ("2026-12-15T06:00:00+00:00", 76, "2026-12-15T11:00:00+00:00"),
+        ("2026-12-15T07:00:00+00:00", 76, "2026-12-15T11:00:00+00:00"),
+        ("2026-12-15T08:00:00+00:00", 100, "2026-12-15T13:00:00+00:00"),
+    ]
+    snapshots = [{
+        "observed_at": at,
+        "windows": {"codex:300": {"remaining_percent": remaining, "reset_at": reset_at}},
+    } for at, remaining, reset_at in samples]
+
+    window = weekly_quota.build_codex_window_histories(groups, snapshots)["codex:300"]
+
+    assert [(item["at"], item["remaining_percent"]) for item in window["points"]] == [
+        ("2026-12-15T03:00:00+00:00", 100),
+        ("2026-12-15T04:00:00+00:00", 100),
+        ("2026-12-15T05:00:00+00:00", 100),
+        ("2026-12-15T06:00:00+00:00", 76),
+        ("2026-12-15T07:00:00+00:00", 76),
+        ("2026-12-15T08:00:00+00:00", 76),
+        ("2026-12-15T08:00:00+00:00", None),
+        ("2026-12-15T08:00:00+00:00", 100),
+        ("2026-12-15T08:00:00+00:00", 100),
+    ]
+    assert window["periods"] == [
+        {"start_at": "2026-12-15T03:00:00+00:00", "reset_at": "2026-12-15T08:00:00+00:00"},
+        {"start_at": "2026-12-15T08:00:00+00:00", "reset_at": "2026-12-15T13:00:00+00:00"},
+    ]
 
 
 def test_detect_provider_maps_model_provider_ids():
