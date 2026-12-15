@@ -7,7 +7,7 @@ import type { LineChartData } from './chartTypes'
 import type { OpenCodeUsageAccount } from '@/lib/lingnet/quota/types'
 import {
   buildCodexGraph, buildDeepSeekGraph, buildOpenAiGraph, buildOpenCodeGraph, buildOriginGraph,
-  chartNotes, notesLines, type TooltipLine,
+  chartNotes, notesLines, resolveCodexWindowKey, type TooltipLine,
 } from './quotaGraphs'
 import { QuotaHint, Windows, formatStamp, tooltipLines } from './QuotaWindows'
 import { hiddenWindowLabels, togglePaceVisibility, withoutHiddenWindowPaces } from './paceVisibility'
@@ -175,6 +175,7 @@ export function QuotaPanels({ snapshots, now }: {
   snapshots: ReturnType<typeof useQuotaSnapshots>['snapshots']; now: number
 }) {
   const codex = snapshots.codex?.value
+  const [codexWindowKey, setCodexWindowKey] = useState<string | null>(null)
   const openai = snapshots.openai?.value
   const origin = snapshots.origin?.value
   const originAmount = parseMoney(origin?.text)
@@ -193,7 +194,10 @@ export function QuotaPanels({ snapshots, now }: {
   const deepseekError = snapshots.deepseek?.error || deepseek?.error
   const hahaError = haha?.available && haha.stale ? '历史快照' : snapshots.hahamodel?.error || haha?.error
   const opencodeError = snapshots.opencode?.error || opencode?.error || ''
-  const codexGraph = useMemo(() => buildCodexGraph(codex), [codex])
+  const activeCodexWindowKey = useMemo(
+    () => resolveCodexWindowKey(codex, codexWindowKey), [codex, codexWindowKey])
+  const codexGraph = useMemo(
+    () => buildCodexGraph(codex, activeCodexWindowKey), [codex, activeCodexWindowKey])
   const openaiGraph = useMemo(() => buildOpenAiGraph(openai), [openai])
   const deepseekGraph = useMemo(() => buildDeepSeekGraph(deepseek), [deepseek])
   const originGraph = useMemo(() => buildOriginGraph(origin), [origin])
@@ -296,14 +300,21 @@ export function QuotaPanels({ snapshots, now }: {
             {codexError && <QuotaStatusHint error={codexError} hasData={!!codex?.groups.length || !!snapshots.codex} />}
             <div className="codex-quota-subheading-tail">
               {!!codex?.groups.length && <div className="codex-quota-values">
-                {codex.groups.map(group => <Windows key={group.id} windows={group.windows} notes={codexNotes} />)}
+                {codex.groups.map(group => <Windows key={group.id}
+                  windows={group.windows.map(window => {
+                    const minutes = (window as { window_minutes?: number }).window_minutes
+                    return { ...window, key: minutes ? `${group.id}:${minutes}` : undefined }
+                  })}
+                  notes={codexNotes}
+                  activeWindowKey={activeCodexWindowKey}
+                  onSelectWindow={setCodexWindowKey} />)}
               </div>}
               <SubsectionVisible visible={blockVisible('openai', 'openai:codex')}
                 label={titles.codex} onVisibleChange={visible => toggleHidden('openai:codex', visible)} />
             </div>
           </div>
           {!codex?.groups.length && <p>{codexError || (snapshots.codex ? '暂无数据' : '正在读取')}</p>}
-          <Chart data={codexGraph} label="Codex 账号额度" />
+          <Chart key={activeCodexWindowKey ?? 'codex'} data={codexGraph} label="Codex 账号额度" />
         </div>}
         {(configuring || blockVisible('openai', 'openai:api')) && <div className="codex-quota-subsection" id="quota-openai-api">
           <div className="codex-quota-subheading">

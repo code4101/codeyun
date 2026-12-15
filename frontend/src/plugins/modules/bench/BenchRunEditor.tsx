@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { BenchCatalog, BenchCatalogHarness, BenchRunDraft, BenchTaskVersion } from './benchApi'
 import type { BenchRun } from './benchData'
 
@@ -49,8 +50,6 @@ function errorText(error: unknown): string {
 function harnessLabel(harness: BenchCatalogHarness): string {
   return harness.version ? `${harness.label} ${harness.version}` : harness.label
 }
-
-const MODEL_LIST_LIMIT = 60
 
 interface BenchSelectOption {
   value: string
@@ -210,8 +209,7 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
   const [filtering, setFiltering] = useState(false)
   const [text, setText] = useState('')
   const [active, setActive] = useState(0)
-  const [dropUp, setDropUp] = useState(false)
-  const [listMaxHeight, setListMaxHeight] = useState(260)
+  const [place, setPlace] = useState<{ left: number; top: number; maxHeight: number; minWidth: number } | null>(null)
   const listId = useId()
   const root = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -221,7 +219,7 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
   const matched = useMemo(() => query
     ? options.filter(model => model.toLocaleLowerCase().includes(query))
     : [...options], [options, query])
-  const visible = matched.slice(0, MODEL_LIST_LIMIT)
+  const visible = matched
   const activeIndex = Math.min(active, Math.max(0, visible.length - 1))
 
   function show(selectText: boolean) {
@@ -237,7 +235,7 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
     setOpen(false)
     setFiltering(false)
     setText('')
-    setDropUp(false)
+    setPlace(null)
   }
 
   function pick(model: string) {
@@ -248,7 +246,9 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
   useEffect(() => {
     if (!open) return
     function outside(event: PointerEvent) {
-      if (!root.current?.contains(event.target as Node)) close()
+      const target = event.target as Node | null
+      if (target && (root.current?.contains(target) || list.current?.contains(target))) return
+      close()
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -256,29 +256,45 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
 
   useEffect(() => {
     if (!open) return
-    list.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+    const container = list.current
+    const option = container?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+    if (!container || !option) return
+    const optionRect = option.getBoundingClientRect()
+    const listRect = container.getBoundingClientRect()
+    if (optionRect.top < listRect.top) container.scrollTop -= listRect.top - optionRect.top
+    else if (optionRect.bottom > listRect.bottom) container.scrollTop += optionRect.bottom - listRect.bottom
   }, [open, activeIndex])
 
   useLayoutEffect(() => {
     if (!open) return
-    function place() {
+    function position() {
       const anchor = input.current?.getBoundingClientRect()
-      if (!anchor) return
-      const gap = 8
-      const above = Math.max(0, anchor.top - gap)
-      const below = Math.max(0, window.innerHeight - anchor.bottom - gap)
-      const up = below < 220 && above > below
-      setDropUp(up)
-      setListMaxHeight(Math.max(96, Math.min(260, up ? above : below)))
+      const menu = list.current
+      if (!anchor || !menu) return
+      const margin = 8
+      const gap = 4
+      const viewportWidth = window.innerWidth
+      const contentHeight = menu.scrollHeight + 2
+      const below = Math.max(0, window.innerHeight - anchor.bottom - margin - gap)
+      const above = Math.max(0, anchor.top - margin - gap)
+      const up = below < Math.min(contentHeight, 220) && above > below
+      const maxHeight = Math.max(96, Math.min(260, up ? above : below))
+      const minWidth = Math.min(anchor.width, 420, viewportWidth - margin * 2)
+      const width = Math.min(Math.max(menu.offsetWidth, minWidth), 420, viewportWidth - margin * 2)
+      const left = Math.max(margin, Math.min(anchor.left, viewportWidth - width - margin))
+      const top = up
+        ? Math.max(margin, anchor.top - gap - Math.min(contentHeight, maxHeight))
+        : anchor.bottom + gap
+      setPlace({ left, top, maxHeight, minWidth })
     }
-    place()
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
     return () => {
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
     }
-  }, [open])
+  }, [open, visible.length, query])
 
   return <div className="bench-combobox" ref={root}>
     <input ref={input} role="combobox" aria-label="模型" aria-expanded={open} aria-controls={listId}
@@ -315,17 +331,17 @@ function BenchModelPicker({ value, options, disabled, onChange }: {
       onClick={() => { if (open) close(); else show(true) }}>
       <span aria-hidden="true" />
     </button>
-    {open && <div className={`bench-combobox-list${dropUp ? ' is-up' : ''}`} id={listId}
-      role="listbox" ref={list} style={{ maxHeight: listMaxHeight }}>
+    {open && createPortal(<div className="bench-combobox-list library-reader-theme-dialog is-reader-theme-standard"
+      id={listId} role="listbox" aria-label="模型" ref={list}
+      style={place
+        ? { left: place.left, top: place.top, maxHeight: place.maxHeight, minWidth: place.minWidth }
+        : { left: 0, top: 0, maxHeight: 260, minWidth: 0, visibility: 'hidden' }}>
       {visible.map((model, index) => <div key={model} role="option" data-index={index}
         aria-selected={model === value} className={`bench-combobox-option${index === activeIndex ? ' is-active' : ''}`}
         onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)}
         onClick={() => pick(model)}>{model}</div>)}
       {!visible.length && <div className="bench-combobox-more">没有匹配的模型</div>}
-      {matched.length > visible.length && <div className="bench-combobox-more">
-        还有 {matched.length - visible.length} 个模型，继续输入筛选
-      </div>}
-    </div>}
+    </div>, document.body)}
   </div>
 }
 
@@ -410,6 +426,10 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
       <button type="button" className="bench-action is-primary bench-run-submit"
         disabled={busy || !!versionProblem || !draft.harness || !draft.resource || !draft.model}
         onClick={() => void submit()}>{busy ? '提交中…' : '提交新 Agent 运行'}</button>
+      <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
+        title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
+        {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
+      </span>
       <div className="bench-field bench-agent-harness">
         <span>Harness</span>
         <BenchSelect label="Harness" value={draft.harness} onChange={chooseHarness}
@@ -437,10 +457,6 @@ export function BenchRunEditor({ catalog, taskId, seed, version, onRun }: {
           options={[{ value: '', label: '默认（Harness）' },
             ...effortLevels.map(level => ({ value: level, label: level }))]} />
       </div>}
-      <span className={`bench-run-version${versionProblem ? ' is-blocked' : ''}`}
-        title={dirtyCount ? `未提交：${version?.dirtyFiles?.join('、')}` : undefined}>
-        {versionProblem || <>题目版本 <code>{version?.versionLabel}</code></>}
-      </span>
     </div>
     {error && <p className="bench-form-message is-error" role="alert">{error}</p>}
   </section>

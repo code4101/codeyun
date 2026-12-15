@@ -76,4 +76,19 @@ test('short-window envelopes start on the monthly line and fall by their share',
   assert.equal(Date.parse(weekly.endAt), Date.parse(WEEK_END))
   assert.equal(Date.parse(rolling.endAt), Date.parse(ROLL_END))
   assert.deepEqual([rolling.showFloor, weekly.showFloor, monthly.showFloor], [true, true, undefined])
+  assert.deepEqual([rolling.color, weekly.color, monthly.color], ['#f59e0b', '#3b82f6', '#94a3b8'])
+})
+
+test('pace colors follow period order instead of fixed window ids', () => {
+  const data = fixture()
+  const paces = opencodePaces({
+    ...data,
+    window_histories: {
+      weekly: data.window_histories.weekly,
+      monthly: data.window_histories.monthly,
+    },
+  })
+
+  assert.deepEqual(paces.map(pace => pace.group), ['weekly', 'monthly'])
+  assert.deepEqual(paces.map(pace => pace.color), ['#f59e0b', '#94a3b8'])
 })

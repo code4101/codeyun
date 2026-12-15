@@ -9,7 +9,10 @@ import {
 import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTask } from './benchData'
 import BenchCodeView from './BenchCodeView'
 import { BenchRunEditor } from './BenchRunEditor'
-import { formatCompactSignificant } from '@/utils/numberFormat'
+import {
+  EMPTY_RUN_FILTERS, RUN_FILTER_KEYS, readBenchTaskView, writeBenchTaskView,
+  type RunFilterKey, type RunFilters,
+} from './benchViewState'
 
 /** Older run records store a CLI id; show the harness name users recognize. */
 const harnessAlias: Record<string, string> = {
@@ -60,10 +63,10 @@ export function formatDuration(ms: number): string {
   return `${singleUnit(minutes / 60)} h`
 }
 
-/** 运行时长统一换算为分钟，最多保留 4 位有效数字。 */
+/** 运行时长统一换算为分钟，固定保留两位小数。 */
 export function formatDurationMinutes(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '—'
-  return formatCompactSignificant(ms / 60000, 4)
+  return (ms / 60000).toFixed(2)
 }
 
 /** 保留一位小数，整数时去掉 .0，保证时长只用一个单位。 */
@@ -188,8 +191,9 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
 }) {
   const [files, setFiles] = useState<BenchTaskFile[]>([])
   const [filesError, setFilesError] = useState('')
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['environment', 'tests']))
-  const [selectedPath, setSelectedPath] = useState('instruction.md')
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(
+    readBenchTaskView(task.id).expanded ?? ['environment', 'tests']))
+  const [selectedPath, setSelectedPath] = useState(() => readBenchTaskView(task.id).filePath || 'instruction.md')
   const [content, setContent] = useState<BenchTaskFileContent>()
   const [fileError, setFileError] = useState('')
   const [loadingFile, setLoadingFile] = useState(false)
@@ -220,6 +224,18 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
       })
     return () => { active = false }
   }, [task.id])
+
+  useEffect(() => {
+    if (files.length && !files.some(file => file.path === selectedPath)) setSelectedPath('instruction.md')
+  }, [files, selectedPath])
+
+  useEffect(() => {
+    writeBenchTaskView(task.id, { filePath: selectedPath })
+  }, [task.id, selectedPath])
+
+  useEffect(() => {
+    writeBenchTaskView(task.id, { expanded: [...expanded] })
+  }, [task.id, expanded])
 
   useEffect(() => {
     if (isInstruction || !selected) return
@@ -434,13 +450,6 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
 
 
 const RUNS_PAGE_SIZE = 20
-type RunFilterKey = 'version' | 'harness' | 'provider' | 'model' | 'effort' | 'status'
-type RunFilters = Record<RunFilterKey, string>
-
-const RUN_FILTER_KEYS: readonly RunFilterKey[] = ['version', 'harness', 'provider', 'model', 'effort', 'status']
-const EMPTY_RUN_FILTERS: RunFilters = {
-  version: '', harness: '', provider: '', model: '', effort: '', status: '',
-}
 
 interface ColumnFilterOption {
   value: string
@@ -606,7 +615,7 @@ function BenchColumnFilter({ label, value, options, onChange }: {
       <span className="bench-column-filter-chevron" aria-hidden="true" />
     </button>
     {open && createPortal(<div ref={menuRef} id={listId} role="listbox" aria-label={`筛选${label}`}
-      className="bench-column-filter-menu"
+      className="bench-column-filter-menu library-reader-theme-dialog is-reader-theme-standard"
       style={place
         ? { left: place.left, top: place.top, maxHeight: place.maxHeight }
         : { left: 0, top: 0, maxHeight: 280, visibility: 'hidden' }}>
@@ -632,8 +641,8 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
   onOpenRun: (id: string) => void
 }) {
-  const [page, setPage] = useState(1)
-  const [filters, setFilters] = useState<RunFilters>(EMPTY_RUN_FILTERS)
+  const [page, setPage] = useState(() => readBenchTaskView(task.id).runs?.page ?? 1)
+  const [filters, setFilters] = useState<RunFilters>(() => readBenchTaskView(task.id).runs?.filters ?? EMPTY_RUN_FILTERS)
   const taskRuns = runs.filter(run => run.taskId === task.id)
   const filteredRuns = taskRuns.filter(run => {
     const values = runFilterValues(run)
@@ -644,17 +653,17 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   const pageRuns = filteredRuns.slice((pageIndex - 1) * RUNS_PAGE_SIZE, pageIndex * RUNS_PAGE_SIZE)
 
   useEffect(() => {
-    setFilters(EMPTY_RUN_FILTERS)
-    setPage(1)
-  }, [task.id])
-  useEffect(() => { setPage(1) }, [filters])
+    writeBenchTaskView(task.id, { runs: { filters, page: pageIndex } })
+  }, [task.id, filters, pageIndex])
 
   function clearFilters() {
     setFilters(EMPTY_RUN_FILTERS)
+    setPage(1)
   }
 
   function setFilter(key: RunFilterKey, value: string) {
     setFilters(current => current[key] === value ? current : { ...current, [key]: value })
+    setPage(1)
   }
 
   return <div className="bench-runs-view">

@@ -276,6 +276,7 @@ class CodexQuotaWindow(BaseModel):
     label: str = ""
     remaining_percent: int
     reset_at: str = ""
+    window_minutes: int = 0
 
 
 class CodexQuotaGroup(BaseModel):

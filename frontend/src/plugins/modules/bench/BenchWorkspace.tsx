@@ -10,19 +10,12 @@ import {
   BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
   BenchRunsView, BenchTaskView,
 } from './BenchPanels'
+import { readBenchTaskView, writeBenchTaskView, type BenchPaneState as BenchPane } from './benchViewState'
 import '@/features/reader/readerTheme.css'
 import './benchWorkspace.css'
 
 const BENCH_TASK_KEY = 'codeyun.bench.task.v1'
 const initialTask = benchTasks[0]
-
-/** 单视图：同一时刻只显示文件、运行配置、结果或评审之一。 */
-type BenchPane =
-  | { kind: 'run'; runId: string; from: 'matrix' | 'list' }
-  | { kind: 'runs' }
-  | { kind: 'review' }
-  | { kind: 'matrix' }
-  | null
 
 function normalizeRun(row: Record<string, unknown>): BenchRun {
   const check = row.check as { passed?: unknown; output?: unknown } | undefined
@@ -144,8 +137,8 @@ export default function BenchWorkspace() {
   const [taskVersion, setTaskVersion] = useState<BenchTaskVersion>()
   const [taskVersions, setTaskVersions] = useState<Record<string, BenchTaskVersion>>({})
   const [loadError, setLoadError] = useState('')
-  const [pane, setPane] = useState<BenchPane>(null)
-  const [selectedRunId, setSelectedRunId] = useState('')
+  const [pane, setPane] = useState<BenchPane>(() => readBenchTaskView(selectedTaskId).pane ?? null)
+  const [selectedRunId, setSelectedRunId] = useState(() => readBenchTaskView(selectedTaskId).selectedRunId ?? '')
 
   useEffect(() => {
     let current = true
@@ -173,12 +166,14 @@ export default function BenchWorkspace() {
   }, [selectedTaskId])
 
   useEffect(() => {
+    writeBenchTaskView(selectedTaskId, { pane, selectedRunId })
+  }, [selectedTaskId, pane, selectedRunId])
+
+  useEffect(() => {
     const task = benchTasks.find(item => item.id === selectedTaskId)
     setInstruction(task?.instruction ?? '')
     setDefaultInstruction(task?.instruction ?? '')
     setTaskVersion(undefined)
-    setPane(null)
-    setSelectedRunId('')
     let current = true
     const applyVersion = (taskInfo: BenchTaskInfo) => {
       if (!current || !taskInfo?.version) return
@@ -222,8 +217,14 @@ export default function BenchWorkspace() {
   const selectedTask = benchTasks.find(task => task.id === selectedTaskId)
 
   function selectTask(id: string) {
-    if (id === selectedTaskId) setPane(null)
-    else setSelectedTaskId(id)
+    if (id === selectedTaskId) {
+      setPane(null)
+      return
+    }
+    const saved = readBenchTaskView(id)
+    setSelectedTaskId(id)
+    setPane(saved.pane ?? null)
+    setSelectedRunId(saved.selectedRunId ?? '')
   }
 
   async function saveInstruction(taskId: string, text: string) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildPaceSegmentItems, buildPaceSegments } from './chartPaces.ts'
+import { assignPaceColors, buildPaceSegmentItems, buildPaceSegments } from './chartPaces.ts'
 import { quotaChartOptions } from './quotaChartOptions.ts'
 import { buildOpenAiGraph } from './quotaGraphs.ts'
 
@@ -39,15 +39,17 @@ test('the first point after a reset gap and the latest reading are both marked',
   ])
 })
 
-test('quota charts zoom within the current view without storing a range', () => {
+test('quota charts zoom both axes within the current view without storing a range', () => {
   const options = quotaChartOptions({
     windowStart: day(19), windowEnd: day(27), max: 100,
     points: [{ at: day(20), value: 90 }],
   })!
-  assert.deepEqual(options.dataZoom, [{
-    type: 'inside', xAxisIndex: 0, filterMode: 'none',
-    zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false,
-  }])
+  assert.deepEqual(options.dataZoom, [
+    { type: 'inside', xAxisIndex: 0, filterMode: 'none',
+      zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false },
+    { type: 'inside', yAxisIndex: 0, filterMode: 'none',
+      zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false },
+  ])
 })
 
 test('an API account without an allowance has no monthly pace or reset', () => {
@@ -126,4 +128,23 @@ test('a clipped whole-window reference does not create a false floor', () => {
     && series.data.length === 2
     && series.data[0]![1] === series.data[1]![1])
   assert.deepEqual(floors, [])
+})
+
+test('pace colors come from reset-cycle order and the longest cycle is gray', () => {
+  const three = assignPaceColors([
+    { key: 'monthly', minutes: 43200 },
+    { key: 'rolling', minutes: 300 },
+    { key: 'weekly', minutes: 10080 },
+  ])
+  assert.deepEqual([three.get('rolling'), three.get('weekly'), three.get('monthly')],
+    ['#f59e0b', '#3b82f6', '#94a3b8'])
+
+  const two = assignPaceColors([
+    { key: 'long', minutes: 10080 },
+    { key: 'short', minutes: 300 },
+  ])
+  assert.deepEqual([two.get('short'), two.get('long')], ['#f59e0b', '#94a3b8'])
+
+  const one = assignPaceColors([{ key: 'only', minutes: 10080 }])
+  assert.equal(one.get('only'), '#94a3b8')
 })

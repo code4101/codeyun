@@ -709,6 +709,8 @@ def test_api_quota_serves_stored_snapshot(monkeypatch):
     response = codex_setup_api.get_codex_quota(current_user=_ADMIN)
 
     assert [item.id for item in response.groups] == ["codex", "codex_bengalfox"]
+    assert response.groups[0].windows[0].window_minutes == 10080
+    assert [item.window_minutes for item in response.groups[1].windows] == [300, 10080]
     assert response.observed_at == "2026-09-15T00:00:00"
     assert response.general_window is not None
     assert response.general_window.remaining_percent == 14

@@ -1,12 +1,7 @@
 import type { CodexQuotaWindowHistory, OpenCodeUsageResponse } from '../../../lib/lingnet/quota/types.ts'
 import type { LineChartData, LineChartPace, LineChartPoint } from '../../../lib/lingnet/quota/chartTypes.ts'
+import { assignPaceColors } from '../../../lib/lingnet/quota/chartPaces.ts'
 import { percentWindowToChart } from '../../../lib/lingnet/quota/view.ts'
-
-const OPENCODE_PACE_COLORS: Record<string, string> = {
-  rolling: '#f59e0b',
-  weekly: '#3b82f6',
-  monthly: '#1f2937',
-}
 
 /**
  * OpenCode Go publishes only percentages. Its three windows are sized at 20%,
@@ -33,6 +28,15 @@ function currentCycle(history: CodexQuotaWindowHistory | null | undefined): Cycl
       endAt: history.reset_at }
   }
   return null
+}
+
+function cycleMinutes(history: CodexQuotaWindowHistory | null | undefined, cycle: Cycle) {
+  if (history?.period_minutes && history.period_minutes > 0) return history.period_minutes
+  const start = Date.parse(cycle.startAt)
+  const end = Date.parse(cycle.endAt)
+  return Number.isFinite(start) && Number.isFinite(end) && end > start
+    ? Math.round((end - start) / 60_000)
+    : 0
 }
 
 function monthlyPoints(value: OpenCodeUsageResponse): LineChartPoint[] {
@@ -97,26 +101,34 @@ export function opencodePaces(value?: OpenCodeUsageResponse | null): LineChartPa
   const monthCycle = currentCycle(monthly)
     ?? { startAt: monthlyChart.windowStart, endAt: monthlyChart.windowEnd }
   const paces: LineChartPace[] = []
+  const periodMinutes = new Map<string, number>()
 
   for (const id of ['rolling', 'weekly'] as const) {
-    const cycle = currentCycle(value.window_histories?.[id])
+    const history = value.window_histories?.[id]
+    const cycle = currentCycle(history)
     if (!cycle) continue
     const anchor = valueAt(points, cycle.startAt)
     if (anchor == null) continue
     const capacity = OPENCODE_WINDOW_CAPACITY[id]
+    periodMinutes.set(id, cycleMinutes(history, cycle))
     paces.push({ startAt: cycle.startAt, endAt: cycle.endAt,
       startValue: round(anchor), endValue: round(anchor - capacity),
       label: `${labels.get(id) ?? id}匀速消耗基准（占月 ${capacity}%）`, group: id,
-      color: OPENCODE_PACE_COLORS[id], showFloor: true })
+      showFloor: true })
   }
+  periodMinutes.set('monthly', cycleMinutes(monthly, monthCycle))
   paces.push({ startAt: monthCycle.startAt, endAt: monthCycle.endAt,
     startValue: OPENCODE_MONTHLY_CAPACITY, endValue: 0,
     label: `${labels.get('monthly') ?? '每月'}匀速消耗基准（占月 ${OPENCODE_MONTHLY_CAPACITY}%）`,
-    group: 'monthly', color: OPENCODE_PACE_COLORS.monthly })
-  return paces
+    group: 'monthly' })
+  const colors = assignPaceColors(paces.map(pace => ({
+    key: pace.group ?? '',
+    minutes: periodMinutes.get(pace.group ?? '') ?? 0,
+  })))
+  return paces.map(pace => ({ ...pace, color: colors.get(pace.group ?? '') }))
 }
 
-/** The monthly line is the shared green reference for every smaller window. */
+/** The monthly line is the shared reference axis for every smaller window. */
 export function opencodeMonthlyChart(value?: OpenCodeUsageResponse | null): LineChartData | null {
   if (!value) return null
   const history = value.window_histories?.monthly ?? value.monthly_window

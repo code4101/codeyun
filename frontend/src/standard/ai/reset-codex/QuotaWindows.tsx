@@ -1,19 +1,19 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useHoverIntent } from '@/components/overlay/useHoverIntent'
-import { notesLines, type ChartNotes, type TooltipLine } from './quotaGraphs'
+import { notesLines, windowPaceColor, type ChartNotes, type TooltipLine } from './quotaGraphs'
 import { placeTooltip, type TooltipPosition } from './tooltipPlacement'
 
 /** 窗口读数与悬浮说明的共享渲染；灵网详情可直接复用同一份行内布局。 */
-export type QuotaWindow = { label?: string; remaining_percent: number; reset_at?: string }
+export type QuotaWindow = { key?: string; label?: string; remaining_percent: number; reset_at?: string }
 
 export function tooltipLines(lines: TooltipLine[]) {
   return <>{lines.map((line, index) => <span key={index} className="codex-quota-tooltip-line"
     style={line.color ? { color: line.color } : undefined}>{line.text}</span>)}</>
 }
 
-export function QuotaHint({ text, label, className, dataLevel, pressed, onActivate, children }: {
-  text: React.ReactNode; label: string; className: string; dataLevel?: string
+export function QuotaHint({ text, label, title, className, dataLevel, pressed, onActivate, children }: {
+  text: React.ReactNode; label: string; title?: string; className: string; dataLevel?: string
   pressed?: boolean; onActivate?: () => void; children: React.ReactNode
 }) {
   const id = useId()
@@ -60,7 +60,7 @@ export function QuotaHint({ text, label, className, dataLevel, pressed, onActiva
   }, [closeNow, visible])
 
   return <span ref={trigger} className="codex-quota-tooltip">
-    <button type="button" className={className} data-level={dataLevel} aria-label={label} aria-describedby={visible ? id : undefined}
+    <button type="button" className={className} title={title} data-level={dataLevel} aria-label={label} aria-describedby={visible ? id : undefined}
       aria-pressed={pressed} {...triggerHandlers} onFocus={openNow}
       onClick={() => { if (onActivate) { onActivate(); closeNow() } else openNow() }}
       onBlur={closeNow} onKeyDown={event => { if (event.key === 'Escape') closeNow() }}>
@@ -85,28 +85,19 @@ export function formatStamp(value: string) {
 }
 
 export type HintRenderer = (props: {
-  lines: TooltipLine[]; label: string; className: string; dataLevel?: string; children: React.ReactNode
+  lines: TooltipLine[]; label: string; title?: string; className: string; dataLevel?: string; children: React.ReactNode
   pressed?: boolean; onActivate?: () => void
 }) => React.ReactNode
 
 const defaultHint: HintRenderer = ({ lines, ...rest }) => <QuotaHint {...rest} text={tooltipLines(lines)} />
 
-/** Match a reading's window label to its chart pace line so the external text
- *  carries the color legend without a separate explanation block. */
-function windowTone(window: QuotaWindow, notes: ChartNotes) {
-  const label = window.label?.trim()
-  return label
-    ? (notes.actual?.startsWith(label) ? notes.actualColor : undefined)
-      ?? notes.series.find(line => line.label.startsWith(label))?.color
-      ?? notes.paces.find(pace => pace.label.startsWith(label))?.color
-    : undefined
-}
-
 export function Windows({ windows, notes, hint = defaultHint,
-  isPaceHidden, isPaceToggleable, onTogglePace }: {
+  isPaceHidden, isPaceToggleable, onTogglePace,
+  activeWindowKey, onSelectWindow }: {
   windows: QuotaWindow[]; notes: ChartNotes; hint?: HintRenderer
   isPaceHidden?(label: string): boolean; isPaceToggleable?(label: string): boolean
   onTogglePace?(label: string): void
+  activeWindowKey?: string | null; onSelectWindow?(key: string): void
 }) {
   return <div className="codex-quota-values">
     {windows.map((window, index) => {
@@ -114,15 +105,24 @@ export function Windows({ windows, notes, hint = defaultHint,
       const valueLabel = [window.label, `${window.remaining_percent}%`].filter(Boolean).join(' ')
       const windowLabel = window.label?.trim()
       const paceHidden = !!windowLabel && !!isPaceHidden?.(windowLabel)
-      const activate = windowLabel && onTogglePace && isPaceToggleable?.(windowLabel)
-        ? () => onTogglePace(windowLabel)
-        : undefined
-      const tone = paceHidden ? undefined : windowTone(window, notes)
-      return <React.Fragment key={window.label ?? index}>
+      const selectableKey = window.key && onSelectWindow ? window.key : null
+      const active = selectableKey !== null && selectableKey === activeWindowKey
+      const activate = selectableKey !== null
+        ? () => onSelectWindow?.(selectableKey)
+        : windowLabel && onTogglePace && isPaceToggleable?.(windowLabel)
+          ? () => onTogglePace(windowLabel)
+          : undefined
+      const tone = selectableKey !== null
+        ? (active ? windowPaceColor(window.label, notes) : undefined)
+        : (paceHidden ? undefined : windowPaceColor(window.label, notes))
+      const windowClass = ['codex-quota-window', paceHidden ? 'is-pace-hidden' : '',
+        active ? 'is-window-active' : ''].filter(Boolean).join(' ')
+      return <React.Fragment key={selectableKey ?? windowLabel ?? index}>
         {hint({ lines: notesLines(notes, window.reset_at), label: valueLabel,
+          ...(selectableKey !== null ? { title: `点击查看${window.label ?? ''}走势图` } : {}),
           className: 'codex-quota-value', dataLevel: level,
-          ...(activate ? { pressed: !paceHidden, onActivate: activate } : {}), children: <>
-            {window.label && <span className={paceHidden ? 'codex-quota-window is-pace-hidden' : 'codex-quota-window'}
+          ...(activate ? { pressed: selectableKey !== null ? active : !paceHidden, onActivate: activate } : {}), children: <>
+            {window.label && <span className={windowClass}
               style={tone ? { color: tone } : undefined}>{window.label}</span>}
             {window.remaining_percent}%
           </> })}

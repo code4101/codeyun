@@ -1,5 +1,5 @@
 import type { LineChartData } from './chartTypes'
-import { buildPaceSegmentItems } from './chartPaces.ts'
+import { buildPaceSegmentItems, NEUTRAL_PACE_COLOR } from './chartPaces.ts'
 
 // Build the same history and cycle references as the Lingnet quota chart from its shared data contract.
 function formatClock(value: string | number) {
@@ -119,7 +119,7 @@ export function quotaChartOptions(data: LineChartData | null) {
   const paceSeries: Record<string, unknown>[] = []
   const paceStartDots: Record<string, unknown>[] = []
   for (const segment of buildPaceSegmentItems(data.paces ?? [])) {
-    const color = segment.pace.color ?? '#94a3b8'
+    const color = segment.pace.color ?? NEUTRAL_PACE_COLOR
     paceSeries.push({
       type: 'line',
       silent: true,
@@ -189,10 +189,14 @@ export function quotaChartOptions(data: LineChartData | null) {
     // label band; only the y-axis edge needs a little breathing room.
     grid: { left: 40, right: 8, top: 12, bottom: 22 },
     // Reading aid only: keep the full range in the option so every page load
-    // starts at the default view. The chart instance retains the user's current
-    // range while live snapshots refresh.
-    dataZoom: [{ type: 'inside', xAxisIndex: 0, filterMode: 'none',
-      zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false }],
+    // starts at the default view. Both axes zoom with the wheel and pan with
+    // drag; each axis keeps its own range while live snapshots refresh.
+    dataZoom: [
+      { type: 'inside', xAxisIndex: 0, filterMode: 'none',
+        zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false },
+      { type: 'inside', yAxisIndex: 0, filterMode: 'none',
+        zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false },
+    ],
     tooltip: {
       trigger: 'axis',
       axisPointer: {
@@ -286,5 +290,25 @@ export function quotaChartOptions(data: LineChartData | null) {
       },
       ...paceStartDots,
     ],
+  }
+}
+
+export type ZoomRange = { start?: number; end?: number }
+
+/** Reapply each axis's current dataZoom window after live snapshots rebuild
+ *  the chart option, so refreshes do not reset the user's zoom. */
+export function carryZoomRanges(
+  option: NonNullable<ReturnType<typeof quotaChartOptions>>,
+  current: ZoomRange[] | undefined,
+): NonNullable<ReturnType<typeof quotaChartOptions>> {
+  if (!current?.length || !option.dataZoom?.length) return option
+  return {
+    ...option,
+    dataZoom: option.dataZoom.map((zoom, index) => {
+      const range = current[index]
+      return range?.start == null || range.end == null
+        ? zoom
+        : { ...zoom, start: range.start, end: range.end }
+    }),
   }
 }

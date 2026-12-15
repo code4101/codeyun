@@ -2,14 +2,13 @@ import { balanceWindowToChart, percentWindowToChart, quotaView } from '../../../
 import type {
   BalancePoint, BalanceWindow, CodexQuotaWindowHistory, QuotaData,
 } from '../../../lib/lingnet/quota/types.ts'
-import type { LineChartData, LineChartPace, LineChartSeries } from './chartTypes.ts'
+import type { LineChartData, LineChartPace } from './chartTypes.ts'
+import { assignPaceColors, NEUTRAL_PACE_COLOR } from './chartPaces.ts'
 import { opencodeMonthlyChart } from './opencodePaces.ts'
 
 /** 卡片与灵网供应详情共用同一份图表构建，避免两边窗口或基准线不一致。 */
 
 export const ACTUAL_LINE_COLOR = '#22c55e'
-const DEFAULT_PACE_COLOR = '#94a3b8'
-const FIVE_HOUR_COLOR = '#f59e0b'
 
 type ChartPaceNote = { label: string; color: string; durationMs: number }
 export type ChartNotes = { actual?: string; actualColor: string; paces: ChartPaceNote[]; series: ChartPaceNote[]; resetAt?: string }
@@ -36,7 +35,7 @@ export function chartNotes(chart: LineChartData | null): ChartNotes {
   for (const pace of chart?.paces ?? []) {
     if (!paces.has(pace.label)) paces.set(pace.label, {
       label: pace.label,
-      color: pace.color || DEFAULT_PACE_COLOR,
+      color: pace.color || NEUTRAL_PACE_COLOR,
       durationMs: Date.parse(pace.endAt) - Date.parse(pace.startAt),
     })
   }
@@ -58,37 +57,90 @@ export function notesLines(notes: ChartNotes, resetAt?: string): TooltipLine[] {
   return reset ? [{ text: `重置 ${formatClock(reset)}` }] : []
 }
 
+/** Window readings take only their reference-line color; the green actual
+ *  consumption line is never a window legend color. */
+export function windowPaceColor(label: string | undefined, notes: ChartNotes) {
+  const key = label?.trim()
+  if (!key) return undefined
+  return notes.paces.find(pace => pace.label.startsWith(key))?.color
+    ?? notes.series.find(line => line.label.startsWith(key))?.color
+}
+
 function pricePeriodLines(chart: LineChartData, label: string): LineChartData {
   return { ...chart, actualLabel: '实际额度',
     paces: chart.paces?.map(pace => ({ ...pace, label })) }
 }
 
-export function buildCodexGraph(value?: {
+type CodexGraphValue = {
   general_window?: CodexQuotaWindowHistory | null
   window_histories?: Record<string, CodexQuotaWindowHistory>
-} | null): LineChartData | null {
-  // The weekly balance is the long reference line; the 5-hour limit resets
-  // several times inside it and must stay visible as its own measured series.
-  const weekly = value?.window_histories?.['codex:10080'] ?? value?.general_window
-  const fiveHour = value?.window_histories?.['codex:300']
-  const weeklyChart = percentWindowToChart(weekly)
-  const fiveHourChart = percentWindowToChart(fiveHour)
-  const chart = weeklyChart ?? fiveHourChart
+}
+
+function codexWindowMinutes(key: string) {
+  const minutes = Number(key.slice(key.lastIndexOf(':') + 1))
+  return Number.isFinite(minutes) ? minutes : 0
+}
+
+function codexWindowEntries(value?: CodexGraphValue | null): [string, CodexQuotaWindowHistory][] {
+  const entries = new Map<string, CodexQuotaWindowHistory>()
+  for (const [key, history] of Object.entries(value?.window_histories ?? {})) {
+    if (history) entries.set(key, history)
+  }
+  const general = value?.general_window
+  if (general) {
+    const key = `codex:${general.period_minutes || 10080}`
+    if (!entries.has(key)) entries.set(key, general)
+  }
+  return [...entries].sort((left, right) =>
+    codexWindowMinutes(left[0]) - codexWindowMinutes(right[0]))
+}
+
+/** The longest window is the shared reference, just like OpenCode Go's monthly
+ *  line. Shorter Codex windows do not share its percentage unit, so they stay on
+ *  their own chart instead of being overlaid at 100% of the weekly axis. */
+export function defaultCodexWindowKey(value?: CodexGraphValue | null): string | null {
+  const entries = codexWindowEntries(value)
+  const weekly = entries.find(([key]) => codexWindowMinutes(key) === 10080)
+  return (weekly ?? entries[entries.length - 1])?.[0] ?? null
+}
+
+export function resolveCodexWindowKey(
+  value: CodexGraphValue | null | undefined,
+  requested?: string | null,
+): string | null {
+  const entries = codexWindowEntries(value)
+  if (requested && entries.some(([key]) => key === requested)) return requested
+  return defaultCodexWindowKey(value)
+}
+
+export function buildCodexGraph(
+  value?: CodexGraphValue | null,
+  windowKey?: string | null,
+): LineChartData | null {
+  const key = resolveCodexWindowKey(value, windowKey)
+  const entries = codexWindowEntries(value)
+  const colors = assignPaceColors(entries.map(([entryKey, entry]) => ({
+    key: entryKey,
+    minutes: entry.period_minutes || codexWindowMinutes(entryKey),
+  })))
+  const history = entries.find(([entryKey]) => entryKey === key)?.[1] ?? value?.general_window
+  const chart = percentWindowToChart(history)
   if (!chart) return null
-  const series: LineChartSeries[] = weeklyChart && fiveHourChart ? [{
-    id: '5h', label: '5 小时余额', color: FIVE_HOUR_COLOR,
-    points: fiveHourChart.points,
-  }] : []
-  const weeklyPaces: LineChartPace[] = (weeklyChart?.paces ?? []).map(pace => ({
-    ...pace, color: DEFAULT_PACE_COLOR,
-    label: `${pacePeriod(weekly?.period_minutes)}匀速消耗基准`,
+  const minutes = history?.period_minutes || codexWindowMinutes(key ?? '')
+  const label = pacePeriod(minutes)
+  const color = colors.get(key ?? '') ?? NEUTRAL_PACE_COLOR
+  const paces: LineChartPace[] = (chart.paces ?? []).map(pace => ({
+    ...pace,
+    color,
+    group: key ?? undefined,
+    label: `${label}匀速消耗基准`,
   }))
-  const fiveHourPaces: LineChartPace[] = (fiveHourChart?.paces ?? []).map(pace => ({
-    ...pace, color: FIVE_HOUR_COLOR, group: '5h',
-    label: `${pacePeriod(fiveHour?.period_minutes)}匀速消耗基准`,
-  }))
-  return { ...chart, points: weeklyChart?.points ?? chart.points, actualLabel: '每周余额',
-    series, paces: [...fiveHourPaces, ...weeklyPaces] }
+  return {
+    ...chart,
+    actualLabel: `${label}余额`,
+    max: 100,
+    paces,
+  }
 }
 
 export function buildOpenAiGraph(value?: QuotaData | null): LineChartData | null {
@@ -123,7 +175,8 @@ export function buildOriginGraph(value?: {
     const paceStart = start - week + index * week
     return { startAt: new Date(paceStart).toISOString(),
       endAt: new Date(paceStart + week).toISOString(),
-      startValue: allowance, endValue: 0, label: '每周匀速消耗基准' }
+      startValue: allowance, endValue: 0, label: '每周匀速消耗基准',
+      color: NEUTRAL_PACE_COLOR }
   })
   const previous = window.previous_points ?? []
   const points = [

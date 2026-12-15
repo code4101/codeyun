@@ -266,6 +266,12 @@
 }
 .codex-quota-window { margin-inline-end: 4px; color: #94a3b8; }
 .codex-quota-window.is-pace-hidden { color: #334155; }
+.codex-quota-window.is-window-active {
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
 .codex-quota-value[aria-pressed] { cursor: pointer; }
 
 .codex-quota-tooltip, .codex-quota-status-hint { display: inline-flex; flex: none; }
