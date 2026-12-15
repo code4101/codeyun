@@ -27,21 +27,34 @@
 
 .card h1 { margin: 0 0 20px; text-align: center; font-size: 18px; }
 .field { margin-bottom: 12px; }
-.control { display: flex; align-items: center; gap: 4px; }
+.control { position: relative; display: flex; align-items: center; }
 .control input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border: 1px solid var(--el-border-color, #dcdfe6);
   border-radius: 4px;
   background: transparent;
   color: inherit;
   font: inherit;
 }
+.secret input { padding-right: 3.6em; }
 .control input[aria-invalid='true'] { border-color: var(--el-color-danger, #b93838); }
-.control button { border: 0; background: transparent; color: var(--el-text-color-regular, #606266); padding: 4px 6px; white-space: nowrap; }
+.control button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--el-text-color-regular, #606266);
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.control button:hover { color: #276bc5; background: #f0f5fc; }
 .card button { font: inherit; cursor: pointer; }
 .issue, .alert { margin: 5px 0 0; color: var(--el-color-danger, #b93838); font-size: 13px; }
 .alert { margin-bottom: 12px; }

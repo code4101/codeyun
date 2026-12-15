@@ -8,13 +8,12 @@ run directory, and records the result.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
 import sys
-import threading
-import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +22,14 @@ import yaml
 from backend.core.runtime.lingnet_combinations import combination_manager
 
 from . import tasks
+from .diagnosis import diagnose_log
 from .store import new_run_id, runs_root, write_run_meta
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+FATAL_RETRY_COOLDOWN_SECONDS = 300
+_FATAL_RETRY_KINDS = {"quota", "auth", "model"}
+_FATAL_LABELS = {"quota": "额度不足", "auth": "认证失败", "model": "模型不可用"}
 
 _KEEP_ENV = {
     "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
@@ -350,21 +356,44 @@ def _run_checker(output: Path, check: Path) -> dict[str, Any]:
         return {"passed": False, "output": str(error)[:4000]}
 
 
-def _finish(proc: subprocess.Popen, run_dir: Path, meta: dict[str, Any]) -> None:
-    code = -1
-    timed_out = False
+def _wait_for_exit(proc: subprocess.Popen, timeout_seconds: int) -> tuple[int, bool]:
     try:
-        code = proc.wait(timeout=max(1, int(meta.get("timeoutSeconds") or 3600)))
+        return proc.wait(timeout=max(1, int(timeout_seconds))), False
     except subprocess.TimeoutExpired:
-        timed_out = True
         _kill_tree(proc.pid)
         try:
-            code = proc.wait(timeout=15)
+            return proc.wait(timeout=15), True
         except subprocess.TimeoutExpired:
-            code = -1
-    duration_ms = max(0, int((time.time() - meta.get("_startedMonotonic", time.time())) * 1000))
-    check = _run_checker(run_dir / "output", Path(str(meta.get("_checkPath") or "")))
-    passed = code == 0 and check["passed"] and not timed_out
+            return -1, True
+
+
+def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out: bool,
+                    duration_ms: int, check_path: Path | None = None) -> None:
+    check: dict[str, Any] | None = None
+    failure_kind = ""
+    if timed_out:
+        notes = "运行超时。"
+        failure_kind = "timeout"
+    elif code != 0:
+        diagnosis = diagnose_log(run_dir / "logs" / "agent.log")
+        if diagnosis:
+            notes = diagnosis["notes"]
+            failure_kind = diagnosis["kind"]
+        else:
+            notes = f"Harness 未正常结束（退出码 {code}）。"
+            failure_kind = "harness"
+    else:
+        if check_path and check_path.is_file():
+            check = _run_checker(run_dir / "output", check_path)
+        else:
+            check = {"passed": False, "output": "检查脚本不存在。"}
+        if check["passed"]:
+            notes = "运行完成，已通过结构检查。"
+        else:
+            first = next((line.strip() for line in check["output"].splitlines() if line.strip()), "")
+            notes = "运行完成，但结构检查未通过。" + (f" {first[:160]}" if first else "")
+            failure_kind = "check"
+    passed = code == 0 and not timed_out and bool(check and check["passed"])
     finished = {
         "exit": code,
         "durationMs": duration_ms,
@@ -376,43 +405,139 @@ def _finish(proc: subprocess.Popen, run_dir: Path, meta: dict[str, Any]) -> None
         encoding="utf-8",
     )
     meta.pop("_startedMonotonic", None)
+    meta.pop("_checkPath", None)
     meta.update({
         "status": "success" if passed else "failed",
         "durationMs": duration_ms,
         "outputUrl": f"/api/bench/runs/{meta['id']}/output/index.html" if passed else "",
-        "check": check,
-        "notes": ("运行完成，已通过结构检查。" if passed else
-                  "运行超时。" if timed_out else
-                  "运行完成，但结构检查未通过。" if code == 0 else
-                  "Harness 未正常结束。"),
+        "notes": notes,
     })
+    if check is not None:
+        meta["check"] = check
+    else:
+        meta.pop("check", None)
+    if failure_kind:
+        meta["failureKind"] = failure_kind
+    else:
+        meta.pop("failureKind", None)
     write_run_meta(run_dir, meta)
 
 
+def _spawn_worker(run_dir: Path, env: dict[str, str]) -> subprocess.Popen:
+    """Start a detached worker so a backend restart never kills a Bench run."""
+    command = [sys.executable, "-m", "backend.standard.bench.worker", str(run_dir)]
+    worker_log = run_dir / "logs" / "worker.log"
+    worker_log.parent.mkdir(parents=True, exist_ok=True)
+    with worker_log.open("ab") as log:
+        if os.name == "nt":
+            base = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+            try:
+                return subprocess.Popen(
+                    command, cwd=_REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=base | _CREATE_BREAKAWAY_FROM_JOB,
+                )
+            except OSError:
+                return subprocess.Popen(
+                    command, cwd=_REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=base,
+                )
+        return subprocess.Popen(
+            command, cwd=_REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+
+def _run_started_at(meta: dict[str, Any], path: Path) -> datetime | None:
+    started = str(meta.get("startedAt") or "")
+    if started:
+        try:
+            return datetime.fromisoformat(started)
+        except ValueError:
+            pass
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    except OSError:
+        return None
+
+
+def _run_finished_at(meta: dict[str, Any], path: Path) -> datetime | None:
+    started = _run_started_at(meta, path)
+    if started is None:
+        return None
+    return started + timedelta(milliseconds=int(meta.get("durationMs") or 0))
+
+
+def _recent_fatal_failure(agent: dict[str, Any]) -> str | None:
+    """Stop hammering a resource/model that just failed for quota or auth."""
+    root = runs_root()
+    if not root.exists():
+        return None
+    now = datetime.now().astimezone()
+    latest: tuple[datetime, Path, dict[str, Any]] | None = None
+    for path in root.glob("*/meta.json"):
+        try:
+            meta = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict):
+            continue
+        harness = meta.get("harnessId") or meta.get("harness")
+        resource = meta.get("resourceId") or meta.get("resource")
+        model = meta.get("model") or meta.get("modelId")
+        if harness != agent.get("harness") or resource != agent.get("resource") or model != agent.get("model"):
+            continue
+        started = _run_started_at(meta, path)
+        if started is None:
+            continue
+        if latest is None or started > latest[0]:
+            latest = (started, path, meta)
+    if latest is None:
+        return None
+    _, path, meta = latest
+    finished_at = _run_finished_at(meta, path)
+    if finished_at is None:
+        return None
+    kind = str(meta.get("failureKind") or "")
+    if meta.get("status") != "failed" or kind not in _FATAL_RETRY_KINDS:
+        return None
+    age = (now - finished_at).total_seconds()
+    if age < 0 or age >= FATAL_RETRY_COOLDOWN_SECONDS:
+        return None
+    minutes = max(1, math.ceil((FATAL_RETRY_COOLDOWN_SECONDS - age) / 60))
+    reason = str(meta.get("notes") or "").strip()
+    return (f"上次相同配置因{_FATAL_LABELS[kind]}失败，{minutes} 分钟内不再重复提交"
+            + (f"（{reason}）" if reason else "") + "。请补充额度/认证或更换供应、模型后再试。")
+
+
 def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    blocked = _recent_fatal_failure(agent)
+    if blocked:
+        raise ValueError(blocked)
     run_id = new_run_id()
     run_dir, meta = _prepare_run(agent, catalog, run_id)
+    check_path = str(meta.pop("_checkPath", "") or "")
     try:
         command, env, _ = combination_manager().launch(
             model=agent["model"], harness=agent["harness"], resource=agent["resource"], probe=True,
         )
         command = [*command, *_invocation(agent["harness"], agent.get("effort") or "",
                                           (run_dir / "prompt.md").read_text(encoding="utf-8"))]
-        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        log_path = run_dir / "logs" / "agent.log"
-        with log_path.open("ab") as log:
-            proc = subprocess.Popen(command, cwd=run_dir,
-                                    env=_clean_environment(env, run_dir, agent["harness"], agent.get("resource") or ""),
-                                    stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+        worker_env = _clean_environment(env, run_dir, agent["harness"], agent.get("resource") or "")
+        (run_dir / ".launch.json").write_text(json.dumps({
+            "command": command,
+            "checkPath": check_path,
+            "timeoutSeconds": int(meta.get("timeoutSeconds") or 3600),
+        }, ensure_ascii=False), encoding="utf-8")
+        write_run_meta(run_dir, meta)
+        proc = _spawn_worker(run_dir, worker_env)
     except Exception as error:
-        meta.update({"status": "failed", "notes": f"启动失败：{str(error)[:300]}"})
+        try:
+            (run_dir / ".launch.json").unlink(missing_ok=True)
+        except OSError:
+            pass
+        meta.update({"status": "failed", "notes": f"启动失败：{str(error)[:300]}", "failureKind": "launch"})
         write_run_meta(run_dir, meta)
         raise
 
-    meta["pid"] = proc.pid
-    meta["_startedMonotonic"] = time.time()
-    write_run_meta(run_dir, meta)
-    public_meta = {key: value for key, value in meta.items() if not key.startswith("_")}
-    threading.Thread(target=_finish, args=(proc, run_dir, meta), daemon=True,
-                     name=f"bench-run-{run_id}").start()
-    return public_meta
+    meta["workerPid"] = proc.pid
+    return {key: value for key, value in meta.items() if not key.startswith("_")}

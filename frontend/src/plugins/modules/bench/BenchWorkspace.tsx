@@ -8,7 +8,7 @@ import {
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
 import {
   BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
-  BenchRunsView, BenchTaskView,
+  BenchRunsView, BenchTaskView, runFailureReason,
 } from './BenchPanels'
 import { readBenchTaskView, writeBenchTaskView, type BenchPaneState as BenchPane } from './benchViewState'
 import '@/features/reader/readerTheme.css'
@@ -98,7 +98,11 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
         ? <BenchResultView run={run} task={benchTasks.find(item => item.id === run.taskId)}
           html={html} src={src} onBack={back} />
         : <BenchPaneBack onBack={back}>
-          <BenchMissingView message={run.status === 'running' ? '运行尚未完成。' : '这次运行没有可预览产物。'} />
+          <BenchMissingView
+            title={run.status === 'failed' ? '运行失败' : undefined}
+            message={run.status === 'running'
+              ? '运行尚未完成。'
+              : runFailureReason(run) || '这次运行没有可预览产物。'} />
         </BenchPaneBack>
     }
   } else if (pane?.kind === 'runs') {

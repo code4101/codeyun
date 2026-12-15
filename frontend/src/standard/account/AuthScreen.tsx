@@ -86,7 +86,7 @@ export default function AuthScreen({ mode, authenticate, navigate }: Props) {
             const { name, label, type, autoComplete, required } = field
             return (
               <div className={styles.field} key={name}>
-                <div className={styles.control}>
+                <div className={type === 'password' ? `${styles.control} ${styles.secret}` : styles.control}>
                   <input name={name} type={shown[name] ? 'text' : type} autoComplete={autoComplete}
                     required={required} aria-label={label} placeholder={label}
                     aria-invalid={Boolean(issues[name])} aria-describedby={issues[name] ? `${name}-issue` : undefined}

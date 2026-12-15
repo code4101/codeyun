@@ -111,6 +111,13 @@ class DirectStore:
                 CREATE TABLE IF NOT EXISTS deferred_wake(
                     chat_key TEXT NOT NULL, seq INTEGER NOT NULL, context TEXT NOT NULL,
                     created REAL NOT NULL, PRIMARY KEY(chat_key,seq));
+                CREATE TABLE IF NOT EXISTS goals(
+                    chat_key TEXT PRIMARY KEY, objective TEXT NOT NULL,
+                    next_instruction TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+                    rounds INTEGER NOT NULL DEFAULT 0, max_rounds INTEGER NOT NULL DEFAULT 10,
+                    interval_seconds REAL NOT NULL DEFAULT 90, anchor_local_id INTEGER,
+                    anchor_seq INTEGER, last_queued_at REAL NOT NULL DEFAULT 0,
+                    last_turn_id INTEGER, created REAL NOT NULL, updated REAL NOT NULL);
             """)
             migrations = {'chats': {'awake_until': 'REAL NOT NULL DEFAULT 0'}, 'turns': {
                 'delivery_context': 'TEXT', 'request_seqs': "TEXT NOT NULL DEFAULT '[]'", 'replay_of': 'INTEGER',
@@ -751,6 +758,71 @@ class DirectStore:
         if len(rows) != 1:
             raise ValueError('该回复对应多个历史任务，无法唯一恢复原材料')
         return self.turn_input_events(key, rows[0]['id'], events_path=events_path)
+
+    # ---- 持续目标 ----
+    def goal(self, key: str) -> dict | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute('SELECT * FROM goals WHERE chat_key=?', (key,)).fetchone()
+            return dict(row) if row else None
+
+    def set_goal(self, key: str, *, objective: str, next_instruction: str = '', max_rounds: int = 10,
+                 interval_seconds: float = 90, anchor_local_id: int | None = None,
+                 anchor_seq: int | None = None) -> dict:
+        objective = objective.strip()
+        if not objective:
+            raise ValueError('objective 不能为空')
+        if type(max_rounds) is not int or not 1 <= max_rounds <= 50:
+            raise ValueError('max_rounds 须在 1..50')
+        if not 10 <= float(interval_seconds) <= 3600:
+            raise ValueError('interval_seconds 须在 10..3600')
+        now = time.time()
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO goals(chat_key,objective,next_instruction,status,rounds,max_rounds,"
+                "interval_seconds,anchor_local_id,anchor_seq,last_queued_at,last_turn_id,created,updated) "
+                "VALUES(?,?,?,'active',0,?,?,?,?,0,NULL,?,?) "
+                "ON CONFLICT(chat_key) DO UPDATE SET objective=excluded.objective,"
+                "next_instruction=excluded.next_instruction,status='active',rounds=0,"
+                "max_rounds=excluded.max_rounds,interval_seconds=excluded.interval_seconds,"
+                "anchor_local_id=excluded.anchor_local_id,anchor_seq=excluded.anchor_seq,"
+                "last_queued_at=0,last_turn_id=NULL,updated=excluded.updated",
+                (key, objective, next_instruction.strip(), max_rounds, float(interval_seconds),
+                 anchor_local_id, anchor_seq, now, now))
+        return self.goal(key)
+
+    def mark_goal_queued(self, key: str, turn_id: int | None = None, *, now: float | None = None) -> None:
+        # 调用方与 Worker 共用同一时钟（测试可注入），避免 wall clock 与 monotonic 混用。
+        now = time.time() if now is None else float(now)
+        with self.transaction() as conn:
+            conn.execute('UPDATE goals SET last_queued_at=?,last_turn_id=?,updated=? WHERE chat_key=?',
+                         (now, turn_id, now, key))
+
+    def mark_goal_turn(self, key: str, turn_id: int, *, now: float | None = None) -> None:
+        now = time.time() if now is None else float(now)
+        with self.transaction() as conn:
+            conn.execute('UPDATE goals SET last_turn_id=?,updated=? WHERE chat_key=?',
+                         (turn_id, now, key))
+
+    def advance_goal(self, key: str) -> dict | None:
+        now = time.time()
+        with self.transaction() as conn:
+            conn.execute('UPDATE goals SET rounds=rounds+1,updated=? WHERE chat_key=?', (now, key))
+        return self.goal(key)
+
+    def set_goal_next(self, key: str, next_instruction: str) -> dict | None:
+        now = time.time()
+        with self.transaction() as conn:
+            conn.execute('UPDATE goals SET next_instruction=?,updated=? WHERE chat_key=?',
+                         (next_instruction.strip(), now, key))
+        return self.goal(key)
+
+    def finish_goal(self, key: str, *, status: str = 'done', reason: str = '') -> dict | None:
+        if status not in {'done', 'stopped'}:
+            raise ValueError('无效的目标状态')
+        now = time.time()
+        with self.transaction() as conn:
+            conn.execute('UPDATE goals SET status=?,updated=? WHERE chat_key=?', (status, now, key))
+        return self.goal(key)
 
     def chat_status(self, chats: list[dict]) -> list[dict]:
         """Configured direct chats only; archived hook state cannot affect live health."""

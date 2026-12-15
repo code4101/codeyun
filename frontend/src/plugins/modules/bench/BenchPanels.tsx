@@ -34,10 +34,12 @@ export const runStatusLabel: Record<BenchRun['status'], string> = {
   running: '运行中',
 }
 
-/** Only failed rows keep a hover hint, and it carries the reason rather than repeating the row. */
-function runFailureTitle(run: BenchRun): string | undefined {
-  if (run.status !== 'failed') return undefined
-  return run.check?.output?.trim() || run.notes.trim() || undefined
+/** Failure text shared by run rows and the run detail fallback view. */
+export function runFailureReason(run: BenchRun): string {
+  const notes = run.notes.trim()
+  const check = run.check?.output?.trim() ?? ''
+  if (notes && check && notes.includes('结构检查')) return `${notes} ${check}`
+  return notes || check
 }
 
 const PANEL_WIDTH_KEY = 'codeyun.bench.panelWidth.v1'
@@ -706,7 +708,8 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
             const model = runModelLabel(run)
             const effort = run.effort?.trim() || '默认'
             const taskVersion = runTaskVersionLabel(run)
-            return <tr key={run.id} tabIndex={0} title={runFailureTitle(run)}
+            const failureReason = run.status === 'failed' ? runFailureReason(run) : ''
+            return <tr key={run.id} tabIndex={0} title={failureReason || undefined}
               onClick={() => onOpenRun(run.id)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' && event.key !== ' ') return
@@ -723,10 +726,17 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
               <td>{provider}</td>
               <td>{model}</td>
               <td>{effort}</td>
-              <td><span className={`bench-runs-status is-${run.status}`}>
-                <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-                {runStatusLabel[run.status]}
-              </span></td>
+              <td>
+                {failureReason
+                  ? <span className="bench-runs-status is-failed" title={failureReason}>
+                    <span className="bench-status-dot is-failed" aria-hidden="true" />
+                    <span className="bench-runs-reason-text">{failureReason}</span>
+                  </span>
+                  : <span className={`bench-runs-status is-${run.status}`}>
+                    <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
+                    {runStatusLabel[run.status]}
+                  </span>}
+              </td>
             </tr>
           })}</tbody>
         </table>
@@ -817,7 +827,7 @@ export function BenchResultView({ run, task, html, src, onBack }: {
       </span>
       {src && <a className="bench-preview-open" href={src} target="_blank" rel="noreferrer">新窗口打开</a>}
     </div>
-    {run.status !== 'success' && run.notes && <p className="bench-preview-notes">{run.notes}</p>}
+    {run.status !== 'success' && runFailureReason(run) && <p className="bench-preview-notes">{runFailureReason(run)}</p>}
     <iframe className="bench-preview-frame" title={`${run.id} 输出预览`}
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
       referrerPolicy="no-referrer"
@@ -859,7 +869,7 @@ export function BenchReviewView({ task, runs, selectedRun }: {
         </div>}
         {failed && <div className="bench-review-run">
           <div><span className={`bench-status is-${failed.status}`}>失败</span> <span className="bench-mono">{failed.id}</span></div>
-          <p>{failed.notes || '运行未完成，保留失败现场。'}</p>
+          <p>{runFailureReason(failed) || '运行未完成，保留失败现场。'}</p>
         </div>}
         {selectedRun && <p className="bench-muted">当前选中的运行：{selectedRun.id}（{runStatusLabel[selectedRun.status]}）</p>}
       </section>
@@ -867,6 +877,6 @@ export function BenchReviewView({ task, runs, selectedRun }: {
   </div>
 }
 
-export function BenchMissingView({ message }: { message: string }) {
-  return <div className="bench-empty"><h2>内容不可用</h2><p>{message}</p></div>
+export function BenchMissingView({ message, title = '内容不可用' }: { message: string; title?: string }) {
+  return <div className="bench-empty"><h2>{title}</h2><p>{message}</p></div>
 }

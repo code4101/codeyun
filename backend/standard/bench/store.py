@@ -14,6 +14,7 @@ from typing import Any
 
 from backend.core.settings import get_settings
 
+from .diagnosis import diagnose_log
 from .tasks import DEFAULT_TASK_ID
 
 _AGENT_LOCK = threading.RLock()
@@ -271,6 +272,13 @@ def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str,
     to mark the run interrupted; the evidence directory stays untouched.
     """
     if meta.get("status") != "running":
+        notes = str(meta.get("notes") or "")
+        generic = ("Harness 未正常结束。", "", "运行中断：Harness 进程已退出，未完成收尾。")
+        if meta.get("status") == "failed" and notes in generic and not meta.get("failureKind"):
+            diagnosis = diagnose_log(run_dir / "logs" / "agent.log", interrupted=notes.startswith("运行中断"))
+            if diagnosis:
+                meta.update({"notes": diagnosis["notes"], "failureKind": diagnosis["kind"]})
+                write_run_meta(run_dir, meta)
         return meta
 
     finished = run_dir / "logs" / "finished.txt"
@@ -299,7 +307,8 @@ def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str,
     if meta_file.exists():
         touched.append(meta_file.stat().st_mtime)
     quiet_seconds = time.time() - max(touched)
-    if quiet_seconds < 180 or _pid_alive(int(meta.get("pid") or 0)):
+    alive = any(_pid_alive(int(meta.get(key) or 0)) for key in ("pid", "workerPid"))
+    if quiet_seconds < 180 or alive:
         return meta
 
     started = str(meta.get("startedAt") or "")
@@ -309,11 +318,13 @@ def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str,
             duration_ms = max(0, int((datetime.now().astimezone() - datetime.fromisoformat(started)).total_seconds() * 1000))
         except ValueError:
             duration_ms = 0
+    diagnosis = diagnose_log(log, interrupted=True)
     meta.update({
         "status": "failed",
         "durationMs": duration_ms,
         "outputUrl": "",
-        "notes": "运行中断：Harness 进程已退出，未完成收尾。",
+        "notes": diagnosis["notes"] if diagnosis else "运行中断：Harness 进程已退出，未完成收尾。",
+        "failureKind": diagnosis["kind"] if diagnosis else "interrupted",
     })
     write_run_meta(run_dir, meta)
     return meta

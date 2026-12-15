@@ -31,6 +31,14 @@ def main():
     task.add_argument('--instruction', required=True, help='what this turn must do, passed to the model verbatim')
     task.add_argument('--account', default='wxid_gxgjjgft1oj722')
     task.add_argument('--requeue', action='store_true', help='reopen an anchor whose turn already finished')
+    goal = sub.add_parser('goal', help='Manage a continuous goal for one chat (持续研发/推进)')
+    goal.add_argument('--chat', required=True, help='chat id, e.g. 50525321029@chatroom')
+    goal.add_argument('--account', default='wxid_gxgjjgft1oj722')
+    goal.add_argument('--objective', help='set or replace the continuous objective')
+    goal.add_argument('--next', default='', help='first concrete step for the next round')
+    goal.add_argument('--interval', type=float, default=90, help='seconds between idle rounds')
+    goal.add_argument('--max-rounds', type=int, default=10)
+    goal.add_argument('--stop', action='store_true', help='stop the goal')
     watch = sub.add_parser('watch', help='Check one chat robot health; exit 1 when abnormal')
     watch.add_argument('--chat', required=True, help='chat id, e.g. 50525321029@chatroom')
     watch.add_argument('--account', default='wxid_gxgjjgft1oj722')
@@ -63,6 +71,30 @@ def main():
         for _ in range(args.samples):
             print(json.dumps(service.poll_once(), ensure_ascii=False), flush=True)
         print(json.dumps(service.status(), ensure_ascii=False), flush=True)
+    elif args.command == 'goal':
+        from backend.core.messaging.wechat_agent import agent_root
+        from backend.core.messaging.wechat_direct.config import find_chat
+        from backend.core.messaging.wechat_direct.store import DirectStore, read_inbox
+        chat = find_chat(args.account, args.chat)
+        if chat is None:
+            raise SystemExit('未找到启用的机器人')
+        store = DirectStore(agent_root() / 'direct.sqlite')
+        if args.stop:
+            print(json.dumps(store.finish_goal(chat['key'], status='stopped', reason='operator') or {},
+                             ensure_ascii=False))
+        elif args.objective:
+            events, _ = read_inbox(agent_root() / 'events.sqlite', args.account, args.chat, 0,
+                                   recent=True, limit=30)
+            anchor = next((e for e in reversed(events)
+                           if e.get('sender_id') != args.account and e.get('local_id')), None)
+            if anchor is None:
+                raise SystemExit('归档中没有可锚定的用户消息')
+            result = store.set_goal(chat['key'], objective=args.objective, next_instruction=args.next,
+                                    max_rounds=args.max_rounds, interval_seconds=args.interval,
+                                    anchor_local_id=int(anchor['local_id']), anchor_seq=int(anchor['seq']))
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(json.dumps(store.goal(chat['key']) or {}, ensure_ascii=False))
     elif args.command == 'watch':
         from backend.core.messaging.wechat_agent_doctor import diagnose_wechat_chat
         report = diagnose_wechat_chat(args.chat, account_id=args.account,

@@ -11,7 +11,7 @@ function randomPassword() {
 function PasswordDisclosure({ userId, hide }: { userId: number; hide: () => void }) {
   const read = useCallback((signal: AbortSignal) => revealAdminAccountPassword(userId, signal), [userId])
   const result = useCatalogResource(read)
-  return <div className="admin-account-actions">
+  return <div className="admin-account-input-row">
     {result.loading && <span role="status">正在读取密码</span>}
     {result.error && <span role="alert">{result.error}{' '}<button type="button" onClick={result.retry}>重试</button></span>}
     {result.data !== null && <input readOnly aria-label="当前密码" autoComplete="off" value={result.data || '未知'} />}
@@ -25,6 +25,7 @@ export function AccountDialog({ row, currentUserId, onClose, onSaved }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
+  const passwordId = useId()
   const action = useCatalogAction()
   const [disclosed, setDisclosed] = useState(false)
   const [form, setForm] = useState({
@@ -57,24 +58,37 @@ export function AccountDialog({ row, currentUserId, onClose, onSaved }: {
     <h2 id={title}>{row ? '编辑资料' : '新增账号'}</h2>
     <form onSubmit={submit}>
       <fieldset disabled={action.busy}>
-        <label>账号 <input autoComplete="off" required readOnly={!!row} value={form.username}
-          onChange={event => setForm({ ...form, username: event.currentTarget.value })} /></label>
-        <label>昵称 <input value={form.nickname} onChange={event => setForm({ ...form, nickname: event.currentTarget.value })} /></label>
-        <label>备注 <input value={form.adminNote} onChange={event => setForm({ ...form, adminNote: event.currentTarget.value })} /></label>
-        <label>权限类型 <select disabled={self} value={form.isSuperuser ? 'admin' : 'user'}
-          onChange={event => setForm({ ...form, isSuperuser: event.currentTarget.value === 'admin' })}>
-          <option value="user">普通账号</option><option value="admin">超级管理员</option>
-        </select></label>
-        <label><input type="checkbox" disabled={self} checked={form.isActive}
-          onChange={event => setForm({ ...form, isActive: event.currentTarget.checked })} /> 激活状态</label>
-        <label>邮箱 <input type="email" value={form.email} onChange={event => setForm({ ...form, email: event.currentTarget.value })} /></label>
-        <label>手机号 <input type="tel" value={form.phone} onChange={event => setForm({ ...form, phone: event.currentTarget.value })} /></label>
-        {row && (disclosed ? <PasswordDisclosure userId={row.id} hide={() => setDisclosed(false)} />
-          : <button type="button" onClick={() => setDisclosed(true)}>显示密码</button>)}
-        <div>
-          <label>{row ? '新密码' : '初始密码'} <input type="text" autoComplete="new-password" required={!row}
-            value={form.password} onChange={event => setForm({ ...form, password: event.currentTarget.value })} /></label>
-          <button type="button" onClick={() => setForm({ ...form, password: randomPassword() })}>生成随机密码</button>
+        <label className="admin-account-field"><span className="admin-account-label">账号</span>
+          <input autoComplete="off" required readOnly={!!row} value={form.username}
+            onChange={event => setForm({ ...form, username: event.currentTarget.value })} /></label>
+        <label className="admin-account-field"><span className="admin-account-label">昵称</span>
+          <input value={form.nickname} onChange={event => setForm({ ...form, nickname: event.currentTarget.value })} /></label>
+        <label className="admin-account-field"><span className="admin-account-label">备注</span>
+          <input value={form.adminNote} onChange={event => setForm({ ...form, adminNote: event.currentTarget.value })} /></label>
+        <label className="admin-account-field"><span className="admin-account-label">权限类型</span>
+          <select disabled={self} value={form.isSuperuser ? 'admin' : 'user'}
+            onChange={event => setForm({ ...form, isSuperuser: event.currentTarget.value === 'admin' })}>
+            <option value="user">普通账号</option><option value="admin">超级管理员</option>
+          </select></label>
+        <label className="admin-account-field"><span className="admin-account-label">激活状态</span>
+          <input type="checkbox" disabled={self} checked={form.isActive}
+            onChange={event => setForm({ ...form, isActive: event.currentTarget.checked })} /></label>
+        <label className="admin-account-field"><span className="admin-account-label">邮箱</span>
+          <input type="email" value={form.email} onChange={event => setForm({ ...form, email: event.currentTarget.value })} /></label>
+        <label className="admin-account-field"><span className="admin-account-label">手机号</span>
+          <input type="tel" value={form.phone} onChange={event => setForm({ ...form, phone: event.currentTarget.value })} /></label>
+        {row && <div className="admin-account-field"><span className="admin-account-label">当前密码</span>
+          {disclosed ? <PasswordDisclosure userId={row.id} hide={() => setDisclosed(false)} />
+            : <div className="admin-account-input-row">
+              <button type="button" onClick={() => setDisclosed(true)}>显示密码</button>
+            </div>}
+        </div>}
+        <div className="admin-account-field"><label className="admin-account-label" htmlFor={passwordId}>{row ? '新密码' : '初始密码'}</label>
+          <div className="admin-account-input-row">
+            <input id={passwordId} type="text" autoComplete="new-password" required={!row}
+              value={form.password} onChange={event => setForm({ ...form, password: event.currentTarget.value })} />
+            <button type="button" onClick={() => setForm({ ...form, password: randomPassword() })}>生成随机密码</button>
+          </div>
         </div>
       </fieldset>
       {action.error && <p role="alert">{action.error}</p>}

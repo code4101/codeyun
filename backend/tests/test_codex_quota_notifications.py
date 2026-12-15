@@ -14,6 +14,15 @@ def snapshot(at, reset, remaining=20, minutes=300):
     }]}]}
 
 
+def multi_window_snapshot(at, *, five_hour, five_reset, weekly, weekly_reset):
+    return {"observed_at": at, "groups": [{"id": "codex", "name": "通用使用限额", "windows": [
+        {"window_minutes": 300, "label": "5 小时", "reset_at": five_reset,
+         "remaining_percent": five_hour},
+        {"window_minutes": 10080, "label": "每周", "reset_at": weekly_reset,
+         "remaining_percent": weekly},
+    ]}]}
+
+
 BEFORE = snapshot("2026-10-07T00:00:00+00:00", "2026-10-07T01:00:00+00:00")
 AFTER = snapshot("2026-10-07T02:00:00+00:00", "2026-10-07T06:30:00+00:00", 90)
 
@@ -135,6 +144,75 @@ def test_unused_reserve_sliding_weekly_deadline_never_announces(tmp_path):
     assert calls == []
 
 
+def test_short_window_rollover_while_weekly_still_binds_is_silent(tmp_path):
+    path = tmp_path / "notices.json"
+    calls = []
+    before = multi_window_snapshot(
+        "2026-12-15T15:00:00+08:00",
+        five_hour=92, five_reset="2026-12-15T15:30:51+08:00",
+        weekly=16, weekly_reset="2026-12-19T12:03:09+08:00",
+    )
+    after = multi_window_snapshot(
+        "2026-12-15T16:00:00+08:00",
+        five_hour=100, five_reset="2026-12-15T21:00:08+08:00",
+        weekly=16, weekly_reset="2026-12-19T12:03:09+08:00",
+    )
+    notices.notify_codex_quota_resets(before, path=path, sender=lambda *a, **k: calls.append(a))
+    notices.notify_codex_quota_resets(after, path=path, sender=lambda *a, **k: calls.append(a))
+    assert calls == []
+
+
+def test_tiny_short_window_rollover_is_silent_even_when_weekly_is_full(tmp_path):
+    calls = []
+    before = multi_window_snapshot(
+        BEFORE["observed_at"], five_hour=92, five_reset="2026-10-07T00:30:00+00:00",
+        weekly=100, weekly_reset="2026-10-14T00:00:00+00:00",
+    )
+    after = multi_window_snapshot(
+        AFTER["observed_at"], five_hour=100, five_reset="2026-10-07T06:30:00+00:00",
+        weekly=100, weekly_reset="2026-10-14T00:00:00+00:00",
+    )
+    notices.notify_codex_quota_resets(before, path=tmp_path / "notices.json",
+        sender=lambda *a, **k: calls.append(a))
+    notices.notify_codex_quota_resets(after, previous_snapshot=before,
+        path=tmp_path / "notices.json", sender=lambda *a, **k: calls.append(a))
+    assert calls == []
+
+
+def test_weekly_reset_announces_even_when_short_window_is_lower(tmp_path):
+    calls = []
+    before = multi_window_snapshot(
+        "2026-10-07T00:00:00+00:00", five_hour=10, five_reset="2026-10-07T03:00:00+00:00",
+        weekly=16, weekly_reset="2026-10-07T01:00:00+00:00",
+    )
+    after = multi_window_snapshot(
+        "2026-10-07T02:00:00+00:00", five_hour=10, five_reset="2026-10-07T03:00:00+00:00",
+        weekly=100, weekly_reset="2026-10-14T01:00:00+00:00",
+    )
+    notices.notify_codex_quota_resets(before, path=tmp_path / "notices.json",
+        sender=lambda *a, **k: calls.append(a))
+    notices.notify_codex_quota_resets(after, path=tmp_path / "notices.json",
+        sender=lambda *a, **k: calls.append(a))
+    assert len(calls) == 1 and "每周：16% ->额度重置" in calls[0][1]
+
+
+def test_short_window_reset_announces_when_it_unblocks_tightest_quota(tmp_path):
+    calls = []
+    before = multi_window_snapshot(
+        "2026-10-07T00:00:00+00:00", five_hour=0, five_reset="2026-10-07T01:00:00+00:00",
+        weekly=16, weekly_reset="2026-10-12T00:00:00+00:00",
+    )
+    after = multi_window_snapshot(
+        "2026-10-07T02:00:00+00:00", five_hour=100, five_reset="2026-10-07T06:30:00+00:00",
+        weekly=16, weekly_reset="2026-10-12T00:00:00+00:00",
+    )
+    notices.notify_codex_quota_resets(before, path=tmp_path / "notices.json",
+        sender=lambda *a, **k: calls.append(a))
+    notices.notify_codex_quota_resets(after, path=tmp_path / "notices.json",
+        sender=lambda *a, **k: calls.append(a))
+    assert len(calls) == 1 and "5 小时：0% ->额度重置" in calls[0][1]
+
+
 def test_marker_shift_without_balance_recovery_does_not_announce(tmp_path):
     notices.notify_codex_quota_resets(
         snapshot("2026-10-07T00:30:00+00:00", "2026-10-07T05:15:00+00:00", 20),
@@ -166,14 +244,17 @@ def test_missing_window_preserves_baseline(tmp_path):
 def test_all_buckets_combined_and_next_reset_is_announced(tmp_path):
     path = tmp_path / "notices.json"
     previous = snapshot(BEFORE["observed_at"], BEFORE["groups"][0]["windows"][0]["reset_at"])
-    current = snapshot(AFTER["observed_at"], AFTER["groups"][0]["windows"][0]["reset_at"])
+    current = snapshot(AFTER["observed_at"], AFTER["groups"][0]["windows"][0]["reset_at"], remaining=90)
     for value in (previous, current):
         value["groups"].append({**value["groups"][0], "id": "model", "name": "模型额度"})
     calls = []
     sender = lambda *a, **k: calls.append(a)
     notices.notify_codex_quota_resets(current, previous_snapshot=previous, path=path, sender=sender)
     assert len(calls) == 1 and "模型额度" in calls[0][1]
-    notices.notify_codex_quota_resets(snapshot("2026-10-07T08:00:00+00:00", "2026-10-07T12:00:00+00:00"), path=path, sender=sender)
+    notices.notify_codex_quota_resets(
+        snapshot("2026-10-07T08:00:00+00:00", "2026-10-07T12:00:00+00:00", remaining=100),
+        path=path, sender=sender,
+    )
     assert len(calls) == 2
 
 

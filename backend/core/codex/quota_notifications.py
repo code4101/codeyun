@@ -10,6 +10,7 @@ from typing import Callable
 from filelock import FileLock
 
 from backend.core.settings import get_settings
+from backend.core.codex.weekly_quota import QUOTA_RESET_MIN_JUMP_PERCENT
 
 # Verified against code4102's account-specific archive: 未来社微信分部.
 SENDER_ACCOUNT_ID = "wxid_gxgjjgft1oj722"
@@ -39,6 +40,28 @@ def _windows(snapshot: dict) -> dict[str, dict]:
                     **window, "name": group["name"], "observed_at": snapshot["observed_at"],
                 }
     return result
+
+
+def _window_group(key: str) -> str:
+    return key.rpartition(":")[0]
+
+
+def _remaining_percent(window: dict) -> float | None:
+    value = window.get("remaining_percent")
+    return value if isinstance(value, (int, float)) else None
+
+
+def _materially_improved(previous: dict, current: dict) -> bool:
+    """Only announce a reset that restores a meaningful amount of quota.
+
+    A rolling window can expire after barely being used (for example
+    92% -> 100%). That is routine rollover, not a group quota reset.
+    """
+    before = _remaining_percent(previous)
+    after = _remaining_percent(current)
+    if before is None or after is None or after <= before:
+        return False
+    return after - before >= QUOTA_RESET_MIN_JUMP_PERCENT
 
 
 def read_codex_quota_notification_status(*, path: Path | None = None) -> dict:
@@ -87,14 +110,17 @@ def notify_codex_quota_resets(
     """Notify each observed window reset once, including early resets.
 
     First collection establishes a baseline; no historical announcements. A
-    scheduled deadline crossed for previously consumed quota, or a changed
-    cycle accompanied by a balance increase, is a reset. An unused 100% window
-    may slide its deadline on every read: that is not quota restoration.
-    Timestamp drift within a minute is
-    ignored. Missing windows retain their last observation. Pending messages
-    survive process restarts and retry on the next collection; failures propagate
-    so the existing quota job schedules its five-minute retry. Provider owns
-    recipient/account resolution and sending; no GUI or account fallback.
+    scheduled deadline crossed for a materially consumed window, or a changed
+    cycle accompanied by a meaningful balance increase, is a reset. An unused
+    100% window may slide its deadline on every read: that is not quota
+    restoration. A shorter window only announces a reset that raises the
+    group's tightest remaining balance; its routine rollover must not mask a
+    longer weekly/monthly limit that is still the real constraint. Timestamp
+    drift within a minute is ignored. Missing windows retain their last
+    observation. Pending messages survive process restarts and retry on the
+    next collection; failures propagate so the existing quota job schedules
+    its five-minute retry. Provider owns recipient/account resolution and
+    sending; no GUI or account fallback.
     """
     resolved = path or get_settings().data_dir / "codex" / "quota_reset_notifications.json"
     resolved.parent.mkdir(parents=True, exist_ok=True)
@@ -109,33 +135,76 @@ def notify_codex_quota_resets(
         state = json.loads(resolved.read_text(encoding="utf-8")) if resolved.exists() else {
             "version": 1, "windows": _windows(previous_snapshot or {}), "pending": [],
         }
+        current_windows = _windows(snapshot)
+        grouped: dict[str, dict[str, dict]] = {}
+        for key, window in current_windows.items():
+            grouped.setdefault(_window_group(key), {})[key] = window
         events = []
-        for key, current in _windows(snapshot).items():
-            previous = state["windows"].get(key)
-            if previous:
-                before, now = _time(previous["observed_at"]), _time(current["observed_at"])
-                old_reset, new_reset = _time(previous["reset_at"]), _time(current["reset_at"])
-                if now <= before:
+        for group_id, group_windows in grouped.items():
+            prior_windows = {
+                key: window for key, window in state["windows"].items()
+                if _window_group(key) == group_id
+            }
+            projected = {**prior_windows, **group_windows}
+            remaining = [
+                value for window in projected.values()
+                if (value := _remaining_percent(window)) is not None
+            ]
+            next_min = min(remaining) if remaining else None
+            prior_remaining = [
+                value for window in prior_windows.values()
+                if (value := _remaining_percent(window)) is not None
+            ]
+            prior_min = min(prior_remaining) if prior_remaining else None
+            longest = max(
+                (int(window.get("window_minutes") or 0) for window in projected.values()),
+                default=0,
+            )
+            candidates = []
+            updated_windows = {}
+            for key, current in group_windows.items():
+                previous = prior_windows.get(key)
+                if previous:
+                    before, now = _time(previous["observed_at"]), _time(current["observed_at"])
+                    if now <= before:
+                        continue
+                    old_reset, new_reset = _time(previous["reset_at"]), _time(current["reset_at"])
+                    changed = abs(new_reset - old_reset) > DRIFT
+                    new_start = new_reset - dt.timedelta(minutes=current["window_minutes"])
+                    previous_balance = previous.get("remaining_percent")
+                    consumed = isinstance(previous_balance, (int, float)) and previous_balance < 100
+                    scheduled = before < old_reset <= now and consumed
+                    early = (
+                        changed and consumed
+                        and current["remaining_percent"] > previous_balance
+                        and before < new_start <= now and new_start < old_reset
+                    )
+                    raw_reset = scheduled or early
+                    if (
+                        raw_reset
+                        and _materially_improved(previous, current)
+                        and not previous.get("notified")
+                    ):
+                        candidates.append((key, current, new_start if early else old_reset, previous))
+                    current["notified"] = (
+                        False if changed else bool(previous.get("notified") or raw_reset)
+                    )
+                updated_windows[key] = current
+            effective_gain = (
+                prior_min is not None and next_min is not None and next_min > prior_min
+            )
+            for key, current, at, previous in candidates:
+                is_longest = int(current.get("window_minutes") or 0) >= longest
+                if not (is_longest or effective_gain):
                     continue
-                changed = abs(new_reset - old_reset) > DRIFT
-                new_start = new_reset - dt.timedelta(minutes=current["window_minutes"])
-                scheduled = before < old_reset <= now
-                previous_balance = previous.get("remaining_percent")
-                consumed = isinstance(previous_balance, (int, float)) and previous_balance < 100
-                scheduled = scheduled and consumed
-                early = (changed and consumed and current["remaining_percent"] > previous_balance
-                         and before < new_start <= now and new_start < old_reset)
-                if (scheduled or early) and not previous.get("notified"):
-                    at = new_start if early else old_reset
-                    events.append({
-                        "window": key, "reset_at": at.isoformat(),
-                        "name": current["name"], "label": current["label"],
-                        "remaining_percent": current["remaining_percent"],
-                        "previous_remaining_percent": previous.get("remaining_percent"),
-                        "previous_observed_at": previous["observed_at"],
-                    })
-                current["notified"] = False if changed else bool(previous.get("notified") or scheduled or early)
-            state["windows"][key] = current
+                events.append({
+                    "window": key, "reset_at": at.isoformat(),
+                    "name": current["name"], "label": current["label"],
+                    "remaining_percent": current["remaining_percent"],
+                    "previous_remaining_percent": previous.get("remaining_percent"),
+                    "previous_observed_at": previous["observed_at"],
+                })
+            state["windows"].update(updated_windows)
         if events:
             lines = []
             for event in events:

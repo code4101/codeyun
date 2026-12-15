@@ -572,6 +572,15 @@
 .bench-runs-status.is-failed { color: #b42318; }
 .bench-runs-status.is-running { color: var(--reader-active-text); }
 
+.bench-runs-reason-text {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 .bench-run-version-code {
   color: var(--reader-muted);
   font-size: 12px;

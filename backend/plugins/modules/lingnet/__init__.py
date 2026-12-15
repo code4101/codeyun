@@ -2,7 +2,9 @@
 
 节点接口同时挂在 /api/lingnet 与 device-agent v1 的 /api/device-agent，
 其他设备和微信中转仍可带 CodeYun 设备 token 访问本机。
-网页登录账号以 cluster.lingnet 功能权限取得完整灵网管理能力，无需网站超管身份。
+网页登录账号以 cluster.lingnet 功能权限进入灵网；分组可见性与读写仍由灵网自身分组权限控制，
+不因拥有该功能权限而获得超管身份或未授权的分组数据。
+灵网已归入「AI工具」导航目录；权限键与旧地址保持稳定，兼容既有授权和外部链接。
 """
 from __future__ import annotations
 

@@ -929,3 +929,107 @@ def test_failed_turn_after_ack_tells_user_naturally(tmp_path):
     inbox.add('@管家 查一下', mention=True)
     assert worker.step() == 'failed'
     assert sent == ['收到，我看下。', '这条我这边没处理成功，麻烦再发一次。']
+
+
+def test_idle_chat_advances_continuous_goal_and_stops_on_done(tmp_path):
+    clock = Clock()
+    relay = FakeRelay(
+        {'status': 'ok', 'text': '开始处理。'},
+        {'status': 'ok', 'text': '第一项已修\nCODECLAW_GOAL_CONTINUE: 继续第二项'},
+        {'status': 'ok', 'text': '第二项也修完\nCODECLAW_GOAL_DONE'},
+    )
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+    inbox.add('@管家 开始持续任务', mention=True)
+    assert worker.step() == 'replied'
+    assert store.goal(chat['key']) is None
+
+    anchor = inbox.events[-1]
+    store.set_goal(chat['key'], objective='修复剩余问题', next_instruction='修第一项',
+                   max_rounds=3, interval_seconds=10,
+                   anchor_local_id=anchor['local_id'], anchor_seq=anchor['seq'])
+    clock.now += 11
+    assert worker.step() == 'replied'
+    assert '持续目标（第 1/3 轮）' in relay.calls[-1]['text']
+    goal = store.goal(chat['key'])
+    assert goal['rounds'] == 1 and goal['next_instruction'] == '继续第二项'
+    assert goal['last_turn_id'] == store.latest_turn(chat['key'])['id']
+
+    clock.now += 11
+    assert worker.step() == 'replied'
+    goal = store.goal(chat['key'])
+    assert goal['status'] == 'done' and goal['rounds'] == 2
+    assert sent[-1] == '第二项也修完'
+
+    clock.now += 11
+    assert worker.step() == 'idle'
+
+
+def test_goal_round_limit_stops_without_extra_model_call(tmp_path):
+    clock = Clock()
+    relay = FakeRelay({'status': 'ok', 'text': '开始处理。'}, {'status': 'ok', 'text': '做了一轮'})
+    worker, inbox, _, store, _, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+    inbox.add('@管家 开始', mention=True)
+    assert worker.step() == 'replied'
+    anchor = inbox.events[-1]
+    store.set_goal(chat['key'], objective='有限目标', next_instruction='一项', max_rounds=1,
+                   interval_seconds=10, anchor_local_id=anchor['local_id'], anchor_seq=anchor['seq'])
+    clock.now += 11
+    assert worker.step() == 'replied'
+    assert store.goal(chat['key'])['rounds'] == 1
+    clock.now += 11
+    assert worker.step() == 'idle'
+    assert store.goal(chat['key'])['status'] == 'stopped'
+    assert len(relay.calls) == 2
+
+
+def test_goal_round_does_not_send_user_ack_notice(tmp_path):
+    clock = Clock()
+    relay = FakeRelay(
+        {'status': 'ok', 'text': '开始处理。'},
+        {'status': 'ok', 'text': '本轮实际进展\nCODECLAW_GOAL_CONTINUE: 下一项'},
+    )
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+    inbox.add('@管家 开始持续任务', mention=True)
+    assert worker.step() == 'replied'
+    sent.clear()
+
+    def during():
+        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        time.sleep(0.8)
+
+    relay.during = during
+    anchor = inbox.events[-1]
+    store.set_goal(chat['key'], objective='持续修复', next_instruction='修一项',
+                   max_rounds=2, interval_seconds=10,
+                   anchor_local_id=anchor['local_id'], anchor_seq=anchor['seq'])
+    clock.now += 11
+    assert worker.step() == 'replied'
+    assert sent == ['本轮实际进展']
+    assert 'CODECLAW_GOAL_CONTINUE' not in sent[0]
+
+
+def test_goal_round_wall_cut_keeps_background_flow(tmp_path):
+    clock = Clock()
+    relay = FakeRelay(
+        {'status': 'ok', 'text': '开始处理。'},
+        {'status': 'ok', 'text': '迟迟不出的结果'},
+    )
+    worker, inbox, _, store, sent, _, chat = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock,
+        turn_wall=0.2, monotonic=time.monotonic)
+    inbox.add('@管家 开始持续任务', mention=True)
+    assert worker.step() == 'replied'
+    sent.clear()
+
+    relay.during = lambda: time.sleep(0.9)
+    anchor = inbox.events[-1]
+    store.set_goal(chat['key'], objective='持续修复', next_instruction='修一项',
+                   max_rounds=2, interval_seconds=10,
+                   anchor_local_id=anchor['local_id'], anchor_seq=anchor['seq'])
+    clock.now += 11
+    assert worker.step() == 'interrupted'
+    assert sent == ['持续研发本轮运行了 1 分钟，达到单轮上限；当前现场已保留，系统会自动进入下一轮继续。']
+    assert '要继续就说' not in sent[0]

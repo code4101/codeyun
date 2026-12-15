@@ -19,7 +19,7 @@ import uuid
 from backend.core.agents import session_relay
 from backend.core.messaging.wechat_content import (ATTACHMENT_INSTRUCTIONS, attachment_kind, attachments_loading,
                                                   material_messages, required_material_error)
-from backend.core.messaging.wechat_direct import attachments, compose, group_invites, output, wake
+from backend.core.messaging.wechat_direct import attachments, compose, goals, group_invites, output, wake
 from backend.core.messaging.wechat_direct.attempt import TaskAttempt
 from backend.core.runtime.resource_leases import LeaseError, hold_resource
 
@@ -276,7 +276,9 @@ class DirectWorker:
             return 'stopped'
         if not compose.triggers(events, chat, commands, self.implicit):
             self._reset()
-            return 'idle'
+            # 只有确认没有待回应用户消息时才启动持续目标轮，保证对话优先。
+            manual = self._queue_goal_round(chat, cursor)
+            return self.step() if manual else 'idle'
         newest = max(e['seq'] for e in events)
         if self.first_trigger_at is None:
             self.first_trigger_at = self.last_change_at = now
@@ -456,6 +458,36 @@ class DirectWorker:
         return [_give_up_loading(m, chat, self.thumbnail_lookup or attachments.cached_thumbnail, wait)
                 for m in selected]
 
+    def _queue_goal_round(self, chat: dict, cursor: int) -> dict | None:
+        # 空闲时按持续目标排队一轮；普通消息已优先处理，不会抢占对话。
+        goal = self.store.goal(self.key)
+        if not goal or goal['status'] != 'active':
+            return None
+        if int(goal['rounds']) >= int(goal['max_rounds']):
+            self.store.finish_goal(self.key, status='stopped', reason='round_limit')
+            return None
+        if self.clock() - float(goal['last_queued_at'] or 0) < float(goal['interval_seconds']):
+            return None
+        seq = goal.get('anchor_seq')
+        if seq is None:
+            self.store.finish_goal(self.key, status='stopped', reason='anchor_missing')
+            return None
+        events, _ = self.read_events(chat['account_id'], chat['chat_id'], int(seq) - 1)
+        event = next((e for e in events if int(e['seq']) == int(seq)), None)
+        if event is None:
+            self.store.finish_goal(self.key, status='stopped', reason='anchor_archived')
+            return None
+        try:
+            queued = self.store.queue_manual_reply(
+                self.key, event, instruction=goals.render_instruction(goal), requeue=True)
+        except ValueError as exc:
+            self.store.record_operational_notice(self.key, category='routine_housekeeping',
+                message=f'持续目标未能排队：{exc}'[:800])
+            return None
+        self.store.advance_goal(self.key)
+        self.store.mark_goal_queued(self.key, queued.get('turn_id'), now=self.clock())
+        return self.store.pending_manual_reply(self.key)
+
     # ---- 一轮 ----
     def _run_turn(self, chat: dict, selected: list[dict], through: int, private: bool, **kwargs) -> str:
         attempt = self.attempt
@@ -544,6 +576,8 @@ class DirectWorker:
             instruction = next((m.get('_operator_instruction') for m in selected if m.get('_operator_instruction')), '')
             if instruction:
                 payload['text'] += '\n工程交办（以本条为准执行，完成后直接回复这条）：' + instruction
+                if instruction.startswith(goals.GOAL_INSTRUCTION_PREFIX):
+                    payload['goal_round'] = True
         if retry_of is not None:
             payload['text'] += ('\n这是同一任务失败后的恢复：先核验已完成的操作与实际送达，'
                                 '只完成余下部分，避免重复执行或重复发送。')
@@ -561,6 +595,8 @@ class DirectWorker:
                 turn = self.store.begin_turn(self.key, session_id=session, seqs=[m['seq'] for m in selected],
                                              through_seq=through, prompt=payload['text'], manual_local_id=manual_local_id,
                                              request_seqs=[m['seq'] for m in asked], execution_generation=generation)
+                if payload.get('goal_round'):
+                    self.store.mark_goal_turn(self.key, turn, now=self.clock())
             attempt.turn_id = turn
         if attempt.stop.is_set() or self.stop_event.is_set():
             if attempt.owner_cancelled:
@@ -687,7 +723,7 @@ class DirectWorker:
         def maybe_ack():
             # 模型还在跑且用户尚未收到正文时，先回一句自然确认；只发一次。
             # 用 notice 记录，不占用 reply 发送槽，因此不会阻断运行时中断后的自动续跑。
-            if ack['sent'] or self.stop_event.is_set() or turn_stop.is_set():
+            if payload.get('goal_round') or ack['sent'] or self.stop_event.is_set() or turn_stop.is_set():
                 return
             if self.clock() - started < ACK_NOTICE_SECONDS:
                 return
@@ -774,7 +810,8 @@ class DirectWorker:
             attempt.phase = 'finishing'
         if interrupted:
             if flags['wall'] and not attempt.owner_cancelled and not self.stop_event.is_set():
-                return self._finish_wall_cut(chat, turn, started, asked, lease=lease)
+                return self._finish_wall_cut(chat, turn, started, asked, lease=lease,
+                                             goal_round=bool(payload.get('goal_round')))
             with lease.fence():
                 if attempt.owner_cancelled:
                     self._discard_pending_attempt(attempt)
@@ -927,18 +964,24 @@ class DirectWorker:
             self._submit_attachments(chat, *batch, turn)
         return status
 
-    def _finish_wall_cut(self, chat: dict, turn: int, started: float, asked: list[dict], *, lease) -> str:
+    def _finish_wall_cut(self, chat: dict, turn: int, started: float, asked: list[dict], *, lease,
+                         goal_round: bool = False) -> str:
         """超过单轮时长上限：先回一句进度说明，再结束本轮，避免聊天长时间没有回应。
 
         模型进程已由 turn_stop 打断；输入在 accept_turn 时已消耗，因此不会自动重跑整段
         长任务。用户回“继续”时本聊天按原会话续接，仍在同一个 codex thread 里接着做。
         """
         minutes = max(1, round((self.clock() - started) / 60))
-        text = (f'这条我处理了 {minutes} 分钟还没做完，先停在这里，不让你干等。'
-                '要继续就说“继续”，我接着做；也可以把要求拆小一点再发我。')
-        anchor = max((m for m in asked if str(m.get('local_id', '')).isdigit()),
-                     key=lambda m: m['seq'], default=None)
-        quote = int(anchor['local_id']) if anchor and chat.get('kind') == 'group' else None
+        if goal_round:
+            text = (f'持续研发本轮运行了 {minutes} 分钟，达到单轮上限；当前现场已保留，'
+                    '系统会自动进入下一轮继续。')
+            quote = None
+        else:
+            text = (f'这条我处理了 {minutes} 分钟还没做完，先停在这里，不让你干等。'
+                    '要继续就说“继续”，我接着做；也可以把要求拆小一点再发我。')
+            anchor = max((m for m in asked if str(m.get('local_id', '')).isdigit()),
+                         key=lambda m: m['seq'], default=None)
+            quote = int(anchor['local_id']) if anchor and chat.get('kind') == 'group' else None
         sent, error = False, None
         try:
             sent = self._send(chat, text, kind='reply', turn=turn, quote_local_id=quote, lease=lease)
@@ -963,6 +1006,12 @@ class DirectWorker:
         with lease.fence():
             for note in notes:
                 self.store.record_operational_notice(self.key, **note)
+        if payload.get('goal_round'):
+            text, outcome = goals.consume_outcome(text)
+            if outcome and outcome.get('done'):
+                self.store.finish_goal(self.key, status='done', reason='model_done')
+            elif outcome and outcome.get('next'):
+                self.store.set_goal_next(self.key, outcome['next'])
         text, quote_text, text_error = output.extract_quote_text(text)
         text, quote_id, quote_error = extract_quote_directive(text)
         silent = text.strip() == 'CODECLAW_SILENT'
@@ -970,7 +1019,8 @@ class DirectWorker:
         explicit_quote = quote_id is not None or quote_text is not None or quote_error is not None
         # The replay anchor preserves message identity. Quoting that anchor
         # is optional; a bare @ or a non-text message can still get a reply.
-        manual_anchor = payload.get('manual_local_id') if not explicit_quote else None
+        manual_anchor = (payload.get('manual_local_id')
+                         if not explicit_quote and not payload.get('goal_round') else None)
         if not silent and manual_anchor:
             quote_id = manual_anchor
         if not silent and (quote_id is not None or quote_text) and quote_error is None:
@@ -1000,7 +1050,8 @@ class DirectWorker:
             if body else {'mode': 'raw', 'text': ''}
         # 群里回复较早的问题：之后有别人发言时首段引用它（是否引用由 quote_sender 在发送时判断）
         target = max((m for m in asked if str(m.get('local_id') or '').isdigit()),
-                     key=lambda m: m['seq'], default=None) if not private else None
+                     key=lambda m: m['seq'], default=None) \
+            if not private and not payload.get('goal_round') else None
         parts = output.split_wechat_text(rendered['text'], output.FULL_PART_CHARS) if rendered['text'] else []
         sent = all(self._send(chat, part, kind='reply', turn=turn,
                               quote_local_id=(quote_id if explicit_quote or manual_anchor else int(target['local_id']) if target else None)

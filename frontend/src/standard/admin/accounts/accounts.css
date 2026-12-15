@@ -55,7 +55,8 @@ label.admin-account-actions { min-width: 0; max-width: 100%; }
   font-size: .875rem;
 }
 .admin-account-table thead { position: sticky; top: 0; z-index: 1; background: var(--account-tint); }
-.admin-account-table :is(th, td) { padding: 5px 8px; border-bottom: 1px solid var(--account-border); text-align: left; }
+.admin-account-table :is(th, td) { padding: 7px 10px; border-bottom: 1px solid var(--account-border); text-align: left; vertical-align: middle; }
+.admin-account-table th { font-weight: 600; }
 .admin-account-table td { max-width: 24rem; overflow-wrap: anywhere; }
 .admin-account-table small { margin-inline-start: 5px; color: var(--account-muted); }
 .admin-account-table .admin-account-actions { flex-wrap: nowrap; }
@@ -74,16 +75,42 @@ button.admin-directory-toggle { padding: 0; border-color: transparent; }
 .admin-permission-table tr[data-drop="after"] td { box-shadow: inset 0 -2px var(--account-accent); }
 .admin-account-dialog {
   box-sizing: border-box;
-  width: min(30rem, calc(100% - 20px));
+  width: min(32rem, calc(100% - 20px));
   max-height: calc(100% - 20px);
   background: var(--account-base);
-  padding: 14px;
+  padding: 18px;
   border: 1px solid var(--account-border);
   border-radius: 8px;
 }
-.admin-account-dialog[open] { display: grid; gap: 10px; }
+.admin-account-dialog[open] { display: grid; gap: 12px; }
 .admin-account-dialog::backdrop { background: #14243c80; }
-.admin-account-dialog fieldset { display: grid; gap: 7px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.admin-account-dialog label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-.admin-account-dialog label :is(input:not([type="checkbox"]), select) { width: min(15rem, 100%); }
-.admin-account-dialog fieldset > button { justify-self: start; }
+.admin-account-dialog h2 { padding-bottom: 8px; border-bottom: 1px solid var(--account-border); }
+.admin-account-dialog form { gap: 12px; }
+.admin-account-dialog fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-account-dialog :is(input:not([type="checkbox"]), select, button) { min-height: 32px; }
+.admin-account-field {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.admin-account-label { color: var(--account-muted); text-align: right; white-space: nowrap; }
+.admin-account-field :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; }
+.admin-account-field input[type="checkbox"] { justify-self: start; width: 16px; height: 16px; margin: 0; }
+.admin-account-input-row { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.admin-account-input-row > input { flex: 1 1 9rem; width: auto; min-width: 0; }
+.admin-account-input-row > button { flex: none; }
+.admin-account-input-row > :is([role="status"], [role="alert"]) { flex: 1 1 auto; min-width: 0; }
+.admin-account-dialog .admin-account-actions { justify-content: flex-end; }
+.admin-account-dialog .admin-account-actions button { min-width: 5.5em; }
+.admin-account-dialog button[type="submit"] {
+  border-color: var(--account-accent);
+  background: var(--account-accent);
+  color: #fff;
+}
+.admin-account-dialog button[type="submit"]:hover:not(:disabled) {
+  border-color: #1d5794;
+  background: #1d5794;
+  color: #fff;
+}
