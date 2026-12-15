@@ -1,0 +1,16 @@
+# Harbor-compatible task metadata. The runner reads this file; Harbor's own
+# parser ignores unknown keys, so the same directory can be moved into Harbor
+# later without restructuring.
+id: opencode-go-usage-chart
+title: OpenCode Go · 用量变化图
+modality: ui
+materials: ../materials
+timeout_seconds: 1800
+resources:
+  cpu: 2
+  memory: 4g
+  pids: 512
+network: none
+output: output/index.html
+tests:
+  - tests/check_output.py
