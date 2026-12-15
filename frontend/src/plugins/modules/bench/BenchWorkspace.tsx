@@ -3,7 +3,7 @@ import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuVi
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import {
   fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, fetchBenchTasks, saveBenchTaskInstruction, startBenchRun,
-  type BenchCatalog, type BenchRunDraft, type BenchTaskVersion,
+  type BenchCatalog, type BenchRunDraft, type BenchTaskInfo, type BenchTaskVersion,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
 import {
@@ -180,20 +180,32 @@ export default function BenchWorkspace() {
     setPane(null)
     setSelectedRunId('')
     let current = true
+    const applyVersion = (taskInfo: BenchTaskInfo) => {
+      if (!current || !taskInfo?.version) return
+      setTaskVersion(taskInfo.version)
+      setTaskVersions(current => ({ ...current, [selectedTaskId]: taskInfo.version }))
+    }
+    const syncVersion = () => {
+      void fetchBenchTask(selectedTaskId).then(applyVersion).catch(() => undefined)
+    }
     void fetchBenchTask(selectedTaskId)
       .then(taskInfo => {
         if (!current) return
         if (taskInfo?.instruction) setInstruction(taskInfo.instruction)
         if (taskInfo?.defaultInstruction) setDefaultInstruction(taskInfo.defaultInstruction)
-        if (taskInfo?.version) {
-          setTaskVersion(taskInfo.version)
-          setTaskVersions(current => ({ ...current, [selectedTaskId]: taskInfo.version }))
-        }
+        applyVersion(taskInfo)
       })
       .catch((error: unknown) => {
         if (current) setLoadError(error instanceof Error ? error.message : '任务说明读取失败')
       })
-    return () => { current = false }
+    const onVisibility = () => { if (document.visibilityState === 'visible') syncVersion() }
+    window.addEventListener('focus', syncVersion)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      current = false
+      window.removeEventListener('focus', syncVersion)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [selectedTaskId])
 
   const hasRunning = runs.some(run => run.status === 'running')

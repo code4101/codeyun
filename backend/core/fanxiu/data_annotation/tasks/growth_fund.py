@@ -1,4 +1,5 @@
 """成长基金领取：不新购，按本周祈愿保护资源，到账后才推进。"""
+from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 from backend.core.fanxiu.instrumentation.growth_fund import read_growth_fund_state
 from backend.core.fanxiu.prayer_cycle import current_prayer_cycle, prayer_cycle_week_start
 from backend.core.fanxiu.runtime_gui.activity_menu import ActivityMenuGrid
@@ -14,14 +15,24 @@ SCENE = 864
 
 
 def _ready(context):
-    """复用奖励守卫；#578 等待消失，#689 关闭通知，不点击前往讨伐。"""
-    for _ in range(5):
-        match = yield from context.wait_scene([689, SCENE, 578], wait=3, required=False)
+    """复用奖励守卫；#578/#451 领取结果过场收敛，#689 关闭通知，不点击前往讨伐。"""
+    for _ in range(8):
+        match = yield from context.wait_scene([689, SCENE, 578, 451], wait=3, required=False)
         scene = match.scene_id if match else None
         if scene == SCENE:
             return
         if scene == 689:
             yield from context.wait_click(689, '返回', timeout=8)
+            yield from context.wait_action_settle(1)
+            continue
+        if scene == 451:
+            # 领取到账的通用「继续」结果页与蓬莱仙藏结果页共用 #451 布局。
+            # 出现时点它自身的「继续」；若守护前已自行消失，新 #864 帧会让
+            # wait_click 拒绝点击，这里按过渡页重试，绝不点到底层 #864。
+            try:
+                yield from context.wait_click(451, '继续', timeout=8)
+            except SceneClickMismatch:
+                pass
             yield from context.wait_action_settle(1)
             continue
         if scene == 578:

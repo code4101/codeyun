@@ -51,6 +51,8 @@ BEAST_SOUL_POST_SYNTHESIS_CONTINUE_SCENE = 346
 SPIRIT_BEAST_MAIN_SCENE = 483
 BEAST_SOUL_LOW_SUCCESS_CONFIRMATION_SCENE = 527
 BEAST_SOUL_PRECIOUS_MATERIAL_CONFIRMATION_SCENE = 529
+# 共鸣档位激活等结果页共用「点击屏幕继续」过场；镶嵌后可能先于 #478 出现。
+BEAST_SOUL_RESULT_CONTINUE_SCENE = 351
 BEAST_SOUL_LOW_SUCCESS_REQUIRED_SHAPES = (
     "低成功率确认正文",
     "取消文字",
@@ -1895,6 +1897,34 @@ def _sync_protected_items(context: Any, snapshot: dict[str, Any]):
         )
 
 
+def _wait_main_scene_after_layout_action(context: Any, *, label: str):
+    """Wait for #478, dismissing the shared #351 post-action continue overlay.
+
+    ``wait_scene`` can fall through to global recognition, so a resonance-tier
+    activation overlay (#351「点击屏幕继续」) may be the first match after an
+    embed even though only #478 was nominated.  Treat it as a legal intermediate
+    page: click its own guarded 「继续」 shape, then keep waiting for the main
+    page instead of letting the next slot probe inherit the overlay.
+    """
+
+    for _ in range(3):
+        match = yield from context.wait_scene(
+            [BEAST_SOUL_MAIN_SCENE, BEAST_SOUL_RESULT_CONTINUE_SCENE],
+            wait=8,
+            required=False,
+            label=label,
+        )
+        scene_id = int(match.scene_id) if match is not None else None
+        if scene_id == BEAST_SOUL_MAIN_SCENE:
+            return
+        if scene_id == BEAST_SOUL_RESULT_CONTINUE_SCENE:
+            yield from context.wait_click(BEAST_SOUL_RESULT_CONTINUE_SCENE, "继续")
+            yield from _settle(context, 0.6)
+            continue
+        raise RuntimeError(f"{label}：落在未支持场景 #{scene_id}")
+    raise RuntimeError(f"{label}：连续关闭「点击屏幕继续」过场后仍未回到魂晶主页")
+
+
 def _apply_layout(context: Any, snapshot: dict[str, Any]):
     actions: list[dict[str, Any]] = []
     plan = (snapshot.get("layout") or {}).get("transition_plan") or {}
@@ -1909,9 +1939,8 @@ def _apply_layout(context: Any, snapshot: dict[str, Any]):
         if "卸下" not in re.sub(r"\s+", "", str(detail_action or "")):
             raise RuntimeError(f"兽魂更新：魂晶 {item_id} 详情未出现卸下按钮")
         yield from context.wait_click(BEAST_SOUL_DETAIL_SCENE, "镶嵌或卸下")
-        yield from context.wait_scene(
-            [BEAST_SOUL_MAIN_SCENE],
-            wait=8,
+        yield from _wait_main_scene_after_layout_action(
+            context,
             label="兽魂更新：等待卸下完成",
         )
         snapshot = _snapshot()
@@ -1933,9 +1962,8 @@ def _apply_layout(context: Any, snapshot: dict[str, Any]):
         if "镶嵌" not in re.sub(r"\s+", "", str(detail_action or "")):
             raise RuntimeError(f"兽魂更新：魂晶 {item_id} 详情未出现镶嵌按钮")
         yield from context.wait_click(BEAST_SOUL_DETAIL_SCENE, "镶嵌或卸下")
-        yield from context.wait_scene(
-            [BEAST_SOUL_MAIN_SCENE],
-            wait=8,
+        yield from _wait_main_scene_after_layout_action(
+            context,
             label="兽魂更新：等待镶嵌完成",
         )
         snapshot = _snapshot()

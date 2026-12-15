@@ -99,7 +99,7 @@
   font-weight: 600;
 }
 
-.codex-quota-subheading h3 { margin: 0; font: inherit; }
+.codex-quota-subheading h3 { margin: 0; font: inherit; white-space: nowrap; flex-shrink: 0; }
 
 .codex-quota-subheading a { color: #475569; }
 
@@ -227,7 +227,6 @@
 .codex-quota-value[aria-pressed] { cursor: pointer; }
 .codex-quota-value[data-level="low"] { color: #dc2626; }
 .codex-quota-value[data-level="warn"] { color: #b45309; }
-.codex-quota-value[data-level="stale"] { color: #a8b3c2; }
 
 .codex-quota-tooltip, .codex-quota-status-hint { display: inline-flex; flex: none; }
 .codex-quota-balance, .codex-quota-status-dot, button.codex-quota-value {

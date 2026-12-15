@@ -102,15 +102,15 @@ function windowTone(window: QuotaWindow, notes: ChartNotes) {
     : undefined
 }
 
-export function Windows({ windows, stale = false, lastSuccess, notes, hint = defaultHint,
+export function Windows({ windows, notes, hint = defaultHint,
   isPaceHidden, isPaceToggleable, onTogglePace }: {
-  windows: QuotaWindow[]; stale?: boolean; lastSuccess?: string; notes: ChartNotes; hint?: HintRenderer
+  windows: QuotaWindow[]; notes: ChartNotes; hint?: HintRenderer
   isPaceHidden?(label: string): boolean; isPaceToggleable?(label: string): boolean
   onTogglePace?(label: string): void
 }) {
   return <div className="codex-quota-values">
     {windows.map((window, index) => {
-      const level = stale ? 'stale' : window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined
+      const level = window.remaining_percent < 10 ? 'low' : window.remaining_percent < 30 ? 'warn' : undefined
       const valueLabel = [window.label, `${window.remaining_percent}%`].filter(Boolean).join(' ')
       const windowLabel = window.label?.trim()
       const paceHidden = !!windowLabel && !!isPaceHidden?.(windowLabel)
@@ -128,6 +128,5 @@ export function Windows({ windows, stale = false, lastSuccess, notes, hint = def
           </> })}
       </React.Fragment>
     })}
-    {stale && lastSuccess && <span className="codex-quota-value" data-level="stale">数据停在 {formatStamp(lastSuccess)}</span>}
   </div>
 }

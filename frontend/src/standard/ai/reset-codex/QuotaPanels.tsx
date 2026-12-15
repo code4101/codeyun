@@ -150,7 +150,9 @@ function OpenCodeSubsection({ account, name, configuring, visible, onVisibleChan
   const successAt = Date.parse(lastSuccess)
   const stale = Number.isFinite(successAt)
     && (Date.parse(account.last_error_at ?? '') > successAt || now - successAt > 2 * 60 * 60 * 1000)
-  const error = account.error || (stale ? account.last_error || '最近两小时没有采集成功' : '')
+  const error = stale
+    ? `${account.last_error || account.error || '最近两小时没有采集成功'}；数据停在 ${formatStamp(lastSuccess)}`
+    : account.error || ''
   const hidden = useMemo(() => hiddenWindowLabels(hiddenPaces, cardKey), [hiddenPaces, cardKey])
   const displayGraph = useMemo(() => withoutHiddenWindowPaces(graph, hidden), [graph, hidden])
   const canToggle = (label: string) =>
@@ -159,8 +161,7 @@ function OpenCodeSubsection({ account, name, configuring, visible, onVisibleChan
     <div className="codex-quota-subheading">
       <h3><External href="https://opencode.ai/zh/go">{name}</External></h3>
       {error && <QuotaStatusHint error={error} hasData={!!account.windows.length} />}
-      {!!account.windows.length && <Windows windows={account.windows} stale={stale} lastSuccess={lastSuccess}
-        notes={notes}
+      {!!account.windows.length && <Windows windows={account.windows} notes={notes}
         isPaceHidden={label => hidden.has(label)}
         isPaceToggleable={canToggle}
         onTogglePace={label => onTogglePace(cardKey, label)} />}

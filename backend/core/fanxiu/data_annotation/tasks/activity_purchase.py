@@ -300,13 +300,31 @@ class ActivityPurchasePolicy:
                     raise RuntimeError('兑换预算已改变，需重新观察')
                 action = refreshed[0]
             quantity = action['quantity']
-            if dialog['showNum'] != quantity:
-                from backend.core.fanxiu.runtime_gui.common_shop_quantity import COMMON_SHOP_QUANTITY_ASSETS, SACRED_SHOP_QUANTITY_ASSETS
-                proof = yield from set_verified_common_shop_quantity(context,quantity,
-                    unit_price=row['token_cost'],label=self.label,initial_snapshot=dialog,
-                    assets=SACRED_SHOP_QUANTITY_ASSETS if self.dialog_scene==634 else COMMON_SHOP_QUANTITY_ASSETS)
-                dialog = proof['snapshot']
-            self.validate_dialog(dialog,row,quantity)
+            for quantity_attempt in range(2):
+                # A timed notification can appear after the offer dialog opened
+                # and swallow the direct +/- quantity clicks. Re-enter the shared
+                # interruption guard before configuring; retry once from a fresh
+                # dialog snapshot instead of validating a stale/blocked count.
+                if int((yield from context.wait_scene([self.dialog_scene],wait=10))) != self.dialog_scene:
+                    raise RuntimeError('数量配置前兑换框不在前台')
+                from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import read_common_shop_buy_dialog_snapshot
+                fresh_dialog = read_common_shop_buy_dialog_snapshot()
+                if fresh_dialog.get('complete') and fresh_dialog.get('identity_complete'):
+                    dialog = fresh_dialog
+                try:
+                    if dialog['showNum'] != quantity:
+                        from backend.core.fanxiu.runtime_gui.common_shop_quantity import COMMON_SHOP_QUANTITY_ASSETS, SACRED_SHOP_QUANTITY_ASSETS
+                        proof = yield from set_verified_common_shop_quantity(context,quantity,
+                            unit_price=row['token_cost'],label=self.label,initial_snapshot=dialog,
+                            assets=SACRED_SHOP_QUANTITY_ASSETS if self.dialog_scene==634 else COMMON_SHOP_QUANTITY_ASSETS)
+                        dialog = proof['snapshot']
+                    self.validate_dialog(dialog,row,quantity)
+                except (RuntimeError, ValueError):
+                    if quantity_attempt:
+                        raise
+                    yield from context.wait_action_settle(0.5)
+                    continue
+                break
             # A notification can arrive while quantity is being configured.
             # Re-enter the shared interruption guard immediately before the
             # irreversible confirmation, instead of clicking through it.

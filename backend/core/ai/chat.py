@@ -1270,6 +1270,19 @@ def _apply_default_max_tokens(payload: dict[str, Any]) -> None:
         payload["max_tokens"] = OPENAI_COMPAT_CLAUDE_DEFAULT_MAX_TOKENS
 
 
+def _provider_request_options(provider: AiProviderConfig) -> dict[str, Any]:
+    """Disable the environment proxy for opencode's multi-minute completions.
+
+    The desktop egress proxy closes idle HTTPS connections while a large
+    non-stream completion is still computing. opencode.ai is directly
+    reachable, so an explicit empty proxy keeps the request on the direct
+    connection without bypassing ``requests.post`` (tests can still fake it).
+    """
+    if _is_opencode_host(provider.base_url):
+        return {"proxies": {"http": "", "https": ""}}
+    return {}
+
+
 def _chat_with_openai_compatible(
     provider: AiProviderConfig,
     *,
@@ -1318,6 +1331,7 @@ def _chat_with_openai_compatible(
             json=payload,
             headers=_build_openai_headers(provider),
             timeout=timeout_seconds or provider.timeout_seconds,
+            **_provider_request_options(provider),
         )
     except requests.RequestException as exc:
         raise OllamaClientError(f"请求 {provider.label} 失败：{exc}") from exc
@@ -1375,6 +1389,7 @@ def _stream_chat_with_openai_compatible(
             headers=_build_openai_headers(provider),
             timeout=timeout_seconds or provider.timeout_seconds,
             stream=True,
+            **_provider_request_options(provider),
         ) as response:
             if response.status_code >= 400:
                 _raise_provider_error(f"{provider.label} 流式聊天请求失败", response)
