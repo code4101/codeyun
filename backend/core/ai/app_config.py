@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlmodel import Session
 
@@ -206,6 +207,33 @@ def _normalize_app_id(value: str | None) -> str:
     if normalized not in _known_app_ids():
         raise AiAppConfigError("未知 AI 功能配置")
     return normalized
+
+
+def _is_opencode_go_endpoint(base_url: str | None) -> bool:
+    host = (urlparse(str(base_url or "").strip()).hostname or "").lower()
+    return host == "opencode.ai" or host.endswith(".opencode.ai")
+
+
+def select_local_opencode_go_key(
+    *,
+    preferred_resource: str = "",
+    preferred_key: str | None = None,
+) -> str:
+    """Resolve an OpenCode Go key for app jobs, with same-provider fallback.
+
+    ``preferred_key=None`` reads through this module's public auth reader so
+    existing tests and single-account installations keep their behavior.
+    """
+
+    if preferred_key is None:
+        preferred_key = read_opencode_go_key()
+    from backend.core.ai.providers.opencode_usage import select_opencode_go_credential
+
+    selection = select_opencode_go_credential(
+        preferred_resource=preferred_resource,
+        preferred_key=str(preferred_key or ""),
+    )
+    return str(selection.get("key") or preferred_key or "")
 
 
 def _normalize_app_config_item(value: Any) -> dict[str, Any]:
@@ -513,7 +541,7 @@ def resolve_ai_app_runtime_config(
         if resolved_provider == AI_APP_DS_PROVIDER:
             # DS uses the shared default route (OpenCode Go) and its own credential.
             route = load_agent_config()["resources"]["ds"]["primary"]
-            key = (read_opencode_go_key() if route["provider"] == "opencode-go"
+            key = (select_local_opencode_go_key() if route["provider"] == "opencode-go"
                    else read_official_ds_key())
             return {
                 "app": app_id,
@@ -578,6 +606,22 @@ def resolve_ai_app_runtime_config(
                 extra_providers = tuple(system_runtime.get("extra_providers") or ())
                 resource_scope = "system"
                 system_resource_id = system_runtime["system_resource_id"]
+
+        if resolved_api_key:
+            try:
+                provider_config = get_ai_provider(
+                    resolved_provider,
+                    base_url=resolved_base_url or None,
+                    api_key=resolved_api_key,
+                    extra_providers=extra_providers,
+                )
+            except Exception:  # noqa: BLE001 - preserve the existing unresolved-provider error path
+                provider_config = None
+            if provider_config is not None and _is_opencode_go_endpoint(provider_config.base_url):
+                resolved_api_key = select_local_opencode_go_key(
+                    preferred_resource=resolved_provider,
+                    preferred_key=resolved_api_key,
+                )
 
         if resolved_provider == "ollama":
             ensure_ollama_access_key_allowed(session, resolved_api_key)

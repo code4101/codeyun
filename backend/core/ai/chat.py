@@ -102,9 +102,12 @@ def _normalize_builtin_provider_id(provider_id: str | None) -> str:
     return normalized
 
 
-def _build_ds_provider() -> AiProviderConfig:
+def _build_ds_provider(*, resolve_credential: bool = True) -> AiProviderConfig:
     route = load_agent_config()["resources"]["ds"]["primary"]
-    api_key = read_ds_key(route)
+    # Catalog/metadata callers only need route fields. Resolving the key can
+    # enter quota account lookup, so keep that work out of pure projections
+    # such as resource listing and account selection.
+    api_key = read_ds_key(route) if resolve_credential else ""
     return AiProviderConfig(
         id=DS_RESOURCE_ID,
         label="DS · DeepSeek Flash",
@@ -126,6 +129,8 @@ def _build_ds_provider() -> AiProviderConfig:
 
 def _build_provider_map(
     extra_providers: tuple[AiProviderConfig, ...] = (),
+    *,
+    resolve_ds_credential: bool = True,
 ) -> dict[str, AiProviderConfig]:
     settings = get_settings()
     providers = {
@@ -149,7 +154,7 @@ def _build_provider_map(
             models=(),
             is_custom=False,
         ),
-        DS_RESOURCE_ID: _build_ds_provider(),
+        DS_RESOURCE_ID: _build_ds_provider(resolve_credential=resolve_ds_credential),
         "codex-cli": AiProviderConfig(
             id="codex-cli",
             label="Codex · 默认模型",
@@ -296,8 +301,14 @@ def _serialize_provider(provider: AiProviderConfig) -> dict[str, Any]:
 def list_ai_provider_summaries(
     *,
     extra_providers: tuple[AiProviderConfig, ...] = (),
+    resolve_ds_credential: bool = True,
 ) -> list[dict[str, Any]]:
-    return [_serialize_provider(provider) for provider in _build_provider_map(extra_providers).values()]
+    return [
+        _serialize_provider(provider)
+        for provider in _build_provider_map(
+            extra_providers, resolve_ds_credential=resolve_ds_credential
+        ).values()
+    ]
 
 
 def get_ai_provider_status(
@@ -1215,6 +1226,26 @@ def resolve_ds_chat_provider(provider: AiProviderConfig) -> AiProviderConfig:
                    configured=bool(key), provider=route["provider"], session_id="")
 
 
+def resolve_opencode_go_quota_provider(provider: AiProviderConfig) -> AiProviderConfig:
+    """Use another OpenCode Go account when the explicit key's quota is spent.
+
+    Custom providers pinned to Go1/Go2 carry their own key, so chat callers do
+    not always pass through the DS policy. Resolve once at the shared boundary:
+    preferred/unknown keys are untouched, exhausted keys fall back only to
+    another configured OpenCode Go credential.
+    """
+
+    if provider.kind != "openai_compatible" or not provider.api_key or not _is_opencode_host(provider.base_url):
+        return provider
+    from backend.core.ai.providers.opencode_usage import select_opencode_go_credential
+
+    selection = select_opencode_go_credential(preferred_key=provider.api_key)
+    key = str(selection.get("key") or "")
+    if not key or key == provider.api_key:
+        return provider
+    return replace(provider, api_key=key, configured=True)
+
+
 def _extract_openai_chat_response(payload: dict[str, Any], provider: AiProviderConfig) -> dict[str, Any]:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -1520,6 +1551,7 @@ def chat_with_provider(
         extra_providers=extra_providers,
     )
     provider = resolve_ds_chat_provider(provider)
+    provider = resolve_opencode_go_quota_provider(provider)
     if workspace_dir is not None or session_id is not None:
         if provider.kind not in {"codex_cli", 'claude_cli'}:
             raise OllamaClientError("工作目录和原生会话续接仅适用于 Codex CLI")
@@ -1598,6 +1630,7 @@ def stream_chat_with_provider(
         extra_providers=extra_providers,
     )
     provider = resolve_ds_chat_provider(provider)
+    provider = resolve_opencode_go_quota_provider(provider)
     _reject_retired_inference_endpoint(provider)
     _reject_official_deepseek_inference_endpoint(provider)
     if not provider.configured:

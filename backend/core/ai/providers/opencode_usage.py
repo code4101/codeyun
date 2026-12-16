@@ -130,8 +130,11 @@ def list_opencode_go_accounts(*, refresh: bool = False) -> list[dict[str, Any]]:
             })
 
     accounts.sort(key=lambda account: _label_sort_key(account["label"]))
+    # Stamp after scanning credentials: using the pre-scan timestamp made a
+    # slow build appear already stale and caused the next call to rescan.
+    built_at = time.monotonic()
     with _account_cache_guard:
-        _account_cache = (now, accounts)
+        _account_cache = (built_at, accounts)
     return [{**account} for account in accounts]
 
 
@@ -749,6 +752,219 @@ def load_opencode_usage_snapshot(
         "last_error_at": str(data.get("last_error_at") or ""),
         "credential_id": str(data.get("credential_id") or ""),
     }
+
+
+_EXHAUSTED_WINDOW_STATUSES = frozenset({"rate-limited", "exhausted", "depleted"})
+
+
+def _opencode_go_snapshot_status(
+    credential_id: str, *, now: dt.datetime | None = None
+) -> dict[str, Any]:
+    """Classify one credential from its stored quota windows without a probe.
+
+    ``payload.available`` only records that the usage endpoint was readable. A
+    credential is exhausted only when a concrete window is at zero (or reports
+    a rate-limit status) and its reset has not passed yet. Missing or fully
+    expired windows stay unknown/available so stale data cannot block traffic.
+    """
+
+    snapshot = load_opencode_usage_snapshot(credential_id=credential_id)
+    payload = snapshot.get("payload") or {}
+    observed_at = str(snapshot.get("observed_at") or "")
+    current = _to_utc(now or dt.datetime.now())
+    if payload.get("is_available") is False:
+        return {
+            "state": "exhausted",
+            "observed_at": observed_at,
+            "reason": "已确认额度不足",
+            "reset_at": "",
+            "blocking_window": "",
+        }
+
+    windows = [item for item in payload.get("windows") or [] if isinstance(item, dict)]
+    if not windows:
+        return {
+            "state": "unknown",
+            "observed_at": observed_at,
+            "reason": "尚无有效额度结果",
+            "reset_at": "",
+            "blocking_window": "",
+        }
+
+    blocking: list[tuple[dict[str, Any], dt.datetime | None]] = []
+    numeric = False
+    for window in windows:
+        try:
+            remaining = float(window.get("remaining_percent"))
+        except (TypeError, ValueError):
+            continue
+        numeric = True
+        reset = _parse_timestamp(window.get("reset_at"))
+        if reset is not None and reset <= current:
+            continue
+        status = str(window.get("status") or "").strip().lower()
+        if remaining <= 0 or status in _EXHAUSTED_WINDOW_STATUSES:
+            blocking.append((window, reset))
+
+    if blocking:
+        resets = [reset for _window, reset in blocking if reset is not None]
+        reset_at = max(resets).isoformat() if resets else ""
+        labels = [
+            str(window.get("label") or _WINDOW_LABELS.get(_window_id(window), "")).strip()
+            for window, _reset in blocking
+        ]
+        label = next((item for item in labels if item), "额度")
+        return {
+            "state": "exhausted",
+            "observed_at": observed_at,
+            "reason": f"{label}已用完" if label != "额度" else "额度已用完",
+            "reset_at": reset_at,
+            "blocking_window": _window_id(blocking[0][0]),
+        }
+    if numeric:
+        return {
+            "state": "available",
+            "observed_at": observed_at,
+            "reason": "",
+            "reset_at": "",
+            "blocking_window": "",
+        }
+    return {
+        "state": "unknown",
+        "observed_at": observed_at,
+        "reason": "尚无有效额度结果",
+        "reset_at": "",
+        "blocking_window": "",
+    }
+
+
+def opencode_go_resource_quota_state(
+    resource_id: str, *, now: dt.datetime | None = None
+) -> dict[str, Any] | None:
+    """Quota state of one configured OpenCode Go resource, or None for others."""
+
+    resource_id = str(resource_id or "").strip()
+    if not resource_id:
+        return None
+    account = find_opencode_go_account(resource_id)
+    if account is None:
+        return None
+    status = _opencode_go_snapshot_status(account["credential_id"], now=now)
+    return {
+        "resource": account["resource"],
+        "label": account["label"],
+        "credential_id": account["credential_id"],
+        **status,
+    }
+
+
+def _credential_selection(
+    *,
+    key: str,
+    resource: str = "",
+    label: str = "",
+    fallback: bool = False,
+    status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    status = status or {}
+    return {
+        "key": key,
+        "resource": resource,
+        "label": label,
+        "credential_id": credential_id_for_key(key) if key else "",
+        "state": str(status.get("state") or ("unknown" if key else "missing")),
+        "reason": str(status.get("reason") or ""),
+        "reset_at": str(status.get("reset_at") or ""),
+        "fallback": bool(fallback),
+    }
+
+
+def select_opencode_go_credential(
+    *,
+    preferred_resource: str = "",
+    preferred_key: str = "",
+    now: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Choose an OpenCode Go credential, falling back only within Go accounts.
+
+    The requested resource/key wins while its account has quota. When its
+    snapshot proves exhaustion, another configured OpenCode Go credential is
+    selected in natural account order (Go1 before Go2). Unknown snapshots keep
+    the preferred key so tests, manual keys, and uncollected installs behave
+    exactly as before. Official DeepSeek and other providers are never used.
+    """
+
+    preferred_resource = str(preferred_resource or "").strip()
+    preferred_key = str(preferred_key or "").strip()
+    accounts: list[dict[str, Any]] | None = None
+    auth_key = preferred_key
+    if preferred_resource and not auth_key:
+        accounts = list_opencode_go_accounts()
+        requested = next(
+            (account for account in accounts if account.get("resource") == preferred_resource),
+            None,
+        )
+        if requested is not None and requested.get("key"):
+            status = _opencode_go_snapshot_status(str(requested["credential_id"]), now=now)
+            if status["state"] != "exhausted":
+                return _credential_selection(
+                    key=str(requested["key"]),
+                    resource=str(requested.get("resource") or preferred_resource),
+                    label=str(requested.get("label") or ""),
+                    status=status,
+                )
+        auth_key = read_opencode_go_key()
+    elif not auth_key:
+        auth_key = read_opencode_go_key()
+    if auth_key:
+        auth_status = _opencode_go_snapshot_status(credential_id_for_key(auth_key), now=now)
+        if auth_status["state"] != "exhausted":
+            return _credential_selection(
+                key=auth_key, resource=preferred_resource, status=auth_status
+            )
+
+    accounts = accounts or list_opencode_go_accounts()
+    ordered: list[dict[str, Any]] = []
+    if preferred_resource:
+        ordered.extend(account for account in accounts if account.get("resource") == preferred_resource)
+    if auth_key:
+        preferred_credential = credential_id_for_key(auth_key)
+        ordered.extend(
+            account for account in accounts
+            if account.get("credential_id") == preferred_credential
+        )
+    ordered.extend(accounts)
+
+    seen: set[str] = set()
+    first_candidate: dict[str, Any] | None = None
+    first_status: dict[str, Any] | None = None
+    for account in ordered:
+        credential_id = str(account.get("credential_id") or "")
+        if not credential_id or credential_id in seen:
+            continue
+        seen.add(credential_id)
+        key = str(account.get("key") or "")
+        if not key:
+            continue
+        status = _opencode_go_snapshot_status(credential_id, now=now)
+        candidate = _credential_selection(
+            key=key,
+            resource=str(account.get("resource") or ""),
+            label=str(account.get("label") or ""),
+            fallback=bool(auth_key and key != auth_key),
+            status=status,
+        )
+        if first_candidate is None:
+            first_candidate, first_status = candidate, status
+        if status["state"] != "exhausted":
+            return candidate
+
+    if auth_key:
+        status = _opencode_go_snapshot_status(credential_id_for_key(auth_key), now=now)
+        return _credential_selection(key=auth_key, status=status)
+    if first_candidate is not None:
+        return first_candidate
+    return _credential_selection(key="", status={"state": "missing", "reason": "未找到 OpenCode Go 凭证"})
 
 
 def collect_opencode_usage_snapshot(*, now: dt.datetime | None = None) -> dict[str, Any]:

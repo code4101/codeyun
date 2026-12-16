@@ -125,6 +125,28 @@ def opencode_permission_environment(env: dict, directories: list[str] | None = N
     return {**env, "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False)}
 
 
+def opencode_go_environment(env: dict, key: str) -> dict:
+    """Bind one OpenCode Go child to the quota-selected account key.
+
+    ``opencode run`` otherwise reads ~/.local/share/opencode/auth.json directly,
+    which pinned automations to Go2 even after that account was exhausted. Keep
+    the secret in the child environment and override only the provider key.
+    """
+    key = str(key or "").strip()
+    if not key:
+        return env
+    inline = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    if not isinstance(inline, dict):
+        inline = {}
+    provider = inline.setdefault("provider", {}).setdefault("opencode-go", {})
+    provider.setdefault("options", {})["apiKey"] = "{env:CODEYUN_OPENCODE_GO_API_KEY}"
+    return {
+        **env,
+        "CODEYUN_OPENCODE_GO_API_KEY": key,
+        "OPENCODE_CONFIG_CONTENT": json.dumps(inline, ensure_ascii=False),
+    }
+
+
 def system_proxy_environment(env: dict) -> dict:
     """OpenCode (bun) ignores the Windows system proxy; region-limited free Go models need its exit.
 
@@ -323,6 +345,9 @@ def execute(args, config: dict, plan: dict, *, environment: dict | None = None) 
         route_env = env
         if route["provider"] == "opencode-go":
             route_env = system_proxy_environment(env)
+            key = read_ds_key(route)
+            if key:
+                route_env = opencode_go_environment(route_env, key)
         if route["provider"] == "deepseek-official":
             key = read_ds_key(route)
             if not key:

@@ -139,11 +139,16 @@ def read_official_ds_key() -> str:
 
 
 def read_ds_key(route: dict) -> str:
-    """Read the credential that belongs to a concrete DS route."""
+    """Read the credential that belongs to a concrete DS route.
+
+    OpenCode Go has independent accounts (Go1/Go2) with separate quota. When the
+    active auth account is exhausted, reuse another configured OpenCode Go key
+    so automations keep running without switching billing to official DeepSeek.
+    """
     provider = str(route.get("provider") or "")
     if provider == "opencode-go":
-        from backend.core.ai.providers.opencode_usage import read_opencode_go_key
-        return read_opencode_go_key()
+        from backend.core.ai.providers.opencode_usage import select_opencode_go_credential
+        return str(select_opencode_go_credential().get("key") or "")
     if provider == "deepseek-official":
         return read_official_ds_key()
     raise ValueError("未知 DS 供应")

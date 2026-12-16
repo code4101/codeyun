@@ -207,7 +207,7 @@ $start = Get-Date
 Set-Content -Path (Join-Path $root 'logs/started.txt') -Value $start.ToString('o') -Encoding utf8
 $code = 1
 try {{
-  & claude -p $prompt --model {model['model']} --output-format stream-json --verbose {tool_flags} --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 100 --debug-file (Join-Path $root 'logs/claude-debug.log') 2>&1 |
+  & claude -p $prompt --model {model['model']} --output-format stream-json --verbose {tool_flags} --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 24 --max-budget-usd 1.00 --debug-file (Join-Path $root 'logs/claude-debug.log') 2>&1 |
     ForEach-Object {{ Add-Content -Path (Join-Path $root 'logs/agent.jsonl') -Value $_ -Encoding utf8 }}
   $code = $LASTEXITCODE
 }} catch {{

@@ -82,6 +82,10 @@ def _model_resource_items(session: Any, user_id: int) -> list[dict[str, Any]]:
         item["id"]: item
         for item in list_ai_provider_summaries(
             extra_providers=list_user_ai_chat_custom_provider_configs(session, user_id),
+            # Resource cards only need provider metadata here. Resolving DS's
+            # quota-aware key would recurse back into OpenCode Go accounts,
+            # which call list_model_resource_credentials to discover keys.
+            resolve_ds_credential=False,
         )
     }
     rank = {provider_id: index for index, provider_id in enumerate(_provider_display_order(session, user_id, list(catalog)))}

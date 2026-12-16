@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,14 +23,21 @@ import yaml
 from backend.core.runtime.lingnet_combinations import combination_manager
 
 from . import tasks
-from .diagnosis import diagnose_log
+from .diagnosis import classify_failure, diagnose_log
 from .store import new_run_id, runs_root, write_run_meta
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 FATAL_RETRY_COOLDOWN_SECONDS = 300
+QUOTA_RETRY_COOLDOWN_SECONDS = 1800
+MAX_QUOTA_RETRY_COOLDOWN_SECONDS = 7 * 24 * 60 * 60
+DEFAULT_MAX_TURNS = 24
+DEFAULT_MAX_BUDGET_USD = 1.0
+DEFAULT_MAX_TOTAL_TOKENS = 1_500_000
 _FATAL_RETRY_KINDS = {"quota", "auth", "model"}
 _FATAL_LABELS = {"quota": "额度不足", "auth": "认证失败", "model": "模型不可用"}
+_RESET_IN = re.compile(r"resets?\s+in\s+((?:\d+\s*[dhm]\s*)+)", re.I)
+_RESET_PART = re.compile(r"(\d+)\s*([dhm])", re.I)
 
 _KEEP_ENV = {
     "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
@@ -40,6 +48,24 @@ _KEEP_ENV = {
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
 _KEEP_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENCODE_", "XDG_", "DSH_", "LINGNET_")
+
+
+def _positive_int(value: Any, default: int) -> int:
+    if value in (None, ""):
+        return default
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _positive_float(value: Any, default: float) -> float:
+    if value in (None, ""):
+        return default
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return default
 
 
 def _section_sample(section: dict[str, Any], limit: int = 2) -> dict[str, Any]:
@@ -221,6 +247,9 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
             "effort": agent.get("effort") or "",
             "startedAt": now,
             "timeoutSeconds": int(meta.get("timeout_seconds") or 3600),
+            "maxTurns": _positive_int(meta.get("max_turns"), DEFAULT_MAX_TURNS),
+            "maxBudgetUsd": _positive_float(meta.get("max_budget_usd"), DEFAULT_MAX_BUDGET_USD),
+            "maxTotalTokens": _positive_int(meta.get("max_total_tokens"), DEFAULT_MAX_TOTAL_TOKENS),
             "status": "running",
             "durationMs": 0,
             "outputUrl": "",
@@ -315,11 +344,17 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, reso
     return system_proxy_environment(env)
 
 
-def _invocation(harness: str, effort: str, prompt: str) -> list[str]:
+def _invocation(harness: str, effort: str, prompt: str, *,
+                max_turns: int = DEFAULT_MAX_TURNS,
+                max_budget_usd: float = DEFAULT_MAX_BUDGET_USD) -> list[str]:
     if harness == "claude-code":
         args = ["-p", prompt, "--output-format", "stream-json", "--verbose",
                 "--dangerously-skip-permissions", "--strict-mcp-config",
-                "--disable-slash-commands", "--no-session-persistence", "--max-turns", "100"]
+                "--disable-slash-commands", "--no-session-persistence"]
+        if max_turns > 0:
+            args += ["--max-turns", str(max_turns)]
+        if max_budget_usd > 0:
+            args += ["--max-budget-usd", f"{max_budget_usd:.2f}"]
         if effort:
             args += ["--effort", effort]
         return args
@@ -372,10 +407,14 @@ def _wait_for_exit(proc: subprocess.Popen, timeout_seconds: int) -> tuple[int, b
 
 
 def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out: bool,
-                    duration_ms: int, check_path: Path | None = None) -> None:
+                    duration_ms: int, check_path: Path | None = None,
+                    budget_exceeded: str = "") -> None:
     check: dict[str, Any] | None = None
     failure_kind = ""
-    if timed_out:
+    if budget_exceeded:
+        notes = f"运行预算已用尽：{budget_exceeded}"
+        failure_kind = "budget"
+    elif timed_out:
         notes = "运行超时。"
         failure_kind = "timeout"
     elif code != 0:
@@ -471,6 +510,20 @@ def _run_finished_at(meta: dict[str, Any], path: Path) -> datetime | None:
     return started + timedelta(milliseconds=int(meta.get("durationMs") or 0))
 
 
+def _quota_cooldown_seconds(meta: dict[str, Any]) -> int:
+    text = " ".join(str(meta.get(key) or "") for key in ("notes", "message"))
+    match = _RESET_IN.search(text)
+    if not match:
+        return QUOTA_RETRY_COOLDOWN_SECONDS
+    seconds = 0
+    for amount, unit in _RESET_PART.findall(match.group(1)):
+        seconds += int(amount) * {"d": 86400, "h": 3600, "m": 60}[unit.lower()]
+    if seconds <= 0:
+        return QUOTA_RETRY_COOLDOWN_SECONDS
+    return min(MAX_QUOTA_RETRY_COOLDOWN_SECONDS,
+               max(FATAL_RETRY_COOLDOWN_SECONDS, seconds + 60))
+
+
 def _recent_fatal_failure(agent: dict[str, Any]) -> str | None:
     """Stop hammering a resource/model that just failed for quota or auth."""
     root = runs_root()
@@ -501,20 +554,72 @@ def _recent_fatal_failure(agent: dict[str, Any]) -> str | None:
     finished_at = _run_finished_at(meta, path)
     if finished_at is None:
         return None
-    kind = str(meta.get("failureKind") or "")
-    if meta.get("status") != "failed" or kind not in _FATAL_RETRY_KINDS:
+    stored_kind = str(meta.get("failureKind") or "")
+    notes = str(meta.get("notes") or "").strip()
+    kind = stored_kind
+    if meta.get("status") != "failed":
         return None
+    if notes:
+        derived = classify_failure(notes)
+        if stored_kind in _FATAL_RETRY_KINDS and derived not in ("harness", ""):
+            kind = derived
+        elif stored_kind not in _FATAL_RETRY_KINDS and derived in _FATAL_RETRY_KINDS:
+            kind = derived
+    if kind not in _FATAL_RETRY_KINDS:
+        return None
+    cooldown = _quota_cooldown_seconds(meta) if kind == "quota" else FATAL_RETRY_COOLDOWN_SECONDS
     age = (now - finished_at).total_seconds()
-    if age < 0 or age >= FATAL_RETRY_COOLDOWN_SECONDS:
+    if age < 0 or age >= cooldown:
         return None
-    minutes = max(1, math.ceil((FATAL_RETRY_COOLDOWN_SECONDS - age) / 60))
-    reason = str(meta.get("notes") or "").strip()
-    return (f"上次相同配置因{_FATAL_LABELS[kind]}失败，{minutes} 分钟内不再重复提交"
+    remaining = max(1, int(math.ceil(cooldown - age)))
+    if remaining >= 86400:
+        wait = f"{remaining // 86400} 天 {(remaining % 86400) // 3600} 小时"
+    elif remaining >= 3600:
+        wait = f"{remaining // 3600} 小时 {(remaining % 3600) // 60} 分钟"
+    else:
+        wait = f"{max(1, math.ceil(remaining / 60))} 分钟"
+    reason = notes
+    return (f"上次相同配置因{_FATAL_LABELS[kind]}失败，{wait}内不再重复提交"
             + (f"（{reason}）" if reason else "") + "。请补充额度/认证或更换供应、模型后再试。")
 
 
+def _format_quota_reset(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if moment.tzinfo is None:
+        moment = moment.astimezone()
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _resource_quota_block(agent: dict[str, Any]) -> str | None:
+    """Reject a launch before creating a run when its OpenCode Go account is spent."""
+
+    resource = str(agent.get("resource") or "").strip()
+    if not resource:
+        return None
+    try:
+        from backend.core.ai.providers.opencode_usage import opencode_go_resource_quota_state
+
+        state = opencode_go_resource_quota_state(resource)
+    except Exception:  # noqa: BLE001 - missing quota data must not block unrelated resources
+        return None
+    if not state or state.get("state") != "exhausted":
+        return None
+    label = str(state.get("label") or resource).strip()
+    reason = str(state.get("reason") or "").strip()
+    reset = _format_quota_reset(state.get("reset_at"))
+    detail = f"（{reason}）" if reason else ""
+    when = f"，预计 {reset} 恢复" if reset else ""
+    return f"{label} 额度已耗尽{detail}{when}。请更换供应/模型后再试，避免继续消耗该账号额度。"
+
+
 def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
-    blocked = _recent_fatal_failure(agent)
+    blocked = _resource_quota_block(agent) or _recent_fatal_failure(agent)
     if blocked:
         raise ValueError(blocked)
     run_id = new_run_id()
@@ -524,8 +629,12 @@ def launch_run(agent: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]
         command, env, _ = combination_manager().launch(
             model=agent["model"], harness=agent["harness"], resource=agent["resource"], probe=True,
         )
-        command = [*command, *_invocation(agent["harness"], agent.get("effort") or "",
-                                          (run_dir / "prompt.md").read_text(encoding="utf-8"))]
+        command = [*command, *_invocation(
+            agent["harness"], agent.get("effort") or "",
+            (run_dir / "prompt.md").read_text(encoding="utf-8"),
+            max_turns=_positive_int(meta.get("maxTurns"), DEFAULT_MAX_TURNS),
+            max_budget_usd=_positive_float(meta.get("maxBudgetUsd"), DEFAULT_MAX_BUDGET_USD),
+        )]
         worker_env = _clean_environment(env, run_dir, agent["harness"], agent.get("resource") or "")
         (run_dir / ".launch.json").write_text(json.dumps({
             "command": command,

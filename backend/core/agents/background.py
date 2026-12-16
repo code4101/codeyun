@@ -474,8 +474,8 @@ def incident_command(record: dict) -> tuple[list[str], dict]:
             args += ['resume', record['session_id']]
         return [resolve_codex_executable(prefer_desktop=True), *args, '-'], environment
     if record['provider'] == 'opencode':
-        from .cli import opencode_permission_environment, system_proxy_environment
-        from .policy import ds_route, load_config
+        from .cli import opencode_go_environment, opencode_permission_environment, system_proxy_environment
+        from .policy import ds_route, load_config, read_ds_key
         route, _reason = ds_route(load_config(), {})
         if route['provider'] != 'opencode-go':
             raise ValueError('Incident DS route must stay on OpenCode Go')
@@ -485,7 +485,11 @@ def incident_command(record: dict) -> tuple[list[str], dict]:
             if not record.get('session_id'):
                 raise ValueError('OpenCode resume requires the recorded session')
             args += ['--session', record['session_id']]
-        environment = opencode_permission_environment(system_proxy_environment(environment))
+        environment = system_proxy_environment(environment)
+        key = read_ds_key(route)
+        if key:
+            environment = opencode_go_environment(environment, key)
+        environment = opencode_permission_environment(environment)
         return cli_command('opencode', args, environment)
     args = ['-p', '--output-format', 'stream-json', '--verbose',
             '--resume' if record.get('resume') else '--session-id', record['session_id'],

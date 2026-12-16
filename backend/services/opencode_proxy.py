@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from backend.core.ai.providers.opencode_usage import read_opencode_go_key
+from backend.core.ai.providers.opencode_usage import read_opencode_go_key, select_opencode_go_credential
 from backend.core.agents.policy import select_ds_route, read_official_ds_key, load_config
 
 
@@ -68,7 +68,9 @@ def _upstream_headers(surface: str, authorization: str = "") -> dict[str, str]:
         # 显式传入的凭据属于请求方指定的上游；不要混入 opencode-go 的 Key。
         headers["Authorization"] = authorization
         return headers
-    key = read_opencode_go_key() or os.environ.get("OPENCODE_GO_API_KEY", "").strip()
+    preferred = read_opencode_go_key() or os.environ.get("OPENCODE_GO_API_KEY", "").strip()
+    selected = select_opencode_go_credential(preferred_key=preferred)
+    key = str(selected.get("key") or preferred)
     if not key:
         raise ProxyError("未找到 opencode-go 凭证")
     if surface == "messages":

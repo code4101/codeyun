@@ -21,6 +21,7 @@ _PLAIN_ERROR = re.compile(
 )
 
 _LABELS = {
+    "budget": "预算用尽",
     "quota": "额度不足",
     "auth": "认证失败",
     "model": "模型不可用",
@@ -63,26 +64,34 @@ def _is_benign(message: str) -> bool:
 def classify_failure(message: str) -> str:
     lowered = message.lower()
     if any(token in lowered for token in (
+        "max budget", "budget exceeded", "budget limit", "maximum budget",
+    )):
+        return "budget"
+    if any(token in lowered for token in (
         "quota exceeded", "insufficient_quota", "insufficient quota",
         "available credits", "402 payment required", "add credits", "billing",
+        "429", "rate limit", "rate-limit", "too many requests",
+        "usage limit", "resets in",
     )):
         return "quota"
     if any(token in lowered for token in (
+        "502 bad gateway", "502 upstream",
+        "upstream access forbidden", "503 service unavailable", "504 gateway",
+        "bad gateway", "service unavailable", "upstream request failed",
+        "gateway error", "connection refused", "econnrefused", "timed out", "timeout",
+        "network error", "fetch failed", "connection error",
+    )):
+        return "upstream"
+    if any(token in lowered for token in (
         "401 unauthorized", "403 forbidden", "this key is not enabled",
-        "missing bearer", "invalid api key", "unauthorized", "forbidden", "未登录",
+        "missing bearer", "invalid api key", "unauthorized", "未登录",
+        "authentication failed", "invalid credentials",
     )):
         return "auth"
     if "not supported" in lowered and "model" in lowered:
         return "model"
     if "hosted outside" in lowered or "allow models hosted" in lowered:
         return "model"
-    if any(token in lowered for token in (
-        "502 bad gateway", "503 service unavailable", "504 gateway",
-        "bad gateway", "service unavailable", "upstream request failed",
-        "gateway error", "connection refused", "econnrefused", "timed out", "timeout",
-        "network error", "fetch failed", "connection error",
-    )):
-        return "upstream"
     return "harness"
 
 
