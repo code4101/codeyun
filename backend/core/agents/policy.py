@@ -103,9 +103,7 @@ def default_codex_ds_launch(config: dict | None = None) -> tuple[list[str], dict
     route, reason = ds_route(config, {}, "")
     if route["provider"] != "opencode-go":
         raise ValueError("默认 DS 路由须为 OpenCode Go")
-    key = read_ds_key(route)
-    if not key:
-        raise ValueError("缺少 OpenCode Go 授权")
+    env = codex_ds_environment(config)
     provider_id = "codeyun_ds_" + hashlib.sha256(route["base_url"].encode()).hexdigest()[:16]
     args = [
         "-c", f'model_provider="{provider_id}"',
@@ -115,10 +113,27 @@ def default_codex_ds_launch(config: dict | None = None) -> tuple[list[str], dict
         "-c", f'model_providers.{provider_id}.wire_api="responses"',
         "-c", f'model_providers.{provider_id}.http_headers.x-opencode-session="{uuid4()}"',
     ]
-    return args, {"CODEYUN_DS_API_KEY": key}, {
+    return args, env, {
         "model": route["model"], "models": [route["model"]],
         "provider": route["provider"], "reason": reason,
     }
+
+
+def codex_ds_environment(config: dict | None = None) -> dict[str, str]:
+    """Resolve the active OpenCode Go credential for each Codex turn.
+
+    Long-lived chat workers keep one CxRunner across many turns. Reading the key
+    only at process start pinned them to Go2 after its quota ran out; resolving
+    per turn lets the existing Go1/Go2 selector move to an account with quota.
+    """
+    config = config or load_config()
+    route, _reason = ds_route(config, {}, "")
+    if route["provider"] != "opencode-go":
+        raise ValueError("默认 DS 路由须为 OpenCode Go")
+    key = read_ds_key(route)
+    if not key:
+        raise ValueError("缺少 OpenCode Go 授权")
+    return {"CODEYUN_DS_API_KEY": key}
 
 
 def select_ds_route(*, session_provider: str = "") -> tuple[dict, dict]:

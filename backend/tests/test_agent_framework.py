@@ -72,6 +72,13 @@ def test_default_codex_ds_launch_never_falls_back_to_official(monkeypatch):
         policy.default_codex_ds_launch()
 
 
+def test_codex_ds_environment_reselects_key_for_each_turn(monkeypatch):
+    keys = iter(["key-go2", "key-go1"])
+    monkeypatch.setattr(policy, "read_ds_key", lambda route: next(keys))
+    assert policy.codex_ds_environment() == {"CODEYUN_DS_API_KEY": "key-go2"}
+    assert policy.codex_ds_environment() == {"CODEYUN_DS_API_KEY": "key-go1"}
+
+
 def test_provider_override_is_isolated_and_never_serializes_secret():
     original = {"OPENCODE_CONFIG_CONTENT": json.dumps({"permission": {"edit": "deny"}})}
     result = runner.official_environment(runner.load_config(), original, "synthetic-secret")

@@ -275,3 +275,22 @@ def test_app_client_carries_provider_args_and_credentials(monkeypatch):
     runner.app_client()
     assert seen == {'extra_args': ['-c', 'model_provider="opencode"'],
                     'env': {'CODEYUN_DS_API_KEY': 'test-key'}}
+
+
+def test_app_client_refreshes_dynamic_provider_credentials(monkeypatch):
+    from backend.core.codex import wechat_agent as transport
+    seen = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            seen.append(kwargs)
+
+    monkeypatch.setattr(transport, 'CodexWechatClient', Client)
+    keys = iter(['key-go2', 'key-go1'])
+    runner = CxRunner(extra_args=['-c', 'model_provider="opencode"'],
+                      env={'CODEYUN_DS_API_KEY': 'stale'},
+                      env_provider=lambda: {'CODEYUN_DS_API_KEY': next(keys)})
+    runner.app_client()
+    runner.app_client()
+
+    assert [item['env']['CODEYUN_DS_API_KEY'] for item in seen] == ['key-go2', 'key-go1']

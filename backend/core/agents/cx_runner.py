@@ -108,15 +108,22 @@ class CxRunner:
 
     def __init__(self, *, spawn=default_spawn, kill=default_kill, extra_args=(), sessions_root: Path | None = None,
                  instructions_state: Path | None = None, env: dict | None = None,
-                 default_model: str | None = None, models=()):
+                 env_provider=None, default_model: str | None = None, models=()):
         self.spawn, self.kill = spawn, kill
         self._instructions_state = instructions_state  # {session_id: 已生效背景的摘要}
         self.extra_args = list(extra_args)  # 例如 -c model_providers... 用于故障注入
         self.sessions_root = sessions_root
         self.env = dict(env or {})
+        self.env_provider = env_provider
         self.default_model = default_model
         self.models = set(models or ())
         self._provider_cache: dict[str, str] = {}
+
+    def current_env(self) -> dict:
+        env = dict(self.env)
+        if self.env_provider is not None:
+            env.update(self.env_provider() or {})
+        return env
 
     # ---- provider ----
     def transcript_path(self, cwd, session_id: str, *, projects_root: Path | None = None) -> Path:
@@ -238,7 +245,7 @@ class CxRunner:
     def app_client(self):
         """每轮一个 app-server 进程，复用旧版微信 Agent 的公共传输（start/rpc/events）。"""
         from backend.core.codex.wechat_agent import CodexWechatClient
-        return CodexWechatClient(extra_args=self.extra_args, env=self.env)
+        return CodexWechatClient(extra_args=self.extra_args, env=self.current_env())
 
     def _run_app_server(self, *, cwd, session_id, text, images, resume, allowed_tools, timeout, idle_timeout,
                         tool_idle_timeout, stop_event, system_prompt_file, model, on_accepted, on_event,
@@ -418,7 +425,7 @@ class CxRunner:
             text = BACKGROUND_UPDATE.format(instructions=instructions) + text
         args = self.args(session_id=session_id, resume=resume, fork=fork, allowed_tools=allowed_tools,
                          images=list(images), system_prompt_file=system_prompt_file, model=model)
-        process = self.spawn(args, cwd=str(cwd), env=self.env)
+        process = self.spawn(args, cwd=str(cwd), env=self.current_env())
         lines: queue.Queue = queue.Queue()
         stderr: list[str] = []
 
