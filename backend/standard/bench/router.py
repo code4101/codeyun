@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
+import stat
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +19,87 @@ from .runner import launch_run, validate_agent
 from . import tasks
 from .store import (
     decorate_agents, list_agents, list_runtime_runs, next_agent_id, normalize_agent,
-    runs_root, save_agents, seed_agents,
+    run_process_alive, runs_root, save_agents, seed_agents, stop_run_processes,
 )
 
 router = APIRouter()
 ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_RUNS = ROOT / "frontend" / "public" / "bench" / "runs"
+DIST_RUNS = ROOT / "frontend" / "dist" / "bench" / "runs"
+_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_DELETE_LOCK = threading.RLock()
+
+
+def _safe_run_target(root: Path, run_id: str) -> Path:
+    """Resolve one run directory while rejecting traversal and symlink escapes."""
+    if not _RUN_ID.fullmatch(run_id or ""):
+        raise HTTPException(404, "运行不存在")
+    root_resolved = root.resolve(strict=False)
+    target = root / run_id
+    if target.is_symlink():
+        raise HTTPException(400, "运行路径无效")
+    resolved = target.resolve(strict=False)
+    if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
+        raise HTTPException(400, "运行路径无效")
+    return target
+
+
+def _remove_path(target: Path) -> bool:
+    if not target.exists() and not target.is_symlink():
+        return False
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+        return True
+
+    def retry_after_chmod(function: Any, path: str, _error: BaseException) -> None:
+        try:
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        except OSError:
+            pass
+        function(path)
+
+    shutil.rmtree(target, onexc=retry_after_chmod)
+    return True
+
+
+def _read_index_rows(path: Path) -> list[Any]:
+    if not path.is_file():
+        return []
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise HTTPException(500, f"运行索引读取失败：{path.name}") from error
+    if not isinstance(rows, list):
+        raise HTTPException(500, f"运行索引格式无效：{path.name}")
+    return rows
+
+
+def _remove_index_entries(path: Path, rows: list[Any], run_id: str) -> bool:
+    if not path.is_file():
+        return False
+    remaining = [row for row in rows
+                 if not (isinstance(row, dict) and str(row.get("id") or "") == run_id)]
+    if len(remaining) == len(rows):
+        return False
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(remaining, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporary, path)
+    # A smaller index may fall below the precompress threshold; stale sidecars
+    # would otherwise keep serving the deleted entry from nginx gzip_static.
+    for suffix in (".gz", ".br"):
+        path.with_name(path.name + suffix).unlink(missing_ok=True)
+    return True
+
+
+def _refresh_dist_compression() -> None:
+    if not DIST_RUNS.is_dir():
+        return
+    try:
+        from backend.core.runtime.frontend_delta import precompress
+
+        precompress(DIST_RUNS)
+    except Exception:  # noqa: BLE001 - the uncompressed index is already updated
+        pass
 
 
 def _validate(agent: dict[str, Any], catalog: dict[str, Any], *, require_clean: bool = False) -> None:
@@ -247,6 +327,74 @@ def get_run(run_id: str) -> dict[str, Any]:
     if not row:
         raise HTTPException(404, "运行不存在")
     return row
+
+
+@router.delete("/runs/{run_id}")
+def delete_run(run_id: str, confirm: bool = False) -> dict[str, Any]:
+    """Delete one run and every generated copy of its packaged result.
+
+    Failed records can be removed directly; successful or still-running
+    records require an explicit confirmation from the UI. The cleanup covers
+    the full runtime directory (output, materials, logs, checks, source and
+    harness caches), the published preview directory, the built frontend copy,
+    and both run-list indexes with their compressed sidecars.
+    """
+    with _DELETE_LOCK:
+        runtime_dir = _safe_run_target(runs_root(), run_id)
+        public_dir = _safe_run_target(PUBLIC_RUNS, run_id)
+        dist_dir = _safe_run_target(DIST_RUNS, run_id)
+
+        runtime_row = next((row for row in list_runtime_runs()
+                            if str(row.get("id") or "") == run_id), None)
+        public_index = PUBLIC_RUNS / "index.json"
+        dist_index = DIST_RUNS / "index.json"
+        public_rows = _read_index_rows(public_index)
+        dist_rows = _read_index_rows(dist_index)
+        public_row = next((row for row in public_rows
+                           if isinstance(row, dict) and str(row.get("id") or "") == run_id), None)
+        dist_row = next((row for row in dist_rows
+                         if isinstance(row, dict) and str(row.get("id") or "") == run_id), None)
+
+        exists = any((runtime_row, public_row, dist_row)) or any(
+            target.exists() or target.is_symlink()
+            for target in (runtime_dir, public_dir, dist_dir)
+        )
+        if not exists:
+            raise HTTPException(404, "运行不存在")
+
+        statuses = [str(row.get("status") or "")
+                    for row in (runtime_row, public_row, dist_row) if row]
+        needs_confirmation = not statuses or any(status != "failed" for status in statuses)
+        if needs_confirmation and not confirm:
+            raise HTTPException(409, "该运行记录需要确认后才能删除")
+
+        if runtime_row and runtime_row.get("status") == "running" and run_process_alive(runtime_row):
+            stopped, remaining = stop_run_processes(runtime_dir, runtime_row)
+            if not stopped:
+                detail = "运行进程仍在执行，暂时无法删除"
+                if remaining:
+                    detail += f"（PID {', '.join(str(pid) for pid in remaining)}）"
+                raise HTTPException(409, detail)
+
+        removed: list[str] = []
+        try:
+            if _remove_path(runtime_dir):
+                removed.append("runtime")
+            if _remove_path(public_dir):
+                removed.append("public")
+            if _remove_path(dist_dir):
+                removed.append("dist")
+            if _remove_index_entries(public_index, public_rows, run_id):
+                removed.append("public-index")
+            dist_index_changed = _remove_index_entries(dist_index, dist_rows, run_id)
+            if dist_index_changed:
+                removed.append("dist-index")
+        except OSError as error:
+            raise HTTPException(500, f"清理运行数据失败：{str(error)[:200]}") from error
+
+        if dist_index_changed or "dist" in removed:
+            _refresh_dist_compression()
+        return {"deleted": run_id, "removed": removed}
 
 
 @router.get("/runs/{run_id}/log", response_class=PlainTextResponse)

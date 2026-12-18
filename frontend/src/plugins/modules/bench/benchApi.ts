@@ -130,3 +130,12 @@ export async function fetchBenchRuns(signal?: AbortSignal) {
   const response = await api.get('/bench/runs', { signal, timeout: 60_000 })
   return response.data
 }
+
+/** 删除一条运行记录及其运行时、公开预览、构建索引中的全部打包数据。 */
+export async function deleteBenchRun(runId: string, confirmed = false) {
+  const response = await api.delete(`/bench/runs/${encodeURIComponent(runId)}`, {
+    params: confirmed ? { confirm: true } : undefined,
+    timeout: 120_000,
+  })
+  return response.data
+}

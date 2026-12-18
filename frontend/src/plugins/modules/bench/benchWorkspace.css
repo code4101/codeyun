@@ -456,6 +456,7 @@
 
 .bench-run-compose {
   flex: none;
+  margin-top: auto;
   padding: 12px 20px 14px;
   border-top: 1px solid var(--reader-border);
   background: var(--reader-panel);
@@ -502,7 +503,7 @@
 }
 
 .bench-runs-table-wrap {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
 }
@@ -584,6 +585,124 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
+}
+
+.bench-runs-delete-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 20px 8px;
+  padding: 8px 12px;
+  border: 1px solid #f0c7c2;
+  border-radius: 6px;
+  background: #fff5f4;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bench-run-context-menu {
+  position: fixed;
+  z-index: 3000;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 1px solid var(--reader-border);
+  border-radius: 6px;
+  background: var(--reader-content);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .14);
+}
+
+.bench-run-context-menu-item {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--reader-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bench-run-context-menu-item:hover,
+.bench-run-context-menu-item:focus-visible {
+  background: var(--reader-hover);
+  outline: none;
+}
+
+.bench-run-context-menu-item.is-danger {
+  color: #b42318;
+}
+
+.bench-run-context-menu-item:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.bench-delete-dialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  padding: 20px;
+  border: 1px solid #d5dde8;
+  border-radius: 10px;
+  background: #fff;
+  color: #1f2937;
+  box-shadow: 0 18px 48px rgb(15 23 42 / 24%);
+}
+
+.bench-delete-dialog::backdrop {
+  background: rgb(15 23 42 / 36%);
+}
+
+.bench-delete-dialog h2 {
+  margin: 0 0 10px;
+  color: var(--reader-heading);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.bench-delete-dialog p {
+  margin: 0 0 8px;
+  color: var(--reader-text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.bench-delete-dialog code {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.bench-delete-dialog .bench-delete-dialog-note {
+  color: #b42318;
+  font-size: 12px;
+}
+
+.bench-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.bench-delete-dialog .bench-action.is-danger {
+  margin-left: 0;
+  border-color: #e2a9a3;
+  background: #fff5f4;
+  color: #b42318;
+}
+
+.bench-delete-dialog .bench-action.is-danger:hover {
+  background: #fde8e6;
 }
 
 .bench-run-version-code {

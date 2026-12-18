@@ -111,11 +111,13 @@ def execute_resource_group(run, group: str):
         if cycle is None:
             continue
         module = import_module(f"{__package__}.{spec.module}")
-        result = yield from run.component(module, getattr(module, spec.operation), spec.label,
-                                          cycle=cycle, with_moment=spec.with_moment)
-        if spec.increment and (key := getattr(module, spec.increment)(result)):
-            yield from run.component(module, getattr(module, spec.operation), f"{spec.label}/同日增量",
-                                     cycle=increment_cycle(cycle, key), with_moment=spec.with_moment)
+        operation = getattr(module, spec.operation)
+        yield from run.component(module, operation, spec.label, cycle=cycle, with_moment=spec.with_moment)
+        if spec.increment:
+            key = yield from getattr(module, spec.increment)(run.game_context())
+            if key:
+                yield from run.component(module, operation, f"{spec.label}/同日增量",
+                                         cycle=increment_cycle(cycle, key), with_moment=spec.with_moment)
 
 
 def increment_cycle(cycle: str, key: str) -> str:

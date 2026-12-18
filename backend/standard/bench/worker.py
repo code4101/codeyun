@@ -17,6 +17,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from .diagnosis import diagnose_log
 from .runner import (
     DEFAULT_MAX_BUDGET_USD,
     DEFAULT_MAX_TOTAL_TOKENS,
@@ -29,6 +30,10 @@ from .store import write_run_meta
 _MAX_WATCH_LINE_BYTES = 512 * 1024
 _READ_CHUNK_BYTES = 64 * 1024
 _POLL_SECONDS = 0.25
+_RETRYABLE_FAILURE_KINDS = {"upstream"}
+_MAX_AUTO_RETRIES = 2
+_RETRY_BACKOFF_SECONDS = (2.0, 5.0)
+_MIN_RETRY_SECONDS = 10.0
 
 
 def _number(value: Any) -> float:
@@ -254,6 +259,36 @@ def _run_process(proc: subprocess.Popen, logs: Path, timeout_seconds: int,
         return code, timed_out, budget_reason
 
 
+def _should_retry(*, code: int, timed_out: bool, budget_reason: str,
+                  diagnosis: dict[str, str] | None, attempt: int, max_attempts: int,
+                  remaining_seconds: float) -> bool:
+    """Retry only bounded, transient provider/network failures in the same run."""
+    if attempt >= max_attempts or code == 0 or timed_out or budget_reason:
+        return False
+    if remaining_seconds <= _MIN_RETRY_SECONDS:
+        return False
+    return bool(diagnosis and diagnosis.get("kind") in _RETRYABLE_FAILURE_KINDS)
+
+
+def _retry_delay(attempt: int) -> float:
+    if not _RETRY_BACKOFF_SECONDS:
+        return 0.0
+    return _RETRY_BACKOFF_SECONDS[min(max(attempt - 1, 0), len(_RETRY_BACKOFF_SECONDS) - 1)]
+
+
+def _append_attempt_marker(agent_log: Path, attempt: int, max_attempts: int) -> None:
+    """Start each retry on a fresh JSONL line without hiding the earlier attempt."""
+    agent_log.parent.mkdir(parents=True, exist_ok=True)
+    prefix = b""
+    if agent_log.exists() and agent_log.stat().st_size:
+        with agent_log.open("rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b"\n":
+                prefix = b"\n"
+    with agent_log.open("ab") as handle:
+        handle.write(prefix + f"[bench] retry attempt {attempt}/{max_attempts}\n".encode("utf-8"))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
@@ -286,19 +321,54 @@ def main(argv: list[str] | None = None) -> int:
         if os.name != "nt":
             options["start_new_session"] = True
         started = time.monotonic()
-        proc = subprocess.Popen(spec["command"], **options)  # type: ignore[arg-type]
-        meta["pid"] = proc.pid
-        meta["workerPid"] = os.getpid()
-        write_run_meta(run_dir, meta)
         timeout = int(meta.get("timeoutSeconds") or spec.get("timeoutSeconds") or 3600)
-        code, timed_out, budget_reason = _run_process(proc, logs, timeout, started, monitor)
+        deadline = started + max(1, timeout)
+        agent_log = logs / "agent.log"
+        max_attempts = 1 + _MAX_AUTO_RETRIES
+        attempt = 0
+        attempt_offset = 0
+        code = -1
+        timed_out = False
+        budget_reason = ""
+        diagnosis: dict[str, str] | None = None
+        while attempt < max_attempts:
+            attempt += 1
+            if attempt > 1:
+                _append_attempt_marker(agent_log, attempt, max_attempts)
+            attempt_offset = agent_log.stat().st_size if agent_log.exists() else 0
+            proc = subprocess.Popen(spec["command"], **options)  # type: ignore[arg-type]
+            meta["pid"] = proc.pid
+            meta["workerPid"] = os.getpid()
+            meta["attempts"] = attempt
+            if attempt > 1:
+                meta["retryCount"] = attempt - 1
+            write_run_meta(run_dir, meta)
+            code, timed_out, budget_reason = _run_process(proc, logs, timeout, started, monitor)
+            diagnosis = None
+            if code != 0 and not timed_out and not budget_reason:
+                diagnosis = diagnose_log(agent_log, start_offset=attempt_offset)
+            remaining = deadline - time.monotonic()
+            if not _should_retry(
+                code=code, timed_out=timed_out, budget_reason=budget_reason,
+                diagnosis=diagnosis, attempt=attempt, max_attempts=max_attempts,
+                remaining_seconds=remaining,
+            ):
+                break
+            delay = min(_retry_delay(attempt), max(0.0, remaining - _MIN_RETRY_SECONDS))
+            with (logs / "worker.log").open("a", encoding="utf-8") as handle:
+                handle.write(
+                    f"自动重试 {attempt + 1}/{max_attempts}："
+                    f"{diagnosis.get('notes') if diagnosis else ''}；等待 {delay:.1f}s\n"
+                )
+            if delay > 0:
+                time.sleep(delay)
         duration_ms = max(0, int((time.monotonic() - started) * 1000))
         meta["budgetUsage"] = monitor.summary()
         check_path = Path(str(spec.get("checkPath") or ""))
         finalize_result(
             run_dir, meta, code=code, timed_out=timed_out, duration_ms=duration_ms,
             check_path=check_path if str(spec.get("checkPath") or "") else None,
-            budget_exceeded=budget_reason,
+            budget_exceeded=budget_reason, log_offset=attempt_offset,
         )
         return 0
     except Exception as error:  # noqa: BLE001 - the worker must leave a readable failure

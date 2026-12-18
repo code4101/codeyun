@@ -45,7 +45,7 @@ _KEEP_ENV = {
     "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
     "APPDATA", "LOCALAPPDATA", "PUBLIC", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
     "LANG", "LC_ALL", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy", "API_TIMEOUT_MS",
 }
 _KEEP_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENCODE_", "XDG_", "DSH_", "LINGNET_")
 
@@ -290,6 +290,11 @@ def _clean_environment(source: dict[str, str], run_dir: Path, harness: str, reso
     # generated, secret-free config into this run and point the harness at it.
     if harness == "claude-code":
         env["CLAUDE_CONFIG_DIR"] = str(run_dir / ".claude")
+        # Claude Code's default 5-minute streaming watchdogs abort long
+        # high-effort turns (e.g. writing a large file) and trigger repeated
+        # retries that end in ECONNRESET. Raise them to the 30-minute cap.
+        env.setdefault("CLAUDE_STREAM_IDLE_TIMEOUT_MS", "1800000")
+        env.setdefault("API_TIMEOUT_MS", "1800000")
     elif harness == "codex":
         target_home = run_dir / ".codex"
         target_home.mkdir(exist_ok=True)
@@ -413,7 +418,7 @@ def _wait_for_exit(proc: subprocess.Popen, timeout_seconds: int) -> tuple[int, b
 
 def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out: bool,
                     duration_ms: int, check_path: Path | None = None,
-                    budget_exceeded: str = "") -> None:
+                    budget_exceeded: str = "", log_offset: int = 0) -> None:
     check: dict[str, Any] | None = None
     failure_kind = ""
     if budget_exceeded:
@@ -423,7 +428,7 @@ def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out
         notes = "运行超时。"
         failure_kind = "timeout"
     elif code != 0:
-        diagnosis = diagnose_log(run_dir / "logs" / "agent.log")
+        diagnosis = diagnose_log(run_dir / "logs" / "agent.log", start_offset=log_offset)
         if diagnosis:
             notes = diagnosis["notes"]
             failure_kind = diagnosis["kind"]
@@ -442,16 +447,34 @@ def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out
             notes = "运行完成，但结构检查未通过。" + (f" {first[:160]}" if first else "")
             failure_kind = "check"
     passed = code == 0 and not timed_out and bool(check and check["passed"])
-    finished = {
+    retry_count = _positive_int(meta.get("retryCount"), 0)
+    if retry_count > 0:
+        if passed:
+            notes = f"运行完成，自动重试 {retry_count} 次后通过结构检查。"
+        elif failure_kind:
+            notes = f"{notes}（已自动重试 {retry_count} 次）"
+    finished: dict[str, Any] = {
         "exit": code,
         "durationMs": duration_ms,
         "timedOut": timed_out,
         "checkPassed": passed,
+        "failureKind": failure_kind,
+        "notes": " ".join(notes.splitlines()).strip(),
     }
-    (run_dir / "logs" / "finished.txt").write_text(
+    for key in ("attempts", "retryCount"):
+        value = meta.get(key)
+        if value not in (None, ""):
+            finished[key] = value
+    if check is not None:
+        finished["check"] = json.dumps(check, ensure_ascii=False, separators=(",", ":"))
+    marker = run_dir / "logs" / "finished.txt"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    temporary = marker.with_name(marker.name + ".tmp")
+    temporary.write_text(
         "\n".join(f"{key}={str(value).lower() if isinstance(value, bool) else value}" for key, value in finished.items()) + "\n",
         encoding="utf-8",
     )
+    os.replace(temporary, marker)
     meta.pop("_startedMonotonic", None)
     meta.pop("_checkPath", None)
     meta.update({

@@ -2,7 +2,8 @@ import React, { useEffect, useState, type ReactNode } from 'react'
 import { WorkspaceMenuView } from '@/components/editor-workspace/WorkspaceMenuView'
 import type { WorkspaceMenuItem } from '@/components/editor-workspace/workspaceMenu'
 import {
-  fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, fetchBenchTasks, saveBenchTaskInstruction, startBenchRun,
+  deleteBenchRun, fetchBenchCatalog, fetchBenchRuns, fetchBenchTask, fetchBenchTasks, saveBenchTaskInstruction,
+  startBenchRun,
   type BenchCatalog, type BenchRunDraft, type BenchTaskInfo, type BenchTaskSummary, type BenchTaskVersion,
 } from './benchApi'
 import { benchRunOutputHtml, benchRuns, benchTasks, type BenchRun, type BenchTask } from './benchData'
@@ -82,7 +83,7 @@ function BenchPaneBack({ onBack, children }: { onBack: () => void; children: Rea
 /** 任务内部：Tool Panel 是题目、任务数据与运行入口，右侧一次只显示一个视图。 */
 function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, catalog, runs, instruction,
   defaultInstruction, version, loadError, selectedRunId, pane, onPane, onSaveInstruction,
-  onStartRun,
+  onStartRun, onDeleteRun,
   onOpenRun }: {
   task: BenchTask
   tasks: readonly BenchTask[]
@@ -100,6 +101,7 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
   onPane: (pane: BenchPane) => void
   onSaveInstruction: (text: string) => Promise<void>
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
+  onDeleteRun: (id: string, confirmed: boolean) => Promise<void>
   onOpenRun: (id: string, from: 'list' | 'matrix') => void
 }) {
   let detail: ReactNode = null
@@ -125,7 +127,7 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
   } else if (pane?.kind === 'runs') {
     detail = <BenchRunsView task={task} runs={runs} catalog={catalog} version={version}
       loadError={loadError}
-      onStartRun={onStartRun} onOpenRun={id => onOpenRun(id, 'list')} />
+      onStartRun={onStartRun} onDeleteRun={onDeleteRun} onOpenRun={id => onOpenRun(id, 'list')} />
   } else if (pane?.kind === 'review') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
       <BenchReviewView task={task} runs={runs} selectedRun={runs.find(run => run.id === selectedRunId)} />
@@ -279,6 +281,15 @@ export default function BenchWorkspace() {
     return row
   }
 
+  async function deleteRun(runId: string, confirmed: boolean) {
+    await deleteBenchRun(runId, confirmed)
+    setRuns(current => current.filter(run => run.id !== runId))
+    setSelectedRunId(current => current === runId ? '' : current)
+    setPane(current => current?.kind === 'run' && current.runId === runId
+      ? (current.from === 'matrix' ? { kind: 'matrix' } : { kind: 'runs' })
+      : current)
+  }
+
   const menuItems: WorkspaceMenuItem[] = [{ id: 'view', label: '视图', children: [
     { id: 'open-review', label: '评审说明' },
     { id: 'open-matrix', label: '组合矩阵' },
@@ -304,7 +315,7 @@ export default function BenchWorkspace() {
           defaultInstruction={defaultInstruction} version={taskVersion} loadError={loadError}
           selectedRunId={selectedRunId} pane={pane} onPane={setPane}
           onSaveInstruction={text => saveInstruction(selectedTask.id, text)}
-          onStartRun={startRun} onOpenRun={openRun} />
+          onStartRun={startRun} onDeleteRun={deleteRun} onOpenRun={openRun} />
         : tasksReady
           ? <BenchMissingView message="任务不存在或已被移除。" />
           : <BenchMissingView title="加载中" message="正在读取题目列表。" />}

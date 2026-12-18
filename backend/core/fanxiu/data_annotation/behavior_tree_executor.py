@@ -6428,6 +6428,7 @@ class BehaviorTreeSupport(SceneInterruptionMixin):
         require_resolved_box: bool = False,
         initial_observation: tuple[str, int] | None = None,
         guard_scene_id: int | None = None,
+        already_at_target_ids: tuple[int, ...] = (),
     ):
         """Wait for a Shape while keeping the mandatory Layer-0 guard.
 
@@ -6440,6 +6441,9 @@ class BehaviorTreeSupport(SceneInterruptionMixin):
         falls back to the original fresh ``wait_scene`` guard, so popup
         protection is never removed and a stale frame can never authorize a
         click.
+
+        With explicit alternate destinations, a fresh guard can return
+        ``(frame, None)`` when navigation finishes while waiting for the Shape.
         """
         deadline = time.monotonic() + max(0.1, float(timeout or 0.1))
         last_similarity = 0.0
@@ -6447,6 +6451,7 @@ class BehaviorTreeSupport(SceneInterruptionMixin):
         # A Shape may come from a reference frame without a scene identity.
         # Keep that frame for geometry/OCR, while guarding the actual host view.
         source_scene_id = guard_scene_id if guard_scene_id is not None else self._image_number(image)
+        guard_scenes = [source_scene_id, *already_at_target_ids] if source_scene_id is not None else None
         context = self._behavior_tree_context(ctx, stop_event=stop_event)
         guarded_frame = self._reusable_guarded_shape_observation(
             ctx, source_scene_id, initial_observation
@@ -6475,12 +6480,14 @@ class BehaviorTreeSupport(SceneInterruptionMixin):
                 scene_id = source_scene_id
                 frame = guarded_frame
             else:
-                _wait_scene_match = yield from context.wait_scene([source_scene_id] if source_scene_id is not None else None, label=f'{label}：Shape 等待前守护', wait=5.0, required=False)
+                _wait_scene_match = yield from context.wait_scene(guard_scenes, label=f'{label}：Shape 等待前守护', wait=5.0, required=False)
                 (scene_id, _scene_score, frame) = (
                     (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
                     if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
                 )
             first_round = False
+            if scene_id in already_at_target_ids:
+                return frame, None
             if source_scene_id is not None and scene_id != source_scene_id:
                 with self._lock:
                     self._set_status_locked(

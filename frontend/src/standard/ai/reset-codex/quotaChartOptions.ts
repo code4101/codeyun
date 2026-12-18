@@ -250,7 +250,8 @@ export function quotaChartOptions(data: LineChartData | null) {
     },
     yAxis: {
       type: 'value',
-      min: (extent: { min: number }) => Math.floor(Math.min(0, extent.min)),
+      // Percentage quotas cannot be negative; dollar balances may carry credit.
+      min: unit === '%' ? 0 : (extent: { min: number }) => Math.floor(Math.min(0, extent.min)),
       ...(yMax !== undefined ? { max: yMax } : {}),
       axisLabel: {
         color: '#94a3b8',

@@ -1044,7 +1044,10 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
                 label=label,
                 initial_observation=guarded_observation,
                 guard_scene_id=int(view.id),
+                already_at_target_ids=already_at_target_ids,
             )
+            if match_result is None:
+                return
             click_options: dict[str, float] = {}
             if x_ratio != 0.5 or y_ratio != 0.5:
                 click_options.update(x_ratio=x_ratio, y_ratio=y_ratio)
@@ -1236,7 +1239,7 @@ class BehaviorTreeContext(XianqiaoTrialActions, AutomationContext):
         observation still confirms the source scene.
 
         ``allow_already_at_target`` is for dismissing transient receipts: if
-        the mandatory pre-click guard already sees a declared destination,
+        a pre-click guard already sees a declared destination,
         skip the obsolete click and still verify that exact destination. It
         does not prove any preceding purchase/claim; the caller must verify
         its business effect separately. Defaults to strict source matching.

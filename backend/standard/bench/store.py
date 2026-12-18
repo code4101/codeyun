@@ -14,7 +14,7 @@ from typing import Any
 
 from backend.core.settings import get_settings
 
-from .diagnosis import diagnose_log
+from .diagnosis import FAILURE_LABELS, classify_failure, diagnose_log, failure_notes
 from .tasks import DEFAULT_TASK_ID
 
 _AGENT_LOCK = threading.RLock()
@@ -263,6 +263,232 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+def run_process_alive(meta: dict[str, Any]) -> bool:
+    """Whether a run still has a live worker or harness process."""
+    for key in ("pid", "workerPid"):
+        try:
+            pid = int(meta.get(key) or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if _pid_alive(pid):
+            return True
+    return False
+
+
+def _process_matches_run(proc: Any, run_dir: Path) -> bool:
+    """Verify ownership before signalling a recorded PID that may have been reused."""
+    target = str(run_dir.resolve()).replace("\\", "/").rstrip("/").lower()
+    if not target:
+        return False
+    try:
+        cmdline = " ".join(str(part) for part in proc.cmdline()).replace("\\", "/").lower()
+        if target in cmdline:
+            return True
+    except Exception:  # noqa: BLE001 - access to another process may be denied
+        pass
+    try:
+        cwd = str(proc.cwd()).replace("\\", "/").rstrip("/").lower()
+        if cwd == target or cwd.startswith(target + "/"):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+def stop_run_processes(run_dir: Path, meta: dict[str, Any]) -> tuple[bool, list[int]]:
+    """Terminate only processes proven to belong to this run directory.
+
+    The detached worker owns the harness process, so children are included in
+    the shutdown. Returns ``(stopped, remaining_pids)``; a stale PID that has
+    been reused by another process is ignored instead of being signalled.
+    """
+    recorded: list[int] = []
+    for key in ("workerPid", "pid"):
+        try:
+            pid = int(meta.get(key) or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if pid > 0:
+            recorded.append(pid)
+    if not recorded:
+        return True, []
+    try:
+        import psutil
+    except ImportError:
+        return False, recorded
+
+    targets: dict[int, Any] = {}
+    for pid in recorded:
+        try:
+            proc = psutil.Process(pid)
+        except psutil.Error:
+            continue
+        try:
+            if not proc.is_running() or not _process_matches_run(proc, run_dir):
+                continue
+        except psutil.Error:
+            continue
+        targets.setdefault(proc.pid, proc)
+        try:
+            for child in proc.children(recursive=True):
+                targets.setdefault(child.pid, child)
+        except psutil.Error:
+            pass
+    if not targets:
+        return True, []
+
+    processes = list(targets.values())
+    for proc in processes:
+        try:
+            proc.terminate()
+        except psutil.Error:
+            pass
+    _, alive = psutil.wait_procs(processes, timeout=3)
+    for proc in alive:
+        try:
+            proc.kill()
+        except psutil.Error:
+            pass
+    if alive:
+        _, alive = psutil.wait_procs(alive, timeout=3)
+    remaining: list[int] = []
+    for proc in alive:
+        try:
+            if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
+                remaining.append(proc.pid)
+        except psutil.Error:
+            pass
+    return not remaining, remaining
+
+
+_DIAGNOSTIC_KINDS = {"harness", "upstream", "quota", "auth", "model"}
+_GENERIC_FAILURE_NOTES = (
+    "Harness 未正常结束。",
+    "",
+    "运行中断：Harness 进程已退出，未完成收尾。",
+)
+
+
+def _read_finished_values(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator:
+                values[key.strip()] = value.strip()
+    except OSError:
+        return {}
+    return values
+
+
+def _split_diagnosis_notes(notes: str) -> tuple[str, str]:
+    """Return the kind evidenced by a formatted note and its raw message."""
+    text = notes.strip()
+    for kind, label in FAILURE_LABELS.items():
+        for separator in ("：", ":"):
+            prefix = f"{label}{separator}"
+            if text.startswith(prefix):
+                return kind, text[len(prefix):].strip()
+    return "", text
+
+
+def _normalize_failed_record(run_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    """Repair legacy generic and misclassified failure metadata in place."""
+    notes = str(meta.get("notes") or "").strip()
+    stored = str(meta.get("failureKind") or "").strip()
+    changed = False
+    if not stored and notes in _GENERIC_FAILURE_NOTES:
+        diagnosis = diagnose_log(
+            run_dir / "logs" / "agent.log",
+            interrupted=notes.startswith("运行中断"),
+        )
+        if diagnosis:
+            meta.update({"notes": diagnosis["notes"], "failureKind": diagnosis["kind"]})
+            changed = True
+        elif notes.startswith("运行中断"):
+            meta["failureKind"] = "interrupted"
+            changed = True
+        else:
+            meta["failureKind"] = "harness"
+            changed = True
+    elif not stored and notes.startswith("运行完成，但结构检查未通过"):
+        meta["failureKind"] = "check"
+        changed = True
+    elif notes and (stored in _DIAGNOSTIC_KINDS or not stored):
+        label_kind, message = _split_diagnosis_notes(notes)
+        if message and (label_kind in _DIAGNOSTIC_KINDS or stored in _DIAGNOSTIC_KINDS):
+            derived = classify_failure(message)
+            replace = (
+                (stored == "harness" and derived != "harness")
+                or (stored in _DIAGNOSTIC_KINDS and derived not in ("harness", stored))
+            )
+            if replace:
+                meta["failureKind"] = derived
+                meta["notes"] = failure_notes(derived, message)
+                changed = True
+            elif not stored and label_kind:
+                derived_kind = derived if derived != "harness" else label_kind
+                meta["failureKind"] = derived_kind
+                changed = True
+    if changed:
+        write_run_meta(run_dir, meta)
+    return meta
+
+
+def _recover_from_finished(run_dir: Path, meta: dict[str, Any], finished: Path) -> dict[str, Any]:
+    values = _read_finished_values(finished)
+    completed = values.get("checkPassed") == "true"
+    notes = str(values.get("notes") or "").strip()
+    failure_kind = str(values.get("failureKind") or "").strip()
+    if not completed and not failure_kind:
+        if values.get("timedOut") == "true":
+            failure_kind = "timeout"
+        elif values.get("exit", "0") != "0":
+            diagnosis = diagnose_log(run_dir / "logs" / "agent.log")
+            if diagnosis:
+                failure_kind = diagnosis["kind"]
+                notes = notes or diagnosis["notes"]
+            else:
+                failure_kind = "harness"
+                notes = notes or f"Harness 未正常结束（退出码 {values.get('exit') or '未知'}）。"
+        else:
+            failure_kind = "check"
+    if not notes:
+        if completed:
+            notes = "运行完成，已通过结构检查。"
+        elif failure_kind == "timeout":
+            notes = "运行超时。"
+        elif failure_kind == "budget":
+            notes = "运行预算已用尽。"
+        elif failure_kind == "check":
+            notes = "运行完成，但结构检查未通过。"
+        else:
+            notes = "Harness 未正常结束。"
+    meta.update({
+        "status": "success" if completed else "failed",
+        "outputUrl": f"/api/bench/runs/{meta['id']}/output/index.html" if completed else "",
+        "notes": notes,
+    })
+    if completed:
+        meta.pop("failureKind", None)
+    elif failure_kind:
+        meta["failureKind"] = failure_kind
+    for key in ("durationMs", "attempts", "retryCount"):
+        raw = values.get(key, "")
+        if raw.isdigit():
+            meta[key] = int(raw)
+    raw_check = values.get("check", "")
+    if raw_check:
+        try:
+            parsed_check = json.loads(raw_check)
+        except ValueError:
+            parsed_check = None
+        if isinstance(parsed_check, dict):
+            meta["check"] = parsed_check
+    write_run_meta(run_dir, meta)
+    return meta
+
+
 def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
     """Close runs whose in-process finalizer died with the backend.
 
@@ -271,35 +497,17 @@ def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str,
     A recorded process that is gone and a log quiet for three minutes is enough
     to mark the run interrupted; the evidence directory stays untouched.
     """
+    finished = run_dir / "logs" / "finished.txt"
     if meta.get("status") != "running":
-        notes = str(meta.get("notes") or "")
-        generic = ("Harness 未正常结束。", "", "运行中断：Harness 进程已退出，未完成收尾。")
-        if meta.get("status") == "failed" and notes in generic and not meta.get("failureKind"):
-            diagnosis = diagnose_log(run_dir / "logs" / "agent.log", interrupted=notes.startswith("运行中断"))
-            if diagnosis:
-                meta.update({"notes": diagnosis["notes"], "failureKind": diagnosis["kind"]})
-                write_run_meta(run_dir, meta)
+        if meta.get("status") == "failed":
+            notes = str(meta.get("notes") or "").strip()
+            if finished.is_file() and notes in _GENERIC_FAILURE_NOTES and not meta.get("failureKind"):
+                return _recover_from_finished(run_dir, meta, finished)
+            return _normalize_failed_record(run_dir, meta)
         return meta
 
-    finished = run_dir / "logs" / "finished.txt"
     if finished.is_file():
-        values: dict[str, str] = {}
-        try:
-            for line in finished.read_text(encoding="utf-8").splitlines():
-                key, _, value = line.partition("=")
-                values[key.strip()] = value.strip()
-        except OSError:
-            values = {}
-        completed = values.get("checkPassed") == "true"
-        meta.update({
-            "status": "success" if completed else "failed",
-            "outputUrl": f"/api/bench/runs/{meta['id']}/output/index.html" if completed else "",
-            "notes": "运行完成，已通过结构检查。" if completed else "运行完成，但结构检查未通过。",
-        })
-        if values.get("durationMs", "").isdigit():
-            meta["durationMs"] = int(values["durationMs"])
-        write_run_meta(run_dir, meta)
-        return meta
+        return _recover_from_finished(run_dir, meta, finished)
 
     log = run_dir / "logs" / "agent.log"
     touched = [log.stat().st_mtime if log.exists() else 0.0]
@@ -307,7 +515,7 @@ def _reconcile_interrupted_run(run_dir: Path, meta: dict[str, Any]) -> dict[str,
     if meta_file.exists():
         touched.append(meta_file.stat().st_mtime)
     quiet_seconds = time.time() - max(touched)
-    alive = any(_pid_alive(int(meta.get(key) or 0)) for key in ("pid", "workerPid"))
+    alive = run_process_alive(meta)
     if quiet_seconds < 180 or alive:
         return meta
 

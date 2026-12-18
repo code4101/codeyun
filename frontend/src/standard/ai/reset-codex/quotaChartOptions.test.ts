@@ -70,3 +70,25 @@ test('both axes zoom independently and refresh keeps each axis range', () => {
   const ranges = carried.dataZoom as Array<{ start?: number; end?: number }>
   assert.deepEqual(ranges.map(item => [item.start, item.end]), [[12, 48], [30, 70]])
 })
+
+test('percentage quota axes never extend below zero while dollar balances may', () => {
+  const percent = quotaChartOptions({
+    windowStart: '2026-12-01T00:00:00+08:00',
+    windowEnd: '2026-12-28T00:00:00+08:00',
+    unit: '%', max: 100,
+    points: [{ at: '2026-12-02T00:00:00+08:00', value: 5 }],
+  })!
+  const percentAxis = percent.yAxis as { min?: number | ((extent: { min: number }) => number) }
+  const percentMin = typeof percentAxis.min === 'function' ? percentAxis.min({ min: -15 }) : percentAxis.min
+  assert.equal(percentMin, 0)
+
+  const dollars = quotaChartOptions({
+    windowStart: '2026-12-01T00:00:00+08:00',
+    windowEnd: '2026-12-28T00:00:00+08:00',
+    unit: '$',
+    points: [{ at: '2026-12-02T00:00:00+08:00', value: -1.5 }],
+  })!
+  const dollarAxis = dollars.yAxis as { min?: number | ((extent: { min: number }) => number) }
+  const dollarMin = typeof dollarAxis.min === 'function' ? dollarAxis.min({ min: -1.5 }) : dollarAxis.min
+  assert.equal(dollarMin, -2)
+})

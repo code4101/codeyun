@@ -32,9 +32,13 @@ def xianqiao_stock_increment_key(stock, state):
     return f'stock:{items};worn:{worn}'
 
 
-def xianqiao_upgrade_increment(previous_result):
-    """Read-only admission after today's receipt; never opens a page or consumes."""
-    return xianqiao_stock_increment_key(read_xianqiao_upgrade_resources_snapshot(), read_xianqiao_snapshot())
+def xianqiao_upgrade_increment(context):
+    """Observe eligible stock after today's receipt, including after a game restart."""
+    state = read_xianqiao_snapshot()
+    stock, opened_page = yield from observe_xianqiao_upgrade_stock(context, state)
+    if opened_page:
+        yield from context.go_scene(34)
+    return xianqiao_stock_increment_key(stock, state)
 
 
 class XianqiaoUpgradePending(RuntimeError):
@@ -58,6 +62,21 @@ def observe_xianqiao_strengthening_limits(context, state):
     yield from enter_xianqiao_page(context)
     yield from context.wait_click_then_scene(484, '玉京', [485], timeout=30)
     return read_xianqiao_strengthening_limits_snapshot(base_ids)
+
+
+def observe_xianqiao_upgrade_stock(context, state):
+    """Load the native rate table through a usable strengthening page, without consuming."""
+    try:
+        return read_xianqiao_upgrade_resources_snapshot(), False
+    except FanxiuRuntimeMemoryError as exc:
+        if exc.code != 'data_not_loaded' or state.get('complete') is not True:
+            raise
+        caps = (yield from observe_xianqiao_strengthening_limits(context, state))['limits']
+        for row in state['equipped']:
+            if row['part_id'] in _PARTS and row['level'] < caps[row['base_id']]:
+                observed = yield from inspect_xianqiao_upgrade_resources(context, part=_PARTS[row['part_id']])
+                return observed['resources'], True
+        raise
 
 
 def inspect_xianqiao_upgrade_resources(context, *, part='天璇', timeout=30.0):
@@ -240,22 +259,7 @@ def upgrade_xianqiao_dedicated_materials(context, *, max_transactions=None):
         return dict(result='pending', outcome='maintenance_transaction_limit', transactions=completed, scene=34)
     for _ in range(16):
         state = read_xianqiao_snapshot()
-        try:
-            stock = read_xianqiao_upgrade_resources_snapshot()
-        except FanxiuRuntimeMemoryError as exc:
-            # Core.CoreWareItem is loaded by the client only once an upgrade
-            # page has been shown. A maxed part's 强化 opens no page, so open
-            # the first worn part below its native cap (read-only inspection,
-            # same order as the upgrade loop) and reread from that page.
-            if 'Core.CoreWareItem' not in str(exc) or state.get('complete') is not True:
-                raise
-            caps = (yield from observe_xianqiao_strengthening_limits(context, state))['limits']
-            open_parts = [row['part_id'] for row in state['equipped']
-                          if row['part_id'] in _PARTS and row['level'] < caps[row['base_id']]]
-            if not open_parts:
-                raise
-            stock = (yield from inspect_xianqiao_upgrade_resources(
-                context, part=_PARTS[open_parts[0]]))['resources']
+        stock, _opened_page = yield from observe_xianqiao_upgrade_stock(context, state)
         if state.get('complete') is not True or state['active_system_type'] != 2:
             raise RuntimeError('专用仙纹强化当前仅支持已核实的玉京体系')
         if stock['available_exp'] == 0:

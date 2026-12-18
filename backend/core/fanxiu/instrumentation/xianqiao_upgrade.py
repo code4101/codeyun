@@ -39,7 +39,7 @@ def read_xianqiao_upgrade_resources_snapshot() -> dict:
         configs.address, frozenset({'Core.CoreWareItem'}),
     ).get('Core.CoreWareItem'))
     if table is None:
-        raise FanxiuRuntimeMemoryError('Core.CoreWareItem 未自然加载')
+        raise FanxiuRuntimeMemoryError('Core.CoreWareItem 未自然加载', code='data_not_loaded')
     packed = context.reader.table(table.address)
     values = list(packed['fields'].values()) + list(packed['array'])
     refs = {ref.address: ref for value in values if (ref := table_ref(value))}

@@ -74,6 +74,64 @@ def test_finished_marker_recovers_final_result(tmp_path, monkeypatch) -> None:
     assert rows[0]["outputUrl"].endswith("/output/index.html")
 
 
+def test_finished_marker_recovers_failure_details_and_check(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import store
+
+    monkeypatch.setattr(store, "runs_root", lambda: tmp_path)
+    run_dir = _write_run(tmp_path, "20261213-160000-cccccd", "running", 999999)
+    (run_dir / "logs" / "finished.txt").write_text(
+        "exit=1\ndurationMs=2200\ntimedOut=false\ncheckPassed=false\n"
+        "failureKind=upstream\nnotes=上游或网络异常：API Error: Connection dropped (ECONNRESET)\n"
+        "attempts=3\nretryCount=2\ncheck={\"passed\":false,\"output\":\"missing index.html\"}\n",
+        encoding="utf-8",
+    )
+
+    rows = store.list_runtime_runs()
+
+    assert rows[0]["status"] == "failed"
+    assert rows[0]["failureKind"] == "upstream"
+    assert "Connection dropped" in rows[0]["notes"]
+    assert rows[0]["attempts"] == 3
+    assert rows[0]["retryCount"] == 2
+    assert rows[0]["check"] == {"passed": False, "output": "missing index.html"}
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["failureKind"] == "upstream"
+    assert saved["check"]["passed"] is False
+
+
+def test_legacy_misclassified_failures_are_normalized(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import store
+
+    monkeypatch.setattr(store, "runs_root", lambda: tmp_path)
+    first = _write_run(
+        tmp_path, "20261213-165000-aaaaaa", "failed", 999999,
+        notes="Harness 异常：API Error: Request rejected (429) · OpenCode Go usage limit reached "
+              "(weekly, resets in 5d 5h)",
+        extra={"failureKind": "harness"},
+    )
+    second = _write_run(
+        tmp_path, "20261213-165001-bbbbbb", "failed", 999999,
+        notes="认证失败：API Error: 502 Upstream access forbidden, please contact administrator.",
+        extra={"failureKind": "auth"},
+    )
+    third = _write_run(
+        tmp_path, "20261213-165002-cccccc", "failed", 999999,
+        notes="Harness 异常：API Error: Connection dropped (ECONNRESET)",
+        extra={"failureKind": "harness"},
+    )
+
+    rows = {row["id"]: row for row in store.list_runtime_runs()}
+
+    assert rows[first.name]["failureKind"] == "quota"
+    assert "额度不足" in rows[first.name]["notes"]
+    assert rows[second.name]["failureKind"] == "upstream"
+    assert "上游或网络异常" in rows[second.name]["notes"]
+    assert rows[third.name]["failureKind"] == "upstream"
+    assert "上游或网络异常" in rows[third.name]["notes"]
+    saved = json.loads((third / "meta.json").read_text(encoding="utf-8"))
+    assert saved["failureKind"] == "upstream"
+
+
 def test_legacy_generic_failure_backfills_provider_reason(tmp_path, monkeypatch) -> None:
     from backend.standard.bench import store
 
@@ -93,6 +151,23 @@ def test_legacy_generic_failure_backfills_provider_reason(tmp_path, monkeypatch)
     assert "额度不足" in rows[0]["notes"]
     saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
     assert saved["failureKind"] == "quota"
+
+
+def test_generic_interrupted_failure_without_terminal_error_gets_kind(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import store
+
+    monkeypatch.setattr(store, "runs_root", lambda: tmp_path)
+    run_dir = _write_run(
+        tmp_path, "20261213-164600-eeeeef", "failed", 999999,
+        notes="运行中断：Harness 进程已退出，未完成收尾。",
+        log_text="{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"working\"}}\n",
+    )
+
+    rows = store.list_runtime_runs()
+
+    assert rows[0]["failureKind"] == "interrupted"
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["failureKind"] == "interrupted"
 
 
 def test_interrupted_run_uses_terminal_provider_error(tmp_path, monkeypatch) -> None:

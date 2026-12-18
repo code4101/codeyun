@@ -2,7 +2,7 @@
 # parser ignores unknown keys, so the same directory can be moved into Harbor
 # later without restructuring.
 id: opencode-go-usage-chart
-title: OpenCode Go · 用量变化图
+title: OpenCode Go 用量变化图
 modality: ui
 materials: ../materials
 timeout_seconds: 1800

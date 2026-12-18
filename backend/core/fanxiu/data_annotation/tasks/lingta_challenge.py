@@ -506,6 +506,7 @@ class LingtaChallengeTaskMixin:
                     LINGTA_CURRENT_FLOOR_SCENE_ID,
                     timeout=15,
                     label="灵塔_挑战：前往当前层 #532",
+                    allow_already_at_target=True,
                 )
         return progress
 

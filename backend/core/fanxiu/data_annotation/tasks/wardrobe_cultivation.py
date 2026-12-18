@@ -9,6 +9,8 @@ STAGE_ID = 'wardrobe-cultivation'
 STAGE_VERSION = '1'
 MAIN, DETAIL = 888, 889
 RESULT = 890
+ACTIVATION_RESULT = 991
+WARDROBE_RESULTS = (RESULT, ACTIVATION_RESULT)
 RESONANCE = 891
 
 
@@ -20,11 +22,11 @@ def _wait(context, scenes):
 def settle_wardrobe(context):
     """关闭升级/激活触发的结果弹窗，回到可继续处理的主馆。"""
     for _ in range(8):
-        scene = yield from _wait(context, [RESULT, DETAIL, MAIN])
+        scene = yield from _wait(context, [*WARDROBE_RESULTS, DETAIL, MAIN])
         if scene.scene_id == MAIN:
             return
         yield from context.wait_click(scene.scene_id,
-                                      '继续' if scene.scene_id == RESULT else '关闭')
+                                      '继续' if scene.scene_id in WARDROBE_RESULTS else '关闭')
         yield from context.wait_action_settle(2)
         context.clear_frame()
     raise RuntimeError('衣装阁结果弹窗未收敛')
@@ -197,14 +199,14 @@ def complete_wardrobe(context, *, stop_at=None):
     唱片集只有播放功能，不属于资源培养。
     """
     _budget(stop_at)
-    scene = yield from context.wait_scene([RESONANCE, RESULT, DETAIL, MAIN, 892, 20, 34], wait=5)
+    scene = yield from context.wait_scene([RESONANCE, *WARDROBE_RESULTS, DETAIL, MAIN, 892, 20, 34], wait=5)
     if scene.scene_id == RESONANCE:
         yield from context.wait_click(RESONANCE, '返回')
         yield from context.wait_action_settle(2)
     elif scene.scene_id == 892:
         yield from context.wait_click(892, '形象')
         yield from context.wait_action_settle(2)
-    elif scene.scene_id not in (RESULT, DETAIL, MAIN):
+    elif scene.scene_id not in (*WARDROBE_RESULTS, DETAIL, MAIN):
         yield from context.go_scene(20)
         yield from _wait(context, [20])
         found = False

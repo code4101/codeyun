@@ -48,7 +48,21 @@ def test_diagnose_classifies_quota_auth_and_upstream(tmp_path) -> None:
         "API Error: Request rejected (429) · OpenCode Go usage limit reached (weekly, resets in 5d 5h)"
     ) == "quota"
     assert classify_failure("API Error: 502 Upstream access forbidden") == "upstream"
+    assert classify_failure("API Error: Connection dropped (ECONNRESET)") == "upstream"
+    assert classify_failure("API Error: Connection dropped (ECONNRESET) id=129429") == "upstream"
+    assert classify_failure("API Error: socket hang up") == "upstream"
+    assert classify_failure("API Error: 503 Service Unavailable") == "upstream"
+    assert classify_failure("API Error: 401 Unauthorized") == "auth"
     assert classify_failure("Exceeded maximum budget for this run") == "budget"
+
+    reset = _write_log(tmp_path / "reset.log", [
+        {"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "API Error: Connection dropped (ECONNRESET)"},
+        ]}},
+        {"type": "result", "is_error": True, "result": "API Error: Connection dropped (ECONNRESET)"},
+    ])
+    result = diagnose_log(reset)
+    assert result and result["kind"] == "upstream"
 
 
 def test_diagnose_ignores_reconnect_before_progress(tmp_path) -> None:
@@ -248,6 +262,139 @@ def test_worker_stops_harness_at_turn_budget(tmp_path) -> None:
     assert saved["failureKind"] == "budget"
     assert "轮上限" in saved["notes"]
     assert saved["budgetUsage"]["turns"] > 3
+
+
+def test_worker_retries_transient_upstream_failure(tmp_path) -> None:
+    from backend.standard.bench import runner
+    from backend.standard.bench.store import write_run_meta
+
+    run_dir = tmp_path / "retry-worker"
+    for name in ("logs", "output", "checks"):
+        (run_dir / name).mkdir(parents=True)
+    (run_dir / "output" / "index.html").write_text("<html>" + "x" * 3000 + "</html>", encoding="utf-8")
+    check = run_dir / "checks" / "check_output.py"
+    check.write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "target = Path(sys.argv[1]) / 'index.html'\n"
+        "sys.exit(0 if target.is_file() else 1)\n",
+        encoding="utf-8",
+    )
+    counter = run_dir / "attempts.txt"
+    script = (
+        "import json, pathlib, sys\n"
+        f"counter = pathlib.Path({str(counter)!r})\n"
+        "count = int(counter.read_text(encoding='utf-8')) if counter.exists() else 0\n"
+        "count += 1\n"
+        "counter.write_text(str(count), encoding='utf-8')\n"
+        "if count == 1:\n"
+        "    print(json.dumps({'type': 'result', 'is_error': True, "
+        "'result': 'API Error: Connection dropped (ECONNRESET)'}), flush=True)\n"
+        "    sys.exit(1)\n"
+        "print(json.dumps({'type': 'result', 'is_error': False, 'result': 'ok'}), flush=True)\n"
+    )
+    write_run_meta(run_dir, {"id": "retry-worker", "status": "running", "timeoutSeconds": 30})
+    (run_dir / ".launch.json").write_text(json.dumps({
+        "command": [sys.executable, "-u", "-c", script],
+        "checkPath": str(check),
+        "timeoutSeconds": 30,
+    }), encoding="utf-8")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    proc = runner._spawn_worker(run_dir, env)
+    assert proc.wait(timeout=30) == 0
+
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "success"
+    assert saved["attempts"] == 2
+    assert saved["retryCount"] == 1
+    assert counter.read_text(encoding="utf-8") == "2"
+    finished = (run_dir / "logs" / "finished.txt").read_text(encoding="utf-8")
+    assert "checkPassed=true" in finished
+    assert "retryCount=1" in finished
+    assert "自动重试 1 次" in saved["notes"]
+    agent_log = (run_dir / "logs" / "agent.log").read_text(encoding="utf-8")
+    assert "[bench] retry attempt 2/3" in agent_log
+
+
+def test_worker_does_not_retry_quota_failure(tmp_path) -> None:
+    from backend.standard.bench import runner
+    from backend.standard.bench.store import write_run_meta
+
+    run_dir = tmp_path / "quota-worker"
+    for name in ("logs", "output"):
+        (run_dir / name).mkdir(parents=True)
+    counter = run_dir / "attempts.txt"
+    script = (
+        "import json, pathlib, sys\n"
+        f"counter = pathlib.Path({str(counter)!r})\n"
+        "count = int(counter.read_text(encoding='utf-8')) if counter.exists() else 0\n"
+        "counter.write_text(str(count + 1), encoding='utf-8')\n"
+        "print(json.dumps({'type': 'result', 'is_error': True, "
+        "'result': 'API Error: Request rejected (429) · OpenCode Go usage limit reached "
+        "(weekly, resets in 5d 5h)'}), flush=True)\n"
+        "sys.exit(1)\n"
+    )
+    write_run_meta(run_dir, {"id": "quota-worker", "status": "running", "timeoutSeconds": 30})
+    (run_dir / ".launch.json").write_text(json.dumps({
+        "command": [sys.executable, "-u", "-c", script],
+        "timeoutSeconds": 30,
+    }), encoding="utf-8")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    proc = runner._spawn_worker(run_dir, env)
+    assert proc.wait(timeout=30) == 0
+
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "failed"
+    assert saved["failureKind"] == "quota"
+    assert saved["attempts"] == 1
+    assert "retryCount" not in saved
+    assert counter.read_text(encoding="utf-8") == "1"
+    finished = (run_dir / "logs" / "finished.txt").read_text(encoding="utf-8")
+    assert "failureKind=quota" in finished
+    assert "额度不足" in finished
+
+
+def test_worker_retry_policy_is_bounded_and_targeted() -> None:
+    from backend.standard.bench.worker import _should_retry
+
+    upstream = {"kind": "upstream", "message": "502", "notes": "上游或网络异常：502"}
+    assert _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis=upstream,
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis={"kind": "quota"},
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis={"kind": "auth"},
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis={"kind": "check"},
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=0, timed_out=False, budget_reason="", diagnosis=upstream,
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=True, budget_reason="", diagnosis=upstream,
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="轮上限", diagnosis=upstream,
+        attempt=1, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis=upstream,
+        attempt=3, max_attempts=3, remaining_seconds=100,
+    )
+    assert not _should_retry(
+        code=1, timed_out=False, budget_reason="", diagnosis=upstream,
+        attempt=1, max_attempts=3, remaining_seconds=5,
+    )
 
 
 def test_bench_quota_precheck_blocks_exhausted_resource_with_reset_time(monkeypatch) -> None:

@@ -45,6 +45,10 @@ class ResourceDailyExecution:
     def daily_cycle(self) -> str:
         return self.moment.date().isoformat()
 
+    def game_context(self):
+        """Return the current attempt's behavior-tree context for a domain operation."""
+        return self.runner._behavior_tree_context(self.ctx, stop_event=self.stop_event)
+
     def component(self, module: ModuleType, operation: Callable, label: str,
                   *, cycle: str | None = None, with_moment: bool = False,
                   synchronous: bool = False, with_deadline: bool = False):
@@ -56,7 +60,7 @@ class ResourceDailyExecution:
         optional deadline comes from the parent Job's configured time budget.
         """
         def execute():
-            context = self.runner._behavior_tree_context(self.ctx, stop_event=self.stop_event)
+            context = self.game_context()
             kwargs = {"moment": self.moment} if with_moment else {}
             if with_deadline:
                 timeout = self.runner._task_timeout_seconds(self.payload)

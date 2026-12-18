@@ -82,3 +82,24 @@ def test_clean_environment_keeps_explicit_proxy(tmp_path, monkeypatch) -> None:
                                     "claude-code", "custom-origincoder")
     assert env["HTTPS_PROXY"] == "http://other:1"
     assert "HTTP_PROXY" not in env
+
+
+def test_clean_environment_raises_claude_stream_timeouts(tmp_path, monkeypatch) -> None:
+    import urllib.request
+
+    from backend.standard.bench import runner
+
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    run_dir = tmp_path / "run-timeouts"
+    run_dir.mkdir()
+
+    env = runner._clean_environment({"PATH": "x"}, run_dir, "claude-code", "custom-origincoder")
+    assert env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"] == "1800000"
+    assert env["API_TIMEOUT_MS"] == "1800000"
+
+    custom = runner._clean_environment(
+        {"CLAUDE_STREAM_IDLE_TIMEOUT_MS": "600000", "API_TIMEOUT_MS": "900000"},
+        run_dir, "claude-code", "custom-origincoder",
+    )
+    assert custom["CLAUDE_STREAM_IDLE_TIMEOUT_MS"] == "600000"
+    assert custom["API_TIMEOUT_MS"] == "900000"

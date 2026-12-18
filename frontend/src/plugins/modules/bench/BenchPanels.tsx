@@ -633,18 +633,68 @@ function BenchColumnFilter({ label, value, options, onChange }: {
   </>
 }
 
-/** 运行清单：上方表格，提交配置固定在下方；记录多时在表格下分页。 */
-export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onOpenRun }: {
+function deleteErrorMessage(error: unknown): string {
+  if (typeof error === 'object' && error && 'response' in error) {
+    const response = (error as { response?: { data?: { detail?: unknown } } }).response
+    const detail = response?.data?.detail
+    if (typeof detail === 'string' && detail.trim()) return detail
+  }
+  return error instanceof Error ? error.message : '删除失败，请重试。'
+}
+
+/** 成功与运行中的记录需要二次确认；失败记录可直接删除。 */
+function BenchDeleteDialog({ run, busy, onClose, onConfirm }: {
+  run: BenchRun
+  busy: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const descriptionId = useId()
+  const running = run.status === 'running'
+
+  useLayoutEffect(() => {
+    const node = dialog.current
+    if (node && !node.open) node.showModal()
+  }, [])
+
+  return <dialog ref={dialog} className="bench-delete-dialog library-reader-theme-dialog is-reader-theme-standard"
+    aria-labelledby={titleId} aria-describedby={descriptionId}
+    onCancel={event => { if (busy) event.preventDefault() }}
+    onClose={() => { if (!busy) onClose() }}>
+    <h2 id={titleId}>{running ? '确认终止并删除' : '确认删除成功记录'}</h2>
+    <p id={descriptionId}>将删除运行 <code>{run.id}</code>（{runHarnessLabel(run)} · {runModelLabel(run)}）。</p>
+    <p>运行目录、公开预览、索引及打包副本会一并清理，删除后不可恢复。</p>
+    {running && <p className="bench-delete-dialog-note">该运行仍在执行，确认后将先终止其进程。</p>}
+    <div className="bench-delete-actions">
+      <button type="button" className="bench-action" disabled={busy} autoFocus
+        onClick={() => dialog.current?.close()}>取消</button>
+      <button type="button" className="bench-action is-danger" disabled={busy} onClick={onConfirm}>
+        {busy ? '正在删除…' : running ? '终止并删除' : '永久删除'}
+      </button>
+    </div>
+  </dialog>
+}
+
+/** 运行清单：分页紧贴表格内容，底部提交配置固定在面板下方。 */
+export function BenchRunsView({ task, runs, catalog, version, loadError, onStartRun, onDeleteRun, onOpenRun }: {
   task: BenchTask
   runs: readonly BenchRun[]
   catalog?: BenchCatalog
   version?: BenchTaskVersion
   loadError: string
   onStartRun: (draft: BenchRunDraft) => Promise<BenchRun>
+  onDeleteRun: (id: string, confirmed: boolean) => Promise<void>
   onOpenRun: (id: string) => void
 }) {
   const [page, setPage] = useState(() => readBenchTaskView(task.id).runs?.page ?? 1)
   const [filters, setFilters] = useState<RunFilters>(() => readBenchTaskView(task.id).runs?.filters ?? EMPTY_RUN_FILTERS)
+  const [runMenu, setRunMenu] = useState<{ runId: string; x: number; y: number } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<BenchRun | null>(null)
+  const [deletingId, setDeletingId] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const deletingRef = useRef(false)
   const taskRuns = runs.filter(run => run.taskId === task.id)
   const filteredRuns = taskRuns.filter(run => {
     const values = runFilterValues(run)
@@ -658,6 +708,18 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
     writeBenchTaskView(task.id, { runs: { filters, page: pageIndex } })
   }, [task.id, filters, pageIndex])
 
+  useEffect(() => {
+    if (!runMenu) return
+    const close = () => setRunMenu(null)
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [runMenu])
+
   function clearFilters() {
     setFilters(EMPTY_RUN_FILTERS)
     setPage(1)
@@ -668,7 +730,55 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
     setPage(1)
   }
 
+  function openRunMenu(event: React.MouseEvent, run: BenchRun) {
+    event.preventDefault()
+    event.stopPropagation()
+    setRunMenu({
+      runId: run.id,
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 120)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 48)),
+    })
+  }
+
+  async function removeRun(run: BenchRun, confirmed: boolean): Promise<boolean> {
+    if (deletingRef.current) return false
+    deletingRef.current = true
+    setDeletingId(run.id)
+    setDeleteError('')
+    try {
+      await onDeleteRun(run.id, confirmed)
+      return true
+    } catch (error) {
+      setDeleteError(deleteErrorMessage(error))
+      return false
+    } finally {
+      deletingRef.current = false
+      setDeletingId('')
+    }
+  }
+
+  function requestDelete(run: BenchRun) {
+    setRunMenu(null)
+    if (run.status === 'failed') {
+      void removeRun(run, false)
+      return
+    }
+    setPendingDelete(run)
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return
+    await removeRun(pendingDelete, true)
+    setPendingDelete(null)
+  }
+
+  const menuRun = runMenu ? taskRuns.find(run => run.id === runMenu.runId) : undefined
+
   return <div className="bench-runs-view">
+    {deleteError && <div className="bench-runs-delete-error" role="alert">
+      <span>{deleteError}</span>
+      <button type="button" className="bench-link" onClick={() => setDeleteError('')}>关闭</button>
+    </div>}
     {taskRuns.length === 0
       ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
       : <div className="bench-runs-table-wrap">
@@ -711,6 +821,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
             const failureReason = run.status === 'failed' ? runFailureReason(run) : ''
             return <tr key={run.id} tabIndex={0} title={failureReason || undefined}
               onClick={() => onOpenRun(run.id)}
+              onContextMenu={event => openRunMenu(event, run)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' && event.key !== ' ') return
                 event.preventDefault()
@@ -758,6 +869,17 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
           }} />
         : <p className="bench-form-note">{loadError || '正在读取 Harness 与供应目录…'}</p>}
     </div>
+    {runMenu && menuRun && createPortal(<div className="bench-run-context-menu library-reader-theme-dialog is-reader-theme-standard"
+      role="menu" aria-label="运行记录操作" style={{ left: runMenu.x, top: runMenu.y }}
+      onClick={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" className="bench-run-context-menu-item is-danger"
+        disabled={deletingId === menuRun.id}
+        onClick={() => requestDelete(menuRun)}>
+        {deletingId === menuRun.id ? '正在删除…' : '删除'}
+      </button>
+    </div>, document.body)}
+    {pendingDelete && <BenchDeleteDialog run={pendingDelete} busy={deletingId === pendingDelete.id}
+      onClose={() => setPendingDelete(null)} onConfirm={() => { void confirmDelete() }} />}
   </div>
 }
 

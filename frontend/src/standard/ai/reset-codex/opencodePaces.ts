@@ -110,9 +110,13 @@ export function opencodePaces(value?: OpenCodeUsageResponse | null): LineChartPa
     const anchor = valueAt(points, cycle.startAt)
     if (anchor == null) continue
     const capacity = OPENCODE_WINDOW_CAPACITY[id]
+    const startValue = round(Math.max(0, Math.min(OPENCODE_MONTHLY_CAPACITY, anchor)))
+    // Remaining quota floors at zero when the month balance is already below
+    // this window's nominal share at cycle start.
+    const endValue = round(Math.max(0, startValue - capacity))
     periodMinutes.set(id, cycleMinutes(history, cycle))
     paces.push({ startAt: cycle.startAt, endAt: cycle.endAt,
-      startValue: round(anchor), endValue: round(anchor - capacity),
+      startValue, endValue,
       label: `${labels.get(id) ?? id}匀速消耗基准（占月 ${capacity}%）`, group: id,
       showFloor: true })
   }

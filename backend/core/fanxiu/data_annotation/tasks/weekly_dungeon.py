@@ -17,6 +17,10 @@ from backend.core.fanxiu.data_annotation.ocr_values import FULLWIDTH_DIGIT_TRANS
 from backend.core.fanxiu.data_annotation.state import parse_data_annotation_task_time
 
 
+# 玉霄天宫可在多轮试炼期间持续显示专属信息面板，未必出现通用副本提示。
+WEEKLY_DUNGEON_BATTLE_SCENES = (990, 419, 420)
+
+
 class WeeklyDungeonTaskMixin:
     def _execute_daily_weekly_dungeon_task(
         self,
@@ -29,14 +33,16 @@ class WeeklyDungeonTaskMixin:
         if not isinstance(asset_tree_path, Path):
             raise RuntimeError("缺少日常_周本资产树路径，无法执行作业")
         context = self._behavior_tree_context(ctx, asset_tree_path, stop_event=stop_event)
-        _wait_scene_match = yield from context.wait_scene([420, 419, 327, 326, 325, 69, 34], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene(
+            [*WEEKLY_DUNGEON_BATTLE_SCENES, 327, 326, 325, 69, 34], wait=5.0, required=False,
+        )
         (scene_id, _score, frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
         text = context.ocr_text(frame)
         recorded_next_time = self._daily_weekly_dungeon_recorded_future(payload)
-        if scene_id in {419, 420}:
+        if scene_id in WEEKLY_DUNGEON_BATTLE_SCENES:
             yield from self._wait_daily_weekly_dungeon_battle_completion(context, payload, battle_started=True)
             self._record_daily_weekly_dungeon_done(
                 payload,
@@ -101,17 +107,20 @@ class WeeklyDungeonTaskMixin:
         battle_started: bool = False,
     ):
         if not battle_started:
-            yield from context.wait_scene(
-                [419,
-                420],
+            battle = yield from context.wait_scene(
+                list(WEEKLY_DUNGEON_BATTLE_SCENES),
                 wait=float(payload.get("battle_start_timeout") or 60.0),
-                label="日常_周本：等待副本自动战斗真正启动 #419/#420",
+                label="日常_周本：等待副本自动战斗启动",
             )
-        yield from context.wait_scene(
+            if battle is None or battle.scene_id not in WEEKLY_DUNGEON_BATTLE_SCENES:
+                raise RuntimeError("日常_周本：未确认副本自动战斗启动")
+        world = yield from context.wait_scene(
             [34],
             wait=float(payload.get("battle_return_world_timeout") or 600.0),
             label="日常_周本：等待副本自动战斗结束并真正回到世界 #34",
         )
+        if world is None or world.scene_id != 34:
+            raise RuntimeError("日常_周本：未确认战斗结束后返回世界 #34")
 
     def _daily_weekly_dungeon_next_time_text(self, payload: dict[str, Any]) -> str:
         now = job_now()

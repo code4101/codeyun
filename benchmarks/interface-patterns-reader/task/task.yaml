@@ -2,7 +2,7 @@
 # parser ignores unknown keys, so the same directory can be moved into Harbor
 # later without restructuring.
 id: interface-patterns-reader
-title: 界面设计模式 · 静态阅读网站
+title: 《界面设计模式》静态阅读网站
 modality: ui
 materials: ../materials
 timeout_seconds: 3600
