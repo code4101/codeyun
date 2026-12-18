@@ -11,6 +11,7 @@ import {
 } from './quotaGraphs'
 import { QuotaHint, Windows, formatStamp, tooltipLines } from './QuotaWindows'
 import { hiddenWindowLabels, togglePaceVisibility, withoutHiddenWindowPaces } from './paceVisibility'
+import { isQuotaBlockVisible, isQuotaRowVisible, toggleQuotaVisibility } from './quotaVisibility'
 import type { useQuotaSnapshots } from './useQuotaSnapshots'
 
 const QuotaLineChart = lazy(() => import('./QuotaLineChart'))
@@ -102,7 +103,7 @@ function QuotaHeader({ title, href, error, hasData, visible, onVisibleChange, ch
   </header>
 }
 
-/** Column-level switch; the row-level switch above still hides the whole panel. */
+/** Column-level switch; the row-level switch in the heading hides the whole card. */
 function SubsectionVisible({ visible, label, onVisibleChange }: {
   visible: boolean
   label: string
@@ -111,7 +112,7 @@ function SubsectionVisible({ visible, label, onVisibleChange }: {
   return <label className="codex-quota-visible" title="在页面中显示">
     <input type="checkbox" checked={visible} aria-label={`显示 ${label}`}
       onChange={event => onVisibleChange(event.target.checked)} />
-    <span>显示</span>
+    <span>显示 {label}</span>
   </label>
 }
 
@@ -224,10 +225,9 @@ export function QuotaPanels({ snapshots, now }: {
   // is visible; hiding the last block hides the row itself.
   const rowBlocks = (id: QuotaCardId): string[] => id === 'openai' ? [...OPENAI_PARTS]
     : id === 'opencode' ? opencodeAccounts.map(openCodeAccountId) : [id]
-  const rowVisible = (id: QuotaCardId) => !hidden.includes(id)
-    && (rowBlocks(id).length === 0 || rowBlocks(id).some(block => !hidden.includes(block)))
+  const rowVisible = (id: QuotaCardId) => isQuotaRowVisible(hidden, id, rowBlocks(id))
   const blockVisible = (rowId: QuotaCardId, blockId: string) =>
-    !hidden.includes(rowId) && !hidden.includes(blockId)
+    isQuotaBlockVisible(hidden, rowId, blockId)
   const displayOrder = availableOrder.filter(rowVisible)
   const renderedOrder = configuring ? availableOrder : displayOrder
   const togglePace = (card: string, label: string) => setHiddenPaces(current =>
@@ -258,20 +258,8 @@ export function QuotaPanels({ snapshots, now }: {
     return next
   })
   const toggleHidden = (id: string, visible: boolean) => {
-    const rowId = id.split(':')[0]
-    let nextHidden: string[]
-    if (!visible) nextHidden = [...new Set([...hidden, id])]
-    else if (rowId === id) nextHidden = hidden.filter(item => item !== id)
-    else {
-      // Re-enabling one block of a legacy row-hidden preference keeps the
-      // other blocks hidden instead of revealing the whole row.
-      const siblings = rowBlocks(rowId as QuotaCardId)
-      nextHidden = hidden.filter(item => item !== id && item !== rowId)
-      if (hidden.includes(rowId)) {
-        nextHidden = [...nextHidden, ...siblings.filter(block => block !== id
-          && !nextHidden.includes(block))]
-      }
-    }
+    const rowId = id.split(':')[0] as QuotaCardId
+    const nextHidden = toggleQuotaVisibility(hidden, rowId, id, visible, rowBlocks(rowId))
     setHidden(nextHidden)
     void saveQuotaCardLayout({ order, hidden: nextHidden })
       .then(() => setOrderError(''))
@@ -290,7 +278,8 @@ export function QuotaPanels({ snapshots, now }: {
 
   const cards: Record<QuotaCardId, React.ReactNode> = {
     openai: <section className="codex-quota-panel" data-quota-card="openai" id="quota-openai">
-      <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage">
+      <QuotaHeader title={titles.openai} href="https://chatgpt.com/codex/cloud/settings/analytics#usage"
+        visible={rowVisible('openai')} onVisibleChange={visible => toggleVisible('openai', visible)}>
         <External href="https://status.openai.com/" className="codex-quota-status-link">OpenAI 状态 ↗</External>
       </QuotaHeader>
       <div className="codex-quota-columns">
@@ -349,7 +338,8 @@ export function QuotaPanels({ snapshots, now }: {
       <Chart data={originGraph} label={titles.origin} />
     </section>,
     opencode: <section className="codex-quota-panel" data-quota-card="opencode" id="quota-opencode">
-      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0} />
+      <QuotaHeader title={titles.opencode} href="https://opencode.ai/zh/go" hasData={opencodeAccounts.length > 0}
+        visible={rowVisible('opencode')} onVisibleChange={visible => toggleVisible('opencode', visible)} />
       {opencodeAccounts.length ? <div className="codex-quota-columns">
         {opencodeAccounts.map((account, index) => {
           const visible = blockVisible('opencode', openCodeAccountId(account))

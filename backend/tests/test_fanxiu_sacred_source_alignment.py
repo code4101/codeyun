@@ -45,7 +45,7 @@ def test_source_navigation_selectors_match_actual_632_asset_contract():
     tree=ast.parse(Path(sacred_exchange_supply.__file__).read_text(encoding='utf-8'))
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='_open_source_shop')
     selectors=[n.args[1].value for n in ast.walk(fn) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr in ('shape_box','drag_shape_content')]
-    assert selectors==[fixture['title'],fixture['title']]
+    assert selectors==[fixture['title'],*fixture['rows'],fixture['title']]
     assert sacred_exchange_source_point(_tokens(),window=fixture['window'],name="蟠桃仙树",quantity=992376)==(452.25,684.5)
     assert sacred_exchange_source_point(_tokens(),window=fixture['window'],name="灵眼神树",quantity=32914) is None
 
@@ -65,14 +65,22 @@ def test_source_navigation_modal_guard(scene):
  class Context:
   def cur_frame(self,**kwargs): return 'frame'
   def full_frame_ocr_tokens(self,**kwargs): return []
-  def shape_box(self,*args): return {}
+  def shape_box(self,*args): return {'x':67.5,'y':600.0,'w':769.5,'h':840.0}
   def click_frame_point(self,*args): self.clicked=args
   def wait_scene(self,*args,**kwargs):
    yield 'wait'
    return SimpleNamespace(id=scene)
  c=Context(); ns=dict(vars(sacred_exchange_supply))
+ seen={}
+ def capture_rows(*args,**kwargs):
+  seen['rows_args']=args
+  return ()
  ns['runtime_backpack_total']=lambda *a:33122
- ns['sacred_exchange_source_point']=lambda *a,**k:(452.25,1291)
+ ns['runtime_backpack_identity']=lambda *a:(1,1)
+ ns['read_sacred_exchange_snapshot']=lambda:{'ok':True,'complete':True,'pid':1,'process_start_ticks':1,'items':[{'base_id':4000005,'num':33122}]}
+ ns['visible_sacred_exchange_rows']=capture_rows
+ ns['sacred_exchange_quantity_observations']=lambda *a,**k:()
+ ns['plan_sacred_exchange_item_click']=lambda *a,**k:SimpleNamespace(ready=True,point=(452.25,1291),status='ready',reason='ok')
  fn=type(sacred_exchange_supply._open_source_shop)(sacred_exchange_supply._open_source_shop.__code__,ns)
  gen=fn(c,{},SimpleNamespace(source_item_id=4000005,source_item_name='灵眼神树',label='supply'))
  assert next(gen)=='wait'
@@ -81,3 +89,4 @@ def test_source_navigation_modal_guard(scene):
  else:
   with pytest.raises(StopIteration): next(gen)
  assert c.clicked==(632,452.25,1291)
+ assert seen['rows_args'][:3]==((67.5,600.0,769.5,840.0),)*3

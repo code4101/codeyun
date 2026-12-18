@@ -218,6 +218,9 @@ def create_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         "resource": str(body.get("resource") or ""),
         "model": str(body.get("model") or ""),
         "effort": str(body.get("effort") or ""),
+        "maxTurns": body.get("maxTurns"),
+        "maxBudgetUsd": body.get("maxBudgetUsd"),
+        "maxTotalTokens": body.get("maxTotalTokens"),
     }
     _validate(agent, catalog, require_clean=True)
     try:

@@ -245,6 +245,12 @@ export const standardPageRegistry: AppPageDefinition[] = [
     react: () => import('./guixu/crit-order/route'),
   },
   {
+    routeName: 'GuixuRealmCap',
+    pageLayout: 'workspace',
+    canonicalPath: '/guixu/realm-cap',
+    react: () => import('./guixu/realm-cap/route'),
+  },
+  {
     routeName: 'FanxiuGongfaAtlas',
     pageLayout: 'workspace',
     canonicalPath: '/fanxiu/inventory/gongfa-atlas',

@@ -111,6 +111,9 @@ def _runtime_currency_snapshot() -> dict[str, Any]:
 
     return read_wallet_currency_snapshot(
         XUTIAN_PALACE_CURRENCY_TYPE,
+        # WalletData.GetCurrencyByType returns zero when an exactly zero event
+        # currency is omitted from _WalletInfo.  Missing WalletData still fails.
+        missing_as_zero=True,
         allow_discovery=True,
     )
 

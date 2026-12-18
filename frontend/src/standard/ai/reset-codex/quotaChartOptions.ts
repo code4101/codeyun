@@ -122,7 +122,11 @@ export function quotaChartOptions(data: LineChartData | null) {
   for (const segment of buildPaceSegmentItems(data.paces ?? [])) {
     const color = segment.pace.color ?? NEUTRAL_PACE_COLOR
     const [startPoint, endPoint] = segment.data
-    if (endPoint![0] - startPoint![0] >= span * MIN_PACE_SPAN_RATIO) {
+    // Whole-window references clipped to a sliver read as vertical glitches.
+    // Partial-limit references (5-hour/weekly envelopes) stay visible because
+    // their drop is scaled to their own allowance and mirrored by the floor.
+    const narrowSegment = endPoint![0] - startPoint![0] < span * MIN_PACE_SPAN_RATIO
+    if (!narrowSegment || segment.pace.showFloor) {
       paceSeries.push({
         type: 'line',
         silent: true,

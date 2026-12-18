@@ -65,12 +65,16 @@ def test_create_run_uses_transient_configuration(monkeypatch) -> None:
     result = router.create_run({
         "taskId": "interface-patterns-reader", "harness": "claude-code",
         "resource": "supply", "model": "model-a", "effort": "",
+        "maxTurns": 80, "maxBudgetUsd": 12.5, "maxTotalTokens": 20000000,
     })
 
     assert result == {"id": "run-1"}
     assert captured[0]["id"] == ""
     assert captured[0]["taskId"] == "interface-patterns-reader"
     assert captured[0]["model"] == "model-a"
+    assert captured[0]["maxTurns"] == 80
+    assert captured[0]["maxBudgetUsd"] == 12.5
+    assert captured[0]["maxTotalTokens"] == 20000000
 
 
 def _git(repo_dir, *args: str) -> str:

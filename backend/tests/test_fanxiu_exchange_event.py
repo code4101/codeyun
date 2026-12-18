@@ -531,6 +531,29 @@ def test_xutian_refresh_updates_currency_when_shop_and_rank_are_not_loaded(
         assert page.items[0].snapshot_kind == "formal_end"
 
 
+def test_xutian_runtime_currency_uses_wallet_zero_semantics(monkeypatch) -> None:
+    from backend.core.fanxiu.activity import xutian_palace_instrumentation as xutian
+    from backend.core.fanxiu.instrumentation import wallet
+
+    calls = []
+
+    def fake_read(currency_type, **kwargs):
+        calls.append((currency_type, kwargs))
+        return {
+            "currency_type": currency_type,
+            "currency_amount": 0,
+            "currency_borrow": 0,
+            "exchange_currency": 0,
+            "cumulative_currency": 0,
+        }
+
+    monkeypatch.setattr(wallet, "read_wallet_currency_snapshot", fake_read)
+    result = xutian._runtime_currency_snapshot()
+
+    assert result["exchange_currency"] == 0
+    assert calls == [(12, {"missing_as_zero": True, "allow_discovery": True})]
+
+
 def test_xutian_refresh_uses_personal_total_rank_instead_of_inner_hall(
     monkeypatch,
 ) -> None:

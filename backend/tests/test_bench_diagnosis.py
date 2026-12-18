@@ -171,6 +171,15 @@ def test_claude_invocation_has_turn_and_cost_budget() -> None:
     assert custom[custom.index("--max-budget-usd") + 1] == "0.25"
 
 
+def test_run_limit_prefers_explicit_override_then_task_then_default() -> None:
+    from backend.standard.bench import runner
+
+    assert runner._run_limit({}, "maxTurns", None, runner._positive_int, 24) == 24
+    assert runner._run_limit({}, "maxTurns", 40, runner._positive_int, 24) == 40
+    assert runner._run_limit({"maxTurns": 80}, "maxTurns", 40, runner._positive_int, 24) == 80
+    assert runner._run_limit({"maxBudgetUsd": 0}, "maxBudgetUsd", 1.5, runner._positive_float, 1.0) == 0
+
+
 def test_budget_monitor_counts_unique_turns_and_skips_oversized_lines() -> None:
     from backend.standard.bench.worker import _BudgetMonitor
 

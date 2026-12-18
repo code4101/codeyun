@@ -31,9 +31,9 @@ _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 FATAL_RETRY_COOLDOWN_SECONDS = 300
 QUOTA_RETRY_COOLDOWN_SECONDS = 1800
 MAX_QUOTA_RETRY_COOLDOWN_SECONDS = 7 * 24 * 60 * 60
-DEFAULT_MAX_TURNS = 24
-DEFAULT_MAX_BUDGET_USD = 1.0
-DEFAULT_MAX_TOTAL_TOKENS = 1_500_000
+DEFAULT_MAX_TURNS = 100
+DEFAULT_MAX_BUDGET_USD = 20.0
+DEFAULT_MAX_TOTAL_TOKENS = 30_000_000
 _FATAL_RETRY_KINDS = {"quota", "auth", "model"}
 _FATAL_LABELS = {"quota": "额度不足", "auth": "认证失败", "model": "模型不可用"}
 _RESET_IN = re.compile(r"resets?\s+in\s+((?:\d+\s*[dhm]\s*)+)", re.I)
@@ -66,6 +66,11 @@ def _positive_float(value: Any, default: float) -> float:
         return max(0.0, float(value))
     except (TypeError, ValueError):
         return default
+
+
+def _run_limit(agent: dict[str, Any], key: str, task_value: Any, parse: Any, default: Any) -> Any:
+    """Resolve one run guardrail: explicit run override > task metadata > default."""
+    return parse(agent.get(key), parse(task_value, default))
 
 
 def _section_sample(section: dict[str, Any], limit: int = 2) -> dict[str, Any]:
@@ -247,9 +252,9 @@ def _prepare_run(agent: dict[str, Any], catalog: dict[str, Any], run_id: str) ->
             "effort": agent.get("effort") or "",
             "startedAt": now,
             "timeoutSeconds": int(meta.get("timeout_seconds") or 3600),
-            "maxTurns": _positive_int(meta.get("max_turns"), DEFAULT_MAX_TURNS),
-            "maxBudgetUsd": _positive_float(meta.get("max_budget_usd"), DEFAULT_MAX_BUDGET_USD),
-            "maxTotalTokens": _positive_int(meta.get("max_total_tokens"), DEFAULT_MAX_TOTAL_TOKENS),
+            "maxTurns": _run_limit(agent, "maxTurns", meta.get("max_turns"), _positive_int, DEFAULT_MAX_TURNS),
+            "maxBudgetUsd": _run_limit(agent, "maxBudgetUsd", meta.get("max_budget_usd"), _positive_float, DEFAULT_MAX_BUDGET_USD),
+            "maxTotalTokens": _run_limit(agent, "maxTotalTokens", meta.get("max_total_tokens"), _positive_int, DEFAULT_MAX_TOTAL_TOKENS),
             "status": "running",
             "durationMs": 0,
             "outputUrl": "",

@@ -26,6 +26,9 @@ from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import (
 from backend.core.fanxiu.instrumentation.sacred_exchange_shop import (
     read_sacred_exchange_shop_snapshot,
 )
+from backend.core.fanxiu.instrumentation.sacred_exchange import (
+    read_sacred_exchange_snapshot,
+)
 from backend.core.fanxiu.resources.sacred_exchange_planner import (
     SacredExchangeStockPlan,
     plan_sacred_exchange_stock,
@@ -38,7 +41,6 @@ from backend.core.fanxiu.runtime_gui.sacred_exchange import (
     sacred_exchange_quantity_observations,
     visible_sacred_exchange_rows,
     sacred_shop_product_point,
-    sacred_exchange_source_point,
 )
 
 
@@ -323,16 +325,63 @@ def _open_source_shop(
 ):
     # #632 is independently ordered; storage-bag sequence is not its identity.
     quantity = runtime_backpack_total(backpack, spec.source_item_id)
+    backpack_identity = runtime_backpack_identity(backpack)
+    window = context.shape_box(SACRED_ITEM_SCENE, "滚动窗口")
+    first_row = context.shape_box(SACRED_ITEM_SCENE, "第1行")
+    second_row = context.shape_box(SACRED_ITEM_SCENE, "第2行")
+    window_box = _box(window)
+    first_row_box = _box(first_row)
+    second_row_box = _box(second_row)
+    last_status = "not_attempted"
     for direction in ('up', 'down'):
         for scan in range(7):
+            snapshot = read_sacred_exchange_snapshot()
+            if snapshot.get('ok') is not True or snapshot.get('complete') is not True:
+                raise RuntimeError(
+                    f"神物兑换源列表 Runtime 不可用：{snapshot.get('reason') or '快照不完整'}"
+                )
+            runtime_items = [
+                row for row in snapshot.get('items') or ()
+                if isinstance(row, Mapping)
+            ]
+            target_rows = [
+                row for row in runtime_items
+                if int(row.get('base_id') or 0) == int(spec.source_item_id)
+            ]
+            if len(target_rows) != 1:
+                raise RuntimeError(
+                    f"神物兑换{spec.source_item_name} Runtime 行不唯一：{len(target_rows)}"
+                )
+            if (int(snapshot.get('pid') or 0), int(snapshot.get('process_start_ticks') or 0)) != backpack_identity:
+                raise RuntimeError('神物兑换源列表与储物袋不属于同一游戏进程')
+            if int(target_rows[0].get('num') or -1) != int(quantity):
+                raise RuntimeError(
+                    f"神物兑换{spec.source_item_name}实时数量不一致："
+                    f"Runtime {target_rows[0].get('num')} != 储物袋 {quantity}"
+                )
             frame = context.cur_frame(update=True)
-            point = sacred_exchange_source_point(
-                context.full_frame_ocr_tokens(frame_data_url=frame),
-                window=context.shape_box(SACRED_ITEM_SCENE, "滚动窗口"),
-                name=spec.source_item_name, quantity=quantity,
+            tokens = context.full_frame_ocr_tokens(frame_data_url=frame)
+            rows = visible_sacred_exchange_rows(
+                first_row_box,
+                second_row_box,
+                window_box,
+                frame_width=900,
+                frame_height=1600,
             )
-            if point is not None:
-                context.click_frame_point(SACRED_ITEM_SCENE, *point)
+            observations = sacred_exchange_quantity_observations(
+                rows,
+                tokens,
+                runtime_quantities=[int(row.get('num') or 0) for row in runtime_items],
+            )
+            plan = plan_sacred_exchange_item_click(
+                snapshot,
+                target_base_id=spec.source_item_id,
+                rows=rows,
+                observations=observations,
+            )
+            last_status = f"{plan.status}: {plan.reason}"
+            if plan.ready and plan.point is not None:
+                context.click_frame_point(SACRED_ITEM_SCENE, *plan.point)
                 landed = yield from context.wait_scene(
                     [SACRED_SHOP_SCENE], wait=10.0,
                     label=f"{spec.label}：等待目标兑换列表",
@@ -342,7 +391,9 @@ def _open_source_shop(
             if scan < 6:
                 context.drag_shape_content(SACRED_ITEM_SCENE, "滚动窗口", direction=direction)
                 yield from context.wait_action_settle(0.5)
-    raise RuntimeError(f"神物兑换{spec.source_item_name}未找到唯一名称与实时数量 {quantity}")
+    raise RuntimeError(
+        f"神物兑换{spec.source_item_name}未找到唯一名称与实时数量 {quantity}：{last_status}"
+    )
 
 
 

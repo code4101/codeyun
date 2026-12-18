@@ -65,6 +65,7 @@ EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
     "guixu.wuxing-dan",
     "guixu.jubaopen-econ",
     "guixu.crit-order",
+    "guixu.realm-cap",
     "pokemon-tcg.catalog",
     "tools.globe",
     "tools.units",

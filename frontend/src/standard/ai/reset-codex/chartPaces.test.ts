@@ -51,6 +51,29 @@ test('a near-vertical reference keeps its anchor dot without a dashed line', () 
   assert.deepEqual(anchor?.data, [[start, 90]])
 })
 
+test('a short partial reference keeps its dashed envelope and cycle floor', () => {
+  const start = Date.parse('2026-09-02T03:00:00Z')
+  const end = Date.parse('2026-09-02T08:00:00Z')
+  const options = quotaChartOptions({
+    windowStart: day(1), windowEnd: day(16), max: 100,
+    points: [{ at: new Date(start).toISOString(), value: 90 }],
+    paces: [{
+      startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(),
+      startValue: 90, endValue: 78, label: '5 小时', color: '#f59e0b', showFloor: true,
+    }],
+  })!
+  const series = options.series as Array<{
+    type?: string; silent?: boolean; lineStyle?: { color?: string; type?: string }
+    data?: Array<[number, number]>
+  }>
+  const dashed = series.filter(item => item.type === 'line' && item.silent === true
+    && item.lineStyle?.type === 'dashed' && item.lineStyle?.color === '#f59e0b')
+  assert.deepEqual(dashed.map(item => item.data), [[[start, 90], [end, 78]]])
+  const floors = series.filter(item => item.type === 'line' && item.silent === true
+    && item.lineStyle?.type !== 'dashed' && item.lineStyle?.color === '#f59e0b')
+  assert.deepEqual(floors.map(item => item.data), [[[start, 78], [end, 78]]])
+})
+
 test('the first point after a reset gap and the latest reading are both marked', () => {
   const at = (hour: number) => new Date(2026, 8, 20, hour).toISOString()
   const options = quotaChartOptions({

@@ -464,6 +464,18 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "guixu.realm-cap",
+      "title": "境界层数上限",
+      "node_type": "feature",
+      "parent_key": "guixu",
+      "sort_order": 40,
+      "route_paths": ["/guixu/realm-cap"],
+      "menu_paths": ["/guixu/realm-cap"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "fanxiu.xianqiao",
       "title": "仙窍系统",
       "node_type": "feature",
