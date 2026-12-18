@@ -98,8 +98,10 @@ export default function AuthScreen({ mode, authenticate, navigate }: Props) {
                     }} />
                   {type === 'password' && (
                     <button type="button" onClick={() => setShown(previous => ({ ...previous, [name]: !previous[name] }))}
-                      aria-label={`${shown[name] ? '隐藏' : '显示'}${label}`}>
-                      {shown[name] ? '隐藏' : '显示'}
+                      aria-label={`${shown[name] ? '隐藏' : '显示'}${label}`}
+                      aria-pressed={Boolean(shown[name])}
+                      title={`${shown[name] ? '隐藏' : '显示'}${label}`}>
+                      <span className={`${styles.eye}${shown[name] ? '' : ` ${styles.eyeHidden}`}`} aria-hidden="true" />
                     </button>
                   )}
                 </div>

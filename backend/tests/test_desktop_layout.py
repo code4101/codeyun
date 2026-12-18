@@ -144,6 +144,93 @@ def test_single_account_wechat_uses_vision_standard_size():
 
 
 
+def test_three_screen_selects_leftmost_monitor_regardless_of_enumeration_order():
+    center = {'Monitor': (0, 0, 3840, 2560), 'Work': (0, 0, 3840, 2488)}
+    right = {'Monitor': (3840, 0, 5280, 2560), 'Work': (3840, 0, 5280, 2512)}
+    left = {'Monitor': (-1440, 0, 0, 2560), 'Work': (-1440, 0, 0, 2500)}
+    mode, monitor = layout.select_layout_monitor([center, right, left], center)
+    assert mode == 'three-screen'
+    assert monitor['Work'] == (-1440, 0, 0, 2500)
+    assert layout.select_layout_monitor([center], center) == ('single-screen', center)
+    assert layout.select_layout_monitor([center, right], center) == ('single-screen', center)
+
+
+def test_three_screen_left_screen_rects_share_upper_half_and_mumu_anchors_top_right():
+    work = (-1440, 0, 0, 2500)
+    rects = layout.three_screen_rects(work, emulator_size=(720, 1280))
+    assert rects == {
+        'Codex': (-1440, 0, 0, 1250),
+        'browser': (-1440, 0, 0, 1250),
+        'code4102': (-1440, 1250, 0, 2500),
+        'MuMu': (-720, 0, 0, 1280),
+    }
+
+
+def test_wechat_target_rect_uses_left_lower_half_on_three_screen(monkeypatch):
+    monitors = [
+        {'Monitor': (0, 0, 3840, 2560), 'Work': (0, 0, 3840, 2488)},
+        {'Monitor': (3840, 0, 5280, 2560), 'Work': (3840, 0, 5280, 2512)},
+        {'Monitor': (-1440, 0, 0, 2560), 'Work': (-1440, 0, 0, 2500)},
+    ]
+    monkeypatch.setattr(layout, 'display_snapshot', lambda: monitors)
+    assert layout.wechat_target_rect((-1440, 0, 0, 2500)) == (-1440, 1250, 0, 2500)
+    assert layout.wechat_target_rect((0, 0, 3840, 2488)) == (1920, 0, 3840, 2488)
+    monkeypatch.setattr(layout, 'display_snapshot', lambda: monitors[:1])
+    assert layout.wechat_target_rect((-1440, 0, 0, 2500)) == (-720, 0, 0, 2500)
+
+
+def test_three_screen_plan_arranges_only_left_screen_windows(monkeypatch):
+    center = {'Monitor': (0, 0, 3840, 2560), 'Work': (0, 0, 3840, 2488)}
+    right = {'Monitor': (3840, 0, 5280, 2560), 'Work': (3840, 0, 5280, 2512)}
+    left = {'Monitor': (-1440, 0, 0, 2560), 'Work': (-1440, 0, 0, 2500)}
+    info_by_handle = {101: center, 102: left, 103: right}
+    handle_by_hwnd = {10: 102, 11: 102, 12: 102, 13: 101, 14: 102}
+
+    def window(hwnd, pid, process_name, class_name, title):
+        return SimpleNamespace(hwnd=hwnd, pid=pid, process_name=process_name,
+                               class_name=class_name, title=title, is_visible=True)
+
+    windows = [
+        window(10, 10, 'chatgpt.exe', 'Chrome_WidgetWin_1', 'Codex'),
+        window(11, 11, 'weixin.exe', 'Qt51514QWindowIcon', '微信'),
+        window(12, 12, 'chrome.exe', 'Chrome_WidgetWin_1', 'Chrome'),
+        window(13, 13, 'chrome.exe', 'Chrome_WidgetWin_1', 'Center Chrome'),
+        window(14, 14, 'mumunxdevice.exe', 'Qt51514QWindowIcon', 'MuMu'),
+    ]
+    monkeypatch.setattr(layout, 'WindowWalker',
+                        lambda select=True: SimpleNamespace(iter=lambda: iter(windows)),
+                        raising=False)
+    monkeypatch.setattr(layout, 'display_snapshot', lambda: [center, right, left])
+    monkeypatch.setattr(layout, 'list_live_accounts',
+                        lambda: [{'account_id': 'wxid_gxgjjgft1oj722', 'pid': 11}],
+                        raising=False)
+    monkeypatch.setattr(layout, 'get_extended_frame_bounds',
+                        lambda hwnd: (-1000, 100, -280, 1380) if hwnd == 14 else None,
+                        raising=False)
+    monkeypatch.setattr(layout, 'win32api', SimpleNamespace(
+        MonitorFromWindow=lambda hwnd, flag: handle_by_hwnd.get(hwnd, 101),
+        GetMonitorInfo=lambda handle: info_by_handle[handle],
+        EnumDisplayMonitors=lambda: [],
+    ), raising=False)
+    monkeypatch.setattr(layout, 'win32con',
+                        SimpleNamespace(GW_OWNER=4, MONITOR_DEFAULTTONEAREST=2), raising=False)
+    monkeypatch.setattr(layout, 'win32gui', SimpleNamespace(
+        IsIconic=lambda hwnd: False,
+        GetWindow=lambda hwnd, kind: 0,
+    ), raising=False)
+
+    monitor, items, browsers, background, skipped = layout.plan_layout()
+    assert monitor['Work'] == (-1440, 0, 0, 2500)
+    assert [(label, w.hwnd, rect) for label, w, rect in items] == [
+        ('Codex', 10, (-1440, 0, 0, 1250)),
+        ('code4102', 11, (-1440, 1250, 0, 2500)),
+        ('Chrome', 12, (-1440, 0, 0, 1250)),
+        ('MuMu', 14, (-720, 0, 0, 1280)),
+    ]
+    assert browsers == [] and background == []
+    assert skipped == []
+
+
 def test_hourly_wechat_vision_check_reports_each_account():
     calls = []
 

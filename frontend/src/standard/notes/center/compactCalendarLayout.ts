@@ -30,11 +30,38 @@ interface Row {
 /** Plan one ordered day. First minimize the highest weight that must share a
  * row, then minimize title truncation under that limit. Preserve the existing
  * sort order and reserve the last preview row for overflow when necessary.
+ * A finite maxHeight caps the collapsed plan so the cell never needs its own scrollbar.
  */
-export function compactCalendarDay(allItems: CompactItem[], width: number, expanded = false, maxRows = DEFAULT_COMPACT_DAY_ROWS): CompactDayPlan {
+export function compactCalendarDay(allItems: CompactItem[], width: number, expanded = false, maxRows = DEFAULT_COMPACT_DAY_ROWS, maxHeight = Infinity): CompactDayPlan {
   const rowLimit = normalizeCompactDayRows(maxRows);
   width = Math.max(1, width);
-  if (expanded || allItems.length <= rowLimit) {
+  const stackAll = (): CompactDayPlan => {
+    let y = 0;
+    const items = allItems.map(item => {
+      const placement = { id: item.id, x: 0, y, width, height: item.height };
+      y += item.height + ROW_GAP;
+      return placement;
+    });
+    return { items, height: Math.max(0, y - ROW_GAP), hiddenCount: 0 };
+  };
+  if (expanded) return stackAll();
+  if (!allItems.length) return { items: [], height: 0, hiddenCount: 0 };
+
+  // The configured row limit is an upper bound; a finite cell height may fit fewer rows.
+  let limit = rowLimit;
+  if (Number.isFinite(maxHeight)) {
+    const smallestRow = Math.max(1, Math.min(...allItems.map(item => item.height)));
+    limit = Math.min(limit, Math.max(1, Math.floor((maxHeight + ROW_GAP) / (smallestRow + ROW_GAP))));
+  }
+  while (true) {
+    const plan = compactCalendarDayWithRows(allItems, width, limit);
+    if (!Number.isFinite(maxHeight) || plan.height <= maxHeight || limit <= 1) return plan;
+    limit -= 1;
+  }
+}
+
+function compactCalendarDayWithRows(allItems: CompactItem[], width: number, rowLimit: number): CompactDayPlan {
+  if (allItems.length <= rowLimit) {
     let y = 0;
     const items = allItems.map(item => {
       const placement = { id: item.id, x: 0, y, width, height: item.height };

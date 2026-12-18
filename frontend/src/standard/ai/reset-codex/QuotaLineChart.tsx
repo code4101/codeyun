@@ -1,12 +1,12 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { init, use, type ECharts } from 'echarts/core'
 import { LineChart, ScatterChart } from 'echarts/charts'
-import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
+import { DataZoomComponent, GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { LineChartData } from './chartTypes'
 import { carryZoomRanges, quotaChartOptions, type ZoomRange } from './quotaChartOptions'
 
-use([LineChart, ScatterChart, DataZoomComponent, GridComponent, TooltipComponent, MarkLineComponent, CanvasRenderer])
+use([LineChart, ScatterChart, DataZoomComponent, GridComponent, TooltipComponent, CanvasRenderer])
 
 /** Keep the in-memory range across live data refreshes. A page reload creates a
  *  new chart and therefore starts from the full range again. */

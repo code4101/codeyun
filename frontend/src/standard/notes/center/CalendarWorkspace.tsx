@@ -13,7 +13,7 @@ const noop = () => {}
 interface MenuAnchor { x: number; y: number; date?: Date }
 
 export function CalendarWorkspace({ model }: { model: CalendarWorkspaceModel }) {
-  const { active, toolbar, grid, layout, compact, filters, dayActions, loading, setDayWidth } = model
+  const { active, toolbar, grid, layout, compact, filters, dayActions, loading, setDaySize } = model
   const month = 'month' in grid
   const [menu, setMenu] = useState<MenuAnchor>()
   const closeMenu = () => setMenu(undefined)
@@ -37,14 +37,28 @@ export function CalendarWorkspace({ model }: { model: CalendarWorkspaceModel }) 
     if (!element || !month || !active) return
     const measure = () => {
       const content = element.querySelector<HTMLElement>('.day-content')
+      const weekHeights: number[] = []
+      const cells = element.querySelectorAll<HTMLElement>('.days-grid > .day-cell')
+      for (let start = 0; start < cells.length; start += 7) {
+        let available = Infinity
+        for (let index = start; index < Math.min(start + 7, cells.length); index++) {
+          const cell = cells[index]
+          if (cell.classList.contains('is-compact-expanded')) continue
+          const dayContent = cell.querySelector<HTMLElement>('.day-content')
+          if (dayContent) available = Math.min(available, dayContent.clientHeight)
+        }
+        if (Number.isFinite(available)) weekHeights.push(available)
+      }
       // clientWidth excludes the reserved scrollbar gutter in fixed-height weeks.
-      setDayWidth(content ? content.clientWidth - 2 : (element.clientWidth - 2) / 7 - 8)
+      setDaySize(content ? content.clientWidth - 2 : (element.clientWidth - 2) / 7 - 8, weekHeights)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
+    const gridElement = element.querySelector<HTMLElement>('.days-grid')
+    if (gridElement) observer.observe(gridElement)
     return () => observer.disconnect()
-  }, [setDayWidth, month, layout, compact, active])
+  }, [setDaySize, month, layout, compact, active, grid])
   const filterBar = filters && (!toolbar.workbench || filters.target) && (
     <div hidden={!active} className={toolbar.workbench ? 'calendar-front-filter workbench-filter' : 'calendar-front-filter'}>
       <Suspense fallback={<div className="note-program-bar-placeholder" aria-hidden="true" />}>

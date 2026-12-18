@@ -38,5 +38,5 @@ export interface CalendarWorkspaceModel {
     create: (date: Date, format: 'html' | 'plate') => void
     importDiary: (date: Date) => void
   }
-  setDayWidth: (width: number) => void
+  setDaySize: (width: number, weekHeights: number[]) => void
 }

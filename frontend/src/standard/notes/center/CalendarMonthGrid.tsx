@@ -79,7 +79,7 @@ export function CalendarMonthGrid({ weekdays, days, gridTemplateRows, allowCreat
     </div>
     <div className="days-grid" style={{ gridTemplateRows }}>
       {days.map(day => <div key={day.key} ref={day.isToday && day.isCurrentMonth ? todayCell : undefined}
-        className={`day-cell${day.isCurrentMonth ? '' : ' is-outside'}`}
+        className={`day-cell${day.isCurrentMonth ? '' : ' is-outside'}${day.compactExpanded ? ' is-compact-expanded' : ''}`}
         onContextMenu={event => {
           event.preventDefault(); event.stopPropagation(); onContext(event.nativeEvent, day.date)
         }}>

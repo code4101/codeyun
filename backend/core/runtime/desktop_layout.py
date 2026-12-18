@@ -1,14 +1,21 @@
 """Arrange Codex, OpenCode, Tabby, account-identified Weixin windows and MuMu.
 
 Run ``uv run python scripts/runtime/desktop_layout.py`` to inspect the plan, or add
-``--apply`` to execute it. TIM stays at the top right behind the work windows;
-browsers are maximized underneath it.
-On a single-account device Weixin uses the vision executor's work-area fit at
-the right column, with all available height and extra width only when needed.
-OpenCode and Tabby use the right half and preserve their stacking order, so
-the right-half work windows are never raised against each other. MuMu keeps its own
-current size and overlaps the right half at the top right instead of sharing a
-tiled column.
+``--apply`` to execute it.
+
+On a 3-screen desktop (left/center/right), only the left screen's work area is
+arranged and windows on the center/right screens are left untouched. Weixin
+(code4102) occupies the lower half of the left screen; Codex and browser
+windows on that screen share its upper half and keep their existing stacking
+order; MuMu keeps its current size and sits at the left screen's top-right.
+
+Other desktop topologies keep the single-screen rule: Codex takes the left
+half, Weixin (code4102) uses the vision executor's work-area fit on the right
+column with all available height and extra width only when needed. OpenCode
+and Tabby share the right half and preserve their stacking order, so work
+windows are never raised against each other. MuMu keeps its own current size
+and overlaps the right half at the top right. TIM stays at the top right behind
+the work windows; browsers are maximized underneath it.
 Only desktop geometry changes; no app content or Android settings are touched.
 """
 from __future__ import annotations
@@ -120,6 +127,26 @@ def right_half(work_area):
     return (left + (right - left) // 2, top, right, bottom)
 
 
+def ordered_monitors(monitors):
+    """Sort monitor info payloads from left to right, then top to bottom."""
+    return sorted(monitors, key=lambda info: (info['Monitor'][0], info['Monitor'][1]))
+
+
+def screen_halves(work_area):
+    """Split a monitor work area into upper and lower halves."""
+    left, top, right, bottom = work_area
+    middle = top + (bottom - top) // 2
+    return (left, top, right, middle), (left, middle, right, bottom)
+
+
+def select_layout_monitor(monitors, current_monitor):
+    """Use the left display on a 3-screen desktop; otherwise keep the current one."""
+    ordered = ordered_monitors(monitors)
+    if len(ordered) == 3:
+        return 'three-screen', ordered[0]
+    return 'single-screen', current_monitor
+
+
 def wechat_standard_rect(work_area, visible_size=None, *, dpi=96):
     """Share the executor's adaptive placement, in physical desktop pixels."""
     from backend.core.messaging.wechat_vision.window import standard_rect
@@ -131,6 +158,31 @@ def align_top_right(work_area, visible_size):
     _, top, right, _ = work_area
     width, height = visible_size
     return (right - width, top, right, top + height)
+
+
+def three_screen_rects(work_area, emulator_size=None):
+    """Left-screen targets: work windows share the upper half, WeChat the lower half."""
+    upper, lower = screen_halves(work_area)
+    rects = {'Codex': upper, 'browser': upper, 'code4102': lower}
+    if emulator_size is not None:
+        rects['MuMu'] = align_top_right(work_area, emulator_size)
+    return rects
+
+
+def window_on_monitor(hwnd, monitor_rect):
+    """Whether Win32's nearest-monitor lookup places ``hwnd`` on ``monitor_rect``."""
+    info = win32api.GetMonitorInfo(
+        win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST))
+    return tuple(info['Monitor']) == tuple(monitor_rect)
+
+
+def wechat_target_rect(work_area, *, dpi=96, visible_size=None):
+    """WeChat target: left screen lower half on 3-screen, else right column."""
+    ordered = ordered_monitors(display_snapshot())
+    if len(ordered) == 3 and tuple(ordered[0]['Work']) == tuple(work_area):
+        return screen_halves(work_area)[1]
+    from backend.core.messaging.wechat_vision.window import standard_rect
+    return standard_rect(work_area, visible_size, dpi=dpi)
 
 
 def calculate_wechat_rects(work_area, minimums):
@@ -161,12 +213,12 @@ def plan_layout():
     windows = [w for w in all_windows if w.is_visible and w.title
                and not win32gui.IsIconic(w.hwnd)]
     skipped = []
-    codex = optional([w for w in windows if w.process_name.lower() in
-                    ('chatgpt.exe', 'codex.exe')], 'Codex', skipped)
-    opencode = optional([w for w in windows if w.process_name.lower() == 'opencode.exe'],
-                        'OpenCode', skipped)
-    tabby = optional([w for w in windows if w.process_name.lower() == 'tabby.exe'],
-                     'Tabby', skipped)
+    codex_candidates = [w for w in windows if w.process_name.lower() in
+                        ('chatgpt.exe', 'codex.exe')]
+    current_monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(
+        codex_candidates[0].hwnd if codex_candidates else win32gui.GetForegroundWindow(), 1))
+    mode, monitor = select_layout_monitor(display_snapshot(), current_monitor)
+    codex = optional(codex_candidates, 'Codex', skipped)
     emulator = optional([w for w in windows if w.process_name.lower() == 'mumunxdevice.exe'
                        and w.class_name.endswith('WindowIcon')], 'MuMu', skipped)
     # 微信账户识别依赖进程句柄枚举；Windows 句柄表瞬时异常时，仍应
@@ -184,10 +236,35 @@ def plan_layout():
                                and w.class_name.endswith('WindowIcon')], label, skipped)
             if window:
                 wechat[label] = window
-    monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(
-        codex.hwnd if codex else win32gui.GetForegroundWindow(), 1))
-    left, top, right, bottom = monitor['Work']
-    width, height = right - left, bottom - top
+    browsers = [w for w in windows if w.process_name.lower() in
+                ('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe')
+                and win32gui.GetWindow(w.hwnd, win32con.GW_OWNER) == 0]
+    if mode == 'three-screen':
+        def on_left(w):
+            return bool(w) and window_on_monitor(w.hwnd, monitor['Monitor'])
+        emulator_size = None
+        if on_left(emulator):
+            current = get_extended_frame_bounds(emulator.hwnd)
+            emulator_size = (current[2] - current[0], current[3] - current[1])
+        work_rects = three_screen_rects(monitor['Work'], emulator_size)
+        items = []
+        if on_left(codex):
+            items.append(('Codex', codex, work_rects['Codex']))
+        for label in ['code4102']:
+            if label in wechat and on_left(wechat[label]):
+                items.append((label, wechat[label], work_rects[label]))
+        for w in browsers:
+            if on_left(w):
+                label = 'Chrome' if w.process_name.lower() == 'chrome.exe' else 'Browser'
+                items.append((label, w, work_rects['browser']))
+        if emulator_size is not None:
+            items.append(('MuMu', emulator, work_rects['MuMu']))
+        return monitor, items, [], [], skipped
+
+    opencode = optional([w for w in windows if w.process_name.lower() == 'opencode.exe'],
+                        'OpenCode', skipped)
+    tabby = optional([w for w in windows if w.process_name.lower() == 'tabby.exe'],
+                     'Tabby', skipped)
     work_rects = calculate_work_rects(monitor['Work'])
     minimums = {}
     for label, w in wechat.items():
@@ -197,7 +274,6 @@ def plan_layout():
         minimums[label] = (max(0, min_width - ((outer[2]-outer[0])-(visible[2]-visible[0]))),
                            max(0, min_height - ((outer[3]-outer[1])-(visible[3]-visible[1]))))
     work_rects.update(calculate_wechat_rects(monitor['Work'], minimums))
-    split = left + (right - left) // 2
     if set(wechat) == {'code4102'}:
         # 单账号设备：code4102 与视觉执行器共用尺寸规则；较矮的工作区按实际高度取值。
         from backend.core.messaging.wechat_vision.window import window_dpi
@@ -221,9 +297,6 @@ def plan_layout():
         current = get_extended_frame_bounds(emulator.hwnd)
         rect = align_top_right(monitor['Work'], (current[2] - current[0], current[3] - current[1]))
         items.append(('MuMu', emulator, rect))
-    browsers = [w for w in windows if w.process_name.lower() in
-                ('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe')
-                and win32gui.GetWindow(w.hwnd, win32con.GW_OWNER) == 0]
     background = []
     tim_candidates = [w for w in windows if w.process_name.lower() == 'tim.exe'
                       and w.title == 'TIM'
@@ -317,6 +390,7 @@ def layout_changes(observation):
 
 def display_snapshot():
     """Physical monitor topology used as a fence against connection/DPI changes."""
+    import win32api
     return [win32api.GetMonitorInfo(m[0]) for m in win32api.EnumDisplayMonitors()]
 
 

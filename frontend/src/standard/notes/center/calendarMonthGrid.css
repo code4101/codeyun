@@ -220,7 +220,15 @@
 .calendar-workspace--expanded .calendar-month-grid .day-cell { overflow: visible; min-height: 44px; }
 .calendar-workspace--expanded .calendar-month-grid .day-content { flex: none; overflow: visible; scrollbar-gutter: auto; }
 .calendar-workspace--expanded .calendar-month-grid .weekday-header { position: sticky; top: 0; z-index: 1; }
-.calendar-workspace--compact .calendar-month-grid .day-content { position: relative; }
+.calendar-workspace--compact:not(.calendar-workspace--expanded) .calendar-month-grid .day-content {
+  position: relative;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.calendar-workspace--compact:not(.calendar-workspace--expanded) .calendar-month-grid .day-cell.is-compact-expanded .day-content {
+  flex: none;
+  overflow: visible;
+}
 .calendar-workspace--compact .calendar-month-grid .note-item { padding-inline: 2px; column-gap: 2px; }
 .calendar-month-grid .compact-day-more, .calendar-month-grid .compact-day-collapse {
   border: 0;

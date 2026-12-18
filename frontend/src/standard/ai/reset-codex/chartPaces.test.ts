@@ -23,6 +23,32 @@ test('measured start dots draw above close reference dots at their real value an
   assert.deepEqual(measured?.data, [[Date.parse(measuredAt), 99]])
   assert.deepEqual(reference?.data, [[Date.parse(day(20)), 100]])
   assert.ok(Number(measured?.z) > Number(reference?.z))
+  const series = options.series as Array<{
+    type?: string; silent?: boolean; lineStyle?: { type?: string }
+  }>
+  assert.ok(series.some(item => item.type === 'line'
+    && item.silent === true
+    && item.lineStyle?.type === 'dashed'))
+})
+
+test('a near-vertical reference keeps its anchor dot without a dashed line', () => {
+  const start = Date.parse('2026-09-02T03:00:00Z')
+  const end = Date.parse('2026-09-02T08:00:00Z')
+  const options = quotaChartOptions({
+    windowStart: day(1), windowEnd: day(16), max: 100,
+    points: [{ at: new Date(start).toISOString(), value: 90 }],
+    paces: [{
+      startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(),
+      startValue: 90, endValue: 78, label: '5 小时', color: '#f59e0b',
+    }],
+  })!
+  const series = options.series as Array<{
+    type?: string; silent?: boolean; itemStyle?: { color?: string }; data?: unknown
+  }>
+  assert.equal(series.some(item => item.type === 'line' && item.silent === true), false)
+  const anchor = series.find(item =>
+    item.type === 'scatter' && item.itemStyle?.color === '#f59e0b')
+  assert.deepEqual(anchor?.data, [[start, 90]])
 })
 
 test('the first point after a reset gap and the latest reading are both marked', () => {
@@ -108,12 +134,15 @@ test('a partial reference exposes its horizontal cycle floor', () => {
     points: [{ at: day(25), value: 80 }],
     paces: [{ ...pace(20, 27), startValue: 100, endValue: 60, color: '#3b82f6', showFloor: true }],
   })!
-  const floors = options.series.filter(series => series.type === 'line'
-    && series.silent === true
-    && Array.isArray(series.data)
-    && series.data.length === 2
-    && series.data[0]![1] === series.data[1]![1])
-  assert.deepEqual(floors.map(series => series.data), [[[start, 60], [end, 60]]])
+  const series = options.series as Array<{
+    type?: string; silent?: boolean; data?: Array<[number, number]>
+  }>
+  const floors = series.filter(item => item.type === 'line'
+    && item.silent === true
+    && Array.isArray(item.data)
+    && item.data.length === 2
+    && item.data[0]![1] === item.data[1]![1])
+  assert.deepEqual(floors.map(item => item.data), [[[start, 60], [end, 60]]])
 })
 
 test('a clipped whole-window reference does not create a false floor', () => {
@@ -122,11 +151,14 @@ test('a clipped whole-window reference does not create a false floor', () => {
     points: [{ at: day(25), value: 80 }],
     paces: [pace(20, 27), pace(25, 30)],
   })!
-  const floors = options.series.filter(series => series.type === 'line'
-    && series.silent === true
-    && Array.isArray(series.data)
-    && series.data.length === 2
-    && series.data[0]![1] === series.data[1]![1])
+  const series = options.series as Array<{
+    type?: string; silent?: boolean; data?: Array<[number, number]>
+  }>
+  const floors = series.filter(item => item.type === 'line'
+    && item.silent === true
+    && Array.isArray(item.data)
+    && item.data.length === 2
+    && item.data[0]![1] === item.data[1]![1])
   assert.deepEqual(floors, [])
 })
 

@@ -217,8 +217,13 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
   let latestLingnetWorkloadRequestId = 0;
   let scheduledLingnetWorkloadRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   const compactDayWidth = cell(180);
-  function setCompactDayWidth(width: number) {
+  const compactWeekHeights = cell<number[]>([]);
+  function setCompactDaySize(width: number, weekHeights: number[]) {
     if (width > 0 && Math.abs(width - compactDayWidth()) > .5) compactDayWidth(width);
+    const current = compactWeekHeights();
+    if (weekHeights.length !== current.length || weekHeights.some((height, index) => Math.abs(height - current[index]!) > .5)) {
+      compactWeekHeights([...weekHeights]);
+    }
   }
   const formatDateShort = formatNoteDateShort;
   const formatDateFull = (value: number) => new Date(value).toLocaleDateString('zh-CN', {
@@ -598,8 +603,12 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
     if (calendarLayout() === 'expanded') {
       return weekRows.map(() => `minmax(${MONTH_WEEK_ROW_MIN_HEIGHT}px, max-content)`).join(' ');
     }
+    const expandsInCompact = (week: CalendarDay[]) => compactEntries()
+      && week.some(day => expandedCompactDays().has(day.dateStr));
     if (calendarLayout() === 'uniform') {
-      return `repeat(${rowsCount}, ${MONTH_WEEK_ROW_MIN_HEIGHT}px)`;
+      return weekRows.map(week => expandsInCompact(week)
+        ? `minmax(${MONTH_WEEK_ROW_MIN_HEIGHT}px, max-content)`
+        : `${MONTH_WEEK_ROW_MIN_HEIGHT}px`).join(' ');
     }
     const weekNoteCounts = weekRows.map(week => week.reduce((sum, day) => sum + getNotesForDay(day.date).length, 0));
     const maxWeekNoteCount = Math.max(...weekNoteCounts, 0);
@@ -613,7 +622,7 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
         MONTH_WEEK_ROW_MAX_HEIGHT,
         Math.max(MONTH_WEEK_ROW_MIN_HEIGHT, Math.round(weight * MONTH_WEEK_ROW_UNIT_HEIGHT))
       );
-      return `${height}px`;
+      return expandsInCompact(week) ? `minmax(${height}px, max-content)` : `${height}px`;
     }).join(' ');
   });
 
@@ -753,13 +762,17 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
   const compactMonthPlans = computed(() => {
     const result = new Map<string, Omit<CompactDayPlan, 'items'> & { items: Map<string, CompactPlacement> }>();
     if (!compactEntries() || calendarScale() !== 'month') return result;
-    for (const day of gridDays()) {
+    const expandWeeks = calendarLayout() === 'expanded';
+    const weekHeights = compactWeekHeights();
+    for (const [index, day] of gridDays().entries()) {
       const items = getNotesForDay(day.date).map(note => {
         const { height, fontSize } = getNoteRenderMeta(note).visual;
         return { id: String(note.id), title: note.title || '', weight: Number(note.weight ?? 0), height, fontSize,
           badge: presentation().settings?.nodeStyles?.form !== false && ['document', 'memo', 'music', 'video', 'game', 'book'].includes(note.note_form || '') };
       });
-      const plan = compactCalendarDay(items, compactDayWidth(), expandedCompactDays().has(day.dateStr), presentation().settings?.compactDayRows);
+      const availableHeight = expandWeeks ? Infinity : weekHeights[Math.floor(index / 7)] ?? Infinity;
+      const plan = compactCalendarDay(items, compactDayWidth(), expandedCompactDays().has(day.dateStr),
+        presentation().settings?.compactDayRows, availableHeight);
       result.set(day.dateStr, { ...plan, items: new Map(plan.items.map(item => [item.id, item])) });
     }
     return result;
@@ -1671,7 +1684,7 @@ function connectCalendar({ context, source, initial, publish, prompt }: Calendar
         create: createNoteForDay,
         importDiary: importLingnetDiaryForDay,
       },
-      setDayWidth: setCompactDayWidth,
+      setDaySize: setCompactDaySize,
     } satisfies CalendarWorkspaceModel;
   });
 

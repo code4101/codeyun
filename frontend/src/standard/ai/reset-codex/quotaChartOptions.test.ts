@@ -19,6 +19,38 @@ test('悬浮时间在当年省略年份，读数只用空格分隔', () => {
   assert.equal(tooltip(new Date(year + 1, 0, 3, 7, 8, 9)), `${year + 1}/1/3 07:08&nbsp;&nbsp;&nbsp;98%`)
 })
 
+test('short quota axes keep date ticks sparse and allow overlap hiding', () => {
+  const start = new Date(2026, 11, 10).getTime()
+  const end = new Date(2026, 11, 25).getTime()
+  const options = quotaChartOptions({
+    windowStart: new Date(start).toISOString(),
+    windowEnd: new Date(end).toISOString(),
+    points: [{ at: new Date(start).toISOString(), value: 100 }],
+  })!
+  const xAxis = options.xAxis as {
+    axisLabel: { hideOverlap?: boolean; customValues?: number[] }
+  }
+  assert.equal(xAxis.axisLabel.hideOverlap, true)
+  const ticks = xAxis.axisLabel.customValues ?? []
+  assert.ok(ticks.length >= 2 && ticks.length <= 4)
+  assert.equal(ticks[0], start)
+  assert.equal(ticks[ticks.length - 1], end)
+  for (let index = 1; index < ticks.length; index += 1) {
+    assert.ok(ticks[index]! - ticks[index - 1]! >= 2 * 24 * 60 * 60 * 1000)
+  }
+})
+
+test('reset time does not draw a full-height dashed marker across date labels', () => {
+  const options = quotaChartOptions({
+    windowStart: new Date(2026, 11, 10).toISOString(),
+    windowEnd: new Date(2026, 11, 25).toISOString(),
+    resetAt: new Date(2026, 11, 24).toISOString(),
+    points: [{ at: new Date(2026, 11, 11).toISOString(), value: 96 }],
+  })!
+  const series = options.series as Array<{ markLine?: unknown }>
+  assert.equal(series.some(item => item.markLine != null), false)
+})
+
 test('both axes zoom independently and refresh keeps each axis range', () => {
   const options = quotaChartOptions({
     windowStart: '2026-12-01T00:00:00+08:00',

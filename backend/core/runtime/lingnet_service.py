@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -30,6 +31,31 @@ PRODUCTION_BINDING = {
 }
 _HOP = {'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
         'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-length'}
+_LOOPBACK_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
+
+
+def _forwarded_origin(origin: str) -> str:
+    """Map loopback dev origins to the production host binding.
+
+    LingNet enforces exact Origin equality for host login and module fetches.
+    The public mount carries PRODUCTION_BINDING's origin; local development
+    reaches the same mount from localhost, so normalize only loopback origins
+    and leave every other origin untouched for LingNet to reject.
+    """
+
+    raw = str(origin or '').strip()
+    if not raw:
+        return ''
+    try:
+        parsed = urlsplit(raw)
+        _ = parsed.port
+    except ValueError:
+        return ''
+    if (parsed.scheme not in {'http', 'https'} or parsed.hostname not in _LOOPBACK_HOSTS
+            or parsed.username or parsed.password or parsed.path not in {'', '/'}
+            or parsed.query or parsed.fragment):
+        return ''
+    return str(PRODUCTION_BINDING['origin'])
 
 
 def release_mode() -> str:
@@ -69,6 +95,11 @@ async def forward_lingnet_request(request: Request, base: str, *, mount: str = '
                                timeout=httpx.Timeout(None, connect=1 if ui_read else 5))
     url = base + mount + request.url.path + ('?' + request.url.query if request.url.query else '')
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
+    origin_key = next((key for key in headers if key.lower() == 'origin'), None)
+    if origin_key:
+        normalized_origin = _forwarded_origin(headers[origin_key])
+        if normalized_origin:
+            headers[origin_key] = normalized_origin
     try:
         upstream = await client.send(client.build_request(request.method, url, headers=headers,
                                     content=None if without_body else request.stream()), stream=True)

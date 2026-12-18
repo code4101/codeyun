@@ -20,6 +20,7 @@ function formatValue(value: number, unit: string) {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const MIN_PACE_SPAN_RATIO = 0.04
 // Two Codex periods rounded out to local midnight span a full 15 days.
 const WEEKDAY_MAX_SPAN_MS = 16 * DAY_MS
 
@@ -30,28 +31,29 @@ function atLocalDay(base: number, offsetDays: number) {
   return date.getTime()
 }
 
-// Every Monday gets a tick, and the days between are filled at a steady step that
-// is kept clear of the Mondays, so the axis stays readable without dropping one.
+// Up to four evenly spaced ticks per short window keep date labels legible on
+// narrow cards; the range edges are always kept and interior ticks snap to a
+// nearby Monday when that does not crowd a neighbour.
 function buildWeekdayTicks(start: number, end: number) {
   const totalDays = Math.max(0, Math.round((end - start) / DAY_MS))
-  const step = totalDays > 20 ? 3 : 2
-  const mondays = new Set<number>()
-  for (let offset = 0; offset <= totalDays; offset += 1) {
-    const day = atLocalDay(start, offset)
-    if (new Date(day).getDay() === 1) {
-      mondays.add(day)
-    }
+  if (totalDays <= 0) return [start, end]
+  const count = Math.min(totalDays + 1, 4)
+  const offsets = new Set<number>([0, totalDays])
+  // Nearest Monday offset from Sunday..Saturday, capped at three days.
+  const mondayDelta = [1, 0, -1, -2, -3, 3, 2]
+  for (let index = 1; index < count - 1; index += 1) {
+    let offset = Math.round(totalDays * index / (count - 1))
+    const weekday = new Date(atLocalDay(start, offset)).getDay()
+    const snapped = offset + (mondayDelta[weekday] ?? 0)
+    const clear = snapped > 0 && snapped < totalDays
+      && [...offsets].every((existing) => Math.abs(existing - snapped) >= 2)
+    if (clear) offset = snapped
+    offsets.add(offset)
   }
-  const ticks = new Set<number>(mondays)
-  for (let offset = 0; offset <= totalDays; offset += step) {
-    const day = atLocalDay(start, offset)
-    const touchesMonday = [...mondays].some((monday) => Math.abs(monday - day) <= DAY_MS)
-    if (!touchesMonday) {
-      ticks.add(day)
-    }
-  }
-  ticks.add(end)
-  return [...ticks].sort((a, b) => a - b)
+  return [...offsets]
+    .sort((a, b) => a - b)
+    .map((offset, index, sorted) => index === 0 ? start
+      : index === sorted.length - 1 ? end : atLocalDay(start, offset))
 }
 
 export function quotaChartOptions(data: LineChartData | null) {
@@ -106,68 +108,59 @@ export function quotaChartOptions(data: LineChartData | null) {
   }
 
   const yMax = typeof data.max === 'number' ? data.max : undefined
-  const resetTime = data.resetAt ? new Date(data.resetAt).getTime() : NaN
 
   // Even-burn reference: one dashed line per reset cycle, drawn from that cycle's
   // own start (100%) to its reset (0%). Cycles differ in start and reset, so the
   // previous cycle's end is never reused as a start. Windows without a reset
   // period (DeepSeek balance) carry no paces.
   // An early reset clips the old line at the new start, keeping its old slope.
-  // A same-color dot marks each forecast's real current remaining value. This is
-  // especially important on a month-long axis: a five-hour projection is only a
-  // few pixels wide, so without its anchor it looks like an unlabeled vertical.
+  // A same-color dot marks each reference's anchor. Segments narrower than a few
+  // percent of the axis are drawn only as that dot, since a near-vertical dashed
+  // stroke reads as an axis glitch and crowds the date labels below.
   const paceSeries: Record<string, unknown>[] = []
   const paceStartDots: Record<string, unknown>[] = []
   for (const segment of buildPaceSegmentItems(data.paces ?? [])) {
     const color = segment.pace.color ?? NEUTRAL_PACE_COLOR
-    paceSeries.push({
-      type: 'line',
-      silent: true,
-      showSymbol: false,
-      smooth: false,
-      lineStyle: { color, width: 1, type: 'dashed' },
-      itemStyle: { color },
-      tooltip: { show: false },
-      data: segment.data,
-    })
-    // Only a partial limit needs a horizontal floor: it shows how far that
-    // local allowance can fall. Whole-window references already end on y=0,
-    // and a clipped whole-window segment must not turn its intermediate value
-    // into a false local floor.
     const [startPoint, endPoint] = segment.data
-    if (segment.pace.showFloor && endPoint[1] !== 0) {
+    if (endPoint![0] - startPoint![0] >= span * MIN_PACE_SPAN_RATIO) {
       paceSeries.push({
         type: 'line',
         silent: true,
         showSymbol: false,
         smooth: false,
-        lineStyle: { color, width: 1 },
+        lineStyle: { color, width: 1, type: 'dashed' },
         itemStyle: { color },
         tooltip: { show: false },
-        data: [[startPoint[0], endPoint[1]], endPoint],
+        data: segment.data,
       })
+      // Only a partial limit needs a horizontal floor: it shows how far that
+      // local allowance can fall. Whole-window references already end on y=0,
+      // and a clipped whole-window segment must not turn its intermediate value
+      // into a false local floor.
+      if (segment.pace.showFloor && endPoint![1] !== 0) {
+        paceSeries.push({
+          type: 'line',
+          silent: true,
+          showSymbol: false,
+          smooth: false,
+          lineStyle: { color, width: 1 },
+          itemStyle: { color },
+          tooltip: { show: false },
+          data: [[startPoint![0], endPoint![1]], endPoint],
+        })
+      }
     }
-    if (segment.data[0]![0] === Date.parse(segment.pace.startAt)) {
+    if (startPoint![0] === Date.parse(segment.pace.startAt)) {
       paceStartDots.push({
         type: 'scatter',
         symbolSize: 5,
         itemStyle: { color, borderColor: '#fff', borderWidth: 1 },
         tooltip: { show: false },
         z: 5,
-        data: [[segment.data[0]![0], segment.data[0]![1]]],
+        data: [[startPoint![0], startPoint![1]]],
       })
     }
   }
-
-  const markLine = Number.isFinite(resetTime)
-    ? {
-        symbol: 'none',
-        silent: true,
-        lineStyle: { color: '#cbd5e1', type: 'dashed', width: 1 },
-        label: { show: false },
-        data: [{ xAxis: resetTime }],
-      }
-    : undefined
 
   const measuredSeries = (data.series ?? []).map(line => ({
     type: 'line',
@@ -185,8 +178,7 @@ export function quotaChartOptions(data: LineChartData | null) {
 
   return {
     animation: false,
-    // The reset time lives below the plot, so the top no longer reserves a
-    // label band; only the y-axis edge needs a little breathing room.
+    // Keep the plot tight; the bottom band carries the sparse date labels.
     grid: { left: 40, right: 8, top: 12, bottom: 22 },
     // Reading aid only: keep the full range in the option so every page load
     // starts at the default view. Both axes zoom with the wheel and pan with
@@ -238,7 +230,7 @@ export function quotaChartOptions(data: LineChartData | null) {
         // with the extent, so the range edges are kept through these two flags.
         showMinLabel: true,
         showMaxLabel: true,
-        hideOverlap: !showWeekday,
+        hideOverlap: true,
         ...(showWeekday ? { customValues: weekdayTicks } : {}),
         rich: {
           week: { color: '#475569', fontSize: 9, fontWeight: 'bold' },
@@ -275,7 +267,6 @@ export function quotaChartOptions(data: LineChartData | null) {
         itemStyle: { color: '#22c55e' },
         lineStyle: { color: '#22c55e', width: 2 },
         data: points.map((point) => [point.time, point.value]),
-        markLine,
         z: 3,
       },
       {

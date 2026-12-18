@@ -6,7 +6,7 @@ PID), finds its main window, and for the duration of the block:
 * restores a minimized main window *without activating it* (PrintWindow cannot
   capture an iconic window); unless the persisted alignment record still
   matches (:mod:`.alignment`, Win32-only, milliseconds), fits its visible (DWM) size to the monitor work area
-  and drags the session-list/chat divider to ``STANDARD_LAYOUT['divider_x']``,
+  (left-screen lower half on a 3-screen desktop, right column otherwise) and drags the session-list/chat divider to ``STANDARD_LAYOUT['divider_x']``,
   so annotated boxes map 1:1 onto live frames (like the fixed MuMu window);
 * on exit restores the minimized state and foreground window; the standard
   rectangle is the everyday layout and is kept.
@@ -507,9 +507,10 @@ class WeChatWindows:
         import win32con
         import win32gui
         from pyxllib.autogui.window import get_extended_frame_bounds
+        from backend.core.runtime.desktop_layout import wechat_target_rect
         work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(self.main_hwnd, win32con.MONITOR_DEFAULTTONEAREST))['Work']
         dpi = window_dpi(self.main_hwnd)
-        target = standard_rect(work, None if size is ADAPTIVE_SIZE else size, dpi=dpi)
+        target = wechat_target_rect(work, dpi=dpi, visible_size=None if size is ADAPTIVE_SIZE else size)
         width, height = target[2] - target[0], target[3] - target[1]
         if any(actual < minimum for actual, minimum in zip(logical_size((width, height), dpi), MIN_CLIENT_SIZE)):
             raise RuntimeError('显示器工作区不足以容纳微信导航、消息和输入区')

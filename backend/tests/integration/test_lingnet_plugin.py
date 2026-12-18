@@ -94,3 +94,38 @@ def test_lingnet_plugin_registers_both_proxy_prefixes_without_real_runtime(monke
     assert client.get("/api/lingnet/admin/node").status_code == 401
     assert [request.url.path for request in calls] == [
         '/lingnet/api/device-agent/manifest', '/lingnet/api/lingnet/manifest', '/lingnet/api/lingnet/admin/node']
+
+
+def test_lingnet_proxy_maps_loopback_dev_origin_to_host_binding(monkeypatch) -> None:
+    calls = []
+
+    class Stream(httpx.AsyncByteStream):
+        def __init__(self, payload):
+            self.payload = json.dumps(payload).encode()
+
+        async def __aiter__(self):
+            yield self.payload
+
+    def upstream(request):
+        calls.append(request)
+        return httpx.Response(200, stream=Stream({'ok': True}))
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(runtime.httpx, 'AsyncClient',
+                        lambda **kwargs: client_type(transport=httpx.MockTransport(upstream)))
+    app = FastAPI()
+    runtime.register(app)
+    client = TestClient(app)
+
+    assert client.get('/lingnet/host-preview.js',
+                      headers={'Origin': 'http://localhost:5173'}).status_code == 200
+    assert client.post('/lingnet/api/host-session',
+                       headers={'Origin': 'http://127.0.0.1:5173'}).status_code == 200
+    assert client.get('/lingnet/host-preview.js',
+                      headers={'Origin': 'https://untrusted.example'}).status_code == 200
+    assert client.get('/lingnet/api/health').status_code == 200
+
+    production_origin = runtime.PRODUCTION_BINDING['origin']
+    assert [request.headers.get('origin') for request in calls] == [
+        production_origin, production_origin, 'https://untrusted.example', None,
+    ]

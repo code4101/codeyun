@@ -117,6 +117,14 @@ export default defineConfig(() => ({
         target: devBackendTarget,
         changeOrigin: true,
       },
+      // LingNet is served under its production mount (/lingnet) by the backend
+      // ingress; dev must forward that mount as well or the bridge script falls
+      // through to the SPA HTML response and the workspace cannot connect.
+      '/lingnet': {
+        target: devBackendTarget,
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 }))

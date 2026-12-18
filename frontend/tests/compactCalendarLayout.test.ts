@@ -73,3 +73,18 @@ test('the configured row limit includes the overflow row and does not limit expa
   }
   assert.deepEqual(compactCalendarDay(notes, 30, false, NaN), compactCalendarDay(notes, 30));
 });
+
+test('a finite cell height removes inner overflow instead of scrolling', () => {
+  const notes = Array.from({ length: 19 }, (_, i) => item(String(i), '项目工作进展'));
+  for (const height of [60, 100, 150]) {
+    const plan = compactCalendarDay(notes, 60, false, 7, height);
+    assert.ok(plan.height <= height);
+    assert.ok(plan.hiddenCount > 0);
+    assert.equal(plan.items.length + plan.hiddenCount, notes.length);
+    if (plan.moreTop !== undefined) assert.ok(plan.moreTop + 20 <= height);
+  }
+  const packed = compactCalendarDay(notes.slice(0, 6), 180, false, 7, 70);
+  assert.equal(packed.hiddenCount, 0);
+  assert.ok(packed.height <= 70);
+  assert.ok(packed.items.some((placement, index) => index > 0 && placement.x > 0));
+});
