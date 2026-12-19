@@ -427,8 +427,12 @@ class DailyExperienceTaskMixin:
         return None
 
     def _daily_experience_enter(self, context: Any, *, timeout: float):
-        yield from context.wait_click(34, "进入绿瓶")
-        yield from context.wait_scene([20], wait=timeout, label="日常_经验：等待绿瓶 #20")
+        scene = yield from context.wait_scene_exact([406, 413, 405, 20, 34], timeout=timeout)
+        if scene.id in (406, 413, 405):
+            yield from self._daily_experience_open_books(context, timeout=timeout)
+            return
+        if scene.id == 34:
+            yield from context.wait_click_then_scene(34, "进入绿瓶", 20, timeout=timeout)
         # #20 底部菜单会保留上次横向滚动位置；「修炼」固定在最左端。
         # 每轮从稳定事实重新归位，不能从遗留的后段菜单直接查找。
         for _ in range(30):
@@ -691,100 +695,48 @@ class DailyExperienceTaskMixin:
             # The row can change from owned stock to an acquisition sheet
             # between observation and clicking. Never spend from that sheet.
             raise RuntimeError("日常_经验：现有潜修真悟已耗尽，本次禁止追加购买；保留购买页现场")
-        for _attempt in range(max_purchases):
-            frame = context.cur_frame(update=True)
-            scene_id = self._daily_experience_observe_scene(
-                context,
-                frame,
-                frozenset({413, 414}),
-            )
-            if scene_id == 413:
-                yield from self._daily_experience_close_bugged_result(context, timeout=timeout)
-                return
-            if scene_id != 414:
-                break
-            before_purchase = _compact_text(context.ocr_text(frame))
-            from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import read_common_shop_buy_dialog_snapshot
-            terms = read_common_shop_buy_dialog_snapshot()
-            config = terms.get('config_terms', {}).get('ShopCfg', {})
-            admitted = (
-                terms.get('complete') is True and terms.get('identity_complete') is True
-                and terms.get('item_id') == config.get('item_id') == 3080003
-                and terms.get('cost_item_id') == config.get('currency_type') == 1
-                and terms.get('goods_id') == config.get('goods_id')
-                and config.get('limit_buy') == 1
-                and terms.get('remaining_times') == terms.get('maxNum')
-                and terms.get('showNum') == terms.get('goodsNum') == 1
-                and terms.get('Price') == config.get('buy_price')
-                and isinstance(terms.get('Price'), int) and terms['Price'] > 0
-                and terms.get('CanBuy') is True and terms.get('isEnough') is True
-                and 1 <= terms.get('maxNum', 0) <= max_purchases
-            )
-            if not admitted:
-                raise DailyExperienceProviderUnavailable(
-                    f"日常_经验：潜修真悟对象、仙玉价格或每日限额未获一致证据；terms={terms}"
-                )
-            yield from context.wait_click(414, "购买")
-            yield from context.wait_action_settle(1.0)
-            after_frame = context.cur_frame(update=True)
-            after_scene_id = self._daily_experience_observe_scene(
-                context,
-                after_frame,
-                frozenset({413, 414}),
-            )
-            if after_scene_id == 413:
-                yield from self._daily_experience_close_bugged_result(
-                    context,
-                    timeout=timeout,
-                )
-                return
-            if after_scene_id == 414:
-                after_purchase = _compact_text(context.ocr_text(after_frame))
-                if not before_purchase or after_purchase == before_purchase:
-                    # The purchase sheet is an overlay on #406.  A successful
-                    # purchase can leave its OCR text unchanged, while closing
-                    # the overlay consumes the owned item and lands on #413 or
-                    # directly on #405.  Close it through the already-proven
-                    # #406 return control before deciding whether the purchase
-                    # was ineffective; never click ``购买`` a second time from
-                    # an unconfirmed postcondition.
-                    context.click_shape_center(_EXPERIENCE_BOOKS_SCENE, "返回")
-                    closed = yield from context.wait_scene(
-                        [_EXPERIENCE_RESULT_SCENE,
-                        _EXPERIENCE_BOOKS_SCENE,
-                        _EXPERIENCE_TRAINING_SCENE],
-                        wait=timeout,
-                        label="日常_经验：购买文本未变化，关闭 #414 后核验落点",
-                    )
-                    closed_id = int(getattr(closed, "id", closed))
-                    if closed_id == _EXPERIENCE_RESULT_SCENE:
-                        yield from self._daily_experience_close_bugged_result(
-                            context,
-                            timeout=timeout,
-                        )
-                        return
-                    if closed_id == _EXPERIENCE_TRAINING_SCENE:
-                        yield from self._daily_experience_reopen_books(
-                            context,
-                            timeout=timeout,
-                        )
-                        return
-                    raise RuntimeError(
-                        "日常_经验：购买潜修真悟后未观察到业务文本变化；"
-                        "关闭购买层仅返回 #406，拒绝再次购买"
-                    )
-        frame = context.cur_frame(update=True)
-        scene_id = self._daily_experience_observe_scene(
-            context,
-            frame,
-            frozenset({413, 414}),
+        from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import read_common_shop_buy_dialog_snapshot
+        terms = read_common_shop_buy_dialog_snapshot()
+        config = terms.get('config_terms', {}).get('ShopCfg', {})
+        admitted = (
+            terms.get('complete') is True and terms.get('identity_complete') is True
+            and terms.get('item_id') == config.get('item_id') == 3080003
+            and terms.get('cost_item_id') == config.get('currency_type') == 1
+            and terms.get('goods_id') == config.get('goods_id')
+            and config.get('limit_buy') == 1
+            and terms.get('remaining_times') == terms.get('maxNum')
+            and terms.get('showNum') == terms.get('goodsNum') == 1
+            and terms.get('Price') == config.get('buy_price')
+            and isinstance(terms.get('Price'), int) and terms['Price'] > 0
+            and terms.get('CanBuy') is True and terms.get('isEnough') is True
+            and 1 <= terms.get('maxNum', 0) <= max_purchases
         )
-        if scene_id == 413:
+        if not admitted:
+            raise DailyExperienceProviderUnavailable(
+                f"日常_经验：潜修真悟对象、仙玉价格或每日限额未获一致证据；terms={terms}"
+            )
+
+        # Submit once. The shop art can outlive the native panel, and an
+        # unchanged price label does not say whether the book was credited.
+        yield from context.wait_click(414, "购买")
+        yield from context.wait_action_settle(1.0)
+        landed = yield from context.wait_scene_exact([413, 414, 406, 405], timeout=timeout)
+        if landed.id == 414:
+            context.click_shape_center(_EXPERIENCE_BOOKS_SCENE, "返回")
+            landed = yield from context.wait_scene_exact([413, 406, 405], timeout=timeout)
+        if landed.id == 413:
             yield from self._daily_experience_close_bugged_result(context, timeout=timeout)
             return
-        if scene_id == 414:
-            raise RuntimeError(f"日常_经验：购买潜修真悟超过 {max_purchases} 次仍停留在 #414")
-        yield from self._daily_experience_reopen_books(context, timeout=timeout)
+        if landed.id == 405:
+            yield from self._daily_experience_open_books(context, timeout=timeout)
+        from backend.core.fanxiu.instrumentation.experience_books import read_experience_book_panel_snapshot
+
+        inventory = read_experience_book_panel_snapshot()
+        owned = [row for row in inventory.get('items', [])
+                 if _experience_title(row.get('title', '')) == '潜修真悟'
+                 and isinstance(row.get('num'), (int, float)) and row['num'] > 0]
+        if inventory.get('complete') is not True or len(owned) != 1:
+            raise DailyExperienceProviderUnavailable("日常_经验：购买后未证明潜修真悟入库，保留现场")
 
     def _daily_experience_use_green_aura(
         self,

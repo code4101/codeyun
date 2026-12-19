@@ -53,6 +53,20 @@ export async function fetchOpenAiApiCredits(refresh = false, signal?: AbortSigna
 }
 const CODEX_QUOTA_TIMEOUT_MS = 60 * 1000
 
+export interface QuotaRevisions {
+  codex: string
+  openai: string
+  origin: string
+  opencode: string
+  deepseek: string
+  hahamodel: string
+}
+
+export async function fetchQuotaRevisions(signal?: AbortSignal): Promise<QuotaRevisions> {
+  const response = await api.get<QuotaRevisions>('/codex-setup/quota/revisions', { timeout: 15_000, signal })
+  return response.data
+}
+
 export interface OriginCoderBalance {
   text?: string
   observed_at?: number
@@ -123,16 +137,21 @@ export async function fetchCodexSetupStatus(signal?: AbortSignal) {
   return readSetup<CodexSetupStatus>('/codex-setup/status', undefined, signal)
 }
 
-export async function fetchCodexQuota(signal?: AbortSignal) {
-  return readSetup<CodexQuotaResponse>('/codex-setup/quota', CODEX_QUOTA_TIMEOUT_MS, signal)
+function quotaReadPath(path: string, compact: boolean) {
+  return compact ? `${path}?compact=true` : path
 }
 
-export async function fetchOpenCodeUsage(signal?: AbortSignal) {
-  return readSetup<OpenCodeUsageResponse>('/codex-setup/opencode-usage', CODEX_QUOTA_TIMEOUT_MS, signal)
+export async function fetchCodexQuota(signal?: AbortSignal, compact = false) {
+  return readSetup<CodexQuotaResponse>(quotaReadPath('/codex-setup/quota', compact), CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
-export async function fetchOpenCodeUsageAccounts(signal?: AbortSignal) {
-  return readSetup<OpenCodeUsageAccountsResponse>('/codex-setup/opencode-usage/accounts', CODEX_QUOTA_TIMEOUT_MS, signal)
+export async function fetchOpenCodeUsage(signal?: AbortSignal, compact = false) {
+  return readSetup<OpenCodeUsageResponse>(quotaReadPath('/codex-setup/opencode-usage', compact), CODEX_QUOTA_TIMEOUT_MS, signal)
+}
+
+export async function fetchOpenCodeUsageAccounts(signal?: AbortSignal, compact = false) {
+  return readSetup<OpenCodeUsageAccountsResponse>(
+    quotaReadPath('/codex-setup/opencode-usage/accounts', compact), CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
 export async function fetchDeepSeekBalance(signal?: AbortSignal) {
@@ -166,8 +185,9 @@ export async function refreshOpenCodeUsageAccounts(signal?: AbortSignal) {
   return response.data
 }
 
-export async function fetchHahaModelUsage(signal?: AbortSignal) {
-  return readSetup<HahaModelUsageResponse>('/codex-setup/hahamodel-usage', CODEX_QUOTA_TIMEOUT_MS, signal)
+export async function fetchHahaModelUsage(signal?: AbortSignal, compact = false) {
+  return readSetup<HahaModelUsageResponse>(
+    quotaReadPath('/codex-setup/hahamodel-usage', compact), CODEX_QUOTA_TIMEOUT_MS, signal)
 }
 
 export async function refreshHahaModelUsage() {

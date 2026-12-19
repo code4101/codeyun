@@ -382,6 +382,8 @@ def test_current_quantity_parser_requires_one_positive_integer() -> None:
     assert parse_confirmed_use_quantity([{"text": "1", "x": 1, "y": 1}, {"text": "0", "x": 2, "y": 1}]) == 10
     with pytest.raises(StorageBagRandomBoxBlocked):
         parse_confirmed_use_quantity([{"text": "10/20", "x": 1, "y": 1}])
+    with pytest.raises(StorageBagRandomBoxBlocked):
+        parse_confirmed_use_quantity([{"text": "/", "x": 1, "y": 1}, {"text": "4", "x": 2, "y": 1}])
 
 
 def test_open_delta_rejects_reward_when_target_instance_did_not_decrease() -> None:

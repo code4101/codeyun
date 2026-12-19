@@ -101,7 +101,9 @@ def open_magic_invasion_exchange_tab(context: Any, scene: int) -> None:
 def _exchange_shop_business_ready(lines: list[dict[str, Any]]) -> bool:
     visible = [_compact(line.get("text")) for line in lines]
     title_ready = any(
-        "兑换宝阁" in text
+        # The calligraphic heading can OCR 兑 as 免. The footer still has to
+        # identify the exact exchange tab, alongside both wallet labels.
+        re.search(r"[兑免]换宝阁", text) is not None
         and float(line.get("y") or 0) < 500
         and float(line.get("w") or 0) > float(line.get("h") or 0)
         for text, line in zip(visible, lines)

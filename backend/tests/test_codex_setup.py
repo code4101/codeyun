@@ -39,6 +39,7 @@ def test_http_quota_and_provider_switch_require_active_admin(monkeypatch, actor,
 
     with TestClient(app) as client:
         assert client.get("/status").status_code == expected
+        assert client.get("/quota/revisions").status_code == expected
         assert client.post("/quota/refresh").status_code == expected
         assert client.post("/switch", json={"provider": "openai"}).status_code == expected
 

@@ -320,6 +320,15 @@ class CodexQuotaResponse(BaseModel):
     error: str = ""
 
 
+class QuotaRevisionsResponse(BaseModel):
+    codex: str = ""
+    openai: str = ""
+    origin: str = ""
+    opencode: str = ""
+    deepseek: str = ""
+    hahamodel: str = ""
+
+
 class OpenCodeUsageWindow(BaseModel):
     # Stable source id (rolling/weekly/monthly); older cached snapshots may omit it.
     id: str = ""
@@ -563,9 +572,19 @@ def _quota_response(groups: list[dict[str, Any]], observed_at: str, error: str =
     )
 
 
+@router.get("/quota/revisions", response_model=QuotaRevisionsResponse)
+def get_quota_revisions(
+    current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+):
+    _ensure_codex_setup_access(current_user)
+    from backend.core.ai.providers.quota_revision import quota_revisions
+    return QuotaRevisionsResponse(**quota_revisions())
+
+
 @router.get("/quota", response_model=CodexQuotaResponse)
 def get_codex_quota(
     current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+    compact: bool = False,
 ):
     _ensure_codex_setup_access(current_user)
     snapshot = load_codex_quota_snapshot()
@@ -573,16 +592,17 @@ def get_codex_quota(
     groups = snapshot["groups"]
     snapshots = list_codex_weekly_quota_snapshots()
     window = build_codex_general_quota_window(groups, snapshots)
+    histories = build_codex_window_histories(groups, snapshots)
     points = window.get("points") or []
     observed_at = snapshot["observed_at"] or (points[-1]["at"] if points else "")
     if not groups and not points:
         return CodexQuotaResponse(error="尚未采集额度，点击刷新")
     return CodexQuotaResponse(
         groups=[CodexQuotaGroup(**item) for item in groups],
-        general_window=CodexQuotaWindowHistory(**window),
+        general_window=None if compact and histories else CodexQuotaWindowHistory(**window),
         window_histories={
             key: CodexQuotaWindowHistory(**history)
-            for key, history in build_codex_window_histories(groups, snapshots).items()
+            for key, history in histories.items()
         },
         observed_at=observed_at,
         error=codex_quota_snapshot_warning(snapshot),
@@ -607,9 +627,22 @@ def refresh_codex_quota(
     return _quota_response(snapshot["groups"], snapshot["observed_at"])
 
 
+def _opencode_histories(
+    histories: dict[str, dict[str, Any]], payload: dict[str, Any], *, compact: bool,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+    if compact:
+        return ({
+            key: ({**value, "points": []} if key in ("rolling", "weekly") else value)
+            for key, value in histories.items()
+        }, None)
+    monthly = histories.get("monthly") or (build_opencode_monthly_window(payload, []) if payload else None)
+    return histories, monthly
+
+
 @router.get("/opencode-usage", response_model=OpenCodeUsageResponse)
 def get_opencode_usage(
     current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+    compact: bool = False,
 ):
     _ensure_codex_setup_access(current_user)
     snapshot = load_opencode_usage_snapshot()
@@ -620,13 +653,13 @@ def get_opencode_usage(
     histories = build_opencode_window_histories(
         payload, read_opencode_usage_history(), latest_at=snapshot["observed_at"]
     )
-    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
+    histories, monthly = _opencode_histories(histories, payload, compact=compact)
     return OpenCodeUsageResponse(
         **{**payload, "error": failure["last_error"] or payload.get("error", "")},
         observed_at=snapshot["observed_at"],
         last_success_at=snapshot["observed_at"] if payload.get("available") else "",
         window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
-        monthly_window=CodexQuotaWindowHistory(**monthly),
+        monthly_window=CodexQuotaWindowHistory(**monthly) if monthly else None,
         **failure,
     )
 
@@ -652,18 +685,18 @@ def refresh_opencode_usage(
     histories = build_opencode_window_histories(
         payload, read_opencode_usage_history(), latest_at=observed_at
     )
-    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
+    histories, monthly = _opencode_histories(histories, payload, compact=False)
     return OpenCodeUsageResponse(
         **payload,
         observed_at=observed_at,
         last_success_at=last_success_at,
         window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
-        monthly_window=CodexQuotaWindowHistory(**monthly),
+        monthly_window=CodexQuotaWindowHistory(**monthly) if monthly else None,
         **failure,
     )
 
 
-def _opencode_account_response(account: dict[str, Any]) -> OpenCodeUsageAccount:
+def _opencode_account_response(account: dict[str, Any], *, compact: bool = False) -> OpenCodeUsageAccount:
     """Render one credential's branch; an empty snapshot never borrows another."""
 
     credential_id = str(account.get("credential_id") or "")
@@ -680,20 +713,22 @@ def _opencode_account_response(account: dict[str, Any]) -> OpenCodeUsageAccount:
         payload, read_opencode_usage_history(credential_id=credential_id),
         latest_at=snapshot["observed_at"]
     )
-    monthly = histories.get("monthly") or build_opencode_monthly_window(payload, [])
+    histories, monthly = _opencode_histories(histories, payload, compact=compact)
     return OpenCodeUsageAccount(
         **identity,
         **{**payload, "error": failure["last_error"] or payload.get("error", "")},
         observed_at=snapshot["observed_at"],
         last_success_at=snapshot["observed_at"] if payload.get("available") else "",
         window_histories={key: CodexQuotaWindowHistory(**value) for key, value in histories.items()},
-        monthly_window=CodexQuotaWindowHistory(**monthly),
+        monthly_window=CodexQuotaWindowHistory(**monthly) if monthly else None,
         **failure,
     )
 
 
-def _opencode_accounts_response(accounts: list[dict[str, Any]]) -> OpenCodeUsageAccountsResponse:
-    items = [_opencode_account_response(account) for account in accounts]
+def _opencode_accounts_response(
+    accounts: list[dict[str, Any]], *, compact: bool = False,
+) -> OpenCodeUsageAccountsResponse:
+    items = [_opencode_account_response(account, compact=compact) for account in accounts]
     observed_at = max((item.observed_at for item in items if item.observed_at), default="")
     errors = [f"{item.label}：{item.error}" for item in items if item.error]
     return OpenCodeUsageAccountsResponse(
@@ -704,18 +739,19 @@ def _opencode_accounts_response(accounts: list[dict[str, Any]]) -> OpenCodeUsage
 @router.get("/opencode-usage/accounts", response_model=OpenCodeUsageAccountsResponse)
 def get_opencode_usage_accounts(
     current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+    compact: bool = False,
 ):
     """Two OpenCode Go logins are two independent quota branches, not one pool."""
 
     _ensure_codex_setup_access(current_user)
     accounts = list_opencode_go_accounts()
     if not accounts:
-        legacy = get_opencode_usage(current_user=current_user)
+        legacy = get_opencode_usage(current_user=current_user, compact=compact)
         item = OpenCodeUsageAccount(**legacy.model_dump(), label="OpenCode Go")
         return OpenCodeUsageAccountsResponse(
             accounts=[item], observed_at=legacy.observed_at, error=legacy.error
         )
-    return _opencode_accounts_response(accounts)
+    return _opencode_accounts_response(accounts, compact=compact)
 
 
 @router.post("/opencode-usage/accounts/refresh", response_model=OpenCodeUsageAccountsResponse)
@@ -785,19 +821,22 @@ def refresh_deepseek_balance(
 
 def _hahamodel_response(
     payload: dict[str, Any], observed_at: str, *, now: dt.datetime | None = None,
+    compact: bool = False,
 ) -> HahaModelUsageResponse:
     from backend.core.ai.providers.hahamodel_errors import read_hahamodel_errors, read_codehub_errors
-    errors = read_hahamodel_errors()
+    errors = {'days': [], 'observed_at': '', 'error': ''} if compact else read_hahamodel_errors()
     codehub = read_codehub_errors()
-    hours = (read_hahamodel_aligned_history(observed_at=observed_at)
-             if payload.get('source') == 'token' and observed_at else read_hahamodel_history())
     # The estimate and curve end belong to the successful observation, not the
     # page read time. Recomputing against now makes a stale snapshot look live.
     try:
         observed = dt.datetime.fromisoformat(observed_at)
     except ValueError:
         observed = None
-    window = build_hahamodel_weekly_window(hours, now=observed) if hours and observed else None
+    window = None
+    if not compact:
+        hours = (read_hahamodel_aligned_history(observed_at=observed_at)
+                 if payload.get('source') == 'token' and observed_at else read_hahamodel_history())
+        window = build_hahamodel_weekly_window(hours, now=observed) if hours and observed else None
     current = now or dt.datetime.now().astimezone()
     # Balance checks run daily at midnight; allow one day plus two hours of
     # collection grace instead of warning between normal daily checks.
@@ -813,8 +852,9 @@ def _hahamodel_response(
         observed_at=observed_at,
         weekly_window=HahaModelWeeklyWindow(**window) if window else None,
         daily_usage=read_hahamodel_daily_usage(observed_at=observed_at) if payload.get('source') == 'account' else [],
-        daily_errors=errors['days'][-14:],
-        errors_observed_at=errors['observed_at'], errors_error=errors.get('error', ''),
+        daily_errors=[] if compact else errors['days'][-14:],
+        errors_observed_at='' if compact else errors['observed_at'],
+        errors_error='' if compact else errors.get('error', ''),
         codehub_errors=codehub['days'][-14:], codehub_errors_error=codehub.get('error', ''),
         codehub_errors_observed_at=codehub['observed_at'],
     )
@@ -823,12 +863,13 @@ def _hahamodel_response(
 @router.get("/hahamodel-usage", response_model=HahaModelUsageResponse)
 def get_hahamodel_usage(
     current_user: Optional[User] = Depends(get_optional_current_user_from_token),
+    compact: bool = False,
 ):
     _ensure_codex_setup_access(current_user)
     snapshot = load_hahamodel_snapshot()
     if not snapshot["payload"]:
         return HahaModelUsageResponse(error="尚未采集 hahamodel 消耗，点击刷新")
-    return _hahamodel_response(snapshot["payload"], snapshot["observed_at"])
+    return _hahamodel_response(snapshot["payload"], snapshot["observed_at"], compact=compact)
 
 
 @router.post("/hahamodel-usage/refresh", response_model=HahaModelUsageResponse)

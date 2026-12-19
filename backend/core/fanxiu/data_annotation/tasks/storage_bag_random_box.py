@@ -19,7 +19,6 @@ from typing import Any
 from sqlmodel import Session
 
 from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
-from backend.core.fanxiu.data_annotation.ocr_values import parse_ocr_values
 from backend.core.fanxiu.runtime_gui import (
     StorageBagGrid,
     StorageBagItemClickPlan,
@@ -621,27 +620,28 @@ def _ordered_texts(tokens: list[Mapping[str, Any]]) -> tuple[str, ...]:
 def parse_confirmed_use_quantity(tokens: list[Mapping[str, Any]]) -> int:
     """Parse exactly one positive integer from the #584 current-value ROI."""
 
-    texts = _ordered_texts(tokens)
-    values = parse_ocr_values("".join(texts)) if texts else None
-    if values is None or len(values) != 1 or values[0] <= 0:
+    text = "".join(_ordered_texts(tokens))
+    if not text.isdecimal() or int(text) <= 0:
         raise StorageBagRandomBoxBlocked("#584 当前数量 OCR 不是唯一正整数")
-    return int(values[0])
+    return int(text)
 
 
 def read_confirmed_use_quantity(context: Any, frame_data_url: str) -> int:
-    """Read #584's small orange integer, with a bounded enlarged-ROI fallback."""
+    """Read #584's small orange integer from the same captured frame."""
 
-    tokens = context.ocr_tokens_in_shapes(
-        USE_QUANTITY_SCENE,
-        ("当前数量",),
-        padding=4,
-        frame_data_url=frame_data_url,
-        crop=True,
-    )
-    try:
-        return parse_confirmed_use_quantity(tokens)
-    except StorageBagRandomBoxBlocked:
-        pass
+    # 单独裁剪可能把 74 的首位识别成斜线。此时复用整帧 OCR，仍只取数量框。
+    for crop in (True, False):
+        tokens = context.ocr_tokens_in_shapes(
+            USE_QUANTITY_SCENE,
+            ("当前数量",),
+            padding=4,
+            frame_data_url=frame_data_url,
+            crop=crop,
+        )
+        try:
+            return parse_confirmed_use_quantity(tokens)
+        except StorageBagRandomBoxBlocked:
+            continue
 
     import cv2
 
