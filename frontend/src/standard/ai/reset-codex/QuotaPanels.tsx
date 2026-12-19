@@ -116,7 +116,7 @@ function SubsectionVisible({ visible, label, onVisibleChange }: {
   </label>
 }
 
-const OPEN_CODE_LOGIN: Record<string, string> = { go1: 'google', go2: 'github' }
+const OPEN_CODE_LOGIN: Record<string, string> = { go1: 'google', go2: 'github', go3: '163.com' }
 
 function openCodeAccountName(account: OpenCodeUsageAccount, index: number) {
   const suffix = account.label.match(/go\s*(\d+)/i)?.[1]

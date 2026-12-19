@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
+from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 from backend.core.fanxiu.catalog.item import load_fanxiu_item_runtime_index
 from backend.core.fanxiu.data_annotation.tasks.storage_bag_auto_claim_plan import (
     StorageBagAutoClaimBlocked,
@@ -428,6 +429,21 @@ def _build_validated_production_plan(
     return cards_by_id, plan
 
 
+def _leave_interrupted_use_dialog(context: Any, *, timeout: float):
+    """Dismiss a leftover #584 before rebuilding the bag plan."""
+    try:
+        yield from context.wait_click_then_scene(
+            USE_QUANTITY_SCENE, "返回", STORAGE_BAG_SCENE, timeout=timeout,
+            label="储物袋_操作/整单重入：关闭遗留 #584 数量确认",
+        )
+    except SceneClickMismatch as exc:
+        # 重连时客户端可能短暂保留 #584，随后返回大地图。守护确认返回键未发送。
+        if exc.expected_scene_id != USE_QUANTITY_SCENE or exc.actual_scene_id != 20:
+            raise
+        yield from context.wait_scene_exact([20, WORLD_SCENE], timeout=timeout,
+                                            label="储物袋_操作：确认重连后的页面")
+
+
 def preflight_storage_bag_auto_claim_task(
     runner: Any,
     ctx: dict[str, Any],
@@ -462,14 +478,7 @@ def preflight_storage_bag_auto_claim_task(
     except Exception:
         scene = 0
     if int(scene or 0) == USE_QUANTITY_SCENE:
-        yield from context.wait_click_then_scene(
-            USE_QUANTITY_SCENE,
-            "返回",
-            STORAGE_BAG_SCENE,
-            # 已实测左下“返回”关闭数量弹窗；留预算等待底页稳定识别。
-            timeout=30.0,
-            label="储物袋_操作/整单重入：关闭遗留 #584 数量确认",
-        )
+        yield from _leave_interrupted_use_dialog(context, timeout=30.0)
     # 已消费的拜师函结果只收尾，不重放使用；新整单随后按当前库存规划。
     if int(scene or 0) in (942, 935, 936):
         yield from finish_existing_disciple_travel(context)
@@ -769,13 +778,7 @@ def execute_storage_bag_auto_claim_task(
     except Exception:
         scene = 0
     if int(scene or 0) == USE_QUANTITY_SCENE:
-        yield from context.wait_click_then_scene(
-            USE_QUANTITY_SCENE,
-            "返回",
-            STORAGE_BAG_SCENE,
-            timeout=8.0,
-            label="储物袋_操作/整单重入：关闭遗留 #584 数量确认",
-        )
+        yield from _leave_interrupted_use_dialog(context, timeout=8.0)
     # 已消费的拜师函结果只收尾，不重放使用；新整单随后按当前库存规划。
     if int(scene or 0) in (942, 935, 936):
         yield from finish_existing_disciple_travel(context)

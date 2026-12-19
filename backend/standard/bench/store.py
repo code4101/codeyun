@@ -27,8 +27,7 @@ _LEGACY_SEED_NAMES = {
     "Codex · DeepSeek Flash": "Codex",
 }
 
-# OpenCode Go1 (Google) is retired from automations; Go2 (GitHub) is the active
-# credential. Keep Go1 as a fallback for hosts that have not configured Go2.
+# Initial seed order only. A valid explicit selection must survive reconciliation.
 _OPENCODE_GO_RESOURCES = ("custom-opencode-go-go2", "custom-opencode-go")
 
 
@@ -75,6 +74,17 @@ def save_agents(rows: list[dict[str, Any]]) -> None:
         _write_json(agents_file(), rows)
 
 
+def switch_agent_resource(agent_id: str, expected: str, resource: str, model: str) -> None:
+    """Change only the selected agent, preserving concurrent edits to other fields."""
+    with _AGENT_LOCK:
+        rows = list_agents()
+        agent = next((row for row in rows if row['id'] == agent_id), None)
+        if not agent or agent.get('resource') != expected or agent.get('model') != model:
+            raise ValueError('Agent 供应或模型已变化，请重新预览')
+        agent.update(resource=resource, updatedAt=datetime.now().astimezone().isoformat())
+        save_agents(rows)
+
+
 def _migrate_seed_names() -> None:
     rows = list_agents()
     changed = False
@@ -110,15 +120,6 @@ def reconcile_agents(catalog: dict[str, Any]) -> list[dict[str, Any]]:
             resources = harness.get("resources") or []
             model = str(row.get("model") or "")
             previous = str(row.get("resource") or "")
-            if previous == _OPENCODE_GO_RESOURCES[-1]:
-                migrated = next((item for item in resources
-                                 if str(item.get("id") or "") == _OPENCODE_GO_RESOURCES[0]
-                                 and model in (item.get("models") or [])), None)
-                if migrated:
-                    row["resource"] = _OPENCODE_GO_RESOURCES[0]
-                    row["updatedAt"] = now
-                    changed = True
-                    continue
             exact = next((item for item in resources
                           if str(item.get("id") or "") == previous), None)
             if exact and model in (exact.get("models") or []):

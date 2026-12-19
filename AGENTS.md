@@ -39,6 +39,8 @@
 
 ## API 与 Agent 边界
 
+- 灵网供应查询、切换和恢复统一用 `uv run python scripts/runtime/lingnet_supplier.py`，参数见 `--help`。先预览影响范围，再用 `--apply` 执行。
+
 - 本机微信操作统一使用 `code4102`（考勤机器人，`wxid_gxgjjgft1oj722`）的归档和发信接口。让机器人处理并回复时，直接调用机器人执行入口，由 4102 回群。禁止尝试用个人微信号 4101 代发触发消息。
 - Codex 默认自行完成开发；用户明确要求外部 agent 委派时，资源名称和执行契约遵循 `C:/home/chenkunze/slns/skills/agent-collaboration/SKILL.md`。正常导图内容操作沿用 pgraph 公共 API。
 - 以公共 API schema、类型、docstring 和 CLI `--help` 为契约；不要调用私有函数、读取内部数据库/WAL，或拼低层流程补偿接口缺口。

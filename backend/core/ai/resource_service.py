@@ -489,7 +489,7 @@ def list_ai_apps() -> list[dict[str, Any]]:
         return rows
 
 
-def save_ai_app(app_id: str, chosen: dict[str, str]) -> None:
+def save_ai_app(app_id: str, chosen: dict[str, str], *, expected_resource: str | None = None) -> None:
     from sqlmodel import Session
 
     from backend.core.ai import app_config as ac
@@ -514,7 +514,13 @@ def save_ai_app(app_id: str, chosen: dict[str, str]) -> None:
                 return
             if harness != "api":
                 raise LingnetError(f"业务不支持 {harness}")
-            item = next((entry for entry in _model_resource_items(session, user_id) if entry["id"] == chosen.get("resource")), None)
+            items = _model_resource_items(session, user_id)
+            if expected_resource is not None:
+                current = _app_resource(items, selection['provider'], selection['model'])
+                if (current != expected_resource or not enabled or selection['harness'] != 'api'
+                        or selection['model'] and selection['model'] != chosen.get('model')):
+                    raise LingnetError('应用供应或模型已变化，请重新预览')
+            item = next((entry for entry in items if entry["id"] == chosen.get("resource")), None)
             if item is None:
                 raise LingnetError(f"没有资源 {chosen.get('resource')}")
             ac.save_user_ai_app_config(session, user_id, app_id, enabled=enabled,

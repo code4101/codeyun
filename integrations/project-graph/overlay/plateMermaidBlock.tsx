@@ -57,17 +57,32 @@ export default function PlateMermaidBlock(props: PlateElementProps<TCodeBlockEle
   const [engineReady, setEngineReady] = useState(false)
   const [copied, setCopied] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const source = codeBlockSource(element)
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
+
+  useEffect(() => {
+    const element = shell.current
+    if (mode !== 'diagram' || !element) return
+    // Slate attaches native beforeinput on the editor root, and its editable
+    // target check also accepts nested contenteditable labels. Stop these
+    // events after Visimer's label handlers run so diagram edits never mutate
+    // the surrounding Markdown document.
+    const stopNative = (event: Event) => event.stopPropagation()
+    const events = ['beforeinput', 'input', 'paste', 'cut', 'copy', 'compositionstart', 'compositionupdate', 'compositionend']
+    for (const type of events) element.addEventListener(type, stopNative)
+    return () => { for (const type of events) element.removeEventListener(type, stopNative) }
+  }, [mode])
 
   const handleCodeChange = useCallback((next: string) => {
     const at = editor.api.findPath(element)
     if (!at || next === codeBlockSource(element)) return
     const codeLineType = editor.getType(KEYS.codeLine)
     const children = next.split('\n').map(line => ({ type: codeLineType, children: [{ text: line }] }))
-    editor.tf.setNodes({ children }, { at })
+    // Slate's setNodes skips children/text props, so replace the block children explicitly.
+    editor.tf.replaceNodes(children, { at, children: true, select: false })
   }, [editor, element])
 
   async function copy() {
@@ -107,7 +122,7 @@ export default function PlateMermaidBlock(props: PlateElementProps<TCodeBlockEle
   const stopEditorEvent = (event: SyntheticEvent) => event.stopPropagation()
   return <PlateElement {...props} className="codeyun-mermaid-block"
     attributes={{ ...props.attributes, contentEditable: false }}>
-    <div className="codeyun-mermaid-shell" contentEditable={false}
+    <div ref={shell} className="codeyun-mermaid-shell" contentEditable={false}
       onMouseDown={stopEditorEvent} onPointerDown={stopEditorEvent} onClick={stopEditorEvent}
       onDoubleClick={stopEditorEvent} onKeyDown={stopEditorEvent}>
       <div className="codeyun-mermaid-toolbar">

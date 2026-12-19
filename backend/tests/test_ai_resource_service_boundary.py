@@ -129,6 +129,9 @@ def test_application_projection_uses_current_policy_and_preserves_reset(resource
     resource_service.save_ai_app(app_id, {"harness": "api", "resource": "openai", "model": "selected-model"})
     api = next(item for item in resource_service.list_ai_apps() if item["id"] == app_id)
     assert (api["harness"], api["resource"], api["model"]) == ("api", "openai", "selected-model")
+    with pytest.raises(LingnetError, match="应用供应或模型已变化"):
+        resource_service.save_ai_app(app_id, api, expected_resource="old-provider")
+    resource_service.save_ai_app(app_id, api, expected_resource="openai")
     assert "synthetic-secret" not in str(resource_service.list_ai_apps())
     attendance = app_config.AI_APP_NOTE_SHEET_EXCEL_IMPORT
     locked = next(item for item in resource_service.list_ai_apps() if item["id"] == attendance)

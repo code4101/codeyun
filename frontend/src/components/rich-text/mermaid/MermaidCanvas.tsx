@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import mermaid from 'mermaid'
 import { MermaidWysiwygEditor } from '@visimer/core'
 import { MermaidCanvasView } from '@visimer/dom'
@@ -27,7 +27,7 @@ export interface MermaidCanvasProps {
  * `@visimer/dom` is used directly so hosts with their own React copy (the Plate
  * iframe) never load a second React instance through a wrapper package.
  */
-export default function MermaidCanvas({ code, readOnly = false, className, onCodeChange, onRenderError, onReady }: MermaidCanvasProps) {
+export default function MermaidCanvas({ code, readOnly = false, className, onCodeChange, onRenderError, onReady }: MermaidCanvasProps): React.ReactElement {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<MermaidWysiwygEditor | null>(null)
   const view = useRef<MermaidCanvasView | null>(null)
