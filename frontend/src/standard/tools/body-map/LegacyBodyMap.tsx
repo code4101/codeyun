@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { CatalogViewport } from '@/components/catalog/CatalogViewport'
 import { BodyCanvas, type BodyCanvasControls } from './BodyCanvas'
 import { describeMarks, parseMarks, regionAt, storageKey, views, type BodyMark } from './bodyMap'
+import { createUuid } from '@/utils/randomId'
 import './legacyBodyMap.css'
 
 function readMarks() {
@@ -37,7 +38,7 @@ export default function LegacyBodyMap() {
 
   function add(point: Pick<BodyMark, 'view' | 'x' | 'y'>) {
     if (marks.length >= 100) { setMessage('最多保留 100 个标注，请先删除不需要的标注。'); return }
-    const mark: BodyMark = { ...point, id: crypto.randomUUID(), radius: 10, region: regionAt(point.view, point.x, point.y), note: '' }
+    const mark: BodyMark = { ...point, id: createUuid(), radius: 10, region: regionAt(point.view, point.x, point.y), note: '' }
     update([...marks, mark])
     setSelectedId(mark.id)
     setMessage('已添加标注。')

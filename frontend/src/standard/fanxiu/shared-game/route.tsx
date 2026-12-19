@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerE
 import { isAxiosError } from 'axios'
 import api from '@/api'
 import type { ReactRouteServices } from '@/router/reactRoute'
+import { createUuid } from '@/utils/randomId'
 import './sharedGame.css'
 
 type GameStatus = { view: boolean; control: boolean; busy: boolean; message: string }
@@ -110,7 +111,7 @@ function SharedGame({ account, generation }: Pick<ReactRouteServices, 'account'>
     if (!to || to.width !== from.width || to.height !== from.height) return
 
     const drag = Math.hypot((to.x - from.x) * from.width, (to.y - from.y) * from.height) > 12
-    const payload = { ...from, request_id: crypto.randomUUID(), ...(drag ? { end_x: to.x, end_y: to.y } : {}) }
+      const payload = { ...from, request_id: createUuid(), ...(drag ? { end_x: to.x, end_y: to.y } : {}) }
     const signal = lifetime.current?.signal
     const active = () => !signal?.aborted && account.getGeneration() === generation
     sending.current = true

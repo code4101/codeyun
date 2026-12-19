@@ -85,11 +85,11 @@ function MediaCard({ card, actions, masonry = false }: { card: GalleryMediaCard;
       {card.showReader && <button type="button" className={styles.mediaOpenReaderButton} disabled={card.openingReader}
         onClick={event => { stop(event); actions.read(id) }}>阅读</button>}
       {card.weight !== undefined && <div className={styles.mediaWeightPanel} onClick={stop}>
-        <button type="button" className={styles.mediaWeightButton} disabled={card.updatingWeight} aria-label="增加权重"
-          onClick={() => actions.adjustWeight(id, 1)}><WeightArrow up /></button>
-        <span className={styles.mediaWeightValue}>{card.weight}</span>
         <button type="button" className={styles.mediaWeightButton} disabled={card.updatingWeight} aria-label="减少权重"
-          onClick={() => actions.adjustWeight(id, -1)}><WeightArrow /></button>
+          onClick={() => actions.adjustWeight(id, -1)}><WeightArrow direction={-1} /></button>
+        <span className={styles.mediaWeightValue}>{card.weight}</span>
+        <button type="button" className={styles.mediaWeightButton} disabled={card.updatingWeight} aria-label="增加权重"
+          onClick={() => actions.adjustWeight(id, 1)}><WeightArrow direction={1} /></button>
       </div>}
     </div>
     {!masonry && <div className={styles.imageMeta}>
@@ -100,6 +100,6 @@ function MediaCard({ card, actions, masonry = false }: { card: GalleryMediaCard;
   </article>
 }
 
-function WeightArrow({ up = false }: { up?: boolean }) {
-  return <svg viewBox="0 0 8 8" aria-hidden="true"><path d={up ? 'm1 5.5 3-3 3 3' : 'm1 2.5 3 3 3-3'} /></svg>
+function WeightArrow({ direction }: { direction: -1 | 1 }) {
+  return <svg viewBox="0 0 8 8" aria-hidden="true"><path d={direction < 0 ? 'm5.5 1-3 3 3 3' : 'm2.5 1 3 3-3 3'} /></svg>
 }

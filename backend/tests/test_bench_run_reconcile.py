@@ -132,6 +132,28 @@ def test_legacy_misclassified_failures_are_normalized(tmp_path, monkeypatch) -> 
     assert saved["failureKind"] == "upstream"
 
 
+def test_generic_harness_failure_is_rediagnosed_from_max_turns_result(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import store
+
+    monkeypatch.setattr(store, "runs_root", lambda: tmp_path)
+    run_dir = _write_run(
+        tmp_path, "20261219-144826-e78c82", "failed", 999999,
+        notes="Harness 未正常结束（退出码 1）。",
+        log_text=json.dumps({
+            "type": "result", "is_error": True, "subtype": "error_max_turns",
+            "result": None, "num_turns": 101,
+        }) + "\n",
+        extra={"failureKind": "harness"},
+    )
+
+    rows = store.list_runtime_runs()
+
+    assert rows[0]["failureKind"] == "budget"
+    assert "轮次上限" in rows[0]["notes"]
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["failureKind"] == "budget"
+
+
 def test_legacy_generic_failure_backfills_provider_reason(tmp_path, monkeypatch) -> None:
     from backend.standard.bench import store
 

@@ -73,6 +73,8 @@ def classify_failure(message: str) -> str:
     lowered = message.lower()
     if any(token in lowered for token in (
         "max budget", "budget exceeded", "budget limit", "maximum budget",
+        "轮次上限", "轮数上限", "最大轮次", "最大轮数",
+        "max turns", "maximum turns", "turn limit",
     )):
         return "budget"
     if any(token in lowered for token in (
@@ -116,11 +118,21 @@ def _event_failure(event: dict[str, Any]) -> tuple[int, str] | None:
         message = error.get("message") if isinstance(error, dict) else error
         return 3, str(message or "")
     if event_type == "result":
-        result = str(event.get("result") or "")
+        result = str(event.get("result") or "").strip()
+        subtype = str(event.get("subtype") or "").strip()
+        if subtype == "error_max_turns":
+            turns = event.get("num_turns")
+            return 3, result or (
+                f"达到最大轮次上限（{turns} 轮）" if turns else "达到最大轮次上限"
+            )
+        if subtype in ("error_max_budget_usd", "error_max_budget", "error_max_cost"):
+            return 3, result or "Exceeded maximum budget for this run"
         if event.get("is_error") or result.startswith("API Error"):
             if not result:
                 error = event.get("error")
-                result = str(error.get("message") if isinstance(error, dict) else error or "")
+                result = str(
+                    error.get("message") if isinstance(error, dict) else error or subtype or "Harness 执行失败"
+                )
             return 3, result
         return None
     if event_type == "error":

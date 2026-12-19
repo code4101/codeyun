@@ -5,6 +5,7 @@
  */
 import { createDraftStore, tabId } from './draftStore.ts';
 import { changed, differences, equal, fromWire, historyInverse, rebaseEach, rebaseObjects, reordersOnly, resolveMine, toWire, type Objects, type Change, type Conflict } from './objectState.ts';
+import { createUuid } from '@/utils/randomId';
 export type Credentials = { url: string; token: string };
 type Peer = { id: string; userId: number; name: string; color: string; cursor?: { x: number; y: number }; selection: string[]; detailsOf?: string | null };
 type Commit = { type: 'commit'; mutationId: string; changes: Change[]; tokens: Record<string, string> };
@@ -288,7 +289,7 @@ export class ObjectSession {
 
   private request(payload: Record<string, any>): Promise<any> {
     if (!this.connected || this.socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('协作连接尚未恢复'));
-    const id = crypto.randomUUID();
+    const id = createUuid();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.requests.delete(id); reject(new Error('协作响应超时，正在重新同步')); this.socket?.close(); }, 30_000);
       this.requests.set(id, { resolve, reject, timer }); this.socket!.send(JSON.stringify({ ...payload, id }));
@@ -357,7 +358,7 @@ export class ObjectSession {
       derivedOnly = changes.every(isDerived);
       if (derivedOnly) this.nextDerived = performance.now() + DERIVED_INTERVAL_MS;
       await this.acquire(changes.map(change => change.id));
-      this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
+      this.pending = { type: 'commit', mutationId: createUuid(), changes, tokens: { ...this.tokens } };
       await this.preserve(current);
       try { await this.request(this.wire(this.pending)); }
       catch (error) {
@@ -417,7 +418,7 @@ export class ObjectSession {
     // step, clearing redo.
     const changes = differences(current, await this.document.capture());
     if (changes.some(change => !inverse.some(item => item.id === change.id))) throw new Error('撤销元数据超出已锁定对象');
-    this.pending = { type: 'commit', mutationId: crypto.randomUUID(), changes, tokens: { ...this.tokens } };
+      this.pending = { type: 'commit', mutationId: createUuid(), changes, tokens: { ...this.tokens } };
     await this.preserve(); await this.request(this.wire(this.pending)); from.pop(); to.push(changes); await this.preserve();
     })();
     this.saving = action;

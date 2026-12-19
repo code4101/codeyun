@@ -1,12 +1,7 @@
+import { createUuid } from './randomId'
+
 let pageClientInstanceId = ''
 const PAGE_CLIENT_INSTANCE_STORAGE_KEY = 'codeyun.save-client-instance.v1'
-
-const randomId = () => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-}
 
 export const getSaveClientInstanceId = () => {
   if (pageClientInstanceId) return pageClientInstanceId
@@ -19,7 +14,7 @@ export const getSaveClientInstanceId = () => {
         pageClientInstanceId = storedId
         return pageClientInstanceId
       }
-      pageClientInstanceId = `page-${randomId()}`
+      pageClientInstanceId = `page-${createUuid()}`
       storage.setItem(PAGE_CLIENT_INSTANCE_STORAGE_KEY, pageClientInstanceId)
       return pageClientInstanceId
     } catch {
@@ -27,8 +22,8 @@ export const getSaveClientInstanceId = () => {
     }
   }
 
-  pageClientInstanceId = `page-${randomId()}`
+  pageClientInstanceId = `page-${createUuid()}`
   return pageClientInstanceId
 }
 
-export const createSaveMutationId = () => `mutation-${randomId()}`
+export const createSaveMutationId = () => `mutation-${createUuid()}`

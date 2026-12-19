@@ -3,6 +3,7 @@ import { subscribeDocumentAgentStatus, type DocumentAgentStatus } from './docume
 import { readPlateContent, writePlateContent } from './plateDocument'
 import { isPlateFrameMessage, plateFrameTheme, postPlateFrame, type PlateFrameSnapshot, type PlateFrameWindow } from './plateFrame'
 import { imageUploadFailureMessage, uploadDataImage } from './plateImageUpload'
+import { createUuid } from '@/utils/randomId'
 
 export interface PlateEditorOptions {
   modelValue: string
@@ -182,7 +183,7 @@ export function mountPlateFrame(
     pullSnapshot()
     if (!ready) return
     return new Promise<void>((resolve, reject) => {
-      const id = crypto.randomUUID()
+      const id = createUuid()
       const timer = setTimeout(() => { flushes.delete(id); reject(new Error('正文保存确认超时')) }, 10000)
       flushes.set(id, { resolve, reject, timer })
       post('flush', undefined, id)
@@ -193,7 +194,7 @@ export function mountPlateFrame(
   async function organize() {
     if (!ready || options.readOnly) throw new Error('请先打开可编辑的 Plate 正文')
     return new Promise<OrganizeResult>((resolve, reject) => {
-      const id = crypto.randomUUID()
+      const id = createUuid()
       const timer = setTimeout(() => { organizations.delete(id); reject(new Error('文档整理确认超时')) }, 10000)
       const contentKey = options.contentKey ?? ''
       organizations.set(id, { resolve, reject, timer, contentKey, loadId })

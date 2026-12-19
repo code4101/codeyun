@@ -58,6 +58,7 @@ class FeatureAccessRegistryNode:
     api_scopes: tuple[str, ...]
     default_anonymous_allow: bool
     can_have_children: bool = True
+    allowed_usernames: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -270,6 +271,9 @@ def load_feature_access_registry() -> FeatureAccessRegistry:
                 api_scopes=_normalize_string_list(raw_node.get("api_scopes"), "api_scopes"),
                 default_anonymous_allow=default_anonymous_allow,
                 can_have_children=bool(raw_node.get('can_have_children')),
+                allowed_usernames=_normalize_string_list(
+                    raw_node.get("allowed_usernames"), "allowed_usernames"
+                ),
             )
 
         children_map: dict[str | None, list[str]] = {}
@@ -518,8 +522,17 @@ def _build_registry_tree_items(
     def build_node(key: str, parent_effective: bool | None, parent_visible: bool = True) -> dict[str, Any]:
         node = registry.node_map[key]
         disabled_by_ancestor = parent_effective is False
+        user_not_allowed = bool(node.allowed_usernames) and (
+            current_user is None or current_user.username not in node.allowed_usernames
+        )
 
-        if current_user is not None and current_user.is_superuser:
+        if user_not_allowed:
+            local_decision = "inherit"
+            inherited_effective_value = None
+            policy_hidden = False
+            base_value = False
+            source = "explicit_deny"
+        elif current_user is not None and current_user.is_superuser:
             # Superusers default to all features, but honor their explicit choices.
             local_decision: FeatureAccessDecision = local_overrides.get(key, "inherit")
             inherited_effective_value = None
@@ -730,6 +743,9 @@ def resolve_feature_access_values(
     def anonymous_value(key: str) -> bool:
         if key not in anonymous_values:
             node = registry.node_map[key]
+            if node.allowed_usernames:
+                anonymous_values[key] = False
+                return False
             decision = anonymous_overrides.get(key, "inherit")
             base = decision in {"allow", "hidden"} if decision != "inherit" else node.default_anonymous_allow
             anonymous_values[key] = bool(base and (not node.parent_key or anonymous_value(node.parent_key)))
@@ -738,6 +754,11 @@ def resolve_feature_access_values(
     def user_value(key: str) -> bool:
         if key not in user_values:
             node = registry.node_map[key]
+            if node.allowed_usernames and (
+                current_user is None or current_user.username not in node.allowed_usernames
+            ):
+                user_values[key] = False
+                return False
             decision = user_overrides.get(key, "inherit")
             base = decision in {"allow", "hidden"} if decision != "inherit" else (True if superuser else anonymous_value(key))
             user_values[key] = bool(base and (not node.parent_key or user_value(node.parent_key)))

@@ -127,7 +127,20 @@ def normalize_cover_image_bytes(
 ) -> tuple[bytes, str]:
     resampling = getattr(Image, "Resampling", Image).LANCZOS
     with Image.open(io.BytesIO(image_bytes)) as source_image:
-        normalized_image = ImageOps.exif_transpose(source_image).convert("RGB")
+        normalized_image = ImageOps.exif_transpose(source_image)
+        has_alpha = (
+            normalized_image.mode in {"RGBA", "LA"}
+            or (normalized_image.mode == "P" and "transparency" in normalized_image.info)
+        )
+        if has_alpha:
+            # JPEG has no alpha; flatten onto white instead of letting
+            # transparent regions turn black.
+            rgba_image = normalized_image.convert("RGBA")
+            flattened = Image.new("RGB", rgba_image.size, (255, 255, 255))
+            flattened.paste(rgba_image, mask=rgba_image.getchannel("A"))
+            normalized_image = flattened
+        else:
+            normalized_image = normalized_image.convert("RGB")
         normalized_image.thumbnail((max_edge, max_edge), resampling)
         output = io.BytesIO()
         normalized_image.save(

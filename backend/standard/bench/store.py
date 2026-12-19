@@ -415,6 +415,11 @@ def _normalize_failed_record(run_dir: Path, meta: dict[str, Any]) -> dict[str, A
     elif not stored and notes.startswith("运行完成，但结构检查未通过"):
         meta["failureKind"] = "check"
         changed = True
+    elif stored == "harness" and notes.startswith("Harness 未正常结束"):
+        diagnosis = diagnose_log(run_dir / "logs" / "agent.log")
+        if diagnosis and diagnosis["kind"] != "harness":
+            meta.update({"notes": diagnosis["notes"], "failureKind": diagnosis["kind"]})
+            changed = True
     elif notes and (stored in _DIAGNOSTIC_KINDS or not stored):
         label_kind, message = _split_diagnosis_notes(notes)
         if message and (label_kind in _DIAGNOSTIC_KINDS or stored in _DIAGNOSTIC_KINDS):

@@ -6,6 +6,8 @@ import { getDirectoryActiveKey, getDirectoryOpenKeys } from '@/features/access/d
 import { readFeatureAccess, type FeatureAccessSession } from '@/features/access/featureAccessSession'
 import { accountMenuPath, type NavigationPreferences } from '@/features/account/navigationPreferences'
 import type { AccountSession } from '@/features/account/accountSession'
+import { registerContextMenuSurface } from '@/utils/contextMenu'
+import '@/directives/contextMenu.css'
 import { DirectoryMenu } from './DirectoryMenu'
 import { NavigationIcon } from './NavigationIcon'
 import { SidebarAccount } from './SidebarAccount'
@@ -82,6 +84,11 @@ export function AppSidebar(props: Props) {
     popup.style.top = `${Math.max(4, Math.min(context.y, innerHeight - popup.offsetHeight - 4))}px`
     popup.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [context])
+
+  useEffect(() => {
+    if (!visible || !sizing.aside) return
+    return registerContextMenuSurface(sizing.aside)
+  }, [visible, sizing.aside])
 
   useEffect(() => {
     if (!visible || !sizing.aside) return

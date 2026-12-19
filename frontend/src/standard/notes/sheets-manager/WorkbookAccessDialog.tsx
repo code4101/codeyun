@@ -7,6 +7,7 @@ import {
 } from '@/api/noteSheets'
 import { errorMessage } from '@/api/httpErrors'
 import { accessRoleLabel } from './workbookWorkspaceState'
+import { createUuid } from '@/utils/randomId'
 import { WorkbookDialog } from './WorkbookControls'
 
 type GrantRole = Exclude<NoteSheetResourceRole, 'none'>
@@ -112,7 +113,7 @@ export function WorkbookAccessDialog({ target, close, saved, current, beforeSave
         <option value="none">无权限</option><option value="viewer">只读</option>
       </select></label>
       <div className="workbook-grants-header"><span>指定用户</span><button type="button" onClick={() => {
-        setGrants(items => [...items, { key: crypto.randomUUID(), username: '', role: 'viewer' }])
+        setGrants(items => [...items, { key: createUuid(), username: '', role: 'viewer' }])
       }}>添加</button></div>
       {grants.map(grant => <div className="workbook-grant-row" key={grant.key}>
         <GrantUser grant={grant} update={value => setGrants(items => items.map(item => item.key === value.key ? value : item))}

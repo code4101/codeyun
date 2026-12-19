@@ -31,6 +31,7 @@ export interface FeaturePermissionNodeDefinition {
   menu_items_inline?: boolean
   api_scopes: string[]
   default_anonymous_allow: boolean
+  allowed_usernames?: string[]
 }
 
 export interface FeaturePermissionRegistryDefinition {

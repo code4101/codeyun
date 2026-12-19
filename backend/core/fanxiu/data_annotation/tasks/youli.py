@@ -917,14 +917,13 @@ class DailyYouliTaskMixin:
             self._log("success", f"{task_label}：已在世界 #34")
             return "success"
         if scene_id == 236 or self._daily_youli_text_is_region_detail(text):
-            yield from context.wait_click(236, "返回")
-            yield from self._wait_daily_youli_home(
-                ctx,
-                stop_event,
+            # 收尾只需确认离场路径上的 #228，不必再次辨认或选择游历页签。
+            yield from context.wait_click_then_scene(
+                236, "返回", 228,
                 timeout=18.0,
                 label=f"{task_label}：等待 #236 返回到修仙传游历 #228",
             )
-        else:
+        elif scene_id != 228:
             yield from self._wait_daily_youli_home(ctx, stop_event, label=f"{task_label}：等待修仙传游历 #228")
 
         yield from context.wait_click(228, "返回")

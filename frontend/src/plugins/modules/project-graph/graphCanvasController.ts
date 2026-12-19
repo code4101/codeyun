@@ -6,6 +6,7 @@ import { createDocumentSync } from './documentSync'
 import { getGraphClipboard, setGraphClipboard } from './graphClipboard'
 import { isTransientError } from './transientError'
 import type { GallerySnapshot, GalleryCommand, GalleryCanvasDrag, GalleryDrop } from './gallery'
+import { createUuid } from '@/utils/randomId'
 
 export interface GraphCanvasOptions {
   documentId: string
@@ -45,7 +46,7 @@ export type GraphCanvasEventMap = { [Event in keyof GraphCanvasEvents]?: (...arg
 
 /** One iframe, document identity and revision queue for the lifetime of a mounted graph. */
 export function createGraphCanvasController(initial: GraphCanvasOptions, emit: Emit) {
-  const session = crypto.randomUUID()
+  const session = createUuid()
   const channel = 'codeyun.project-graph'
   const listeners = new Set<() => void>()
   let props = initial
@@ -116,7 +117,7 @@ export function createGraphCanvasController(initial: GraphCanvasOptions, emit: E
     if (closed) throw new Error('编辑器已关闭')
     if (!booted) throw new Error('编辑器尚未就绪')
     return new Promise<void>((resolve, reject) => {
-      const id = crypto.randomUUID()
+      const id = createUuid()
       const timer = setTimeout(() => { flushes.delete(id); reject(new Error('保存超时，请重试或下载文件')) }, 30000)
       flushes.set(id, { resolve, reject, timer })
       frame?.contentWindow?.postMessage({ channel, version: 1, session, type: 'flush', id }, location.origin)
@@ -135,7 +136,7 @@ export function createGraphCanvasController(initial: GraphCanvasOptions, emit: E
     // Vue selection arrays are reactive proxies, which postMessage cannot clone.
     const payload: GalleryCommand = JSON.parse(JSON.stringify(command))
     await new Promise<void>((resolve, reject) => {
-      const id = crypto.randomUUID()
+      const id = createUuid()
       const timer = setTimeout(() => { flushes.delete(id); reject(new Error('图库保存超时，请重试保存或下载文件')) }, 45000)
       flushes.set(id, { resolve, reject, timer })
       frame?.contentWindow?.postMessage({ channel, version: 1, session, type: 'gallery-command', id, payload }, location.origin)

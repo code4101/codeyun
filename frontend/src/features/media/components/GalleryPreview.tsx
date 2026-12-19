@@ -105,14 +105,15 @@ export function GalleryPreview({ model, actions }: {
         {model.cover && <Command {...model.cover} action={actions.setCover} />}
         {model.local && <Command {...model.local} action={() => actions.openLocal(image)} />}
         {model.weight !== undefined && <div className={styles.previewWeightControl} aria-label="调整当前文件权重">
-          {([1, -1] as const).map(direction => <React.Fragment key={direction}>
-            {direction === -1 && <span className={styles.previewWeightValue} title="当前权重">{model.weight}</span>}
-            <button type="button" className={styles.previewWeightButton} disabled={model.weightBusy}
-              title={direction === 1 ? '权重加一（↑）' : '权重减一（↓）'} aria-label={direction === 1 ? '权重加一' : '权重减一'}
-              onClick={() => actions.adjustWeight(image.id, direction)}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d={direction === 1 ? 'm3 10 5-5 5 5' : 'm3 6 5 5 5-5'} /></svg>
-            </button>
-          </React.Fragment>)}
+          <button type="button" className={styles.previewWeightButton} disabled={model.weightBusy}
+            aria-label="权重减一" onClick={() => actions.adjustWeight(image.id, -1)}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" /></svg>
+          </button>
+          <span className={styles.previewWeightValue}>{model.weight}</span>
+          <button type="button" className={styles.previewWeightButton} disabled={model.weightBusy}
+            aria-label="权重加一" onClick={() => actions.adjustWeight(image.id, 1)}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+          </button>
         </div>}
         {model.reader && <Command {...model.reader} action={() => actions.read(image)} />}
       </div>

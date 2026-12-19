@@ -1,5 +1,6 @@
 import { equal, type Objects } from '../../../features/collaboration/objectState.ts'
 import { graphReferences, placeGalleryObjects } from './gallery.ts'
+import { createUuid } from '@/utils/randomId'
 
 /** Portable canvas selection, distinct from the resource explorer's file clipboard. */
 export interface GraphClipboard {
@@ -58,7 +59,7 @@ export function validateClipboard(value: unknown): GraphClipboard {
 }
 
 /** Remap every object and asset once, including edge identities and group references. */
-export function preparePaste(packet: GraphClipboard, position?: { x: number; y: number }, uuid: () => string = () => crypto.randomUUID()) {
+export function preparePaste(packet: GraphClipboard, position?: { x: number; y: number }, uuid: () => string = createUuid) {
   validateClipboard(packet)
   const objectIds = new Map<string, string>((packet.objects['@order'].value as string[]).map(id => [id, uuid()]))
   const assets = new Map(attachmentIds(packet.objects).map(id => [id, uuid()]))

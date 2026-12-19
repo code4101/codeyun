@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
+using Microsoft.Win32.SafeHandles;
 
 var options = CollectorOptions.Parse(args);
 var computer = new Computer
@@ -138,22 +140,56 @@ static class SnapshotBuilder
 
 static class StorageReader
 {
+    private const uint IoctlStorageQueryProperty = 0x002D1400;
+    private const uint StorageDeviceTemperatureProperty = 52;
+    private const short TemperatureNotReported = unchecked((short)0x8000);
+    private const int TemperatureDescriptorHeaderSize = 24;
+    private const int TemperatureInfoSize = 16;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StoragePropertyQuery
+    {
+        public uint PropertyId;
+        public uint QueryType;
+        public uint AdditionalParameters;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string fileName,
+        uint desiredAccess,
+        uint shareMode,
+        IntPtr securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        IntPtr templateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(
+        SafeFileHandle device,
+        uint ioControlCode,
+        ref StoragePropertyQuery inputBuffer,
+        int inputBufferSize,
+        byte[] outputBuffer,
+        int outputBufferSize,
+        out int bytesReturned,
+        IntPtr overlapped);
+
     public static List<DeviceReading> Read()
     {
         var disks = ReadWindowsDisks();
-        var smartctl = FindSmartctl();
-        if (smartctl is null) return disks.Values.OrderBy(device => device.Id).ToList();
-        foreach (var device in ScanDevices(smartctl))
+        foreach (var entry in disks)
         {
-            var index = DeviceIndex(device.Name);
-            if (index is null || !disks.TryGetValue(index.Value, out var disk)) continue;
-            var sensors = ReadSmartTemperatures(smartctl, device);
-            if (sensors.Count == 0) continue;
-            disks[index.Value] = disk with
+            var sensors = ReadDiskTemperatures(entry.Key);
+            if (sensors.Count > 0)
             {
-                Temperature = sensors.Max(sensor => sensor.Value),
-                Sensors = sensors,
-            };
+                disks[entry.Key] = entry.Value with
+                {
+                    Temperature = sensors.Max(sensor => sensor.Value),
+                    Sensors = sensors,
+                };
+            }
         }
         return disks.Values.OrderBy(device => device.Id).ToList();
     }
@@ -192,80 +228,65 @@ static class StorageReader
         return letters.OrderBy(value => value).ToList();
     }
 
-    private static string? FindSmartctl()
-    {
-        var candidates = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "smartmontools", "bin", "smartctl.exe"),
-            "smartctl.exe",
-        };
-        return candidates.FirstOrDefault(candidate => candidate == "smartctl.exe" || File.Exists(candidate));
-    }
-
-    private static List<SmartDevice> ScanDevices(string smartctl)
-    {
-        using var json = RunJson(smartctl, "--scan-open", "-j");
-        if (json is null || !json.RootElement.TryGetProperty("devices", out var devices)) return [];
-        return devices.EnumerateArray().Select(item => new SmartDevice(
-            item.GetProperty("name").GetString() ?? "",
-            item.TryGetProperty("type", out var type) ? type.GetString() : null)).ToList();
-    }
-
-    private static List<SensorReading> ReadSmartTemperatures(string smartctl, SmartDevice device)
-    {
-        var args = new List<string> { "-a", "-j" };
-        if (!string.IsNullOrWhiteSpace(device.Type)) args.AddRange(["-d", device.Type!]);
-        args.Add(device.Name);
-        using var json = RunJson(smartctl, args.ToArray());
-        if (json is null) return [];
-        var root = json.RootElement;
-        var values = new List<(string Name, double Value)>();
-        if (root.TryGetProperty("temperature", out var temperature) && temperature.TryGetProperty("current", out var current))
-            Add(values, "综合", current);
-        if (root.TryGetProperty("nvme_smart_health_information_log", out var nvme))
-        {
-            if (nvme.TryGetProperty("temperature", out var composite)) Add(values, "综合", composite);
-            if (nvme.TryGetProperty("temperature_sensors", out var temperatureSensors))
-            {
-                var number = 1;
-                foreach (var value in temperatureSensors.EnumerateArray()) Add(values, $"传感器 {number++}", value);
-            }
-        }
-        return values
-            .Where(item => item.Value > 0 && item.Value <= 150 && double.IsFinite(item.Value))
-            .GroupBy(item => $"{item.Name}:{item.Value}")
-            .Select((group, index) => new SensorReading($"smart:{index}", group.First().Name, Math.Round(group.First().Value, 1), "smartctl"))
-            .ToList();
-    }
-
-    private static void Add(List<(string Name, double Value)> values, string name, JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value)) values.Add((name, value));
-    }
-
-    private static JsonDocument? RunJson(string executable, params string[] args)
+    private static List<SensorReading> ReadDiskTemperatures(int diskIndex)
     {
         try
         {
-            var start = new ProcessStartInfo(executable) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in args) start.ArgumentList.Add(arg);
-            using var process = Process.Start(start);
-            if (process is null) return null;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(5000);
-            return string.IsNullOrWhiteSpace(output) ? null : JsonDocument.Parse(output);
+            using var handle = CreateFileW(
+                $"\\\\.\\PhysicalDrive{diskIndex}",
+                0,
+                3,
+                IntPtr.Zero,
+                3,
+                0,
+                IntPtr.Zero);
+            if (handle.IsInvalid) return [];
+
+            var query = new StoragePropertyQuery
+            {
+                PropertyId = StorageDeviceTemperatureProperty,
+                QueryType = 0,
+                AdditionalParameters = 0,
+            };
+            var output = new byte[1024];
+            if (!DeviceIoControl(
+                    handle,
+                    IoctlStorageQueryProperty,
+                    ref query,
+                    Marshal.SizeOf<StoragePropertyQuery>(),
+                    output,
+                    output.Length,
+                    out var bytesReturned,
+                    IntPtr.Zero))
+            {
+                return [];
+            }
+
+            var available = Math.Min(bytesReturned, output.Length);
+            if (available < TemperatureDescriptorHeaderSize) return [];
+            var count = BitConverter.ToUInt16(output, 12);
+            count = (ushort)Math.Min(count, (available - TemperatureDescriptorHeaderSize) / TemperatureInfoSize);
+            var sensors = new List<SensorReading>();
+            for (var index = 0; index < count; index++)
+            {
+                var offset = TemperatureDescriptorHeaderSize + index * TemperatureInfoSize;
+                var sensorIndex = BitConverter.ToUInt16(output, offset);
+                var temperature = BitConverter.ToInt16(output, offset + 2);
+                if (temperature == TemperatureNotReported || temperature <= 0 || temperature > 150) continue;
+                var name = sensorIndex == 0 ? "综合温度" : $"传感器 {sensorIndex}";
+                sensors.Add(new SensorReading(
+                    $"windows-storage:{index}", name, temperature, "windows-storage"));
+            }
+            return sensors
+                .GroupBy(sensor => $"{sensor.Name}:{sensor.Value}")
+                .Select((group, index) => group.First() with { Id = $"windows-storage:{index}" })
+                .ToList();
         }
-        catch { return null; }
+        catch
+        {
+            return [];
+        }
     }
-
-    private static int? DeviceIndex(string name)
-    {
-        if (!name.StartsWith("/dev/sd", StringComparison.OrdinalIgnoreCase) || name.Length < 8) return null;
-        var letter = char.ToLowerInvariant(name[7]);
-        return letter is >= 'a' and <= 'z' ? letter - 'a' : null;
-    }
-
-    private sealed record SmartDevice(string Name, string? Type);
 }
 
 static class AtomicJson

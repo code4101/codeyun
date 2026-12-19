@@ -119,3 +119,35 @@ def test_denied_group_hides_descendants_and_preserves_their_configuration():
     assert not access.is_feature_access_allowed(
         session, feature_key="tools.password-generator", current_user=None,
     )
+
+
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        (None, False),
+        (SimpleNamespace(id=1, username="admin", is_superuser=True), False),
+        (SimpleNamespace(id=2, username="code4101", is_superuser=True), True),
+    ],
+)
+@pytest.mark.parametrize(
+    ("feature_key", "title"),
+    [
+        ("private.media-sync", "图像采集"),
+        ("cluster.view-mn", "查看图片"),
+    ],
+)
+def test_allowed_usernames_restrict_image_features_to_owner_even_when_policy_allows(
+    user, expected, feature_key, title,
+):
+    session = PolicySession(
+        anonymous={feature_key: "allow"},
+        user={feature_key: "allow"},
+    )
+    context = access.build_feature_access_subject_context(session, current_user=user)
+    item = context["flat_items"][feature_key]
+    assert item["title"] == title
+    assert item["effective_value"] is expected
+    assert item["visible"] is expected
+    assert access.is_feature_access_allowed(
+        session, feature_key=feature_key, current_user=user,
+    ) is expected

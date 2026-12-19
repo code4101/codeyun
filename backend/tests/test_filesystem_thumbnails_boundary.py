@@ -3,7 +3,7 @@ import io
 import subprocess
 from types import SimpleNamespace
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageOps, ImageStat
 from fastapi import HTTPException
 from backend.core.resources import filesystem_thumbnails as core
 
@@ -21,6 +21,38 @@ def test_image_modes_and_aspect_ratio(tmp_path,mode,format,mime):
     with Image.open(io.BytesIO(payload)) as output:
         assert output.format==format and output.size==(100,50)
         if mode in {'RGBA','LA'}:assert output.getextrema()[-1]==(0,0)
+
+
+def test_palette_image_resizes_in_rgb_not_palette_indices(tmp_path):
+    indices = Image.new('P', (120, 60))
+    indices.putdata([x % 2 for _ in range(60) for x in range(120)])
+    indices.putpalette([0, 0, 0, 255, 255, 255] + [0] * 762)
+    path = tmp_path / 'palette.png'
+    indices.save(path)
+    payload, media = render(path, max_edge=64)
+    assert media == 'image/jpeg'
+    with Image.open(path) as source:
+        expected = ImageOps.exif_transpose(source).convert('RGB')
+        expected.thumbnail((64, 64), Image.Resampling.LANCZOS)
+        with Image.open(io.BytesIO(payload)) as actual:
+            assert actual.size == expected.size
+            difference = ImageChops.difference(actual.convert('RGB'), expected)
+            assert max(ImageStat.Stat(difference).mean) < 8
+
+
+def test_cover_normalization_flattens_alpha_and_palette_on_white():
+    from backend.core.devices.file_cover import normalize_cover_image_bytes
+    transparent = Image.new('RGBA', (20, 10), (0, 0, 0, 0))
+    buffer = io.BytesIO(); transparent.save(buffer, format='PNG')
+    payload, mime = normalize_cover_image_bytes(buffer.getvalue())
+    assert mime == 'image/jpeg'
+    with Image.open(io.BytesIO(payload)) as cover:
+        assert all(channel >= 250 for channel in cover.getpixel((5, 5))[:3])
+    palette = Image.new('P', (20, 10), 0); palette.info['transparency'] = 0
+    buffer = io.BytesIO(); palette.save(buffer, format='PNG')
+    payload, _ = normalize_cover_image_bytes(buffer.getvalue())
+    with Image.open(io.BytesIO(payload)) as cover:
+        assert all(channel >= 250 for channel in cover.getpixel((5, 5))[:3])
 
 
 def test_palette_transparency_and_exif_orientation(tmp_path):

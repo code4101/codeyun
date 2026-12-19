@@ -4,6 +4,7 @@
  * Assets remain document-wide references, never copied into individual items.
  */
 import type { Objects } from '../../../features/collaboration/objectState.ts'
+import { createUuid } from '@/utils/randomId'
 
 export const GALLERY_INDEX = '@gallery:index'
 export const GALLERY_ITEM = '@gallery:item:'
@@ -171,7 +172,7 @@ export function selectedSubgraph(objects: Objects, selected: string[]): string[]
   return order.filter(id => ids.has(id))
 }
 
-export function changeGallery(objects: Objects, command: GalleryCommand, newId = crypto.randomUUID(), now = Date.now()): Objects {
+export function changeGallery(objects: Objects, command: GalleryCommand, newId = createUuid(), now = Date.now()): Objects {
   const next = { ...objects }
   const groups: GalleryGroup[] = (objects[GALLERY_INDEX]?.groups ?? defaultGroups()).map((group: GalleryGroup) => ({ ...group }))
   const group = 'groupId' in command ? groups.find(item => item.id === command.groupId) : undefined

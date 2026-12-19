@@ -102,21 +102,21 @@ def generate_thumbnail(
     try:
         with Image.open(target_path) as source_image:
             preview_image = ImageOps.exif_transpose(source_image)
-            preview_image.thumbnail((clamped_edge, clamped_edge), resampling)
-
             has_alpha = (
                 preview_image.mode in {"RGBA", "LA"}
                 or (preview_image.mode == "P" and "transparency" in preview_image.info)
             )
+            # Convert palette/alpha modes before resampling: resizing a "P"
+            # image interpolates palette indexes and produces wrong colors.
+            preview_image = preview_image.convert("RGBA" if has_alpha else "RGB")
+            preview_image.thumbnail((clamped_edge, clamped_edge), resampling)
+
             buffer = io.BytesIO()
 
             if has_alpha:
-                if preview_image.mode not in {"RGBA", "LA"}:
-                    preview_image = preview_image.convert("RGBA")
                 preview_image.save(buffer, format="PNG", optimize=True)
                 media_type = "image/png"
             else:
-                preview_image = preview_image.convert("RGB")
                 preview_image.save(
                     buffer,
                     format="JPEG",

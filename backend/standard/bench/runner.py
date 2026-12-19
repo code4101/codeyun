@@ -421,6 +421,7 @@ def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out
                     budget_exceeded: str = "", log_offset: int = 0) -> None:
     check: dict[str, Any] | None = None
     failure_kind = ""
+    passed = False
     if budget_exceeded:
         notes = f"运行预算已用尽：{budget_exceeded}"
         failure_kind = "budget"
@@ -435,6 +436,15 @@ def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out
         else:
             notes = f"Harness 未正常结束（退出码 {code}）。"
             failure_kind = "harness"
+        # Claude Code can stop cleanly at max turns after writing the complete
+        # deliverable. The task checker is the acceptance source of truth, so a
+        # harness limit/crash must not hide a result that already satisfies it.
+        if failure_kind in ("budget", "harness") and check_path and check_path.is_file():
+            check = _run_checker(run_dir / "output", check_path)
+            if check["passed"]:
+                notes = f"产物已通过结构检查（{notes}）。"
+                failure_kind = ""
+                passed = True
     else:
         if check_path and check_path.is_file():
             check = _run_checker(run_dir / "output", check_path)
@@ -442,16 +452,16 @@ def finalize_result(run_dir: Path, meta: dict[str, Any], *, code: int, timed_out
             check = {"passed": False, "output": "检查脚本不存在。"}
         if check["passed"]:
             notes = "运行完成，已通过结构检查。"
+            passed = True
         else:
             first = next((line.strip() for line in check["output"].splitlines() if line.strip()), "")
             notes = "运行完成，但结构检查未通过。" + (f" {first[:160]}" if first else "")
             failure_kind = "check"
-    passed = code == 0 and not timed_out and bool(check and check["passed"])
     retry_count = _positive_int(meta.get("retryCount"), 0)
     if retry_count > 0:
-        if passed:
+        if passed and code == 0:
             notes = f"运行完成，自动重试 {retry_count} 次后通过结构检查。"
-        elif failure_kind:
+        else:
             notes = f"{notes}（已自动重试 {retry_count} 次）"
     finished: dict[str, Any] = {
         "exit": code,

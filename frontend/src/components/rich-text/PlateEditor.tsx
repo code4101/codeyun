@@ -1,6 +1,7 @@
 import React, { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { plateFrameUrl } from './plateFrame'
 import { mountPlateFrame, plateEditorNotReady, type PlateEditorEvents, type PlateEditorHandle, type PlateEditorOptions } from './plateFrameController'
+import { createUuid } from '@/utils/randomId'
 import './plateEditor.css'
 
 export type { PlateEditorHandle } from './plateFrameController'
@@ -14,7 +15,7 @@ export const PlateEditor = forwardRef<PlateEditorHandle, PlateEditorProps>(funct
   const frame = useRef<HTMLIFrameElement>(null)
   const controller = useRef<ReturnType<typeof mountPlateFrame> | null>(null)
   const focusPending = useRef(false)
-  const [session] = useState(() => crypto.randomUUID())
+  const [session] = useState(() => createUuid())
   const [presented, setPresented] = useState(false)
   const [error, setError] = useState('')
   const [imageError, setImageError] = useState('')

@@ -1,6 +1,7 @@
 import { loadCommonSiteLogoBlob, loadCommonSites, saveCommonSites, type CommonSite } from './commonSites'
 import type { WallSitePosition } from './bookshelfWallLayout'
 import type { createBookshelfWallSession } from './bookshelfWallSession'
+import { createUuid } from '@/utils/randomId'
 
 type SiteEditor = {
   key: number
@@ -95,8 +96,7 @@ export function createBookshelfSitesSession(wall: ReturnType<typeof createBooksh
 
   function save(editor: SiteEditor, values: Omit<CommonSite, 'id'>, blob?: Blob) {
     if (disposed || editor !== state.editor || !wall.canEdit(editor.scope)) return '书柜已切换或无法编辑'
-    const id = editor.kind === 'edit' ? editor.id : typeof crypto.randomUUID === 'function'
-      ? 'site-' + crypto.randomUUID() : 'site-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+    const id = editor.kind === 'edit' ? editor.id : 'site-' + createUuid()
     if (editor.kind === 'edit' && !state.sites.some(site => site.id === id)) return '网站链接已移除'
     const site = { id, ...values }
     const sites = editor.kind === 'edit'

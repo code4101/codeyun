@@ -8,6 +8,7 @@
  * with backoff (`retrying`); only a final or persistent failure surfaces `failed`
  * for a visible retry. The draft is kept throughout. */
 import { isTransientError } from './transientError'
+import { createUuid } from '@/utils/randomId'
 export type PendingStatus = 'idle' | 'creating' | 'saving' | 'retrying' | 'saved' | 'failed'
 export interface PendingDocumentDeps {
   graphId: string
@@ -27,7 +28,7 @@ export const pendingDraftKey = (graphId: string, nodeId: string, clientKey: stri
   `${pendingDraftPrefix(graphId)}${nodeId}:${clientKey}`
 
 export function createPendingDocument(deps: PendingDocumentDeps) {
-  const clientKey = deps.clientKey ?? crypto.randomUUID()
+  const clientKey = deps.clientKey ?? createUuid()
   const key = pendingDraftKey(deps.graphId, deps.nodeId, clientKey)
   let value: unknown[] = [], version = 0, savedVersion = 0
   let status: PendingStatus = 'idle', documentId: string | null = null, error = ''

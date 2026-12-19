@@ -13,6 +13,7 @@ import {
   type PastureConfig, type SavedPlan,
 } from './pastureState'
 import { usePlantingPlan } from './usePlantingPlan'
+import { createUuid } from '@/utils/randomId'
 import '../catalog-inspector.css'
 import './pasture.css'
 
@@ -128,7 +129,7 @@ function PastureWorkspace() {
     } else {
       if (!solution) return
       const { solutionKey: _solutionKey, ...data } = settings
-      const id = crypto.randomUUID()
+      const id = createUuid()
       next = [{ ...data, id, name, solution, updatedAt: Date.now() }, ...plans]
       active = id
     }

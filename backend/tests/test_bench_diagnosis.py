@@ -54,6 +54,7 @@ def test_diagnose_classifies_quota_auth_and_upstream(tmp_path) -> None:
     assert classify_failure("API Error: 503 Service Unavailable") == "upstream"
     assert classify_failure("API Error: 401 Unauthorized") == "auth"
     assert classify_failure("Exceeded maximum budget for this run") == "budget"
+    assert classify_failure("达到最大轮次上限（101 轮）") == "budget"
 
     reset = _write_log(tmp_path / "reset.log", [
         {"type": "assistant", "message": {"content": [
@@ -63,6 +64,14 @@ def test_diagnose_classifies_quota_auth_and_upstream(tmp_path) -> None:
     ])
     result = diagnose_log(reset)
     assert result and result["kind"] == "upstream"
+
+    max_turns = _write_log(tmp_path / "max-turns.log", [
+        {"type": "result", "is_error": True, "subtype": "error_max_turns",
+         "result": None, "num_turns": 101},
+    ])
+    result = diagnose_log(max_turns)
+    assert result and result["kind"] == "budget"
+    assert "轮次上限" in result["notes"] and "101" in result["notes"]
 
 
 def test_diagnose_ignores_reconnect_before_progress(tmp_path) -> None:
@@ -93,6 +102,68 @@ def test_finalize_harness_failure_uses_provider_reason(tmp_path) -> None:
     assert saved["status"] == "failed"
     assert saved["failureKind"] == "quota"
     assert "额度不足" in saved["notes"]
+    assert "check" not in saved
+
+
+def test_finalize_max_turns_with_passing_output_is_success(tmp_path) -> None:
+    from backend.standard.bench import runner
+    from backend.standard.bench.store import write_run_meta
+
+    run_dir = tmp_path / "max-turns-pass"
+    (run_dir / "logs").mkdir(parents=True)
+    (run_dir / "output").mkdir()
+    (run_dir / "output" / "index.html").write_text("<html>" + "x" * 3000 + "</html>", encoding="utf-8")
+    check = run_dir / "checks" / "check_output.py"
+    check.parent.mkdir(parents=True)
+    check.write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "target = Path(sys.argv[1]) / 'index.html'\n"
+        "sys.exit(0 if target.is_file() else 1)\n",
+        encoding="utf-8",
+    )
+    _write_log(run_dir / "logs" / "agent.log", [
+        {"type": "result", "is_error": True, "subtype": "error_max_turns",
+         "result": None, "num_turns": 101},
+    ])
+    meta = {"id": "max-turns-pass", "status": "running", "timeoutSeconds": 60}
+    write_run_meta(run_dir, meta)
+    runner.finalize_result(
+        run_dir, meta, code=1, timed_out=False, duration_ms=1200, check_path=check,
+    )
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "success"
+    assert "failureKind" not in saved
+    assert saved["check"]["passed"] is True
+    assert saved["outputUrl"].endswith("/output/index.html")
+    assert "结构检查" in saved["notes"] and "轮次上限" in saved["notes"]
+    finished = (run_dir / "logs" / "finished.txt").read_text(encoding="utf-8")
+    assert "checkPassed=true" in finished
+    assert "failureKind=\n" in finished
+
+
+def test_finalize_provider_failure_stays_failed_even_if_output_exists(tmp_path) -> None:
+    from backend.standard.bench import runner
+    from backend.standard.bench.store import write_run_meta
+
+    run_dir = tmp_path / "quota-output"
+    (run_dir / "logs").mkdir(parents=True)
+    (run_dir / "output").mkdir()
+    (run_dir / "output" / "index.html").write_text("<html>" + "x" * 3000 + "</html>", encoding="utf-8")
+    check = run_dir / "checks" / "check_output.py"
+    check.parent.mkdir(parents=True)
+    check.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    _write_log(run_dir / "logs" / "agent.log", [
+        {"type": "result", "is_error": True,
+         "result": "API Error: Request rejected (429) · OpenCode Go usage limit reached"},
+    ])
+    meta = {"id": "quota-output", "status": "running", "timeoutSeconds": 60}
+    write_run_meta(run_dir, meta)
+    runner.finalize_result(
+        run_dir, meta, code=1, timed_out=False, duration_ms=1200, check_path=check,
+    )
+    saved = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "failed"
+    assert saved["failureKind"] == "quota"
     assert "check" not in saved
 
 

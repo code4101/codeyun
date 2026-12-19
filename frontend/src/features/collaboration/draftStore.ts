@@ -2,12 +2,14 @@
  * and `${draftKey}#${tabId}@alive` the tab's last heartbeat. A tab without its own draft adopts
  * the newest draft a closed tab of the same graph left behind (and removes it), so two open tabs
  * never overwrite each other. Drafts older than a week are dropped on start. */
+import { createUuid } from '@/utils/randomId';
+
 export const DRAFT_TTL_MS = 7 * 24 * 3600 * 1000, TAB_ALIVE_MS = 90_000;
 const TAB_KEY = 'codeyun.collaboration.tab';
 
 export function tabId(session: Storage) {
   let id = session.getItem(TAB_KEY);
-  if (!id) { id = crypto.randomUUID(); session.setItem(TAB_KEY, id); }
+  if (!id) { id = createUuid(); session.setItem(TAB_KEY, id); }
   return id;
 }
 
