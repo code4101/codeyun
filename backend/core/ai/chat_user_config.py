@@ -866,17 +866,19 @@ def get_user_ai_chat_provider_runtime_config(
     *,
     model: str | None = None,
     key_id: str | None = None,
+    include_disabled: bool = False,
 ) -> dict[str, Any]:
     """来源的运行时连接配置。
 
     api_key 取第一个模型清单包含 model 的 Key（精确匹配，仅忽略 vendor/ 前缀与点/横线写法差异），
     都不含时退回激活 Key；未传 model 时按来源首个预设模型选 Key。传 key_id 时固定用该 Key。
-    已停用的来源抛 AiChatProviderDisabledError，不解密 Key。
+    已停用的来源默认抛 AiChatProviderDisabledError 且不解密 Key；include_disabled=True
+    仅供余额等只读采集使用，推理调用不可开启。
     """
     normalized_id = _normalize_provider_id(provider_id)
     providers = _load_provider_map(session, user_id)
     item = providers.get(normalized_id)
-    if item and item["disabled"]:
+    if item and item["disabled"] and not include_disabled:
         raise AiChatProviderDisabledError(provider_disabled_message(normalized_id, item["disabled_reason"]))
     if not item:
         return {

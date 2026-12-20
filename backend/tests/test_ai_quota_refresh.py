@@ -26,6 +26,23 @@ def test_hourly_clock_aligned_schedule_without_retry():
     assert "outcome" not in policy
 
 
+def test_deepseek_balance_collector_can_read_disabled_resource(monkeypatch):
+    session = object()
+    captured = {}
+
+    def resolve(**kwargs):
+        captured.update(kwargs)
+        return {"api_key": "collector-key"}
+
+    monkeypatch.setattr(quota, "resolve_system_ai_resource", resolve)
+    assert quota.resolve_deepseek_key(session) == "collector-key"
+    assert captured == {
+        "session": session,
+        "provider_id": quota.PROVIDER_ID,
+        "include_disabled": True,
+    }
+
+
 @pytest.mark.parametrize("failure", ["exception", "payload", None])
 def test_collection_attempts_every_provider_and_reports_failure(monkeypatch, failure):
     calls = []

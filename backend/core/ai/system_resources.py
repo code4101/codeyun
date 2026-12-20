@@ -24,8 +24,13 @@ def resolve_system_ai_resource(
     *,
     session: Session,
     provider_id: str,
+    include_disabled: bool = False,
 ) -> dict[str, Any]:
-    """Resolve a system AI resource without exposing its backing account to callers."""
+    """Resolve a system AI resource without exposing its backing account to callers.
+
+    ``include_disabled`` is reserved for read-only collection such as balance queries;
+    inference callers must keep the default rejection of disabled resources.
+    """
     normalized_provider = provider_id.strip().lower()
     if not normalized_provider:
         raise SystemAiResourceError("系统 AI 来源不能为空")
@@ -41,6 +46,7 @@ def resolve_system_ai_resource(
             session,
             resource_account.id,
             normalized_provider,
+            include_disabled=include_disabled,
         )
         return {
             "system_resource_id": f"ai.provider.{normalized_provider}",

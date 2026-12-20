@@ -21,7 +21,11 @@ logger = logging.getLogger(__name__)
 
 def resolve_deepseek_key(session: Session) -> str:
     try:
-        runtime = resolve_system_ai_resource(session=session, provider_id=PROVIDER_ID)
+        runtime = resolve_system_ai_resource(
+            session=session,
+            provider_id=PROVIDER_ID,
+            include_disabled=True,
+        )
         key = str(runtime.get("api_key") or "").strip()
     except SystemAiResourceError:
         key = ""

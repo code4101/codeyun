@@ -14,11 +14,27 @@ type TemperatureLevel = 'normal' | 'warm' | 'hot' | 'unavailable'
 // 极端读数超过上限时按 10°C 向上扩展，所有设备共用同一刻度便于纵向比较。
 const DEFAULT_AXIS_MIN = 20
 const DEFAULT_AXIS_MAX = 100
-const LANE_HEIGHT = 20
-const LABEL_GAP = 8
-const MAX_INLINE_LANES = 3
-const LANE_COST = 45
-const MAX_LABEL_SHIFT = 120
+const LANE_HEIGHT = 16
+const LABEL_GAP = 6
+const TAG_CHROME_WIDTH = 10
+const TAG_VALUE_GAP = 3
+const MIN_TRUNCATED_NAME_WIDTH = 6
+const DEFAULT_IDENTITY_WIDTH = 300
+const MIN_IDENTITY_WIDTH = 140
+const MAX_IDENTITY_WIDTH = 520
+const IDENTITY_WIDTH_STORAGE_KEY = 'codeyun:hardware-temperature-identity-width'
+
+function clampIdentityWidth(width: number) {
+  return Math.max(MIN_IDENTITY_WIDTH, Math.min(MAX_IDENTITY_WIDTH, Math.round(width)))
+}
+
+function initialIdentityWidth() {
+  try {
+    const stored = Number(localStorage.getItem(IDENTITY_WIDTH_STORAGE_KEY))
+    if (Number.isFinite(stored) && stored > 0) return clampIdentityWidth(stored)
+  } catch { /* optional preference */ }
+  return DEFAULT_IDENTITY_WIDTH
+}
 
 function formatTemperature(value: number) {
   return `${value.toFixed(Number.isInteger(value) ? 0 : 1)}°C`
@@ -94,7 +110,14 @@ function prepareDevice(device: TemperatureDevice): PreparedDevice {
     const overall = device.temperature != null && Number.isFinite(device.temperature)
       ? device.temperature
       : Math.max(...validSensors.map(sensor => sensor.value))
-    composite = { name: '综合', value: overall }
+    const primary = validSensors.find(sensor => Math.abs(sensor.value - overall) < 0.05)
+    if (primary) {
+      // 综合读数就是某个具体测点时，直接复用该测点作为综合项，避免重复生成同位置的“综合”标签。
+      composite = { name: primary.name, value: overall }
+      sensors = validSensors.filter(sensor => sensor !== primary)
+    } else {
+      composite = { name: '综合', value: overall }
+    }
   } else if (device.temperature != null && Number.isFinite(device.temperature)) {
     composite = { name: '综合', value: device.temperature }
   }
@@ -113,11 +136,21 @@ interface LabelEntry {
   composite: boolean
 }
 
-interface LabelPlacement extends LabelEntry {
+interface LabelMetrics extends LabelEntry {
+  anchorX: number
+  nameWidth: number
+  valueWidth: number
+}
+
+interface LabelBox extends LabelMetrics {
+  width: number
+  showValue: boolean
+  nameMaxWidth?: number
+}
+
+interface LabelPlacement extends LabelBox {
   left: number
   lane: number
-  width: number
-  anchorX: number
 }
 
 function estimateTextWidth(text: string, fontSize: number) {
@@ -126,63 +159,168 @@ function estimateTextWidth(text: string, fontSize: number) {
   return width
 }
 
-function estimateLabelWidth(entry: LabelEntry) {
-  return Math.ceil(estimateTextWidth(entry.name, entry.composite ? 11.5 : 11) + estimateTextWidth(formatTemperature(entry.value), 12) + 20)
+let measureCanvas: HTMLCanvasElement | null | undefined
+let measureFontFamily = ''
+
+function measureTextWidth(text: string, fontSize: number, fontWeight: number) {
+  if (typeof document !== 'undefined') {
+    if (measureCanvas === undefined) measureCanvas = document.createElement('canvas')
+    const context = measureCanvas?.getContext('2d')
+    if (context) {
+      if (!measureFontFamily) measureFontFamily = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif'
+      context.font = `${fontWeight} ${fontSize}px ${measureFontFamily}`
+      return Math.ceil(context.measureText(text).width * 2) / 2
+    }
+  }
+  return Math.ceil(estimateTextWidth(text, fontSize) * 2) / 2
 }
 
-function bestLanePosition(lane: LabelPlacement[], labelWidth: number, anchorX: number, width: number): number | null {
-  if (width <= labelWidth) return 0
-  const desiredLeft = Math.min(width - labelWidth, Math.max(0, anchorX - labelWidth / 2))
-  const candidates = [desiredLeft, 0, width - labelWidth]
-  for (const item of lane) {
-    candidates.push(item.left - LABEL_GAP - labelWidth, item.left + item.width + LABEL_GAP)
+function makeLabelBox(metrics: LabelMetrics, showValue: boolean, nameWidth = metrics.nameWidth): LabelBox {
+  const allowedName = Math.max(0, Math.min(metrics.nameWidth, nameWidth))
+  const truncated = allowedName < metrics.nameWidth - 0.25
+  return {
+    ...metrics,
+    showValue,
+    ...(truncated ? { nameMaxWidth: allowedName } : {}),
+    width: TAG_CHROME_WIDTH + allowedName + (showValue ? TAG_VALUE_GAP + metrics.valueWidth : 0),
   }
-  let best: number | null = null
-  for (const raw of candidates) {
-    if (raw < -0.01 || raw + labelWidth > width + 0.01) continue
-    const left = Math.min(width - labelWidth, Math.max(0, raw))
-    const conflicts = lane.some(item => !(
-      left + labelWidth + LABEL_GAP <= item.left + 0.01
-      || left >= item.left + item.width + LABEL_GAP - 0.01
-    ))
-    if (conflicts) continue
-    if (best == null || Math.abs(left - desiredLeft) < Math.abs(best - desiredLeft)) best = left
-  }
-  return best
 }
 
-// 标签优先水平让位，并用引线指回真实刻度位置；局部挤不下时再向上分层。
-function layoutLabels(entries: LabelEntry[], scale: AxisScale, width: number): LabelPlacement[] | null {
-  const ordered = entries
+function requiredLaneWidth(items: LabelBox[]) {
+  return items.reduce((sum, item) => sum + item.width, 0) + Math.max(0, items.length - 1) * LABEL_GAP
+}
+
+// 固定顺序的一行标签：在保持左右顺序和不重叠的前提下，用保序回归找离各自刻度最近的排布。
+function layoutSingleLane(items: LabelBox[], width: number): Array<LabelBox & { left: number }> {
+  const offsets: number[] = [0]
+  for (let index = 1; index < items.length; index += 1) {
+    offsets[index] = offsets[index - 1]
+      + (items[index - 1].width + items[index].width) / 2
+      + LABEL_GAP
+  }
+  const targets = items.map((item, index) => {
+    const left = Math.min(width - item.width, Math.max(0, item.anchorX - item.width / 2))
+    return left + item.width / 2 - offsets[index]
+  })
+  const blocks: Array<{ sum: number; count: number }> = []
+  for (const target of targets) {
+    blocks.push({ sum: target, count: 1 })
+    while (blocks.length > 1) {
+      const last = blocks[blocks.length - 1]
+      const previous = blocks[blocks.length - 2]
+      if (previous.sum / previous.count <= last.sum / last.count) break
+      previous.sum += last.sum
+      previous.count += last.count
+      blocks.pop()
+    }
+  }
+  const fitted: number[] = []
+  for (const block of blocks) {
+    const value = block.sum / block.count
+    for (let count = 0; count < block.count; count += 1) fitted.push(value)
+  }
+  const lefts = fitted.map((value, index) => value + offsets[index] - items[index].width / 2)
+  const firstLeft = lefts[0]
+  const lastRight = lefts[lefts.length - 1] + items[items.length - 1].width
+  const shift = firstLeft < 0 ? -firstLeft : (lastRight > width ? width - lastRight : 0)
+  return items.map((item, index) => ({ ...item, left: lefts[index] + shift }))
+}
+
+// 只在空间不够时按比例截断名称；即使缩到一个字母也尽量保留温度，完整内容由悬浮提示展示。
+function fitTruncatedSide(items: LabelMetrics[], sideWidth: number, showValue: boolean): LabelBox[] | null {
+  if (items.length === 0) return []
+  const gaps = Math.max(0, items.length - 1) * LABEL_GAP
+  const fixedTotal = items.reduce(
+    (sum, item) => sum + TAG_CHROME_WIDTH + (showValue ? TAG_VALUE_GAP + item.valueWidth : 0),
+    0,
+  )
+  const bases = items.map(item => Math.min(item.nameWidth, MIN_TRUNCATED_NAME_WIDTH))
+  const baseTotal = bases.reduce((sum, width) => sum + width, 0)
+  if (fixedTotal + gaps + baseTotal > sideWidth + 0.01) return null
+  const capacityTotal = items.reduce((sum, item, index) => sum + Math.max(0, item.nameWidth - bases[index]), 0)
+  if (capacityTotal <= 0.01) return items.map(item => makeLabelBox(item, showValue))
+  const availableNames = sideWidth - gaps - fixedTotal
+  const ratio = Math.min(1, Math.max(0, (availableNames - baseTotal) / capacityTotal))
+  const boxes = items.map((item, index) => {
+    const capacity = Math.max(0, item.nameWidth - bases[index])
+    const allowed = Math.floor((bases[index] + capacity * ratio) * 2) / 2
+    return makeLabelBox(item, showValue, allowed)
+  })
+  return requiredLaneWidth(boxes) <= sideWidth + 0.01 ? boxes : null
+}
+
+function fitSide(items: LabelMetrics[], sideWidth: number): LabelBox[] | null {
+  if (items.length === 0) return []
+  for (const showValue of [true, false]) {
+    const full = items.map(item => makeLabelBox(item, showValue))
+    if (requiredLaneWidth(full) <= sideWidth + 0.01) return full
+  }
+  for (const showValue of [true, false]) {
+    const truncated = fitTruncatedSide(items, sideWidth, showValue)
+    if (truncated) return truncated
+  }
+  return null
+}
+
+// 综合标签固定在自身刻度竖线正上方；其余标签严格按刻度所在侧排列，空间不足时只截断名称，不跨过综合标签。
+function layoutPinnedComposite(
+  composite: LabelBox,
+  leftItems: LabelMetrics[],
+  rightItems: LabelMetrics[],
+  width: number,
+): LabelPlacement[] | null {
+  const compositeLeft = Math.min(width - composite.width, Math.max(0, composite.anchorX - composite.width / 2))
+  const leftWidth = Math.max(0, compositeLeft - LABEL_GAP)
+  const rightStart = compositeLeft + composite.width + LABEL_GAP
+  const rightWidth = Math.max(0, width - rightStart)
+  const leftBoxes = fitSide(leftItems, leftWidth)
+  const rightBoxes = fitSide(rightItems, rightWidth)
+  if (!leftBoxes || !rightBoxes) return null
+  const leftPlaced = leftBoxes.length > 0 ? layoutSingleLane(leftBoxes, leftWidth) : []
+  const rightPlaced = rightBoxes.length > 0
+    ? layoutSingleLane(rightBoxes.map(item => ({ ...item, anchorX: item.anchorX - rightStart })), rightWidth)
+      .map((item, index) => ({ ...item, anchorX: rightBoxes[index]!.anchorX, left: item.left + rightStart }))
+    : []
+  return [
+    ...leftPlaced,
+    { ...composite, left: compositeLeft },
+    ...rightPlaced,
+  ].map(item => ({ ...item, lane: 0 }))
+}
+
+// 坐标标签始终只占一行：综合标签固定居中，左右标签保持各自的左右顺序；
+// 空间足够时显示完整标题和温度，不够时先截断标题，完整名称和温度在悬浮时展示。
+function layoutLabels(entries: LabelEntry[], scale: AxisScale, width: number): LabelPlacement[] {
+  if (entries.length === 0) return []
+  const ordered: LabelMetrics[] = entries
     .map(entry => ({
       ...entry,
-      width: estimateLabelWidth(entry),
       anchorX: (scale.percent(entry.value) / 100) * width,
+      nameWidth: measureTextWidth(entry.name, 10.5, 500),
+      valueWidth: measureTextWidth(formatTemperature(entry.value), 10.5, 500),
     }))
-    .sort((a, b) => a.anchorX - b.anchorX || Number(b.composite) - Number(a.composite))
-  const lanes: LabelPlacement[][] = []
-  const maxShift = Math.min(MAX_LABEL_SHIFT, width * 0.3)
-  for (const entry of ordered) {
-    let best: LabelPlacement | null = null
-    let bestCost = Infinity
-    const laneLimit = Math.min(MAX_INLINE_LANES, lanes.length + 1)
-    for (let laneIndex = 0; laneIndex < laneLimit; laneIndex++) {
-      const lane = lanes[laneIndex] ?? []
-      const left = bestLanePosition(lane, entry.width, entry.anchorX, width)
-      if (left == null) continue
-      const shift = Math.abs(left + entry.width / 2 - entry.anchorX)
-      if (shift > maxShift) continue
-      const cost = shift + laneIndex * LANE_COST
-      if (cost < bestCost) {
-        bestCost = cost
-        best = { ...entry, left, lane: laneIndex, width: entry.width }
+    .sort((a, b) => a.anchorX - b.anchorX || Number(b.composite) - Number(a.composite) || a.id.localeCompare(b.id))
+  const composite = ordered.find(item => item.composite)
+  if (!composite) {
+    for (const showValue of [true, false]) {
+      const boxes = ordered.map(item => makeLabelBox(item, showValue))
+      if (requiredLaneWidth(boxes) <= width + 0.01) {
+        return layoutSingleLane(boxes, width).map(item => ({ ...item, lane: 0 }))
       }
     }
-    if (!best) return null
-    if (!lanes[best.lane]) lanes[best.lane] = []
-    lanes[best.lane].push(best)
+    return []
   }
-  return lanes.flat()
+  const maxCompositeName = width - TAG_CHROME_WIDTH - TAG_VALUE_GAP - composite.valueWidth
+  const compositeBox = makeLabelBox(composite, true, Math.min(composite.nameWidth, Math.max(0, maxCompositeName)))
+  const compositeIndex = ordered.indexOf(composite)
+  const pinned = layoutPinnedComposite(
+    compositeBox,
+    ordered.slice(0, compositeIndex),
+    ordered.slice(compositeIndex + 1),
+    width,
+  )
+  if (pinned) return pinned
+  return layoutSingleLane([compositeBox], width).map(item => ({ ...item, lane: 0 }))
 }
 
 function useElementWidth() {
@@ -229,16 +367,26 @@ function TemperatureAxis({ prepared, scale }: { prepared: PreparedDevice; scale:
   }
 
   const inlineLayout = layoutLabels(entries, scale, plotWidth)
-  const labelLanes = inlineLayout
-    ? inlineLayout.reduce((max, label) => Math.max(max, label.lane + 1), 0)
-    : (entries.length > 0 ? MAX_INLINE_LANES : 0)
   const thresholds = thresholdsFor(device.kind)
   const warmPercent = scale.percent(thresholds.warm)
   const hotPercent = scale.percent(thresholds.hot)
-  const labelsHeight = labelLanes * LANE_HEIGHT
-  const leaders = inlineLayout
-    ? inlineLayout.filter(label => Math.abs(label.left + label.width / 2 - label.anchorX) > 6)
-    : []
+  const labelsHeight = inlineLayout.length > 0 ? LANE_HEIGHT : 0
+  const leaders = inlineLayout.filter(label => Math.abs(label.left + label.width / 2 - label.anchorX) > 6)
+  const labelsRef = useRef<HTMLDivElement | null>(null)
+  const compositeLabel = inlineLayout.find(label => label.composite)
+  const compositeKey = compositeLabel
+    ? `${compositeLabel.id}|${compositeLabel.name}|${compositeLabel.value}|${compositeLabel.showValue}|${compositeLabel.nameMaxWidth ?? ''}`
+    : ''
+  const [measuredComposite, setMeasuredComposite] = useState<{ key: string; width: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!compositeKey) return
+    const node = labelsRef.current?.querySelector<HTMLElement>('[data-axis-tag][data-composite="true"]')
+    const width = node?.getBoundingClientRect().width ?? 0
+    if (width <= 0) return
+    setMeasuredComposite(previous => previous && previous.key === compositeKey && Math.abs(previous.width - width) < 0.25
+      ? previous
+      : { key: compositeKey, width })
+  }, [compositeKey, plotWidth])
 
   return <div className={styles['axis']}>
     <div className={styles['axis-bands']} aria-hidden="true">
@@ -256,37 +404,70 @@ function TemperatureAxis({ prepared, scale }: { prepared: PreparedDevice; scale:
         x1={label.left + label.width / 2}
         y1={labelsHeight - label.lane * LANE_HEIGHT}
         x2={label.anchorX}
-        y2={labelsHeight + 13} />)}
+        y2={labelsHeight + 3} />)}
     </svg>}
-    <div className={styles['axis-labels']} style={{ height: labelsHeight }} aria-hidden="true">
-      {inlineLayout
-        ? inlineLayout.map(label => <span key={label.id} className={styles['axis-tag']} data-composite={label.composite || undefined}
-          style={{ left: `${label.left}px`, bottom: `${label.lane * LANE_HEIGHT}px` }}>
-          <span>{label.name}</span><strong>{formatTemperature(label.value)}</strong>
-        </span>)
-        : entries.length > 0 && <div className={styles['axis-chips']}>
-          {entries.map(entry => <span key={entry.id} className={styles['axis-chip']} data-composite={entry.composite || undefined}>
-            <span>{entry.name}</span><strong>{formatTemperature(entry.value)}</strong>
-          </span>)}
-        </div>}
+    <div ref={labelsRef} className={styles['axis-labels']} style={{ height: labelsHeight }} aria-hidden="true">
+      {inlineLayout.map(label => {
+        const center = label.left + label.width / 2
+        const tipAlign = center < 96 ? 'start' : (center > plotWidth - 96 ? 'end' : 'middle')
+        const renderedWidth = label.composite && measuredComposite?.key === compositeKey ? measuredComposite.width : label.width
+        const clampInset = Math.max(0, renderedWidth / 2 - 6)
+        const position = label.composite
+          ? {
+              left: `clamp(${clampInset}px, ${label.anchorX}px, calc(100% - ${clampInset}px))`,
+              transform: 'translateX(-50%)',
+              bottom: 0,
+            }
+          : { left: `${label.left}px`, bottom: 0 }
+        return <span key={label.id} className={styles['axis-tag']} data-axis-tag="" data-composite={label.composite || undefined}
+          data-truncated={label.nameMaxWidth !== undefined || undefined}
+          data-tip-align={tipAlign} style={position}>
+          <span className={styles['axis-tag-label']}
+            style={label.nameMaxWidth !== undefined ? { maxWidth: `${label.nameMaxWidth}px` } : undefined}>{label.name}</span>
+          {label.showValue && <span className={styles['axis-tag-value']}>{formatTemperature(label.value)}</span>}
+          <span className={styles['axis-tag-tip']}>{label.name} {formatTemperature(label.value)}</span>
+        </span>
+      })}
     </div>
     <div ref={plotRef} className={styles['axis-plot']} role="img" aria-label={describeAxis(prepared)}>
+      <div className={styles['axis-grid']} aria-hidden="true">
+        {scale.ticks.map(tick => <span key={tick} className={styles['axis-grid-line']}
+          style={{ left: `${scale.percent(tick)}%` }} />)}
+      </div>
       {sensors.map((sensor, index) => <span key={`${sensor.id}-${index}`} className={styles['sensor-line']}
         style={{ left: `${scale.percent(sensor.value)}%` }} aria-hidden="true" />)}
       {composite && <span className={styles['composite-line']}
         style={{ left: `${scale.percent(composite.value)}%` }} data-level={level} aria-hidden="true" />}
       <span className={styles['axis-baseline']} aria-hidden="true" />
     </div>
-    <div className={styles['axis-ticks']} aria-hidden="true">
+  </div>
+}
+
+function TemperatureScale({ scale }: { scale: AxisScale }) {
+  return <div className={styles['scale-row']} aria-hidden="true">
+    <span className={styles['scale-caption']}>温度刻度</span>
+    <div className={styles['scale-track']}>
       {scale.ticks.map(tick => {
         const percent = scale.percent(tick)
-        const align = percent <= 0.01 ? 'start' : percent >= 99.99 ? 'end' : 'middle'
-        return <span key={tick} className={styles['axis-tick']} data-align={align} style={{ left: `${percent}%` }}>
-          <span>{tick}°</span>
-        </span>
+        const align = percent <= 0.01 ? 'start' : (percent >= 99.99 ? 'end' : 'middle')
+        return <span key={tick} className={styles['scale-tick']} data-align={align} style={{ left: `${percent}%` }}>{tick}°</span>
       })}
     </div>
   </div>
+}
+
+function orderPreparedDevices(prepared: PreparedDevice[]) {
+  const storage = prepared
+    .filter(item => item.device.kind === 'storage')
+    .sort((a, b) => {
+      const aLetter = a.device.drive_letters[0] ?? ''
+      const bLetter = b.device.drive_letters[0] ?? ''
+      if (aLetter && !bLetter) return -1
+      if (!aLetter && bLetter) return 1
+      return aLetter.localeCompare(bLetter, 'en') || a.device.name.localeCompare(b.device.name)
+    })
+  let storageIndex = 0
+  return prepared.map(item => item.device.kind === 'storage' ? storage[storageIndex++] : item)
 }
 
 function TemperatureRow({ prepared, scale }: { prepared: PreparedDevice; scale: AxisScale }) {
@@ -295,10 +476,12 @@ function TemperatureRow({ prepared, scale }: { prepared: PreparedDevice; scale: 
   return <article className={styles['device-row']} data-empty={empty || undefined} aria-label={`${deviceLabels[device.kind]} ${device.name}`}>
     <div className={styles['device-ident']}>
       <div className={styles['device-title']}>
-        <span className={styles['device-kind']} data-kind={device.kind}>{deviceLabels[device.kind]}</span>
-        <strong className={styles['device-name']}>{device.name}</strong>
+        <span className={styles['device-kind']} data-kind={device.kind}>
+          {deviceLabels[device.kind]}
+          {device.drive_letters.length > 0 && <span className={styles['drive-letters']}>{device.drive_letters.join(' / ')}</span>}
+        </span>
+        <strong className={styles['device-name']} title={device.name}>{device.name}</strong>
       </div>
-      {device.drive_letters.length > 0 && <span className={styles['drive-letters']}>{device.drive_letters.join(' / ')}</span>}
     </div>
     <TemperatureAxis prepared={prepared} scale={scale} />
   </article>
@@ -309,7 +492,34 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const [readError, setReadError] = useState('')
   const [elevating, setElevating] = useState(false)
   const [elevationNotice, setElevationNotice] = useState<{ message: string; error?: boolean }>()
+  const [identityWidth, setIdentityWidth] = useState(initialIdentityWidth)
+  const identityDrag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const elevation = useRef<{ controller: AbortController; timer?: number } | null>(null)
+  useEffect(() => {
+    try { localStorage.setItem(IDENTITY_WIDTH_STORAGE_KEY, String(identityWidth)) } catch { /* optional preference */ }
+  }, [identityWidth])
+
+  function startIdentityResize(event: React.PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return
+    identityDrag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: identityWidth }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveIdentityResize(event: React.PointerEvent<HTMLButtonElement>) {
+    const drag = identityDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setIdentityWidth(clampIdentityWidth(drag.startWidth + event.clientX - drag.startX))
+  }
+
+  function keyIdentityResize(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const step = event.shiftKey ? 24 : 8
+    if (event.key === 'ArrowLeft') setIdentityWidth(width => clampIdentityWidth(width - step))
+    else if (event.key === 'ArrowRight') setIdentityWidth(width => clampIdentityWidth(width + step))
+    else if (event.key === 'Home') setIdentityWidth(MIN_IDENTITY_WIDTH)
+    else if (event.key === 'End') setIdentityWidth(MAX_IDENTITY_WIDTH)
+    else return
+    event.preventDefault()
+  }
   const cancelElevation = useCallback(() => {
     elevation.current?.controller.abort()
     window.clearTimeout(elevation.current?.timer)
@@ -346,7 +556,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
       setSnapshot(previous => previous && { ...previous, status: 'stale', message: '温度接口暂时无法连接，保留最后一次读数' })
     } finally { unsubscribe() }
   }, [account, cancelElevation])
-  const { loading, refresh } = useCatalogPolling(read, 2000)
+  const { loading, refresh } = useCatalogPolling(read, 5000)
 
   async function enableFullCollection() {
     if (elevation.current) return
@@ -373,7 +583,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const status = snapshot?.status ?? 'unavailable'
   const observedAt = snapshot?.observed_at ? new Date(snapshot.observed_at) : null
   const devices = snapshot?.devices ?? []
-  const preparedDevices = devices.map(prepareDevice)
+  const preparedDevices = orderPreparedDevices(devices.map(prepareDevice))
   const scaleValues: number[] = []
   for (const prepared of preparedDevices) {
     for (const sensor of prepared.sensors) scaleValues.push(sensor.value)
@@ -385,7 +595,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const helpId = useId()
   return <div className={styles['temperature-section']}>
     <header className={styles['page-header']}>
-      <div><h2>设备温度</h2><p>CodeYun 本机采集 · CPU、GPU 与硬盘当前温度</p></div>
+      <div><h2>设备温度</h2></div>
       <div className={styles['live-state']} data-status={status}>
         <span className={styles['state-dot']} aria-hidden="true" />
         <span>{statusLabels[status]}</span>
@@ -408,12 +618,25 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
         </button>}
       </div>
     </header>
-    <section className={styles['device-list']} aria-label="温度读数" id={listId}>
-      {preparedDevices.map(prepared => <TemperatureRow key={prepared.device.id} prepared={prepared} scale={scale} />)}
-      {!preparedDevices.length && <div className={styles['empty-state']}>
-        {snapshot?.message || readError || (loading ? '正在读取本机温度…' : '暂时没有可用的温度数据')}
-      </div>}
-    </section>
+    <div className={styles['temperature-board']} style={{ '--identity-width': `${identityWidth}px` } as React.CSSProperties}>
+      {preparedDevices.length > 0 && <>
+        <TemperatureScale scale={scale} />
+        <button type="button" className={styles['column-resizer']} role="separator"
+          aria-label="调整标题列宽度" aria-orientation="vertical"
+          aria-valuemin={MIN_IDENTITY_WIDTH} aria-valuemax={MAX_IDENTITY_WIDTH} aria-valuenow={identityWidth}
+          title="拖拽调整标题列宽度，双击恢复默认"
+          onPointerDown={startIdentityResize} onPointerMove={moveIdentityResize}
+          onLostPointerCapture={() => { identityDrag.current = null }}
+          onDoubleClick={() => setIdentityWidth(DEFAULT_IDENTITY_WIDTH)}
+          onKeyDown={keyIdentityResize} />
+      </>}
+      <section className={styles['device-list']} aria-label="温度读数" id={listId}>
+        {preparedDevices.map(prepared => <TemperatureRow key={prepared.device.id} prepared={prepared} scale={scale} />)}
+        {!preparedDevices.length && <div className={styles['empty-state']}>
+          {snapshot?.message || readError || (loading ? '正在读取本机温度…' : '暂时没有可用的温度数据')}
+        </div>}
+      </section>
+    </div>
     {elevationNotice && <p className={styles['status-note']} role={elevationNotice.error ? 'alert' : 'status'}>
       {elevationNotice.message}
     </p>}

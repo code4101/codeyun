@@ -5,6 +5,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from backend.core.ai.chat_user_config import (
+    AiChatProviderDisabledError,
     AiChatUserConfigError,
     activate_user_ai_chat_provider_api_key,
     activate_user_ai_chat_provider_base_url,
@@ -13,6 +14,7 @@ from backend.core.ai.chat_user_config import (
     list_user_ai_chat_provider_configs,
     reveal_user_ai_chat_provider_api_key,
     save_user_ai_chat_provider_config,
+    set_user_ai_chat_provider_disabled,
     update_user_ai_chat_provider_api_key,
     update_user_ai_chat_provider_base_url,
 )
@@ -116,6 +118,34 @@ def test_saved_provider_api_key_label_is_empty():
         )
 
         assert saved["keys"][0]["label"] == ""
+
+
+def test_disabled_provider_key_is_only_readable_by_explicit_collectors():
+    engine = _build_engine()
+
+    with Session(engine) as session:
+        session.add(User(username="alice", nickname="Alice", hashed_password="x", is_active=True))
+        session.commit()
+        alice = session.get(User, 1)
+        assert alice is not None
+        save_user_ai_chat_provider_config(
+            session,
+            alice.id,
+            "deepseek",
+            base_url="https://api.deepseek.com/v1",
+            api_key="sk-disabled-collector-value",
+        )
+        set_user_ai_chat_provider_disabled(session, alice.id, "deepseek", True, reason="测试停用")
+
+        with pytest.raises(AiChatProviderDisabledError):
+            get_user_ai_chat_provider_runtime_config(session, alice.id, "deepseek")
+        collected = get_user_ai_chat_provider_runtime_config(
+            session,
+            alice.id,
+            "deepseek",
+            include_disabled=True,
+        )
+        assert collected["api_key"] == "sk-disabled-collector-value"
 
 
 def test_saved_provider_base_urls_can_be_activated_and_deleted():
