@@ -176,8 +176,16 @@ class XianshiResourceTaskMixin:
             target = current_prayer_cycle()
             max_attempts = 2
             while claim_attempts < max_attempts:
+                page = yield from context.wait_scene_exact([247], timeout=12.0)
+                rows = self._xianshi_weekly_resource_rows(context, frame=page.frame_data_url)
+                candidates = [row for row in rows if row["group"] == target and row["free"]
+                              and row["remaining"] is not None and row["remaining"] > 0]
+                if not candidates:
+                    break
                 claim_attempts += 1
-                claim_result = yield from self._claim_xianshi_weekly_resource_slot(context, "第1个物品", target)
+                claim_result = yield from self._claim_xianshi_weekly_resource_row(
+                    context, candidates[0], frame=page.frame_data_url,
+                )
                 if claim_result["status"] == "unknown":
                     uncertain_detail = True
                     break
@@ -188,15 +196,15 @@ class XianshiResourceTaskMixin:
             # 逐次读取实际商品与剩余限购；售罄行仍保留，不能以槽位推导库存。
             for _ in range(24):
                 yield from context.wait_action_settle(1.5)
-                rows = self._xianshi_weekly_resource_rows(context)
-                candidates = [r for r in rows if r["remaining"] is not None and r["remaining"] > 0 and r["group"] != next_prayer_cycle()]
+                page = yield from context.wait_scene_exact([247], timeout=12.0)
+                rows = self._xianshi_weekly_resource_rows(context, frame=page.frame_data_url)
+                candidates = [r for r in rows if r["free"] and r["remaining"] is not None
+                              and r["remaining"] > 0 and r["group"] != next_prayer_cycle()]
                 if not candidates:
                     break
-                row = candidates[0]
-                context.click_ocr_text(247, row["name"], in_shapes=("商品列表",))
-                yield from context.wait_action_settle(1.0)
-                yield from context.wait_scene([316], wait=8.0)
-                result = yield from self._claim_current_xianshi_weekly_resource_detail(context, row["group"])
+                result = yield from self._claim_xianshi_weekly_resource_row(
+                    context, candidates[0], frame=page.frame_data_url,
+                )
                 if result["status"] != "claimed":
                     uncertain_detail = True
                     break
@@ -379,21 +387,34 @@ class XianshiResourceTaskMixin:
             "groups": groups,
         }
 
-    def _xianshi_weekly_resource_rows(self, context: Any) -> list[dict[str, Any]]:
+    def _xianshi_weekly_resource_rows(self, context: Any, *, frame: str | None = None) -> list[dict[str, Any]]:
         """将商品名与同一标题行右侧的每周限购关联；不把免费标签当库存。"""
-        fragments = context.ocr_fragments_in_shapes(247, ("商品列表",), frame_data_url=context.cur_frame(update=True), crop=True)
+        frame = frame or context.cur_frame(update=True)
+        fragments = context.ocr_fragments_in_shapes(247, ("商品列表",), frame_data_url=frame, crop=True)
+        # The red zero is easy to lose when OCR is run on the list crop.
+        # Use the full-frame read of the same row as a fallback, within its
+        # title height and to the right of the matched product name.
+        full_frame_fragments = context.ocr_fragments(frame)
         rows = []
         for fragment in fragments:
             name = str(fragment.get("text") or "")
             group = self._classify_xianshi_weekly_resource_name(name)
-            if group is None or "宝匣" not in name:
+            if group is None or not any(kind in name for kind in ("宝匣", "福佑珍匣")):
                 continue
             y = float(fragment.get("y", 0))
             h = float(fragment.get("h", 0))
-            right = sorted((f for f in fragments if float(f.get("x",0)) > float(fragment.get("x",0)) + float(fragment.get("w",0)) and abs(float(f.get("y",0))-y) < h), key=lambda f:float(f.get("x",0)))
-            text = "".join(str(f.get("text") or "") for f in right)
-            match = re.search(r"每周限购[：:]?([0-9OCＣ]+)", text.replace(" ", ""))
-            quantity = int(match[1].replace("O","0").replace("C","0").replace("Ｃ","0")) if match else None
+            name_right = float(fragment.get("x", 0)) + float(fragment.get("w", 0))
+            quantity = None
+            for observed in (fragments, full_frame_fragments):
+                right = sorted(
+                    (f for f in observed if float(f.get("x", 0)) > name_right
+                     and abs(float(f.get("y", 0)) - y) < h), key=lambda f: float(f.get("x", 0)),
+                )
+                text = "".join(str(f.get("text") or "") for f in right)
+                match = re.search(r"每周限购[：:]?([0-9OCＣ]+)", "".join(text.split()))
+                if match:
+                    quantity = int(match[1].translate(str.maketrans("OCＣ", "000")))
+                    break
             # 售罄印章覆盖细小的红色 0，OCR 会漏读或误读成 1。
             # 商品标题右下方的高置信“售”字是更直接的售罄凭证。
             sold = any("售" in str(f.get("text") or "") and float(f.get("score",0)) >= 0.8
@@ -401,7 +422,10 @@ class XianshiResourceTaskMixin:
                        and y < float(f.get("y",0)) < y + 3*h for f in fragments)
             if sold:
                 quantity = 0
-            rows.append({"name":name,"group":group,"remaining":quantity})
+            price = "".join(str(f.get("text") or "") for f in fragments
+                            if y + h <= float(f.get("y", 0)) < y + 3 * h)
+            rows.append({"name": name, "group": group, "remaining": quantity,
+                         "free": "购买所需" in price and "免费" in price})
         return rows
 
     def _confirm_xianshi_weekly_resources_terminal(
@@ -411,7 +435,7 @@ class XianshiResourceTaskMixin:
         phase: str,
         reserved_group: str,
     ):
-        previous_key: tuple[int, tuple[str, ...]] | None = None
+        previous_key = None
         for read_index in range(6):
             frame = context.cur_frame(update=True)
             text = context.ocr_text(frame)
@@ -423,15 +447,21 @@ class XianshiResourceTaskMixin:
                 phase=phase,
                 reserved_group=reserved_group,
             )
-            rows = self._xianshi_weekly_resource_rows(context)
+            rows = self._xianshi_weekly_resource_rows(context, frame=frame)
             if rows:
-                observation["terminal"] = all(r["remaining"] is not None and (r["remaining"] == 0 or (phase != "midnight" and r["group"] == reserved_group)) for r in rows)
+                observation["terminal"] = (
+                    observation["page_loaded"] and sum(row["free"] for row in rows) >= observation["free_count"]
+                    and all(row["remaining"] is not None and (row["remaining"] == 0
+                        or (phase != "midnight" and row["group"] == reserved_group)) for row in rows)
+                )
                 self._log("detail", f"仙市_每周资源：商品剩余 {rows}")
             if not observation["page_loaded"]:
                 self._log("detail", f"仙市_每周资源：未确认列表加载，页面OCR={text!r}")
             key = (
                 int(observation["free_count"]),
                 tuple(str(group) for group in observation["groups"]),
+                tuple((row["name"], row["remaining"], row["free"]) for row in rows),
+                observation["terminal"],
             )
             self._log(
                 "detail",
@@ -446,8 +476,8 @@ class XianshiResourceTaskMixin:
                 if read_index < 5:
                     yield from context.wait_action_settle(1.5)
                 continue
-            if key == previous_key:
-                return bool(observation["terminal"])
+            if observation["terminal"] and key == previous_key:
+                return True
             previous_key = key
             if read_index < 5:
                 yield from context.wait_action_settle(1.0)
@@ -467,8 +497,10 @@ class XianshiResourceTaskMixin:
             return "淬体"
         return None
 
-    def _claim_xianshi_weekly_resource_slot(self, context: Any, slot: str, expected_group: str):
-        landed = yield from context.wait_click_then_scene(247, slot, [316, 392])
+    def _claim_xianshi_weekly_resource_row(self, context: Any, row: dict[str, Any], *, frame: str):
+        slot, expected_group = row["name"], row["group"]
+        context.click_ocr_text(247, slot, in_shapes=("商品列表",), match_mode="exact", frame_data_url=frame, crop=True)
+        landed = yield from context.wait_scene_exact([316, 392], timeout=12.0, observation_scenes=[247])
         if int(getattr(landed, "id", landed)) == 392:
             yield from context.wait_click_then_scene(392, "返回", 247)
             self._log("skip", f"仙市_每周资源：{slot} 已变为付费商品，{expected_group} 无可领免费项；仍须复核列表终态")

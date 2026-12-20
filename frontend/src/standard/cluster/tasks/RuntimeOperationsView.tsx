@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { RuntimeItem, RuntimeKind, RuntimeQueueSnapshot } from '@/api/runtime'
 import { registerContextMenuSurface } from '@/utils/contextMenu'
 import { formatRuntimeNextTrigger, getQueueRecordFinishedLabel, getQueueRecordTimeTitle, getRuntimeNextTriggerTitle, runtimeQueueRecordName } from './runtimeDisplay'
@@ -52,8 +52,8 @@ export function RuntimeOperationsView({ view, controller }: RuntimeViewProps) {
         </div>
       </div>
     </div>}
-    <RuntimeTable kind="service" items={view.services} view={view} controller={controller} />
-    <RuntimeTable kind="job" items={view.jobs} view={view} controller={controller} />
+    <RuntimeTable key={`service-${device?.id ?? ''}`} kind="service" items={view.services} view={view} controller={controller} />
+    <RuntimeTable key={`job-${device?.id ?? ''}`} kind="job" items={view.jobs} view={view} controller={controller} />
     {view.queue && <QueueRecords queue={view.queue} />}
     {view.menu.visible && <RuntimeMenu view={view} controller={controller} />}
     <RuntimeOperationsDialogs view={view} controller={controller} />
@@ -80,10 +80,15 @@ function QueueRecords({ queue }: { queue: RuntimeQueueSnapshot }) {
   </div>
 }
 
+const PAGE_SIZE = 10
+
 function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { kind: RuntimeKind; items: RuntimeItem[] }) {
   const service = kind === 'service'
   const wrapper = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLTableSectionElement>(null)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const visibleItems = items.slice(0, visibleCount)
+  const remaining = items.length - visibleItems.length
   const sortable = service && items.filter(item => item.source === 'command').length > 1 && !view.reordering
   useLayoutEffect(() => {
     if (wrapper.current) return registerContextMenuSurface(wrapper.current, { selector: 'tbody tr[data-runtime-row]' })
@@ -128,7 +133,7 @@ function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { ki
         <colgroup>{[60, name, command, 84, next].map((cellWidth, index) => <col key={index} style={{ width: cellWidth }} />)}</colgroup>
         <thead><tr><th scope="col">序号</th><th scope="col">名称</th><th scope="col">执行</th><th scope="col">状态</th><th scope="col">下次触发</th></tr></thead>
         <tbody ref={body}>
-          {items.map((item, index) => {
+          {visibleItems.map((item, index) => {
             const commandRow = item.source === 'command'
             const running = controller.isRuntimeItemRunning(item)
             const pending = view.busyRows.has(item.id) || !!item.actionLoading
@@ -164,6 +169,9 @@ function RuntimeTable({ kind, items, view, controller }: RuntimeViewProps & { ki
       {!items.length && <div className="runtime-empty" style={{ width }}>No Data</div>}
       {view.loading && <div className="runtime-loading-mask" role="status" aria-label="正在加载运行状态" />}
     </div>
+    {remaining > 0 && <button type="button" className="runtime-load-more" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>
+      加载更多（剩余 {remaining}）
+    </button>}
   </section>
 }
 

@@ -6,14 +6,17 @@ import { useCatalogPolling } from '@/components/catalog/useCatalogPolling'
 import type { AccountSession } from '@/features/account/accountSession'
 import styles from './hardwareTemperatures.module.css'
 
-const deviceLabels: Record<TemperatureDevice['kind'], string> = { cpu: 'CPU', gpu: 'GPU', storage: '硬盘', motherboard: '主板', other: '设备' }
+const deviceLabels: Record<TemperatureDevice['kind'], string> = { cpu: 'CPU', gpu: 'GPU', memory: '内存', storage: '硬盘', motherboard: '主板', other: '设备' }
 const statusLabels = { ok: '实时', partial: '部分可用', stale: '已中断', error: '不可用', unavailable: '不可用' }
 type TemperatureLevel = 'normal' | 'warm' | 'hot' | 'unavailable'
 
-// 常见 CPU/GPU 的 Tjmax 在 95–105°C，100°C 作为默认上限可以覆盖正常读数；
-// 极端读数超过上限时按 10°C 向上扩展，所有设备共用同一刻度便于纵向比较。
+// 有读数时按最低/最高温度上下各留 5°C 并取整到 10°C，让有限版面里的读数分布更清楚；
+// 没有读数时回退到 20–100°C，所有设备共用同一刻度便于纵向比较。
 const DEFAULT_AXIS_MIN = 20
 const DEFAULT_AXIS_MAX = 100
+const AXIS_PADDING = 5
+const AXIS_STEP = 10
+const MIN_AXIS_SPAN = 20
 const LANE_HEIGHT = 16
 const LABEL_GAP = 6
 const TAG_CHROME_WIDTH = 10
@@ -56,26 +59,38 @@ function temperatureLevel(kind: TemperatureDevice['kind'], value: number | null)
   return 'normal'
 }
 
-interface AxisScale {
+interface AxisBounds {
+  min: number
+  max: number
+}
+
+interface AxisScale extends AxisBounds {
   ticks: number[]
   percent: (value: number) => number
 }
 
-function buildAxisScale(values: number[]): AxisScale {
-  let min = DEFAULT_AXIS_MIN
-  let max = DEFAULT_AXIS_MAX
-  if (values.length > 0) {
-    const lowest = Math.min(...values)
-    const highest = Math.max(...values)
-    if (lowest < min) min = Math.floor((lowest - 5) / 10) * 10
-    if (highest > max) max = Math.ceil((highest + 5) / 10) * 10
-  }
+function axisBoundsForValues(values: number[]): AxisBounds | null {
+  if (values.length === 0) return null
+  const lowest = Math.min(...values)
+  const highest = Math.max(...values)
+  const min = Math.max(0, Math.floor((lowest - AXIS_PADDING) / AXIS_STEP) * AXIS_STEP)
+  const max = Math.ceil((highest + AXIS_PADDING) / AXIS_STEP) * AXIS_STEP
+  return { min, max: max - min < MIN_AXIS_SPAN ? min + MIN_AXIS_SPAN : max }
+}
+
+function expandAxisBounds(current: AxisBounds | null, next: AxisBounds): AxisBounds {
+  if (!current) return next
+  if (next.min >= current.min && next.max <= current.max) return current
+  return { min: Math.min(current.min, next.min), max: Math.max(current.max, next.max) }
+}
+
+function buildAxisScale({ min, max }: AxisBounds): AxisScale {
   const span = Math.max(10, max - min)
   const step = span <= 60 ? 10 : 20
   const ticks: number[] = []
   for (let tick = Math.ceil(min / step) * step; tick <= max; tick += step) ticks.push(tick)
   const percent = (value: number) => Math.min(100, Math.max(0, ((value - min) / span) * 100))
-  return { ticks, percent }
+  return { min, max, ticks, percent }
 }
 
 interface CompositeReading {
@@ -254,8 +269,7 @@ function fitSide(items: LabelMetrics[], sideWidth: number): LabelBox[] | null {
   for (const showValue of [true, false]) {
     const full = items.map(item => makeLabelBox(item, showValue))
     if (requiredLaneWidth(full) <= sideWidth + 0.01) return full
-  }
-  for (const showValue of [true, false]) {
+    // 名称放不下时先截断名称保留温度，悬浮提示仍可查看完整名称。
     const truncated = fitTruncatedSide(items, sideWidth, showValue)
     if (truncated) return truncated
   }
@@ -390,14 +404,14 @@ function TemperatureAxis({ prepared, scale }: { prepared: PreparedDevice; scale:
 
   return <div className={styles['axis']}>
     <div className={styles['axis-bands']} aria-hidden="true">
-      <span className={styles['axis-zone-warm']} style={{
+      {thresholds.warm < scale.max && <span className={styles['axis-zone-warm']} style={{
         left: `${warmPercent}%`,
         width: `${Math.max(0, hotPercent - warmPercent)}%`,
-      }} />
-      <span className={styles['axis-zone-hot']} style={{
+      }} />}
+      {thresholds.hot < scale.max && <span className={styles['axis-zone-hot']} style={{
         left: `${hotPercent}%`,
         width: `${Math.max(0, 100 - hotPercent)}%`,
-      }} />
+      }} />}
     </div>
     {leaders.length > 0 && <svg className={styles['axis-leaders']} aria-hidden="true">
       {leaders.map(label => <line key={label.id}
@@ -493,6 +507,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const [elevating, setElevating] = useState(false)
   const [elevationNotice, setElevationNotice] = useState<{ message: string; error?: boolean }>()
   const [identityWidth, setIdentityWidth] = useState(initialIdentityWidth)
+  const [axisBounds, setAxisBounds] = useState<AxisBounds | null>(null)
   const identityDrag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const elevation = useRef<{ controller: AbortController; timer?: number } | null>(null)
   useEffect(() => {
@@ -589,7 +604,17 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
     for (const sensor of prepared.sensors) scaleValues.push(sensor.value)
     if (prepared.composite) scaleValues.push(prepared.composite.value)
   }
-  const scale = buildAxisScale(scaleValues)
+  const desiredBounds = axisBoundsForValues(scaleValues)
+  const effectiveBounds = desiredBounds
+    ? expandAxisBounds(axisBounds, desiredBounds)
+    : axisBounds ?? { min: DEFAULT_AXIS_MIN, max: DEFAULT_AXIS_MAX }
+  const desiredMin = desiredBounds?.min
+  const desiredMax = desiredBounds?.max
+  useEffect(() => {
+    if (desiredMin === undefined || desiredMax === undefined) return
+    setAxisBounds(previous => expandAxisBounds(previous, { min: desiredMin, max: desiredMax }))
+  }, [desiredMin, desiredMax])
+  const scale = buildAxisScale(effectiveBounds)
   const statusMessage = devices.length > 0 && status !== 'ok' ? snapshot?.message : ''
   const listId = useId()
   const helpId = useId()

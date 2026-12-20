@@ -315,6 +315,7 @@ class BaiyeTaskMixin:
         if not isinstance(images.get(20), dict):
             raise RuntimeError("缺少 #20「绿瓶」标注，无法进入绿瓶拜谒")
         rank_scene_id = 282
+        peak_scene_id = 995
         if not isinstance(images.get(rank_scene_id), dict):
             raise RuntimeError("缺少 #282「掌天瓶」标注，无法点击境界排行")
         baiye_scene_id = 283
@@ -325,64 +326,33 @@ class BaiyeTaskMixin:
         with self._lock:
             self._set_status_locked("running", "日常_绿瓶拜谒：前往绿瓶 #20", phase="daily_green_bottle_baiye_goto_20")
             self._log_locked("action", "日常_绿瓶拜谒：调用通用场景移动前往 #20")
-        yield from context.go_scene(20)
-        _wait_scene_match = yield from context.wait_scene([20], wait=5.0, required=False)
-        (scene_id, score, _frame) = (
-            (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-            if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-        )
-        if scene_id != 20:
-            raise RuntimeError(f"日常_绿瓶拜谒：未能确认到达 #20，当前 scene={scene_id} score={score:.0f}%")
-        with self._lock:
-            self._set_status_locked("running", "日常_绿瓶拜谒：点击 #20「绿瓶」", phase="daily_green_bottle_baiye_click_bottle", current_scene=20)
-            self._log_locked("success", f"日常_绿瓶拜谒：已到达 #20 {score:.0f}%")
-            self._log_locked("action", "日常_绿瓶拜谒：点击 #20「绿瓶」")
-        yield from context.wait_click(20, "绿瓶")
-        yield from context.wait_action_settle(float(payload.get("green_bottle_settle_seconds") or 2.0))
-        _wait_scene_match = yield from context.wait_scene([282, 301, 20], wait=5.0, required=False)
-        (entry_scene_id, _entry_score, entry_frame) = (
-            (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-            if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-        )
-        if entry_scene_id == 301:
-            entry_text = context.ocr_text(entry_frame)
-            compact_entry_text = re.sub(r"\s+", "", _sanitize_ocr_text(entry_text))
-            if "已达巅峰" in compact_entry_text:
-                with self._lock:
-                    self._log_locked("success", "日常_绿瓶拜谒：掌天瓶已达巅峰，今日绿瓶状态已确认")
-                    self._log_locked("action", "日常_绿瓶拜谒：点击 #301「返回」退出掌天瓶详情")
-                yield from context.wait_click(301, "返回")
-                yield from context.wait_action_settle(float(payload.get("green_bottle_rank_back_settle_seconds") or 2.0))
-                self._record_daily_entry_done(
-                    payload,
-                    task_id="legacy-daily-green-bottle-baiye",
-                    task_type="daily_green_bottle_baiye",
-                    label="日常_绿瓶拜谒",
-                    message="掌天瓶已达巅峰，今日绿瓶状态已确认",
-                )
-                with self._lock:
-                    self._set_status_locked("running", "日常_绿瓶拜谒：收尾回到世界 #34", phase="daily_green_bottle_baiye_return_world")
-                    self._log_locked("action", "日常_绿瓶拜谒：调用通用场景移动回到 #34")
-                final_scene_id, final_score = None, 0.0
-                try:
-                    yield from context.go_scene(34)
-                    _wait_scene_match = yield from context.wait_scene([34], wait=5.0, required=False)
-                    (final_scene_id, final_score, _final_frame) = (
-                        (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
-                        if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
-                    )
-                except Exception as exc:
-                    with self._lock:
-                        self._log_locked("warning", f"日常_绿瓶拜谒：今日已完成，收尾返回 #34 失败：{exc}")
-                if final_scene_id != 34:
-                    with self._lock:
-                        self._log_locked("warning", f"日常_绿瓶拜谒：今日已完成，但收尾未确认 #34，当前 scene={final_scene_id} score={final_score:.0f}%")
-                with self._lock:
-                    message = "日常_绿瓶拜谒完成，已回到 #34" if final_scene_id == 34 else "日常_绿瓶拜谒今日已完成，收尾场景待后续任务重新归一"
-                    self._set_status_locked("success", message, phase="daily_green_bottle_baiye_done", current_scene=final_scene_id)
-                    self._log_locked("success", "日常_绿瓶拜谒完成")
-                return "success"
-            raise RuntimeError(f"日常_绿瓶拜谒：进入 #301 但未识别为已达巅峰，OCR={entry_text[:120]}")
+        bottle_scenes = [rank_scene_id, peak_scene_id]
+        entry = yield from context.wait_scene([*bottle_scenes, 20], wait=5.0, required=False)
+        if entry is None or entry.scene_id not in bottle_scenes:
+            yield from context.go_scene(20)
+            yield from context.wait_click(20, "绿瓶")
+            yield from context.wait_action_settle(float(payload.get("green_bottle_settle_seconds") or 2.0))
+            entry = yield from context.wait_scene_exact(bottle_scenes, timeout=20.0)
+        if entry.scene_id == peak_scene_id and not context.shape_matches(
+            rank_scene_id, "境界排行", frame_data_url=entry.frame_data_url,
+        ):
+            yield from context.wait_click_then_scene(
+                peak_scene_id, "返回", 20,
+                settle_seconds=float(payload.get("green_bottle_rank_back_settle_seconds") or 2.0),
+            )
+            yield from context.go_scene(34)
+            yield from context.wait_scene_exact([34], timeout=12.0)
+            message = "掌天瓶已达巅峰，当前无境界排行入口，已回到世界"
+            self._record_daily_entry_done(
+                payload,
+                task_id="legacy-daily-green-bottle-baiye",
+                task_type="daily_green_bottle_baiye",
+                label="日常_绿瓶拜谒",
+                message=message,
+            )
+            with self._lock:
+                self._set_status_locked("success", message, phase="daily_green_bottle_baiye_done", current_scene=34)
+            return "success"
         with self._lock:
             self._set_status_locked("running", f"日常_绿瓶拜谒：点击 #{rank_scene_id}「境界排行」", phase="daily_green_bottle_baiye_click_rank", current_scene=rank_scene_id)
             self._log_locked("success", "日常_绿瓶拜谒：已点击 #20「绿瓶」")

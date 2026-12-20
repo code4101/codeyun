@@ -24,7 +24,9 @@ LINGQUAN_EXIT_TIMEOUT_SECONDS = 150.0
 # 20:41 后的补跑只负责把仍停留在灵泉活动场景的角色带回 #34；超过该时刻
 # 不再入场观察，避免很晚的补跑占用模拟器。
 LINGQUAN_RERUN_EXIT_UNTIL = dt_time(21, 0)
-LINGQUAN_EXIT_SCENES = [34, 389, 388, 186, 85]
+LINGQUAN_DEW_DIALOGUE = 993
+LINGQUAN_DEW_CONFIRM = 994
+LINGQUAN_EXIT_SCENES = [34, 389, 388, 186, 85, LINGQUAN_DEW_DIALOGUE, LINGQUAN_DEW_CONFIRM]
 
 
 class _LingquanWindowExpired(RuntimeError):
@@ -101,7 +103,9 @@ class LingquanTaskMixin:
             return None
 
     def _enter_lingquan(self, context: Any, *, transition_timeout: float, deadline: datetime):
-        _wait_scene_match = yield from context.wait_scene([389, 388, 387, 386, 66, 34, 52, 53], wait=5.0, required=False)
+        activity_scenes = [LINGQUAN_DEW_DIALOGUE, LINGQUAN_DEW_CONFIRM, 389, 388, 387, 386]
+        entry_scenes = [*activity_scenes, 66, 34, 52, 53]
+        _wait_scene_match = yield from context.wait_scene(entry_scenes, wait=5.0, required=False)
         (scene_id, _score, _frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
@@ -109,7 +113,7 @@ class LingquanTaskMixin:
         if scene_id is None:
             self._log("info", "日常_灵泉：当前为过渡/未知画面，等待进入稳定业务场景")
             waited = yield from context.wait_scene(
-                [389, 388, 387, 386],
+                activity_scenes,
                 wait=self._lingquan_window_timeout(deadline),
                 label="日常_灵泉：等待过渡结束并进入稳定业务场景",
             )
@@ -129,6 +133,16 @@ class LingquanTaskMixin:
             yield from context.go_scene(34)
             yield from context.wait_scene_exact([34], timeout=self._lingquan_timeout(deadline, transition_timeout))
             scene_id = 34
+        if scene_id == LINGQUAN_DEW_DIALOGUE:
+            timeout = self._lingquan_timeout(deadline, transition_timeout)
+            yield from context.wait_click_then_scene(
+                LINGQUAN_DEW_DIALOGUE, "品尝灵露", LINGQUAN_DEW_CONFIRM, timeout=timeout,
+            )
+            scene_id = LINGQUAN_DEW_CONFIRM
+        if scene_id == LINGQUAN_DEW_CONFIRM:
+            timeout = self._lingquan_timeout(deadline, transition_timeout)
+            yield from context.wait_click_then_scene(LINGQUAN_DEW_CONFIRM, "品尝", 388, timeout=timeout)
+            scene_id = 388
         if scene_id == 388:
             timeout = self._lingquan_question_page_timeout(deadline, transition_timeout)
             yield from context.wait_click_then_scene(388, "进入问答", 389, timeout=timeout)
@@ -430,6 +444,18 @@ class LingquanTaskMixin:
                 )
                 scene_id = self._view_id(waited)
                 continue
+            if scene_id == LINGQUAN_DEW_DIALOGUE:
+                landed = yield from context.wait_click_then_scene(
+                    scene_id, "品尝灵露", LINGQUAN_DEW_CONFIRM, timeout=remaining,
+                )
+                scene_id = self._view_id(landed)
+                continue
+            if scene_id == LINGQUAN_DEW_CONFIRM:
+                landed = yield from context.wait_click_then_scene(
+                    scene_id, "品尝", [388, 85, 34], timeout=remaining,
+                )
+                scene_id = self._view_id(landed)
+                continue
             if scene_id in {389, 388, 186, 85}:
                 shape = "返回" if scene_id == 389 else "离开"
                 self._log("action", f"日常_灵泉：点击 #{scene_id}「{shape}」")
@@ -476,7 +502,6 @@ class LingquanTaskMixin:
         final_scene: int | None = None
         # 窗口后补跑只负责离场；窗口内入场超时则不能假装已经进入过。
         rerun_after_cutoff = now >= cutoff
-        entered_question_scene = rerun_after_cutoff
         try:
             from sqlmodel import Session
 
@@ -506,7 +531,6 @@ class LingquanTaskMixin:
                         transition_timeout=transition_timeout,
                         deadline=cutoff,
                     )
-                    entered_question_scene = True
                     yield from self._wait_lingquan_until(context, question_start, poll_seconds=poll_seconds)
                     answers += yield from self._run_lingquan_question_loop(
                         context,
@@ -516,7 +540,7 @@ class LingquanTaskMixin:
                         poll_seconds=poll_seconds,
                     )
                     break
-                except TimeoutError as exc:
+                except (TimeoutError, _LingquanWindowExpired) as exc:
                     if _now() >= cutoff:
                         break
                     self._log(
@@ -524,8 +548,6 @@ class LingquanTaskMixin:
                         f"日常_灵泉：答题窗口内等待超时，保留活动现场并自动恢复 #389：{exc}",
                     )
                     yield from context.wait_action_settle(min(1.0, (cutoff - _now()).total_seconds()))
-            if not entered_question_scene:
-                raise _LingquanWindowExpired("日常_灵泉：入场等待已到答题截止")
             if not rerun_after_cutoff and _now() < exit_time:
                 try:
                     timeout = self._lingquan_timeout(exit_time, transition_timeout)

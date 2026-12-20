@@ -342,6 +342,17 @@
   .runtime-order-badge.sortable-order-handle:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .runtime-empty { margin: 0; min-height: 60px; display: grid; place-items: center; color: #909399; font-size: 14px; }
+  .runtime-load-more {
+    margin-top: 8px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #409eff;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .runtime-load-more:hover { background: #ecf5ff; }
   .runtime-records { border-top: 1px solid #ebeef5; }
   .runtime-records .section-title { padding: 12px 0; font-weight: 600; }
   .runtime-records .record-row {

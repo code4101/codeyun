@@ -1482,13 +1482,12 @@ class MailTaskMixin:
             if not isinstance(image121, dict):
                 raise RuntimeError("缺少 #121 邮件帧标注，无法在领取返回后执行一键删除")
             yield from self._delete_read_mail_once(context, View(image121), reason="领取返回 #121 后")
-        if wait_result in {"timeout", "detail_still_open"}:
-            back_shape = detail_view.get_shape("空白-返回")
-            if back_shape is None:
-                raise RuntimeError("邮件_选择性领取：领取后未回邮件列表，且缺少详情页「空白-返回」标注")
+        if wait_result == "detail_still_open":
             self._log("info", f"邮件_选择性领取：{action_title}后未自动回列表，点击详情页返回")
-            back_shape.click(context)
-            yield from context.wait_scene([121], wait=12.0, label="邮件_选择性领取：详情页返回邮件 #121")
+            yield from context.wait_click_then_scene(
+                detail_view.id, "空白-返回", 121, timeout=12.0,
+                label="邮件_选择性领取：详情页返回邮件 #121",
+            )
         return _RuntimeMailActionOutcome(
             actual_policy,
             wait_result,

@@ -11,6 +11,7 @@ var computer = new Computer
 {
     IsCpuEnabled = true,
     IsGpuEnabled = true,
+    IsMemoryEnabled = true,
     IsMotherboardEnabled = true,
     IsStorageEnabled = false,
 };
@@ -125,6 +126,7 @@ static class SnapshotBuilder
     {
         HardwareType.Cpu => "cpu",
         HardwareType.GpuAmd or HardwareType.GpuIntel or HardwareType.GpuNvidia => "gpu",
+        HardwareType.Memory => "memory",
         HardwareType.Motherboard or HardwareType.SuperIO => "motherboard",
         _ => null,
     };

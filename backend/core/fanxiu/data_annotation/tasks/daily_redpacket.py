@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import base64
+from io import BytesIO
 import re
+from statistics import median
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 from backend.core.fanxiu.data_annotation.ocr_spatial import (
     find_text_matches,
@@ -57,6 +62,23 @@ def redpacket_card_has_icon(text_box: dict, icons: list[dict]) -> bool:
         and abs(text_y - (float(icon["y"]) + float(icon["h"]) / 2)) <= float(icon["h"]) / 2
         for icon in icons
     )
+
+
+def prefer_colored_redpacket_icons(frame: str, icons: list[dict]) -> list[dict]:
+    """Disambiguate active and faded copies of the same envelope template."""
+    if len(icons) < 2:
+        return icons
+    with Image.open(BytesIO(base64.b64decode(frame.split(",", 1)[1]))) as source:
+        rgb = source.convert("RGB")
+    colored = []
+    for box in icons:
+        x, y, w, h = (float(box[key]) for key in ("x", "y", "w", "h"))
+        crop = rgb.crop((round(x), round(y), round(x + w), round(y + h)))
+        pixels = crop.tobytes()
+        red_green = [red - green for red, green in zip(pixels[::3], pixels[1::3])]
+        if red_green and median(red_green) >= 65:
+            colored.append(box)
+    return colored or icons
 
 
 def _now() -> datetime:
@@ -648,6 +670,7 @@ class DailyRedpacketTaskMixin:
             item["box"] for item in matched_icons.get("matches", [])
             if float(item.get("crop_similarity") or item.get("similarity") or 0) >= threshold
         ]
+        icons = prefer_colored_redpacket_icons(frame, icons)
         matches: list[dict[str, Any]] = []
         for fragment in fragments:
             line_text = str(fragment.get("text") or "")

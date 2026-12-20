@@ -1,6 +1,6 @@
 import api from './index'
 
-export type TemperatureDeviceKind = 'cpu' | 'gpu' | 'storage' | 'motherboard' | 'other'
+export type TemperatureDeviceKind = 'cpu' | 'gpu' | 'memory' | 'storage' | 'motherboard' | 'other'
 export type TemperatureSnapshotStatus = 'ok' | 'partial' | 'stale' | 'error' | 'unavailable'
 
 export interface TemperatureSensor {

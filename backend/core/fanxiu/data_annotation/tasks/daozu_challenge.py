@@ -56,6 +56,22 @@ class DaozuChallengeTaskMixin:
             context.shape_score(251, "境界未解锁", frame_data_url=frame) or 0.0
         )
 
+    @staticmethod
+    def _daozu_route_is_complete(context: Any, frame: str, state: dict[str, Any]) -> bool:
+        """The daily quota can reset even after the entire route is cleared."""
+        if not state.get("ok"):
+            return False
+        native = state.get("context") or {}
+        passed = _daozu_int(native.get("challenge_max_level_id"))
+        if not passed or _daozu_int(native.get("current_level_id")) != passed + 1:
+            return False
+        text = context.ocr_text_in_shapes(251, ["路线总进度"], frame_data_url=frame, crop=True)
+        progress = re.findall(r"(\d+)\s*[/／]\s*(\d+)", text)
+        if len(progress) != 1:
+            return False
+        complete, total = map(int, progress[0])
+        return complete == total == passed
+
     def _finish_daozu_challenge(
         self,
         context: Any,
@@ -230,6 +246,14 @@ class DaozuChallengeTaskMixin:
 
         started_now = False
         if scene_id == 251:
+            if self._daozu_route_is_complete(context, frame, state):
+                self._clear_scheduler_task_payload_flag(task_id, DAOZU_CHAIN_START_MARK)
+                yield from context.go_scene(34)
+                self._finish_daozu_challenge(
+                    context, task_id=task_id, next_time=next_time,
+                    message="道祖_挑战结束：路线总进度与运行态确认全线已通关，已返回世界",
+                )
+                return
             realm_locked_score = self._daozu_realm_locked_score(context, frame)
             if realm_locked_score >= 55.0:
                 self._clear_scheduler_task_payload_flag(task_id, DAOZU_CHAIN_START_MARK)
@@ -336,6 +360,14 @@ class DaozuChallengeTaskMixin:
                     return
                 if route_terminal_allowed:
                     route_state = self._read_daozu_challenge_state()
+                    if self._daozu_route_is_complete(context, route_frame, route_state):
+                        self._clear_scheduler_task_payload_flag(task_id, DAOZU_CHAIN_START_MARK)
+                        yield from context.go_scene(34)
+                        self._finish_daozu_challenge(
+                            context, task_id=task_id, next_time=next_time,
+                            message="道祖_挑战结束：路线总进度与运行态确认全线已通关，已返回世界",
+                        )
+                        return
                     if (
                         route_state.get("ok")
                         and _daozu_int(route_state.get("remaining")) == 0

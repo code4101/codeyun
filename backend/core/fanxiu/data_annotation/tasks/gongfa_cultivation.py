@@ -21,6 +21,8 @@ ENLIGHTENMENT_RESULT = 787
 TRANSCENDENCE = 788
 TRANSCENDENCE_RESULT = 789
 LAW_UPGRADE = 790
+FUSION_RESULT = 783
+SHARED_CONTINUE = 839
 UPGRADES = {
     ENLIGHTENMENT: ("悟境", ENLIGHTENMENT_RESULT),
     TRANSCENDENCE: ("通玄", TRANSCENDENCE_RESULT),
@@ -38,6 +40,19 @@ def require_scene(context, scene_id):
             yield from context.wait_action_settle(.5)
             context.cur_frame(update=True)
     raise RuntimeError(f"功法升级：预期 #{scene_id}，实际 #{match.scene_id}")
+
+
+def is_quick_fusion_result(context, match):
+    if match.scene_id == FUSION_RESULT:
+        return True
+    if match.scene_id != SHARED_CONTINUE:
+        return False
+    # A banner can obscure the fusion title in full-frame OCR, leaving the
+    # generic continue identity. Recheck the title crop on the action frame.
+    title = context.ocr_text_in_shapes(
+        FUSION_RESULT, ["功法融合标题"], frame_data_url=match.frame_data_url, crop=True,
+    )
+    return "功法融合" in "".join(title.split())
 
 
 def parse_enlightenment_fusion_count(text: str) -> tuple[int, int] | None:
@@ -375,8 +390,14 @@ def quick_fusion(context, *, response_timeout=60.0):
         yield from context.wait_action_settle(0.25)
     yield from require_scene(context, 782)
     yield from context.wait_click(782, "确认")
-    yield from require_scene(context, 783)
-    yield from context.wait_click(783, "继续")
+    for _ in range(3):
+        result = yield from context.wait_scene([FUSION_RESULT, SHARED_CONTINUE], wait=8, required=False)
+        if result is not None and is_quick_fusion_result(context, result):
+            context.click_shape(result.scene_id, "继续", frame_data_url=result.frame_data_url)
+            break
+        yield from context.wait_action_settle(0.5)
+    else:
+        raise RuntimeError("快速融合提交后未核验结果页，保留现场")
     yield from require_scene(context, BOOK)
     return {"outcome": "fused", "submission_clicks": 1,
             "feedback_frames": feedback_frames}
@@ -569,7 +590,8 @@ def enter_book(context):
     """
     from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 
-    known = [BOOK, BOOK_OTHER_TAB, 826, 828, 782, 783, 784, 785, 786, 787, 788, 789, 790, 256, 34, 661]
+    known = [BOOK, BOOK_OTHER_TAB, 826, 828, 782, FUSION_RESULT, 784, 785, 786, 787, 788, 789,
+             790, 256, 34, 661]
     for attempt in range(8):
         match = yield from context.wait_scene(known, wait=8, required=(attempt == 0))
         if match is None:
@@ -578,11 +600,14 @@ def enter_book(context):
         scene = int(match.scene_id)
         if scene == BOOK:
             return match
+        if scene in {FUSION_RESULT, SHARED_CONTINUE} and is_quick_fusion_result(context, match):
+            context.click_shape(scene, "继续", frame_data_url=match.frame_data_url)
+            return (yield from require_scene(context, BOOK))
         if scene in (BOOK_OTHER_TAB, 826, 828):
             shape = "功法书页签"
         elif scene in (34, 661):
             shape = "功法书入口"
-        elif scene in (783, 785, 787, 789):
+        elif scene in (785, 787, 789):
             shape = "继续"
         elif scene == 782:
             shape = "取消"

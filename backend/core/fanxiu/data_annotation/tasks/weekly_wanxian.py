@@ -9,7 +9,7 @@ from __future__ import annotations
 
 资产契约由本任务拥有（页面适配，不是通用领奖布局）：
     #69  任务块模板/标题：标题锚点别名「万仙」「伐劫」，次数=当前任务行进度
-    #748 身份「万仙伐劫」；动作「前往挑战」「任务」「返回」
+    #748 身份「万仙伐劫」；动作「前往挑战」「任务」「返回」；观察「周期倒计时」
     #749 身份「任务」；动作「首条任务进度区」、观察「首条任务标题」、「返回」
     #346 共用结算页身份「继续」
 
@@ -29,6 +29,7 @@ from datetime import datetime, time as dt_time, timedelta
 from pathlib import Path
 from typing import Any
 
+from backend.core.fanxiu.data_annotation.effective_time import job_now
 from backend.core.fanxiu.data_annotation.tasks.task_reward_rows import claim_task_rows_by_ocr
 
 
@@ -76,6 +77,39 @@ def weekly_wanxian_challenge_finished(progress_text: str) -> bool | None:
 class WeeklyWanxianTaskMixin:
     """执行「周常_万仙」的完整闭环。"""
 
+    def weekly_wanxian_admission(self, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Between activity cycles, defer only from the complete live calendar."""
+        from backend.core.fanxiu.activity.runtime_schedule import read_fanxiu_activity_runtime_schedule
+
+        now = job_now()
+        schedule = read_fanxiu_activity_runtime_schedule()
+        if not schedule.get("runtime_current"):
+            return None
+        windows = []
+        for item in schedule.get("items") or ():
+            if item.get("activityType") != 192 or item.get("name") != "万仙伐劫":
+                continue
+            start = item.get("startTime")
+            end = item.get("closePanelTime") or item.get("endTime")
+            if not item.get("identityComplete") or not isinstance(start, int) or not isinstance(end, int) or not 0 < start < end:
+                return None
+            windows.append((start, end))
+        observed_ms = now.timestamp() * 1000
+        if any(start <= observed_ms < end for start, end in windows):
+            return None
+        future_starts = [start for start, _ in windows if observed_ms < start]
+        if not future_starts:
+            return None
+        next_time = datetime.fromtimestamp(min(future_starts) / 1000).strftime("%Y-%m-%d %H:%M:%S")
+        return self._persist_admission_decision(dict(payload or {}), {
+            "result": "success",
+            "business_status": "unavailable",
+            "achieved": False,
+            "message": f"周常_万仙：实机日历确认当前轮次已关闭，下一轮 {next_time} 开放",
+            "next_time": next_time,
+            "current_scene": None,
+        })
+
     def _record_weekly_wanxian_done(self, payload: dict[str, Any], *, now: datetime | None = None) -> str:
         next_time = next_weekly_wanxian_trigger(now or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
         self._persist_scheduler_task_next_time(
@@ -101,7 +135,10 @@ class WeeklyWanxianTaskMixin:
         directions = wanxian_search_directions(context.shape(
             WEEKLY_WANXIAN_DAILY_SCENE, "滚动窗口").load_direction or "down")
         limit = max(0, min(30, int(max_scrolls)))
-        deadline = time.monotonic() + 120.0
+        # OCR and scroll settling take roughly ten seconds per page on the
+        # live device. Six pages may only reach the first timed activities.
+        direction_budget = 105.0
+        deadline = time.monotonic() + 2 * direction_budget
         observations: list[dict] = []
         frame_paths: list[str | None] = []
 
@@ -134,7 +171,7 @@ class WeeklyWanxianTaskMixin:
             semantic_unchanged = 0
             # A noisy first direction cannot consume the opposite direction's
             # entire budget. A timeout remains unknown, never absence proof.
-            direction_deadline = min(deadline, time.monotonic() + 60.0)
+            direction_deadline = min(deadline, time.monotonic() + direction_budget)
             for scroll_index in range(limit + 1):
                 frame = context.cur_frame(update=True)
                 visible_texts = [str(row.get('text') or '') for row in
@@ -320,16 +357,23 @@ class WeeklyWanxianTaskMixin:
                 return None
 
         before_receipt = observe_rewards('before')
-        result = yield from claim_task_rows_by_ocr(
-            context,
-            scene_id=WEEKLY_WANXIAN_TASK_SCENE,
-            first_row_shape="首条任务进度区",
-            observer_shape="首条任务标题",
-            label="周常_万仙：任务奖励",
-            click_settle_seconds=click_settle_seconds,
-            no_change_confirmations=no_change_confirmations,
-            max_clicks=max_clicks,
+        panel = yield from context.wait_scene_exact([WEEKLY_WANXIAN_TASK_SCENE], timeout=transition_timeout)
+        empty_text = context.ocr_text_in_shapes(
+            WEEKLY_WANXIAN_TASK_SCENE, ["任务空状态"], frame_data_url=panel.frame_data_url, crop=True,
         )
+        if "空空如也" in "".join(empty_text.split()):
+            result = {"detected_advances": 0, "clicks": 0, "reason": "任务页明确显示空空如也"}
+        else:
+            result = yield from claim_task_rows_by_ocr(
+                context,
+                scene_id=WEEKLY_WANXIAN_TASK_SCENE,
+                first_row_shape="首条任务进度区",
+                observer_shape="首条任务标题",
+                label="周常_万仙：任务奖励",
+                click_settle_seconds=click_settle_seconds,
+                no_change_confirmations=no_change_confirmations,
+                max_clicks=max_clicks,
+            )
         after_receipt = observe_rewards('after', result)
         result = dict(result, evidence_scope='ocr_title_transitions_only',
                       native_claimed_tier_count=None,
@@ -376,15 +420,36 @@ class WeeklyWanxianTaskMixin:
             raise RuntimeError(f"周常_万仙：#69 次数进度 OCR 无法判定：{progress!r}")
 
         challenged = False
-        if not finished:
-            yield from self._run_weekly_wanxian_challenge(
-                context,
-                challenge_wait_seconds=challenge_wait_seconds,
-                transition_timeout=transition_timeout,
-            )
-            challenged = True
-        else:
+        # The daily row can remain incomplete after the boss has disappeared.
+        # The activity itself then labels its timer as a refresh countdown and
+        # disables challenges while leaving the task rewards accessible.
+        if finished:
             self._log("skip", f"周常_万仙：#69 次数进度为 {progress}，当前任务行进度已完成，只补领任务奖励")
+            challenge_status = "当前任务行进度已完成"
+        else:
+            for _ in range(3):
+                home = yield from context.wait_scene_exact(
+                    [WEEKLY_WANXIAN_HOME_SCENE], timeout=transition_timeout,
+                )
+                timer = context.ocr_text_in_shapes(
+                    WEEKLY_WANXIAN_HOME_SCENE, ["周期倒计时"], frame_data_url=home.frame_data_url, crop=True,
+                )
+                timer = "".join(timer.split())
+                if "刷新倒计时" in timer or "剩余时间" in timer:
+                    break
+                yield from context.wait_action_settle(0.5)
+            else:
+                raise RuntimeError(f"周常_万仙：活动倒计时无法判定，保留现场：{timer!r}")
+            if "刷新倒计时" in timer:
+                challenge_status = "活动处于刷新倒计时，只复核任务奖励"
+            else:
+                yield from self._run_weekly_wanxian_challenge(
+                    context,
+                    challenge_wait_seconds=challenge_wait_seconds,
+                    transition_timeout=transition_timeout,
+                )
+                challenged = True
+                challenge_status = "已参战"
 
         rewards = yield from self._claim_weekly_wanxian_task_rewards(
             context,
@@ -395,7 +460,7 @@ class WeeklyWanxianTaskMixin:
         )
         next_time = self._record_weekly_wanxian_done(payload)
         message = (
-            f"周常_万仙：{'已参战' if challenged else '当前任务行进度已完成'}，"
+            f"周常_万仙：{challenge_status}，"
             f"任务标题变化 {rewards.get('detected_advances', 0)} 次（原生领取档数未核验）"
             f"（{rewards.get('clicks', 0)} 次点击，{rewards.get('reason')}），已返回世界，下次 {next_time}"
         )

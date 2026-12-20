@@ -117,6 +117,24 @@ def finish_dongtian_profit(context: Any, start_scene_id: int, *,
 
 
 class DongtianTaskMixin:
+    def dongtian_seating_admission(self, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        from backend.core.fanxiu.data_annotation.dongtian_seating_schedule import (
+            dongtian_activity_open,
+            next_dongtian_seating_at,
+        )
+
+        if dongtian_activity_open():
+            return None
+        next_time = next_dongtian_seating_at().strftime("%Y-%m-%d %H:%M:%S")
+        return self._persist_admission_decision(dict(payload or {}), {
+            "result": "success",
+            "business_status": "unavailable",
+            "achieved": False,
+            "message": f"洞天_上座：当前非 10–22 点活动时间，下次固定检查 {next_time}",
+            "next_time": next_time,
+            "current_scene": None,
+        })
+
     def _close_dongtian_profit_overlay(self, context: Any):
         """消费收益覆盖层，身份按专用 Shape 核验而非被遮挡地图的图比较。
 

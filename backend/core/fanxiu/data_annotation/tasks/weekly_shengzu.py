@@ -122,16 +122,16 @@ class WeeklyShengzuTaskMixin:
         max_scrolls: int,
         transition_timeout: float,
     ):
-        _wait_scene_match = yield from context.wait_scene([338, 383, 384, 385, 69, 34], wait=5.0, required=False)
+        _wait_scene_match = yield from context.wait_scene([338, 383, 384, 385, 85, 69, 34], wait=5.0, required=False)
         (scene_id, _score, _frame) = (
             (_wait_scene_match.scene_id, _wait_scene_match.score, _wait_scene_match.frame_data_url)
             if _wait_scene_match is not None else (None, 0.0, context.frame_data_url or "")
         )
-        if scene_id == 338:
+        if scene_id in {338, 85}:
             # A previous attempt can have entered combat before its navigation
             # observation failed. Consume the live combat boundary instead of
             # navigating back into the challenge a second time.
-            return 338
+            return scene_id
         if scene_id == 385:
             return 385
         if scene_id == 383:
@@ -186,7 +186,15 @@ class WeeklyShengzuTaskMixin:
             transition_timeout=transition_timeout,
         )
         completed_view = entry_scene_id
-        if entry_scene_id != 338:
+        verified_combat = entry_scene_id == 338
+        if entry_scene_id == 85:
+            combat = yield from context.wait_scene_exact([85], timeout=transition_timeout)
+            # 圣祖与魔祖的战斗控件相同，魔祖专用标识不匹配时会落到通用战斗页。
+            objective = context.ocr_text_in_shapes(
+                338, ["战斗数据标题"], frame_data_url=combat.frame_data_url, crop=True, padding=4,
+            )
+            verified_combat = "合力击败圣祖" in "".join(objective.split())
+        if not verified_combat:
             yield from context.wait_scene_exact(
                 [entry_scene_id if entry_scene_id in {384, 85} else 385], timeout=transition_timeout)
             from backend.core.fanxiu.instrumentation.cross_big_boss import read_cross_big_boss_snapshot
@@ -217,10 +225,10 @@ class WeeklyShengzuTaskMixin:
             if "圣祖" not in title:
                 raise RuntimeError(f"周常_圣祖：共用战斗页尚未证明圣祖身份：{title!r}")
         yield from context.wait_action_settle(challenge_wait_seconds)
-        if completed_scene_id == 338:
+        if completed_scene_id in {338, 85}:
             # The shared combat exit is an annotated icon. Floating effects
             # can cover its caption, so use the verified Shape contract.
-            yield from context.wait_click(338, "离开")
+            yield from context.wait_click(completed_scene_id, "离开")
             self._log("action", f"周常_圣祖：运行至少 {challenge_wait_seconds:.0f} 秒后点击共用战斗页离开 Shape")
             yield from context.wait_action_settle(1.0)
         yield from context.go_scene(34)

@@ -320,11 +320,11 @@ def test_daozu_flow_expands_collapsed_task_panel_before_opening_route():
 
 
 def test_daozu_flow_treats_realm_locked_as_idempotent_success_and_clears_bad_mark(monkeypatch):
-    from backend.core.fanxiu.data_annotation import behavior_tree_executor
+    from backend.core.fanxiu.data_annotation.tasks import daozu_challenge
 
     monkeypatch.setattr(
-        behavior_tree_executor,
-        "_now",
+        daozu_challenge,
+        "job_now",
         lambda: datetime(2026, 8, 15, 7, 1),
     )
     runner = create_behavior_tree_executor()

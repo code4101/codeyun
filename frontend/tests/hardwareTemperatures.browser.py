@@ -70,7 +70,7 @@ class Fixture:
                         {'id': 'gpu', 'name': '模拟显卡', 'kind': 'gpu', 'temperature': 56,
                          'drive_letters': [], 'sensors': [
                              {'id': 'gpu-core', 'name': 'GPU Core', 'value': 44, 'source': 'fixture'},
-                             {'id': 'gpu-long', 'name': 'GPU Auxiliary Very Long Sensor Name', 'value': 52, 'source': 'fixture'},
+                             {'id': 'gpu-long', 'name': 'GPU Auxiliary Very Long Sensor Name That Must Truncate To Fit Alongside Composite Tag', 'value': 52, 'source': 'fixture'},
                              {'id': 'gpu-memory', 'name': 'GPU Memory Junction', 'value': 56, 'source': 'fixture'},
                              {'id': 'gpu-right', 'name': 'GPU Right Sensor', 'value': 60, 'source': 'fixture'},
                          ]},
@@ -78,6 +78,8 @@ class Fixture:
                          'drive_letters': ['E:'], 'sensors': []},
                         {'id': 'storage:1', 'name': '模拟盘 D', 'kind': 'storage', 'temperature': 36,
                          'drive_letters': ['D:'], 'sensors': []},
+                        {'id': 'memory:dimm-0', 'name': 'DIMM #0', 'kind': 'memory', 'temperature': 42,
+                         'drive_letters': [], 'sensors': []},
                     ],
                 })
             except Error:
@@ -109,6 +111,8 @@ async def verify_panel(browser, context):
     await expect(tag).to_be_visible()
     await expect(tag.get_by_text('综合', exact=True)).to_be_visible()
     await expect(tag.get_by_text('44.5°C', exact=True)).to_be_visible()
+    ticks = await panel.locator('[class*="scale-tick"]').all_text_contents()
+    assert ticks == ['30°', '40°', '50°', '60°', '70°'], ticks
     await tag.hover()
     await expect(tag.get_by_text('综合 44.5°C')).to_be_visible()
     gpu_composite = gpu_row.locator('[data-axis-tag][data-composite="true"]')
@@ -142,16 +146,20 @@ async def verify_panel(browser, context):
             assert label['left'] >= label['compositeRight'] - 1, f'right-side sensor crossed composite: {label}'
         else:
             assert label['right'] <= label['compositeLeft'] + 1, f'left-side sensor crossed composite: {label}'
-    truncated_tag = gpu_row.locator('[data-axis-tag][data-truncated="true"]').filter(has_text='GPU Auxiliary Very Long Sensor Name')
+    truncated_tag = gpu_row.locator('[data-axis-tag][data-truncated="true"]').filter(has_text='GPU Auxiliary Very Long Sensor Name That Must Truncate To Fit Alongside Composite Tag')
+    await expect(gpu_row.locator('[data-axis-tag] [class*="axis-tag-value"]')).to_have_count(4)
     await expect(truncated_tag).to_have_count(1)
     await truncated_tag.hover()
-    await expect(truncated_tag.locator('[class*="axis-tag-tip"]')).to_contain_text('GPU Auxiliary Very Long Sensor Name 52°C')
+    await expect(truncated_tag.locator('[class*="axis-tag-tip"]')).to_contain_text('GPU Auxiliary Very Long Sensor Name That Must Truncate To Fit Alongside Composite Tag 52°C')
     storage_d, storage_e = panel.locator('article').nth(2), panel.locator('article').nth(3)
     await expect(storage_d).to_contain_text('模拟盘 D')
     await expect(storage_e).to_contain_text('模拟盘 E')
     await expect(storage_d.locator('[data-kind="storage"]')).to_contain_text('硬盘')
     await expect(storage_d.locator('[data-kind="storage"]')).to_contain_text('D:')
     await expect(storage_d.locator('[class*="drive-letters"]')).to_have_text('D:')
+    memory_row = panel.locator('article').nth(4)
+    await expect(memory_row.locator('[data-kind="memory"]')).to_contain_text('内存')
+    await expect(memory_row.get_by_text('DIMM #0', exact=True)).to_be_visible()
     title_box = await cpu_row.locator('[class*="device-title"]').bounding_box()
     axis_tag_box = await cpu_row.locator('[data-axis-tag]').bounding_box()
     assert title_box and axis_tag_box

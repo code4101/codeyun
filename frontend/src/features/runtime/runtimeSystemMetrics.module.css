@@ -1,4 +1,7 @@
 .system-monitor {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 910px;
   margin-top: 16px;
 }
 

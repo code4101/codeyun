@@ -1436,7 +1436,10 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         yield from context.go_scene(34)
         return result
 
-    @register_fanxiu_data_annotation_task_cell("weekly_wanxian", "周常_万仙", scheduler_supported=True)
+    @register_fanxiu_data_annotation_task_cell(
+        "weekly_wanxian", "周常_万仙", scheduler_supported=True,
+        admission=lambda runner, payload: runner.weekly_wanxian_admission(payload),
+    )
     def _run_data_annotation_weekly_wanxian_task_cell(
         runner: Any,
         ctx: dict[str, Any],
@@ -1596,6 +1599,7 @@ def register_fanxiu_default_jobs(*, force: bool = False) -> None:
         "dongtian_seating",
         "洞天_上座",
         scheduler_supported=True,
+        admission=lambda runner, payload: runner.dongtian_seating_admission(payload),
         standard_job=True,
         standard_job_id="dongtian-seating",
         standard_job_description="每日",
