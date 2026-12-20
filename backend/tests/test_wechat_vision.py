@@ -91,6 +91,24 @@ def test_pixel_rules_follow_fanxiu_semantics():
     assert sorted(hit.box[:2] for hit in hits) == [(18, 18), (78, 18), (138, 98)]
 
 
+def test_non_96_dpi_resampled_capture_keeps_icon_identity(root):
+    """125% display rendering + logical_image normalization must not lose thin icon matches."""
+    reference = icon(canvas(), 20, 20)
+    register(root, reference, '面板', [
+        {'title': '图标', 'box': (18, 18, 16, 16), 'identity': 'required'},
+    ])
+    upscaled = cv2.resize(reference, (250, 200), interpolation=cv2.INTER_LINEAR)
+    downscaled = cv2.resize(upscaled, (200, 160), interpolation=cv2.INTER_AREA)
+    assert pixel_similarity(reference[18:34, 18:34], downscaled[18:34, 18:34]) < 90
+
+    def frame_at(dpi):
+        return WindowFrame(hwnd=1, cls='Qt51514QWindowIcon', title='微信', main=True,
+                           client=(0, 0, 200, 160), image=downscaled, dpi=dpi)
+
+    assert WeChatContext(FakeWindows(frame_at(96)), root=root).is_visible('面板') is None
+    assert WeChatContext(FakeWindows(frame_at(120)), root=root).is_visible('面板') is not None
+
+
 def test_foreground_mask_ignores_translucent_backdrop():
     reference = icon(canvas((220, 220, 225)), 4, 4)[0:20, 0:20]
     tinted = icon(canvas((180, 205, 235)), 4, 4)[0:20, 0:20]  # backdrop follows the wallpaper

@@ -8,20 +8,20 @@ import styles from './hardwareTemperatures.module.css'
 
 const deviceLabels: Record<TemperatureDevice['kind'], string> = { cpu: 'CPU', gpu: 'GPU', storage: '硬盘', motherboard: '主板', other: '设备' }
 const statusLabels = { ok: '实时', partial: '部分可用', stale: '已中断', error: '不可用', unavailable: '不可用' }
-const temperatureLabels = { normal: '正常', warm: '偏热', hot: '高温', unavailable: '未读取' } as const
-type TemperatureLevel = keyof typeof temperatureLabels
-type ElevationRequest = { controller: AbortController; timer?: number }
+type TemperatureLevel = 'normal' | 'warm' | 'hot' | 'unavailable'
 
-const LANE_HEIGHT = 22
+// 常见 CPU/GPU 的 Tjmax 在 95–105°C，100°C 作为默认上限可以覆盖正常读数；
+// 极端读数超过上限时按 10°C 向上扩展，所有设备共用同一刻度便于纵向比较。
+const DEFAULT_AXIS_MIN = 20
+const DEFAULT_AXIS_MAX = 100
+const LANE_HEIGHT = 20
 const LABEL_GAP = 8
-const MAX_INLINE_LANES = 4
+const MAX_INLINE_LANES = 3
+const LANE_COST = 45
+const MAX_LABEL_SHIFT = 120
 
 function formatTemperature(value: number) {
   return `${value.toFixed(Number.isInteger(value) ? 0 : 1)}°C`
-}
-
-function formatAxisValue(value: number) {
-  return `${value.toFixed(Number.isInteger(value) ? 0 : 1)}°`
 }
 
 function validSensorValue(value: number) {
@@ -43,14 +43,11 @@ function temperatureLevel(kind: TemperatureDevice['kind'], value: number | null)
 interface AxisScale {
   ticks: number[]
   percent: (value: number) => number
-  warmPercent: number
-  hotPercent: number
 }
 
-function buildAxisScale(kind: TemperatureDevice['kind'], values: number[]): AxisScale {
-  const base = kind === 'storage' ? { min: 20, max: 80 } : { min: 20, max: 100 }
-  let min = base.min
-  let max = base.max
+function buildAxisScale(values: number[]): AxisScale {
+  let min = DEFAULT_AXIS_MIN
+  let max = DEFAULT_AXIS_MAX
   if (values.length > 0) {
     const lowest = Math.min(...values)
     const highest = Math.max(...values)
@@ -62,12 +59,50 @@ function buildAxisScale(kind: TemperatureDevice['kind'], values: number[]): Axis
   const ticks: number[] = []
   for (let tick = Math.ceil(min / step) * step; tick <= max; tick += step) ticks.push(tick)
   const percent = (value: number) => Math.min(100, Math.max(0, ((value - min) / span) * 100))
-  const thresholds = thresholdsFor(kind)
+  return { ticks, percent }
+}
+
+interface CompositeReading {
+  name: string
+  value: number
+}
+
+interface PreparedDevice {
+  device: TemperatureDevice
+  sensors: TemperatureSensor[]
+  composite: CompositeReading | null
+  level: TemperatureLevel
+}
+
+function isCompositeSensor(sensor: TemperatureSensor) {
+  return sensor.name === '综合温度' || sensor.name === '综合'
+}
+
+function prepareDevice(device: TemperatureDevice): PreparedDevice {
+  const validSensors = device.sensors.filter(sensor => validSensorValue(sensor.value))
+  const explicitComposite = validSensors.find(isCompositeSensor)
+  let sensors = validSensors
+  let composite: CompositeReading | null = null
+  if (explicitComposite) {
+    composite = { name: explicitComposite.name, value: explicitComposite.value }
+    sensors = validSensors.filter(sensor => sensor !== explicitComposite)
+  } else if (validSensors.length === 1) {
+    // 只有一个测点时它本身就是设备的综合读数，不再重复生成“综合”标签。
+    composite = { name: validSensors[0].name, value: validSensors[0].value }
+    sensors = []
+  } else if (validSensors.length > 1) {
+    const overall = device.temperature != null && Number.isFinite(device.temperature)
+      ? device.temperature
+      : Math.max(...validSensors.map(sensor => sensor.value))
+    composite = { name: '综合', value: overall }
+  } else if (device.temperature != null && Number.isFinite(device.temperature)) {
+    composite = { name: '综合', value: device.temperature }
+  }
   return {
-    ticks,
-    percent,
-    warmPercent: percent(thresholds.warm),
-    hotPercent: percent(thresholds.hot),
+    device,
+    sensors,
+    composite,
+    level: temperatureLevel(device.kind, composite?.value ?? null),
   }
 }
 
@@ -76,46 +111,78 @@ interface LabelEntry {
   name: string
   value: number
   composite: boolean
-  level: TemperatureLevel
 }
 
 interface LabelPlacement extends LabelEntry {
-  leftPx: number
+  left: number
   lane: number
   width: number
+  anchorX: number
 }
 
 function estimateTextWidth(text: string, fontSize: number) {
   let width = 0
-  for (const char of text) width += /[⺀-鿿豈-﫿]/.test(char) ? fontSize * 1.05 : fontSize * 0.62
+  for (const char of text) width += /[⺀-鿿豈-﫿]/.test(char) ? fontSize * 1.05 : fontSize * 0.62
   return width
 }
 
 function estimateLabelWidth(entry: LabelEntry) {
-  const value = formatAxisValue(entry.value)
-  return Math.ceil(estimateTextWidth(entry.name, entry.composite ? 11.5 : 11) + estimateTextWidth(value, 12) + 14)
+  return Math.ceil(estimateTextWidth(entry.name, entry.composite ? 11.5 : 11) + estimateTextWidth(formatTemperature(entry.value), 12) + 20)
 }
 
-function layoutLabels(entries: LabelEntry[], scale: AxisScale, width: number): LabelPlacement[] | null {
-  const ordered = [...entries].sort((a, b) => Number(b.composite) - Number(a.composite) || a.value - b.value)
-  const placed: LabelPlacement[] = []
-  for (const entry of ordered) {
-    const labelWidth = estimateLabelWidth(entry)
-    const rawCenter = (scale.percent(entry.value) / 100) * width
-    const center = width <= labelWidth
-      ? width / 2
-      : Math.min(width - labelWidth / 2, Math.max(labelWidth / 2, rawCenter))
-    let lane = 0
-    while (lane < MAX_INLINE_LANES) {
-      const conflicts = placed.some(item => item.lane === lane
-        && Math.abs(item.leftPx - center) < (item.width + labelWidth) / 2 + LABEL_GAP)
-      if (!conflicts) break
-      lane += 1
-    }
-    if (lane >= MAX_INLINE_LANES) return null
-    placed.push({ ...entry, leftPx: center, lane, width: labelWidth })
+function bestLanePosition(lane: LabelPlacement[], labelWidth: number, anchorX: number, width: number): number | null {
+  if (width <= labelWidth) return 0
+  const desiredLeft = Math.min(width - labelWidth, Math.max(0, anchorX - labelWidth / 2))
+  const candidates = [desiredLeft, 0, width - labelWidth]
+  for (const item of lane) {
+    candidates.push(item.left - LABEL_GAP - labelWidth, item.left + item.width + LABEL_GAP)
   }
-  return placed
+  let best: number | null = null
+  for (const raw of candidates) {
+    if (raw < -0.01 || raw + labelWidth > width + 0.01) continue
+    const left = Math.min(width - labelWidth, Math.max(0, raw))
+    const conflicts = lane.some(item => !(
+      left + labelWidth + LABEL_GAP <= item.left + 0.01
+      || left >= item.left + item.width + LABEL_GAP - 0.01
+    ))
+    if (conflicts) continue
+    if (best == null || Math.abs(left - desiredLeft) < Math.abs(best - desiredLeft)) best = left
+  }
+  return best
+}
+
+// 标签优先水平让位，并用引线指回真实刻度位置；局部挤不下时再向上分层。
+function layoutLabels(entries: LabelEntry[], scale: AxisScale, width: number): LabelPlacement[] | null {
+  const ordered = entries
+    .map(entry => ({
+      ...entry,
+      width: estimateLabelWidth(entry),
+      anchorX: (scale.percent(entry.value) / 100) * width,
+    }))
+    .sort((a, b) => a.anchorX - b.anchorX || Number(b.composite) - Number(a.composite))
+  const lanes: LabelPlacement[][] = []
+  const maxShift = Math.min(MAX_LABEL_SHIFT, width * 0.3)
+  for (const entry of ordered) {
+    let best: LabelPlacement | null = null
+    let bestCost = Infinity
+    const laneLimit = Math.min(MAX_INLINE_LANES, lanes.length + 1)
+    for (let laneIndex = 0; laneIndex < laneLimit; laneIndex++) {
+      const lane = lanes[laneIndex] ?? []
+      const left = bestLanePosition(lane, entry.width, entry.anchorX, width)
+      if (left == null) continue
+      const shift = Math.abs(left + entry.width / 2 - entry.anchorX)
+      if (shift > maxShift) continue
+      const cost = shift + laneIndex * LANE_COST
+      if (cost < bestCost) {
+        bestCost = cost
+        best = { ...entry, left, lane: laneIndex, width: entry.width }
+      }
+    }
+    if (!best) return null
+    if (!lanes[best.lane]) lanes[best.lane] = []
+    lanes[best.lane].push(best)
+  }
+  return lanes.flat()
 }
 
 function useElementWidth() {
@@ -140,66 +207,74 @@ function useElementWidth() {
   return [element, width] as const
 }
 
-function describeAxis(device: TemperatureDevice, overall: number | null, sensors: TemperatureSensor[]) {
+function describeAxis(prepared: PreparedDevice) {
+  const { device, composite, sensors } = prepared
   const parts: string[] = []
-  if (overall != null) parts.push(`综合温度 ${formatTemperature(overall)}`)
+  if (composite) parts.push(`${composite.name} ${formatTemperature(composite.value)}`)
   for (const sensor of sensors) parts.push(`${sensor.name} ${formatTemperature(sensor.value)}`)
   return parts.length > 0 ? `${device.name} 温度分布：${parts.join('，')}` : `${device.name} 暂时没有温度数据`
 }
 
-function TemperatureAxis({ device, sensors, overall, level }: {
-  device: TemperatureDevice
-  sensors: TemperatureSensor[]
-  overall: number | null
-  level: TemperatureLevel
-}) {
+function TemperatureAxis({ prepared, scale }: { prepared: PreparedDevice; scale: AxisScale }) {
+  const { device, sensors, composite, level } = prepared
   const [plotRef, measuredWidth] = useElementWidth()
-  const plotWidth = measuredWidth || 860
-  const values = sensors.map(sensor => sensor.value)
-  if (overall != null) values.push(overall)
-  const scale = buildAxisScale(device.kind, values)
+  const plotWidth = measuredWidth || 640
 
   const entries: LabelEntry[] = []
-  if (overall != null) {
-    entries.push({ id: 'composite', name: '综合', value: overall, composite: true, level })
+  if (composite) {
+    entries.push({ id: 'composite', name: composite.name, value: composite.value, composite: true })
   }
   for (const [index, sensor] of sensors.entries()) {
-    entries.push({
-      id: `${sensor.id}-${index}`,
-      name: sensor.name,
-      value: sensor.value,
-      composite: false,
-      level: temperatureLevel(device.kind, sensor.value),
-    })
+    entries.push({ id: `${sensor.id}-${index}`, name: sensor.name, value: sensor.value, composite: false })
   }
 
   const inlineLayout = layoutLabels(entries, scale, plotWidth)
-  const compositeEntry = entries.find(entry => entry.composite)
-  const visibleLabels = inlineLayout ?? (compositeEntry ? layoutLabels([compositeEntry], scale, plotWidth) ?? [] : [])
-  const showLegend = inlineLayout === null && sensors.length > 0
-  const laneCount = visibleLabels.reduce((max, label) => Math.max(max, label.lane + 1), 0)
+  const labelLanes = inlineLayout
+    ? inlineLayout.reduce((max, label) => Math.max(max, label.lane + 1), 0)
+    : (entries.length > 0 ? MAX_INLINE_LANES : 0)
+  const thresholds = thresholdsFor(device.kind)
+  const warmPercent = scale.percent(thresholds.warm)
+  const hotPercent = scale.percent(thresholds.hot)
+  const labelsHeight = labelLanes * LANE_HEIGHT
+  const leaders = inlineLayout
+    ? inlineLayout.filter(label => Math.abs(label.left + label.width / 2 - label.anchorX) > 6)
+    : []
 
   return <div className={styles['axis']}>
-    {visibleLabels.length > 0 && <div className={styles['axis-lanes']} style={{ height: laneCount * LANE_HEIGHT }} aria-hidden="true">
-      {visibleLabels.map(label => <span key={label.id} className={styles['axis-tag']} data-composite={label.composite || undefined}
-        style={{ left: `${label.leftPx}px`, bottom: `${label.lane * LANE_HEIGHT}px` }}>
-        <span>{label.name}</span><strong>{formatAxisValue(label.value)}</strong>
-      </span>)}
-    </div>}
-    <div ref={plotRef} className={styles['axis-plot']} role="img" aria-label={describeAxis(device, overall, sensors)}>
+    <div className={styles['axis-bands']} aria-hidden="true">
       <span className={styles['axis-zone-warm']} style={{
-        left: `${scale.warmPercent}%`,
-        width: `${Math.max(0, scale.hotPercent - scale.warmPercent)}%`,
-      }} aria-hidden="true" />
+        left: `${warmPercent}%`,
+        width: `${Math.max(0, hotPercent - warmPercent)}%`,
+      }} />
       <span className={styles['axis-zone-hot']} style={{
-        left: `${scale.hotPercent}%`,
-        width: `${Math.max(0, 100 - scale.hotPercent)}%`,
-      }} aria-hidden="true" />
+        left: `${hotPercent}%`,
+        width: `${Math.max(0, 100 - hotPercent)}%`,
+      }} />
+    </div>
+    {leaders.length > 0 && <svg className={styles['axis-leaders']} aria-hidden="true">
+      {leaders.map(label => <line key={label.id}
+        x1={label.left + label.width / 2}
+        y1={labelsHeight - label.lane * LANE_HEIGHT}
+        x2={label.anchorX}
+        y2={labelsHeight + 13} />)}
+    </svg>}
+    <div className={styles['axis-labels']} style={{ height: labelsHeight }} aria-hidden="true">
+      {inlineLayout
+        ? inlineLayout.map(label => <span key={label.id} className={styles['axis-tag']} data-composite={label.composite || undefined}
+          style={{ left: `${label.left}px`, bottom: `${label.lane * LANE_HEIGHT}px` }}>
+          <span>{label.name}</span><strong>{formatTemperature(label.value)}</strong>
+        </span>)
+        : entries.length > 0 && <div className={styles['axis-chips']}>
+          {entries.map(entry => <span key={entry.id} className={styles['axis-chip']} data-composite={entry.composite || undefined}>
+            <span>{entry.name}</span><strong>{formatTemperature(entry.value)}</strong>
+          </span>)}
+        </div>}
+    </div>
+    <div ref={plotRef} className={styles['axis-plot']} role="img" aria-label={describeAxis(prepared)}>
       {sensors.map((sensor, index) => <span key={`${sensor.id}-${index}`} className={styles['sensor-line']}
-        style={{ left: `${scale.percent(sensor.value)}%` }}
-        data-level={temperatureLevel(device.kind, sensor.value)} aria-hidden="true" />)}
-      {overall != null && <span className={styles['composite-line']}
-        style={{ left: `${scale.percent(overall)}%` }} data-level={level} aria-hidden="true" />}
+        style={{ left: `${scale.percent(sensor.value)}%` }} aria-hidden="true" />)}
+      {composite && <span className={styles['composite-line']}
+        style={{ left: `${scale.percent(composite.value)}%` }} data-level={level} aria-hidden="true" />}
       <span className={styles['axis-baseline']} aria-hidden="true" />
     </div>
     <div className={styles['axis-ticks']} aria-hidden="true">
@@ -211,45 +286,21 @@ function TemperatureAxis({ device, sensors, overall, level }: {
         </span>
       })}
     </div>
-    {showLegend && <ul className={styles['sensor-legend']} aria-label="细分温度测点">
-      {sensors.map((sensor, index) => <li key={`${sensor.id}-${index}`}>
-        <i className={styles['legend-mark']} data-level={temperatureLevel(device.kind, sensor.value)} aria-hidden="true" />
-        <span>{sensor.name}</span>
-        <strong>{formatTemperature(sensor.value)}</strong>
-      </li>)}
-    </ul>}
   </div>
 }
 
-function TemperatureCard({ device }: { device: TemperatureDevice }) {
-  const validSensors = device.sensors.filter(sensor => validSensorValue(sensor.value))
-  const overall = device.temperature != null && Number.isFinite(device.temperature)
-    ? device.temperature
-    : (validSensors.length > 0 ? Math.max(...validSensors.map(sensor => sensor.value)) : null)
-  const sensors = validSensors.filter(sensor => !(
-    overall != null
-    && (sensor.name === '综合温度' || sensor.name === '综合')
-    && Math.abs(sensor.value - overall) < 1e-9
-  ))
-  const level = temperatureLevel(device.kind, overall)
-  return <article className={styles['device-card']} aria-label={`${deviceLabels[device.kind]} ${device.name}`}>
-    <header className={styles['device-head']}>
-      <div className={styles['device-ident']}>
+function TemperatureRow({ prepared, scale }: { prepared: PreparedDevice; scale: AxisScale }) {
+  const { device } = prepared
+  const empty = !prepared.composite && prepared.sensors.length === 0
+  return <article className={styles['device-row']} data-empty={empty || undefined} aria-label={`${deviceLabels[device.kind]} ${device.name}`}>
+    <div className={styles['device-ident']}>
+      <div className={styles['device-title']}>
         <span className={styles['device-kind']} data-kind={device.kind}>{deviceLabels[device.kind]}</span>
         <strong className={styles['device-name']}>{device.name}</strong>
-        {device.drive_letters.length > 0 && <span className={styles['drive-letters']}>{device.drive_letters.join(' / ')}</span>}
       </div>
-      <div className={styles['device-reading']}>
-        <strong className={styles['reading-value']} data-level={level}>{overall == null ? '—' : formatTemperature(overall)}</strong>
-        <span className={styles['level-pill']} data-level={level}>
-          <i className={styles['level-dot']} aria-hidden="true" />
-          {temperatureLabels[level]}
-        </span>
-      </div>
-    </header>
-    {overall == null && sensors.length === 0
-      ? <div className={styles['device-empty']}>暂未读取到温度</div>
-      : <TemperatureAxis device={device} sensors={sensors} overall={overall} level={level} />}
+      {device.drive_letters.length > 0 && <span className={styles['drive-letters']}>{device.drive_letters.join(' / ')}</span>}
+    </div>
+    <TemperatureAxis prepared={prepared} scale={scale} />
   </article>
 }
 
@@ -258,7 +309,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const [readError, setReadError] = useState('')
   const [elevating, setElevating] = useState(false)
   const [elevationNotice, setElevationNotice] = useState<{ message: string; error?: boolean }>()
-  const elevation = useRef<ElevationRequest | null>(null)
+  const elevation = useRef<{ controller: AbortController; timer?: number } | null>(null)
   const cancelElevation = useCallback(() => {
     elevation.current?.controller.abort()
     window.clearTimeout(elevation.current?.timer)
@@ -299,7 +350,7 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
 
   async function enableFullCollection() {
     if (elevation.current) return
-    const request: ElevationRequest = { controller: new AbortController() }
+    const request: { controller: AbortController; timer?: number } = { controller: new AbortController() }
     elevation.current = request
     setElevationNotice(undefined)
     setElevating(true)
@@ -322,13 +373,32 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
   const status = snapshot?.status ?? 'unavailable'
   const observedAt = snapshot?.observed_at ? new Date(snapshot.observed_at) : null
   const devices = snapshot?.devices ?? []
+  const preparedDevices = devices.map(prepareDevice)
+  const scaleValues: number[] = []
+  for (const prepared of preparedDevices) {
+    for (const sensor of prepared.sensors) scaleValues.push(sensor.value)
+    if (prepared.composite) scaleValues.push(prepared.composite.value)
+  }
+  const scale = buildAxisScale(scaleValues)
+  const statusMessage = devices.length > 0 && status !== 'ok' ? snapshot?.message : ''
   const listId = useId()
+  const helpId = useId()
   return <div className={styles['temperature-section']}>
     <header className={styles['page-header']}>
       <div><h2>设备温度</h2><p>CodeYun 本机采集 · CPU、GPU 与硬盘当前温度</p></div>
       <div className={styles['live-state']} data-status={status}>
         <span className={styles['state-dot']} aria-hidden="true" />
         <span>{statusLabels[status]}</span>
+        {statusMessage && <span className={styles['status-help']}>
+          <button type="button" className={styles['status-help-button']} aria-label="查看状态说明" aria-describedby={helpId}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <path d="M8 7.2v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="8" cy="4.9" r="0.85" fill="currentColor" />
+            </svg>
+          </button>
+          <span id={helpId} role="tooltip" className={styles['status-popover']}>{statusMessage}</span>
+        </span>}
         {observedAt && Number.isFinite(observedAt.getTime()) && <time dateTime={observedAt.toISOString()}>
           {observedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
         </time>}
@@ -339,14 +409,11 @@ export default function HardwareTemperatures({ account }: { account: AccountSess
       </div>
     </header>
     <section className={styles['device-list']} aria-label="温度读数" id={listId}>
-      {devices.map(device => <TemperatureCard key={device.id} device={device} />)}
-      {!devices.length && <div className={styles['empty-state']}>
+      {preparedDevices.map(prepared => <TemperatureRow key={prepared.device.id} prepared={prepared} scale={scale} />)}
+      {!preparedDevices.length && <div className={styles['empty-state']}>
         {snapshot?.message || readError || (loading ? '正在读取本机温度…' : '暂时没有可用的温度数据')}
       </div>}
     </section>
-    {devices.length > 0 && status !== 'ok' && snapshot?.message && <p className={styles['status-note']} data-status={status}>
-      {snapshot.message}
-    </p>}
     {elevationNotice && <p className={styles['status-note']} role={elevationNotice.error ? 'alert' : 'status'}>
       {elevationNotice.message}
     </p>}

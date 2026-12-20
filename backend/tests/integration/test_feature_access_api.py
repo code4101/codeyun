@@ -23,7 +23,6 @@ EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
     "tools.color-tools",
     "tools.music-tools",
     "tools.open-score-study",
-    "tools.codeyun-bench",
     "tools.vault",
     "attendance-tools",
     "attendance.wjx-feedback",

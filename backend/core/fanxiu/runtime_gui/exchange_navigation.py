@@ -104,7 +104,7 @@ def open_exchange_shop_product(
                 "tokens": list(tokens),
             })
 
-    def resolve_visible_product(tokens):
+    def resolve_visible_product(tokens, *, expected_price=unit_price):
         # Preserve both linked product lines and standalone numeric prices;
         # the same resolver gates the optional shortcut and normal traversal.
         tokens = tuple(tokens)
@@ -115,7 +115,7 @@ def open_exchange_shop_product(
         return resolve_exchange_shop_item(
             lines, product_list_box=product_list.box(),
             product_row_boxes=[row.box() for row in rows],
-            expected_name=name, expected_unit_price=unit_price,
+            expected_name=name, expected_unit_price=expected_price,
             # A drag leaves titles between the original annotated row bands.
             # Anchor the price window to the live title, using annotations only
             # for column bounds/scale, including on a reused current viewport.
@@ -231,11 +231,22 @@ def open_exchange_shop_product(
 
         if scroll_index >= max_scrolls:
             break
+        page_ratio = traversal_ratio
+        try:
+            title = resolve_visible_product(cropped_tokens, expected_price=None)
+        except RuntimeError:
+            pass
+        else:
+            # The name alone can guide a scroll, never a click. A full swipe
+            # can skip a bottom row before its price is entirely visible.
+            viewport = product_list.box()
+            if title.y >= viewport["y"] + viewport["h"] - rows[-1].box()["h"]:
+                page_ratio = min(page_ratio, 0.35)
         changed = yield from context.scroll_shape_content(
             shop_scene,
             product_list_shape,
             direction="down",
-            ratio=traversal_ratio,
+            ratio=page_ratio,
             duration=traversal_duration_seconds,
             unchanged_confirmations=2,
         )

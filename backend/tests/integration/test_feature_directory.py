@@ -46,6 +46,11 @@ def test_project_graph_is_a_note_tool():
     assert registry.node_map['plugins.project-graph'].sort_order == 50
 
 
+def test_codeyun_bench_is_an_ai_tool():
+    registry = access.load_feature_access_registry()
+    assert registry.node_map['tools.codeyun-bench'].parent_key == 'ai-tools'
+
+
 def test_empty_page_container_accepts_children_again():
     registry = access.load_feature_access_registry()
     parent = 'notes.center'

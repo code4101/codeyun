@@ -490,8 +490,9 @@ function buildRunFilterOptions(runs: readonly BenchRun[], key: RunFilterKey): Co
 }
 
 /** 列头筛选：点击字段名直接展开选单，不额外占用表格上方的空间。 */
-function BenchColumnFilter({ label, value, options, onChange }: {
+function BenchColumnFilter({ label, fullLabel = label, value, options, onChange }: {
   label: string
+  fullLabel?: string
   value: string
   options: readonly ColumnFilterOption[]
   onChange: (value: string) => void
@@ -589,8 +590,8 @@ function BenchColumnFilter({ label, value, options, onChange }: {
 
   return <>
     <button type="button" ref={triggerRef} className={`bench-column-filter-trigger${value ? ' is-active' : ''}`}
-      role="combobox" aria-label={`筛选${label}${value && selected ? `：${selected.label}` : ''}`}
-      title={value && selected ? `当前筛选：${selected.label}` : `筛选${label}`}
+      role="combobox" aria-label={`筛选${fullLabel}${value && selected ? `：${selected.label}` : ''}`}
+      title={value && selected ? `当前筛选：${selected.label}` : `筛选${fullLabel}`}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={listId}
       aria-activedescendant={open && options[activeIndex] ? `${listId}-opt-${activeIndex}` : undefined}
       onClick={() => { if (open) close(); else show() }}
@@ -616,7 +617,7 @@ function BenchColumnFilter({ label, value, options, onChange }: {
       <span>{label}</span>
       <span className="bench-column-filter-chevron" aria-hidden="true" />
     </button>
-    {open && createPortal(<div ref={menuRef} id={listId} role="listbox" aria-label={`筛选${label}`}
+    {open && createPortal(<div ref={menuRef} id={listId} role="listbox" aria-label={`筛选${fullLabel}`}
       className="bench-column-filter-menu library-reader-theme-dialog is-reader-theme-standard"
       style={place
         ? { left: place.left, top: place.top, maxHeight: place.maxHeight }
@@ -695,6 +696,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   const [deletingId, setDeletingId] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const deletingRef = useRef(false)
+  const currentYear = String(new Date().getFullYear())
   const taskRuns = runs.filter(run => run.taskId === task.id)
   const filteredRuns = taskRuns.filter(run => {
     const values = runFilterValues(run)
@@ -784,11 +786,11 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
       : <div className="bench-runs-table-wrap">
         <table className="bench-runs-table">
           <thead><tr>
-            <th>提交时间</th>
-            <th className="bench-runs-version"><BenchColumnFilter label="题目版本" value={filters.version}
+            <th title="提交时间" aria-label="提交时间">时间</th>
+            <th className="bench-runs-version"><BenchColumnFilter label="版本" fullLabel="题目版本" value={filters.version}
               options={buildRunFilterOptions(taskRuns, 'version')}
               onChange={value => setFilter('version', value)} /></th>
-            <th className="bench-runs-duration">时长（分钟）</th>
+            <th className="bench-runs-duration" title="时长（分钟）" aria-label="时长（分钟）">时长</th>
             <th><BenchColumnFilter label="Harness" value={filters.harness}
               options={buildRunFilterOptions(taskRuns, 'harness')}
               onChange={value => setFilter('harness', value)} /></th>
@@ -798,7 +800,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
             <th><BenchColumnFilter label="模型" value={filters.model}
               options={buildRunFilterOptions(taskRuns, 'model')}
               onChange={value => setFilter('model', value)} /></th>
-            <th><BenchColumnFilter label="推理强度" value={filters.effort}
+            <th><BenchColumnFilter label="强度" fullLabel="推理强度" value={filters.effort}
               options={buildRunFilterOptions(taskRuns, 'effort')}
               onChange={value => setFilter('effort', value)} /></th>
             <th><BenchColumnFilter label="状态" value={filters.status}
@@ -819,6 +821,11 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
             const effort = run.effort?.trim() || '默认'
             const taskVersion = runTaskVersionLabel(run)
             const failureReason = run.status === 'failed' ? runFailureReason(run) : ''
+            const started = formatStartTime(run.startedAt)
+            const [startedDate = '', startedClock = ''] = started.split(' ')
+            const compactDate = startedDate.replace(/^\d{4}-/, '')
+            const yearPart = compactDate === startedDate ? '' : startedDate.slice(0, startedDate.length - compactDate.length)
+            const startedYear = yearPart.slice(0, 4) === currentYear ? '' : yearPart
             return <tr key={run.id} tabIndex={0} title={failureReason || undefined}
               onClick={() => onOpenRun(run.id)}
               onContextMenu={event => openRunMenu(event, run)}
@@ -827,26 +834,26 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
                 event.preventDefault()
                 onOpenRun(run.id)
               }}>
-              <td><time dateTime={run.startedAt || undefined}>{formatStartTime(run.startedAt)}</time></td>
+              <td><time dateTime={run.startedAt || undefined} title={started || undefined} aria-label={started || undefined}>
+                {startedYear && <span className="bench-runs-time-year">{startedYear}</span>}
+                {compactDate && <span className="bench-runs-time-date">{compactDate} </span>}
+                {startedClock}
+              </time></td>
               <td className="bench-runs-version"><code className="bench-run-version-code"
                 title={[run.taskCommit, run.taskTree && `tree ${run.taskTree}`].filter(Boolean).join(' · ') || undefined}>
                 {taskVersion}
               </code></td>
               <td className="bench-runs-duration">{formatDurationMinutes(run.durationMs)}</td>
-              <td>{harness}</td>
-              <td>{provider}</td>
-              <td>{model}</td>
-              <td>{effort}</td>
+              <td><span className="bench-runs-cell" title={harness}>{harness}</span></td>
+              <td><span className="bench-runs-cell" title={provider}>{provider}</span></td>
+              <td><span className="bench-runs-cell" title={model}>{model}</span></td>
+              <td><span className="bench-runs-cell" title={effort}>{effort}</span></td>
               <td>
-                {failureReason
-                  ? <span className="bench-runs-status is-failed" title={failureReason}>
-                    <span className="bench-status-dot is-failed" aria-hidden="true" />
-                    <span className="bench-runs-reason-text">{failureReason}</span>
-                  </span>
-                  : <span className={`bench-runs-status is-${run.status}`}>
-                    <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-                    {runStatusLabel[run.status]}
-                  </span>}
+                <span className={`bench-runs-status is-${run.status}`} title={failureReason || undefined}>
+                  <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
+                  <span className="bench-runs-status-label">{runStatusLabel[run.status]}</span>
+                  {failureReason && <span className="bench-runs-reason-text">{failureReason}</span>}
+                </span>
               </td>
             </tr>
           })}</tbody>

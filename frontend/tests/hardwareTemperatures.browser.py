@@ -94,7 +94,8 @@ async def verify_panel(browser, context):
     await expect(panel.get_by_text('44.5°C')).to_be_visible()
     await expect(panel.locator('time')).to_have_attribute('datetime', '2026-11-25T06:00:00.000Z')
     fixture.read_status = 503
-    await expect(panel.get_by_text('温度接口暂时无法连接，保留最后一次读数')).to_be_visible()
+    await panel.get_by_role('button', name='查看状态说明').hover()
+    await expect(panel.get_by_role('tooltip')).to_contain_text('温度接口暂时无法连接，保留最后一次读数')
     await expect(panel.get_by_text('44.5°C')).to_be_visible()
     assert fixture.elevations == 0
 

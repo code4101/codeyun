@@ -652,6 +652,8 @@ def _execute_magic_invasion_tail_checkpoint(
             max_scrolls=remaining_scroll_budget,
             shop_scene=MAGIC_SHOP_SCENE,
             label=label,
+            # #519 惯性位移可超过手势长度。保留相邻画面重叠，让被顶部公告遮挡的商品在另一页可读。
+            traversal_ratio=0.58,
         )
         timing.mark('quantity_verification', goods_id=action.goods_id)
         quantity_proof = yield from set_verified_common_shop_quantity(

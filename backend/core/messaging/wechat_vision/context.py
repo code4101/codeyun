@@ -24,9 +24,10 @@ from pyxllib.autogui.model import index_images
 
 from . import assets
 from .match import Match, clamp_box, crop, foreground_mask, locate, ocr_lines, text_matches
-from .window import WeChatWindows, WindowFrame, input_top_for_height, raise_if_cancelled
+from .window import STANDARD_DPI, WeChatWindows, WindowFrame, input_top_for_height, raise_if_cancelled
 
 DEFAULT_THRESHOLD = 90.0  # pixel similarity (%) for an image-matched shape
+RESAMPLED_SMOOTH_SIGMA = 1.0  # non-96-DPI captures are resampled into the 96-DPI asset space
 POLL_SECONDS = 0.25
 
 
@@ -163,8 +164,9 @@ class WeChatContext(AutomationContext):
                 return None  # the window is too small to contain the annotated box
             radius = int(raw.get('jitterRadius') or 0) if raw.get('jitterEnabled') else 0
             mask = foreground_mask(reference) if raw.get('maskMode') == 'foreground' else None
+            smooth = 0.0 if frame.dpi == STANDARD_DPI else RESAMPLED_SMOOTH_SIGMA
             found = locate(reference, frame.image, box, tolerance=int(raw.get('pixelTolerance') or 20),
-                           radius=radius, mask=mask)
+                           radius=radius, mask=mask, smooth=smooth)
             if found.similarity < float(raw.get('minSimilarity') or self.threshold):
                 return None
         if shape.ocr_match_role.value:

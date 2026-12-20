@@ -69,23 +69,42 @@ def foreground_mask(reference: np.ndarray, threshold: int = 40) -> np.ndarray:
     return ((diff > threshold) * 255).astype(np.uint8)
 
 
+def _smooth_for_resampling(image: np.ndarray, sigma: float) -> np.ndarray:
+    """Symmetric light blur that removes anti-aliasing differences after DPI resampling."""
+    if sigma <= 0:
+        return image
+    return cv2.GaussianBlur(image, (3, 3), sigma, borderType=cv2.BORDER_REPLICATE)
+
+
 def locate(reference: np.ndarray, frame: np.ndarray, box: Box, *, tolerance: int = 20,
-           radius: int = 0, mask: np.ndarray | None = None) -> Match:
-    """Best placement of ``reference`` at ``box`` shifted by at most ``radius`` pixels."""
+           radius: int = 0, mask: np.ndarray | None = None, smooth: float = 0.0) -> Match:
+    """Best placement of ``reference`` at ``box`` shifted by at most ``radius`` pixels.
+
+    ``smooth`` applies the same light blur to both crops when a non-96-DPI capture
+    was normalized to the asset coordinate space; resampling thin icon strokes
+    otherwise shifts edge pixels beyond ``tolerance`` and breaks strict matching.
+    """
     h, w = reference.shape[:2]
     x, y = box[0], box[1]
     height, width = frame.shape[:2]
+    if smooth > 0:
+        reference = _smooth_for_resampling(reference, smooth)
     if radius <= 0:
-        return Match((x, y, w, h), pixel_similarity(reference, crop(frame, (x, y, w, h)), tolerance, mask))
+        current = crop(frame, (x, y, w, h))
+        if smooth > 0:
+            current = _smooth_for_resampling(current, smooth)
+        return Match((x, y, w, h), pixel_similarity(reference, current, tolerance, mask))
     x1, y1 = max(0, x - radius), max(0, y - radius)
     x2, y2 = min(width, x + w + radius), min(height, y + h + radius)
     region = frame[y1:y2, x1:x2]
     if region.shape[0] < h or region.shape[1] < w:
         return Match((x, y, w, h), 0.0)
+    if smooth > 0:
+        region = _smooth_for_resampling(region, smooth)
     scores = cv2.matchTemplate(region, reference, cv2.TM_SQDIFF, mask=_mask3(mask))
     _, _, best, _ = cv2.minMaxLoc(scores)
     placed = (x1 + best[0], y1 + best[1], w, h)
-    return Match(placed, pixel_similarity(reference, crop(frame, placed), tolerance, mask))
+    return Match(placed, pixel_similarity(reference, crop(region, (best[0], best[1], w, h)), tolerance, mask))
 
 
 def scan(reference: np.ndarray, frame: np.ndarray, region: Box | None = None, *, tolerance: int = 20,
