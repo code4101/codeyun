@@ -74,8 +74,11 @@ def open_xuanhuang_recommended_boss(context: Any, *, view_timeout: float):
             raise TimeoutError("日常_玄荒：点击前未确认唯一完整推荐标记")
         yield from context.wait_action_settle(0.5)
     # The badge is attached to the top right of the portrait on both map
-    # layouts. Clicking under the badge can land on a tier selector instead.
-    click_x, click_y = match.point(anchor="bottom_center", offset=(-1.5, 1.5), offset_unit="height")
+    # layouts. Clicking directly under the badge can land on a tier selector;
+    # the portrait centre sits left 1.5 badge-heights and only 0.5 below the
+    # badge bottom (2026-12-21 #417 live: +1.5 landed below the hit area and
+    # stayed on #417 instead of opening #418).
+    click_x, click_y = match.point(anchor="bottom_center", offset=(-1.5, 0.5), offset_unit="height")
     frame = context.view(417).raw
     if not (0 <= click_x < frame["width"] and 0 <= click_y < frame["height"]):
         raise RuntimeError("日常_玄荒：推荐首领点击点超出当前帧，停止")

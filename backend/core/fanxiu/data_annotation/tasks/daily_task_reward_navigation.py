@@ -13,6 +13,10 @@ from typing import Any, Mapping
 from backend.core.fanxiu.behavior_tree.errors import SceneClickMismatch
 
 
+class LundaoRewardTabUnavailable(RuntimeError):
+    """The closed cover shows the records tab in the task slot."""
+
+
 def daily_task_reward_cover_rebind(domain: str, *, source_scene_id: int,
                                     expected_scene_id: int, actual_scene_id: int,
                                     rebind_count: int) -> int | None:
@@ -37,6 +41,17 @@ def open_daily_task_reward_task_panel(context: Any, domain: str, *, cover_scene_
             [task_scene_id], settle_seconds=1.2, timeout=25.0))
     source = cover_scene_id
     for rebind_count in range(2):
+        if source == 549:
+            cover = yield from context.wait_scene([549, 296], wait=5.0)
+            if cover.scene_id == 549:
+                tokens = context.ocr_tokens_in_shapes(
+                    549, [entry_shape], frame_data_url=cover.frame_data_url, padding=15, crop=True,
+                )
+                tab = "".join(token["text"] for token in tokens)
+                if tab == "记录":
+                    raise LundaoRewardTabUnavailable("停课封面当前仅显示记录入口，保留待领奖励")
+                if tab != "任务":
+                    raise RuntimeError(f"论道停课封面无法核实任务入口：{tab!r}")
         try:
             # With one submitted click per call, a caught mismatch cannot be a
             # failed second click after an earlier input. A post-click timeout

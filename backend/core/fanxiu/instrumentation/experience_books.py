@@ -24,7 +24,8 @@ def read_experience_book_panel_snapshot() -> dict:
         rows, count = context.reader.list_items(
             read_ui_object_field(context, panel.address, '_ItemList'))
         if declared is None or declared != count or count != len(rows) or not 1 <= count <= 128:
-            raise FanxiuRuntimeMemoryError('经验书原生完整列表数量不一致')
+            raise FanxiuRuntimeMemoryError(
+                f'经验书原生完整列表数量不一致：面板 {declared}、列表 {count}、读取 {len(rows)}')
         items = []
         for index, row in enumerate(rows):
             ref = table_ref(row)

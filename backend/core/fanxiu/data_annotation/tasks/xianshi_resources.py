@@ -8,15 +8,35 @@ from __future__ import annotations
 import re
 import threading
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
+from backend.core.fanxiu.data_annotation.storage import decode_data_annotation_image_data_url
 from backend.core.fanxiu.game.ocr_utils import _sanitize_ocr_text
 from backend.core.fanxiu.prayer_cycle import (
     PRAYER_CYCLE_NAMES, PRAYER_CYCLE_TIMEZONE, current_prayer_cycle, next_prayer_cycle,
 )
 from ..effective_time import job_now as _now
 from ..job_times import next_business_time
+
+
+def _xianshi_row_has_sold_out_stamp(image: Image.Image, name_y: float) -> bool:
+    """Read the orange 售罄 seal below the quota, within one recognized row."""
+    width, height = image.size
+    top = round(name_y + 25 * height / 1600)
+    bottom = round(name_y + 100 * height / 1600)
+    if not 0 <= top < bottom <= height:
+        return False
+    stamp = image.crop((round(687 * width / 900), top, round(785 * width / 900), bottom))
+    rgb = stamp.tobytes()
+    orange = sum(
+        red >= 150 and red - green >= 48 and green - blue >= 13
+        for red, green, blue in zip(rgb[::3], rgb[1::3], rgb[2::3])
+    )
+    return orange >= stamp.width * stamp.height / 5
 
 
 class XianshiResourceTaskMixin:
@@ -395,6 +415,8 @@ class XianshiResourceTaskMixin:
         # Use the full-frame read of the same row as a fallback, within its
         # title height and to the right of the matched product name.
         full_frame_fragments = context.ocr_fragments(frame)
+        with Image.open(BytesIO(decode_data_annotation_image_data_url(frame))) as source:
+            image = source.convert("RGB")
         rows = []
         for fragment in fragments:
             name = str(fragment.get("text") or "")
@@ -415,12 +437,8 @@ class XianshiResourceTaskMixin:
                 if match:
                     quantity = int(match[1].translate(str.maketrans("OCＣ", "000")))
                     break
-            # 售罄印章覆盖细小的红色 0，OCR 会漏读或误读成 1。
-            # 商品标题右下方的高置信“售”字是更直接的售罄凭证。
-            sold = any("售" in str(f.get("text") or "") and float(f.get("score",0)) >= 0.8
-                       and float(f.get("x",0)) > float(fragment.get("x",0)) + float(fragment.get("w",0))
-                       and y < float(f.get("y",0)) < y + 3*h for f in fragments)
-            if sold:
+            # 售罄印章贴近红色 0，整屏和整列 OCR 都可能漏读余量。
+            if _xianshi_row_has_sold_out_stamp(image, y):
                 quantity = 0
             price = "".join(str(f.get("text") or "") for f in fragments
                             if y + h <= float(f.get("y", 0)) < y + 3 * h)

@@ -150,23 +150,27 @@ def _book_name_ink_frame(frame: str) -> str:
     return "data:image/png;base64," + encoded
 
 
+def _normalize_book_name(text: str) -> str:
+    # OCR can omit the decorative separator in titles such as 心法·青锋映日.
+    return re.sub(r"[\s·•・]", "", text)
+
+
 def _read_candidate_book_name(context, item, frame: str, names: set[str]) -> str:
     field = "功法名称"
     raw = context.read_floating_item_field(item, field, padding=0, frame_data_url=frame)
-    name = re.sub(r"\s+", "", raw)
-    if name not in names:
-        raw = context.read_floating_item_field(
-            item, field, padding=0, frame_data_url=_book_name_ink_frame(frame))
-        name = re.sub(r"\s+", "", raw)
-        # A surviving fragment of the overlay may precede the complete
-        # colored title. Admit only a unique, unabridged catalogue title;
-        # the opened detail still has to match that title exactly.
-        suffixes = [title for title in names if name.endswith(title)]
-        if name not in names and len(suffixes) == 1:
-            name = suffixes[0]
-    if name not in names:
-        raise RuntimeError(f"功法升级候选书名不明确：{raw!r}，保留现场")
-    return name
+    exact = [title for title in names if _normalize_book_name(raw) == _normalize_book_name(title)]
+    if len(exact) == 1:
+        return exact[0]
+    raw = context.read_floating_item_field(
+        item, field, padding=0, frame_data_url=_book_name_ink_frame(frame),
+    )
+    # A surviving overlay fragment may precede the complete colored title.
+    # Only a unique, unabridged catalogue title can authorize opening it.
+    normalized = _normalize_book_name(raw)
+    suffixes = [title for title in names if normalized.endswith(_normalize_book_name(title))]
+    if len(suffixes) == 1:
+        return suffixes[0]
+    raise RuntimeError(f"功法升级候选书名不明确：{raw!r}，保留现场")
 
 
 def enter_candidate_upgrade(context, scene_id: int, book_name: str):
@@ -177,7 +181,7 @@ def enter_candidate_upgrade(context, scene_id: int, book_name: str):
     the two known detail pages may be normalized, and identity is checked on
     both sides of the tab switch before any material-consuming operation.
     """
-    expected_name = re.sub(r"\s+", "", book_name)
+    expected_name = _normalize_book_name(book_name)
     if scene_id not in (ENLIGHTENMENT, TRANSCENDENCE) or not expected_name:
         raise ValueError("功法升级候选缺少明确书名或升级类型")
     match = yield from context.wait_scene_exact(
@@ -193,7 +197,7 @@ def enter_candidate_upgrade(context, scene_id: int, book_name: str):
                 # 实机 #786 验证 OCRv5 仍能读出完整书名；保持精确身份门禁。
                 options={"ocr_version": "PP-OCRv5"},
             )
-            if re.sub(r"\s+", "", text) == expected_name:
+            if _normalize_book_name(text) == expected_name:
                 return
             # 通知与书名同位置，等待并不能移除持续轮播。仅在原始 OCR
             # 未命中时提取蓝/青、紫色书名字形，去掉白色正文和绿色通知；
@@ -203,7 +207,7 @@ def enter_candidate_upgrade(context, scene_id: int, book_name: str):
                 frame_data_url=_book_name_ink_frame(context.cur_frame(update=True)),
                 options={"ocr_version": "PP-OCRv5"},
             )
-            if re.sub(r"\s+", "", text) == expected_name:
+            if _normalize_book_name(text) == expected_name:
                 return
             if attempt < 2:
                 yield from context.wait_action_settle(.5)

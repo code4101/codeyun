@@ -13,6 +13,7 @@ import threading
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -36,6 +37,7 @@ from backend.core.fanxiu.activity.wanbao_draw_receipts import (
 )
 from backend.core.fanxiu.instrumentation.bothdraw_toggle import read_bothdraw_ten_draw_runtime
 from backend.core.fanxiu.instrumentation.prize_wheel import read_prize_wheel_reward_window
+from backend.core.fanxiu.instrumentation.runtime_memory import FanxiuRuntimeMemoryError
 from backend.core.fanxiu.instrumentation.wanbao_zhenbao import (
     read_wanbao_task_runtime,
     read_wanbao_zhenbao_runtime,
@@ -168,7 +170,16 @@ def _close_wanbao_reward_window(context: Any, *, appear_seconds: float):
     seen = False
     clicks = 0
     while time.monotonic() < hard_deadline:
-        window = read_prize_wheel_reward_window()
+        try:
+            window = read_prize_wheel_reward_window()
+        except FanxiuRuntimeMemoryError as exc:
+            if exc.code != "window_panel_not_ready":
+                raise
+            # The reward registration can precede the panel during animation.
+            # Treat it as present and wait for its native controls.
+            seen = True
+            yield from context.wait_action_settle(0.5)
+            continue
         if not window.get("is_open"):
             if seen or time.monotonic() >= appear_deadline:
                 return {"seen": seen, "close_clicks": clicks}
@@ -185,8 +196,14 @@ def _close_wanbao_reward_window(context: Any, *, appear_seconds: float):
                     observation_scenes=[WANBAO_MAIN_SCENE_ID],
                     label="万宝臻宝：确认原生奖励窗口",
                 )
-                fresh = read_prize_wheel_reward_window()
+                try:
+                    fresh = read_prize_wheel_reward_window()
+                except FanxiuRuntimeMemoryError as exc:
+                    if exc.code != "window_panel_not_ready":
+                        raise
+                    continue
                 if not (fresh.get("is_open") and fresh.get("panel_address") == window.get("panel_address")
+                        and fresh.get("auto_close_seconds") == 0 and not fresh.get("auto_close_timer_id")
                         and fresh.get("quick_hit_end") is True):
                     continue
                 context.click_shape_center_fast(
@@ -268,7 +285,23 @@ def _ensure_wanbao_single_mode(context: Any, *, activity_id: int):
     raise RuntimeError("万宝探宝十次取消后未由 V_UseTenTimes 复验")
 
 
-def _settle_wanbao_draw(context: Any, action: dict[str, Any], *, timeout_seconds: float = 30.0):
+def _require_draw_occurrence(snapshot: dict[str, Any], occurrence: dict[str, Any]) -> None:
+    if snapshot.get("complete") is not True:
+        raise ValueError(str(snapshot.get("reason") or "万宝臻宝 Runtime 不完整"))
+    captured_at = datetime.fromisoformat(snapshot["captured_at"])
+    if (snapshot.get("activity_id") != occurrence["activity_id"]
+            or not datetime.fromisoformat(occurrence["start_at"]) <= captured_at
+            < datetime.fromisoformat(occurrence["end_at"])):
+        raise ValueError("万宝抽奖快照与当期活动窗口不匹配")
+
+
+def _draw_in_occurrence(snapshot: dict[str, Any], occurrence: dict[str, Any]) -> dict[str, Any]:
+    _require_draw_occurrence(snapshot, occurrence)
+    return wanbao_draw_projection(snapshot)
+
+
+def _settle_wanbao_draw(context: Any, action: dict[str, Any], occurrence: dict[str, Any],
+                         *, timeout_seconds: float = 30.0):
     """Settle only the original sealed intent; never click 启宝 again here."""
 
     activity_id = int(action["activity_id"])
@@ -276,8 +309,8 @@ def _settle_wanbao_draw(context: Any, action: dict[str, Any], *, timeout_seconds
     last_error = ""
     while time.monotonic() < deadline:
         try:
-            after = wanbao_draw_projection(
-                read_wanbao_zhenbao_runtime(expected_activity_id=activity_id)
+            after = _draw_in_occurrence(
+                read_wanbao_zhenbao_runtime(expected_activity_id=activity_id), occurrence,
             )
             return settle_wanbao_single_draw(action["action_id"], after)
         except ValueError as exc:
@@ -300,21 +333,38 @@ def execute_wanbao_draws(context: Any, *, max_draws: int = WANBAO_DRAWS_PER_ATTE
 
     if type(max_draws) is not int or not 1 <= max_draws <= 200:
         raise ValueError("万宝单抽数量需在 1 至 200 之间")
+    from backend.core.fanxiu.data_annotation.tasks.theme_collection import read_theme_collection_plan
+
+    snapshot = _require_snapshot()
+    captured_at = datetime.fromisoformat(snapshot["captured_at"])
+    matches = [
+        row for row in read_theme_collection_plan()["occurrences"]
+        if row["member_id"] == WANBAO_ZHENBAO_TASK_ID
+        and row["activity_id"] == snapshot["activity_id"]
+        and datetime.fromisoformat(row["start_at"]) <= captured_at
+        < datetime.fromisoformat(row["end_at"])
+    ]
+    if len(matches) != 1:
+        raise RuntimeError("万宝抽奖缺少唯一的当期活动窗口")
+    occurrence = matches[0]
     pending = [r for r in read_wanbao_draw_actions() if r.get("status") == "pending"]
     if len(pending) > 1:
         raise RuntimeError("万宝存在多个未结抽奖intent，保留现场")
     draws: list[dict[str, Any]] = []
     if pending:
         action = pending[0]
+        if (action["activity_id"] != occurrence["activity_id"]
+                or datetime.fromisoformat(action["created_at"]) < datetime.fromisoformat(occurrence["start_at"])):
+            raise RuntimeError("万宝仍有其他期次未结的抽奖凭证")
         try:
-            row = yield from _settle_wanbao_draw(context, action, timeout_seconds=5.0)
+            row = yield from _settle_wanbao_draw(context, action, occurrence, timeout_seconds=5.0)
         except RuntimeError:
             # Reentry never clicks again; an unchanged world after the
             # settle window proves the original click had no effect.
             void_wanbao_single_draw(
                 action["action_id"],
-                wanbao_draw_projection(read_wanbao_zhenbao_runtime(
-                    expected_activity_id=int(action["activity_id"]))),
+                _draw_in_occurrence(read_wanbao_zhenbao_runtime(
+                    expected_activity_id=int(action["activity_id"])), occurrence),
             )
             context.runner._log("warning", f"万宝臻宝：原intent {action['action_id']} 经 Runtime 证明无效果，已作废")
         else:
@@ -322,6 +372,7 @@ def execute_wanbao_draws(context: Any, *, max_draws: int = WANBAO_DRAWS_PER_ATTE
             yield from _close_wanbao_reward_window(context, appear_seconds=30.0)
     while True:
         snapshot = _require_snapshot()
+        _require_draw_occurrence(snapshot, occurrence)
         draw = snapshot["draw"]
         if draw.get("target_complete") is True:
             return {"complete": True, "outcome": "first_hit_reached", "draws": draws}
@@ -338,12 +389,13 @@ def execute_wanbao_draws(context: Any, *, max_draws: int = WANBAO_DRAWS_PER_ATTE
             return {"complete": False, "outcome": "bounded_chunk", "draws": draws}
         activity_id = int(snapshot["activity_id"])
         yield from _ensure_wanbao_single_mode(context, activity_id=activity_id)
-        before = wanbao_draw_projection(_require_snapshot())
+        before = _draw_in_occurrence(_require_snapshot(), occurrence)
+        before["occurrence_start"] = occurrence["start_at"]
         action = begin_wanbao_single_draw(before)
         yield from context.wait_click(
             WANBAO_MAIN_SCENE_ID, "启宝", timeout=10.0, label="万宝臻宝：单抽启宝",
         )
-        row = yield from _settle_wanbao_draw(context, action)
+        row = yield from _settle_wanbao_draw(context, action, occurrence)
         draws.append({"action_id": row["action_id"], "effect": row["effect"]})
         context.runner._log("success", f"万宝臻宝：单抽回执 {row['effect']}")
         yield from _close_wanbao_reward_window(context, appear_seconds=30.0)

@@ -270,6 +270,12 @@ def get_opencode_usage_history_path(*, credential_id: str = "") -> Path:
     return base / "opencode_usage_history.json"
 
 
+def get_opencode_account_branches_path() -> Path:
+    """Map stable resource cards to their latest credential branch."""
+
+    return get_opencode_usage_snapshot_path(credential_id="__branches__").parent / "account_branches.json"
+
+
 def _resolve_snapshot_path(path: Path | None, credential_id: str) -> Path:
     if path:
         return path
@@ -296,6 +302,16 @@ def read_opencode_usage_history(
         return []
     snapshots = payload.get("snapshots") if isinstance(payload, dict) else None
     return [item for item in (snapshots or []) if isinstance(item, dict)]
+
+
+def _write_opencode_usage_history(path: Path, snapshots: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
+    temp_path.write_text(
+        json.dumps({"version": 1, "snapshots": snapshots}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temp_path, path)
 
 
 def record_opencode_usage_snapshot(
@@ -329,13 +345,7 @@ def record_opencode_usage_snapshot(
     ]
     snapshots.append(record)
     snapshots.sort(key=lambda item: str(item.get("observed_at") or item.get("date") or ""))
-    resolved_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = resolved_path.with_suffix(f"{resolved_path.suffix}.{os.getpid()}.tmp")
-    temp_path.write_text(
-        json.dumps({"version": 1, "snapshots": snapshots}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temp_path, resolved_path)
+    _write_opencode_usage_history(resolved_path, snapshots)
     return record
 
 
@@ -419,18 +429,136 @@ def migrate_legacy_opencode_history(
     if len(snapshots) == before:
         return {"migrated": 0, "credential_id": legacy_id, "snapshots": before}
 
-    path = get_opencode_usage_history_path(credential_id=legacy_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
-    temp_path.write_text(
-        json.dumps({"version": 1, "snapshots": snapshots}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temp_path, path)
+    _write_opencode_usage_history(get_opencode_usage_history_path(credential_id=legacy_id), snapshots)
     return {
         "migrated": len(snapshots) - before,
         "credential_id": legacy_id,
         "snapshots": len(snapshots),
+    }
+
+
+def _read_opencode_account_branches() -> dict[str, str]:
+    path = get_opencode_account_branches_path()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    resources = payload.get("resources") if isinstance(payload, dict) else None
+    if not isinstance(resources, dict):
+        return {}
+    return {
+        str(resource): str(credential_id)
+        for resource, credential_id in resources.items()
+        if str(resource).strip() and str(credential_id).strip()
+    }
+
+
+def _write_opencode_account_branches(branches: dict[str, str]) -> None:
+    path = get_opencode_account_branches_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
+    temp_path.write_text(
+        json.dumps({"version": 1, "resources": branches}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temp_path, path)
+
+
+def _monthly_reset_from_payload(payload: dict[str, Any]) -> str:
+    return str((_window_by_id(payload or {}).get("monthly") or {}).get("reset_at") or "")
+
+
+def _monthly_reset_from_history(history: list[dict[str, Any]]) -> str:
+    return next(
+        (
+            str(item.get("monthly_reset_at") or "")
+            for item in reversed(history)
+            if str(item.get("monthly_reset_at") or "")
+        ),
+        "",
+    )
+
+
+def _history_record_key(item: dict[str, Any]) -> str:
+    return str(item.get("bucket") or item.get("observed_at") or item.get("date") or "")
+
+
+def _history_record_order(item: dict[str, Any]) -> str:
+    return str(item.get("observed_at") or item.get("date") or "")
+
+
+def _merge_opencode_branch_history(
+    previous_credential_id: str,
+    credential_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Copy history from a rotated key only when both keys expose the same monthly cycle."""
+
+    if not previous_credential_id or previous_credential_id == credential_id:
+        return {"same_account": True, "migrated": 0}
+    previous_snapshot = load_opencode_usage_snapshot(credential_id=previous_credential_id)
+    previous_history = read_opencode_usage_history(credential_id=previous_credential_id)
+    previous_reset = _monthly_reset_from_payload(previous_snapshot.get("payload") or {})
+    if not previous_reset:
+        previous_reset = _monthly_reset_from_history(previous_history)
+    current_reset = _monthly_reset_from_payload(payload)
+    previous_moment = _parse_timestamp(previous_reset)
+    current_moment = _parse_timestamp(current_reset)
+    if not previous_moment or not current_moment or previous_moment != current_moment:
+        return {"same_account": False, "migrated": 0}
+
+    current_history = read_opencode_usage_history(credential_id=credential_id)
+    merged = {
+        _history_record_key(item): item
+        for item in previous_history
+        if _history_record_key(item)
+    }
+    for item in current_history:
+        key = _history_record_key(item)
+        if not key:
+            continue
+        existing = merged.get(key)
+        if existing is None or _history_record_order(item) >= _history_record_order(existing):
+            merged[key] = item
+    snapshots = sorted(merged.values(), key=_history_record_order)
+    if snapshots != current_history:
+        _write_opencode_usage_history(
+            get_opencode_usage_history_path(credential_id=credential_id), snapshots
+        )
+    return {
+        "same_account": True,
+        "migrated": max(0, len(snapshots) - len(current_history)),
+        "snapshots": len(snapshots),
+    }
+
+
+def reconcile_opencode_account_branch(
+    account: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    previous_credential_id: str | None = None,
+) -> dict[str, Any]:
+    """Keep a resource's quota history when its API key changes on the same account."""
+
+    resource = str(account.get("resource") or "").strip()
+    credential_id = str(account.get("credential_id") or "").strip()
+    if not resource or not credential_id or not payload.get("available"):
+        return {"previous_credential_id": "", "credential_id": credential_id, "migrated": 0}
+
+    branches = _read_opencode_account_branches()
+    previous = (
+        str(previous_credential_id or "")
+        if previous_credential_id is not None
+        else branches.get(resource, "")
+    )
+    merged = _merge_opencode_branch_history(previous, credential_id, payload)
+    if branches.get(resource) != credential_id:
+        branches[resource] = credential_id
+        _write_opencode_account_branches(branches)
+    return {
+        "previous_credential_id": previous,
+        "credential_id": credential_id,
+        **merged,
     }
 
 
@@ -1042,6 +1170,8 @@ def collect_opencode_usage_accounts_snapshot(
                 len(accounts) == 1 and account["credential_id"] == auth_credential
             ),
         )
+        if payload.get("available"):
+            reconcile_opencode_account_branch(account, payload)
         results.append({
             "resource": account["resource"],
             "label": account["label"],

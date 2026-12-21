@@ -1545,6 +1545,94 @@ def test_opencode_accounts_keep_independent_snapshots(tmp_path, monkeypatch):
     assert opencode_usage.load_opencode_usage_snapshot()["payload"]["windows"][0]["remaining_percent"] == 90
 
 
+def test_opencode_key_rotation_preserves_history_for_same_account(tmp_path, monkeypatch):
+    old_id = opencode_usage.credential_id_for_key("old-go2-key")
+    new_id = opencode_usage.credential_id_for_key("new-go2-key")
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_snapshot_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}.json",
+    )
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_history_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}_history.json",
+    )
+
+    def payload(reset_at: str) -> dict:
+        return {
+            "available": True,
+            "windows": [
+                {"id": "monthly", "label": "每月", "remaining_percent": 46, "reset_at": reset_at},
+            ],
+            "error": "",
+        }
+
+    reset_at = "2027-01-12T05:03:25.000Z"
+    old_account = {"resource": "custom-opencode-go-go2", "label": "OpenCode Go2", "credential_id": old_id, "key": "old"}
+    new_account = {"resource": "custom-opencode-go-go2", "label": "OpenCode Go2", "credential_id": new_id, "key": "new"}
+    old_payload = payload(reset_at)
+    new_payload = payload(reset_at)
+    opencode_usage.save_opencode_usage_snapshot(old_payload, dt.datetime(2026, 12, 12, 12, 0), credential_id=old_id)
+    opencode_usage.record_opencode_usage_snapshot(old_payload, dt.datetime(2026, 12, 12, 12, 0), credential_id=old_id)
+    opencode_usage.reconcile_opencode_account_branch(old_account, old_payload)
+    opencode_usage.save_opencode_usage_snapshot(new_payload, dt.datetime(2026, 12, 21, 12, 0), credential_id=new_id)
+    opencode_usage.record_opencode_usage_snapshot(new_payload, dt.datetime(2026, 12, 21, 12, 0), credential_id=new_id)
+
+    result = opencode_usage.reconcile_opencode_account_branch(new_account, new_payload)
+
+    assert result["previous_credential_id"] == old_id
+    assert result["same_account"] is True
+    assert result["migrated"] == 1
+    history = opencode_usage.read_opencode_usage_history(credential_id=new_id)
+    assert [item["observed_at"] for item in history] == [
+        "2026-12-12T12:00:00", "2026-12-21T12:00:00",
+    ]
+    assert opencode_usage.reconcile_opencode_account_branch(new_account, new_payload)["migrated"] == 0
+
+
+def test_opencode_key_rotation_does_not_mix_different_accounts(tmp_path, monkeypatch):
+    old_id = opencode_usage.credential_id_for_key("old-account-key")
+    new_id = opencode_usage.credential_id_for_key("new-account-key")
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_snapshot_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}.json",
+    )
+    monkeypatch.setattr(
+        opencode_usage,
+        "get_opencode_usage_history_path",
+        lambda *, credential_id="": tmp_path / f"{credential_id or 'legacy'}_history.json",
+    )
+
+    def payload(reset_at: str) -> dict:
+        return {
+            "available": True,
+            "windows": [
+                {"id": "monthly", "label": "每月", "remaining_percent": 46, "reset_at": reset_at},
+            ],
+            "error": "",
+        }
+
+    old_payload = payload("2027-01-12T05:03:25.000Z")
+    new_payload = payload("2027-02-12T05:03:25.000Z")
+    old_account = {"resource": "custom-opencode-go-go2", "credential_id": old_id}
+    new_account = {"resource": "custom-opencode-go-go2", "credential_id": new_id}
+    opencode_usage.save_opencode_usage_snapshot(old_payload, dt.datetime(2026, 12, 12, 12, 0), credential_id=old_id)
+    opencode_usage.record_opencode_usage_snapshot(old_payload, dt.datetime(2026, 12, 12, 12, 0), credential_id=old_id)
+    opencode_usage.reconcile_opencode_account_branch(old_account, old_payload)
+    opencode_usage.save_opencode_usage_snapshot(new_payload, dt.datetime(2026, 12, 21, 12, 0), credential_id=new_id)
+    opencode_usage.record_opencode_usage_snapshot(new_payload, dt.datetime(2026, 12, 21, 12, 0), credential_id=new_id)
+
+    result = opencode_usage.reconcile_opencode_account_branch(new_account, new_payload)
+
+    assert result["same_account"] is False
+    assert result["migrated"] == 0
+    assert [item["observed_at"] for item in opencode_usage.read_opencode_usage_history(credential_id=new_id)] == [
+        "2026-12-21T12:00:00",
+    ]
+
+
 def test_migrate_legacy_opencode_history_only_seeds_original_account(tmp_path, monkeypatch):
     google_id = opencode_usage.credential_id_for_key("key-google")
     github_id = opencode_usage.credential_id_for_key("key-github")

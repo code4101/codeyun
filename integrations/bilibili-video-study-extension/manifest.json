@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Code 云 · B 站视频字幕",
+  "version": "0.1.0",
+  "description": "在 B 站视频页直接打开 Code 云字幕面板，并与视频进度双向跳转。",
+  "permissions": ["storage", "activeTab"],
+  "action": {
+    "default_title": "Code 云视频字幕",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.bilibili.com/video/*", "https://bilibili.com/video/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

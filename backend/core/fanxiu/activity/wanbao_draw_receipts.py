@@ -106,11 +106,21 @@ def begin_wanbao_single_draw(before: dict[str, Any]) -> dict[str, Any]:
         rows = _read(path)
         if any(r.get('status') == 'pending' for r in rows):
             raise RuntimeError('原万宝抽奖尚未结算，禁止重复提交')
-        if any(r.get('activity_id') == before['activity_id'] and r.get('status') == 'verified'
-               and r.get('effect', {}).get('grand_prize_count', 0) > 0 for r in rows):
+        occurrence_start = datetime.fromisoformat(before['occurrence_start'])
+        observed_at = datetime.fromisoformat(before['captured_at'])
+        if observed_at < occurrence_start:
+            raise ValueError('万宝抽奖快照早于本期活动')
+        # Activity IDs are reused. Legacy receipts already carry the original
+        # intent timestamp, which lets them retain their effect in that period.
+        verified = [
+            r for r in rows
+            if r.get('activity_id') == before['activity_id']
+            and r.get('status') == 'verified'
+            and datetime.fromisoformat(r['created_at']) >= occurrence_start
+        ]
+        if any(r.get('effect', {}).get('grand_prize_count', 0) > 0 for r in verified):
             raise RuntimeError('万宝当期首个大奖已核实，保留剩余 40017')
-        known_draws = sum(r.get('effect', {}).get('draw_count', 0) for r in rows
-                          if r.get('activity_id') == before['activity_id'] and r.get('status') == 'verified')
+        known_draws = sum(r.get('effect', {}).get('draw_count', 0) for r in verified)
         if before['progress'] != known_draws:
             raise RuntimeError(
                 f"万宝当期累计 {before['progress']} 抽与已核实凭证 {known_draws} 抽不一致，禁止新抽奖")

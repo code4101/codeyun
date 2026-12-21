@@ -76,6 +76,7 @@ export default defineConfig(() => ({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         attendanceFeedback: path.resolve(__dirname, 'attendance-feedback/index.html'),
+        bilibiliPanel: path.resolve(__dirname, 'bilibili-panel/index.html'),
       },
       output: {
         onlyExplicitManualChunks: false,

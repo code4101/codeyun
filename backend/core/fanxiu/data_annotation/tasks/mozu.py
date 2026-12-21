@@ -26,6 +26,13 @@ _MOZU_LANDING_OBSERVE_SECONDS = 180.0
 # relaxing which scenes can authorize a leave action.
 _MOZU_EXIT_OBSERVE_SECONDS = 90.0
 _MOZU_BATTLEFIELD_SCENES = frozenset({338, 557})
+_MOZU_ENTRY_REQUEST_ATTEMPTS = 3
+# Clicking #337 前往 can briefly show world #34 and then settle back in world
+# without any participation when the entry request fails to complete (seen
+# 2026-10-24 and 2026-12-21). Only a continuous, stable world observation is
+# treated as an unaccepted entry request eligible for a bounded re-request;
+# unknown/loading transitions keep the original single request alive.
+_MOZU_WORLD_SETTLE_SECONDS = 30.0
 
 
 def mozu_snapshot_facts(snapshot: dict[str, Any] | None) -> dict[str, Any]:
@@ -156,58 +163,92 @@ class MozuTaskMixin:
         context.set_next_time(next_run.strftime("%Y-%m-%d %H:%M:%S"))
         return {"result": "success", "message": "日常_魔祖：已确认战场安全退出并返回世界（仅收尾）", "exit_confirmed": True, "current_scene": 34}
 
-    def daily_mozu_flow(self, context: Any):
-        now = job_now()
-        window_start = now.replace(hour=12, minute=30, second=0, microsecond=0)
-        next_run_text = (window_start + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    def _open_mozu_entry_page(self, context: Any, *, allow_activity_absent: bool):
         yield from context.go_scene(34)
         yield from context.wait_click_then_scene(34, "日程", 66)
         yield from context.wait_action_settle(3.0)
         try:
             yield from select_schedule_activity(context, r"魔祖", enter=True)
         except ScheduleActivityNotFoundError as exc:
-            if not exc.exhaustive:
+            if not exc.exhaustive or not allow_activity_absent:
                 raise
-            context.set_next_time(next_run_text)
-            return {
-                "result": "success",
-                "message": (
-                    "日常_魔祖：已逐页核对日程活动卡，今日没有覆盖当前时点的魔祖活动，"
-                    f"未执行游戏操作；下次 {next_run_text}"
-                ),
-                "current_scene": 66,
-                "runtime_confirmed": False,
-                "entry_observed": False,
-                "exit_confirmed": False,
-                "left_times": None,
-            }
+            return False
         yield from context.wait_scene(
             [336], wait=20.0, label="日常_魔祖：等待已校验的活动卡片进入 #336"
         )
         yield from context.wait_click_then_scene(336, "前往", 337)
-        before_snapshot = read_demon_boss_snapshot()
-        # 战场传送会经过 #661/#85；两次真实故障均在通用 12 秒预算
-        # 耗尽后才到达 #338。等待完整加载，不重发已接受的参战请求。
-        completed_view = yield from context.wait_click_then_scene(
-            337, "前往", [338, 34, 339], timeout=60.0,
-            retry_if_source_remains=False,
-        )
-        # 入口只点一次。通用 #85、瞬态世界或未知落点都不能证明参战：在有界
-        # 时间内显式观察战场 scene_id 或完整计数下降，否则保留现场失败。
-        judgement = judge_mozu_landing(
-            _landing_scene_id(completed_view), before_snapshot, read_demon_boss_snapshot()
-        )
-        deadline = time.monotonic() + _MOZU_LANDING_OBSERVE_SECONDS
-        while not judgement["participation_confirmed"] and time.monotonic() < deadline:
-            yield from context.wait_action_settle(1.0)
-            observed = yield from context.wait_scene(
-                [338, 557, 339, 34], wait=min(5.0, max(0.0, deadline - time.monotonic())),
-                required=False, label="日常_魔祖：有界观察入口落点",
+        return True
+
+    def daily_mozu_flow(self, context: Any):
+        now = job_now()
+        window_start = now.replace(hour=12, minute=30, second=0, microsecond=0)
+        next_run_text = (window_start + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+        judgement: dict[str, Any] = {}
+        for entry_attempt in range(1, _MOZU_ENTRY_REQUEST_ATTEMPTS + 1):
+            entered = yield from self._open_mozu_entry_page(
+                context,
+                allow_activity_absent=entry_attempt == 1,
+            )
+            if not entered:
+                context.set_next_time(next_run_text)
+                return {
+                    "result": "success",
+                    "message": (
+                        "日常_魔祖：已逐页核对日程活动卡，今日没有覆盖当前时点的魔祖活动，"
+                        f"未执行游戏操作；下次 {next_run_text}"
+                    ),
+                    "current_scene": 66,
+                    "runtime_confirmed": False,
+                    "entry_observed": False,
+                    "exit_confirmed": False,
+                    "left_times": None,
+                }
+            before_snapshot = read_demon_boss_snapshot()
+            # 战场传送会经过 #661/#85；两次真实故障均在通用 12 秒预算
+            # 耗尽后才到达 #338。等待完整加载；稳定落回世界且无参战证据时，
+            # 仅把该次入口请求视为未生效，在受限次数内从正式日程入口重新发起。
+            completed_view = yield from context.wait_click_then_scene(
+                337, "前往", [338, 34, 339], timeout=60.0,
+                retry_if_source_remains=False,
             )
             judgement = judge_mozu_landing(
-                _landing_scene_id(observed), before_snapshot, read_demon_boss_snapshot()
+                _landing_scene_id(completed_view), before_snapshot, read_demon_boss_snapshot()
             )
-        if not judgement["participation_confirmed"]:
+            deadline = time.monotonic() + _MOZU_LANDING_OBSERVE_SECONDS
+            world_since = (
+                time.monotonic()
+                if judgement["scene_id"] == 34 and not judgement["participation_confirmed"]
+                else None
+            )
+            retry_after_world = False
+            while not judgement["participation_confirmed"] and time.monotonic() < deadline:
+                yield from context.wait_action_settle(1.0)
+                observed = yield from context.wait_scene(
+                    [338, 557, 339, 34], wait=min(5.0, max(0.0, deadline - time.monotonic())),
+                    required=False, label="日常_魔祖：有界观察入口落点",
+                )
+                judgement = judge_mozu_landing(
+                    _landing_scene_id(observed), before_snapshot, read_demon_boss_snapshot()
+                )
+                if judgement["participation_confirmed"]:
+                    break
+                if judgement["scene_id"] == 34:
+                    if world_since is None:
+                        world_since = time.monotonic()
+                    elif time.monotonic() - world_since >= _MOZU_WORLD_SETTLE_SECONDS:
+                        retry_after_world = True
+                        break
+                else:
+                    world_since = None
+            if judgement["participation_confirmed"]:
+                break
+            if retry_after_world and entry_attempt < _MOZU_ENTRY_REQUEST_ATTEMPTS:
+                context.runner._log(
+                    "warning",
+                    "日常_魔祖：入口请求后稳定停留在世界 #34，未确认战场或计数下降；"
+                    f"按未生效入口重新发起第 {entry_attempt + 1}/{_MOZU_ENTRY_REQUEST_ATTEMPTS} 次",
+                )
+                continue
             raise RuntimeError(
                 "日常_魔祖：入口请求后 "
                 f"{_MOZU_LANDING_OBSERVE_SECONDS:.0f} 秒内未确认魔祖战场或完整计数下降，保留现场；"

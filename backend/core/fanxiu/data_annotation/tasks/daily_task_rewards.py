@@ -3,7 +3,7 @@ from __future__ import annotations
 """Idempotent aggregate workflow for daily activity task rewards."""
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, time, timedelta
 import threading
 from typing import Any, Protocol
 
@@ -13,9 +13,11 @@ from backend.core.fanxiu.instrumentation.daily_task_rewards import (
     read_activity_task_reward_snapshot,
 )
 from backend.core.fanxiu.data_annotation.tasks.daily_task_reward_navigation import (
+    LundaoRewardTabUnavailable,
     navigate_to_daily_task_reward_cover,
     open_daily_task_reward_task_panel,
 )
+from backend.core.fanxiu.data_annotation.effective_time import job_now
 
 
 DAILY_TASK_REWARD_DOMAIN_ORDER = ("lundao", "qixi_mojie", "lingmai")
@@ -356,6 +358,16 @@ class DailyTaskRewardsTaskMixin:
                     reason="QuestMgr 逐次确认领取完成",
                     claimed_task_ids=list(claim_result.get("claimed_task_ids") or []),
                 )
+            except LundaoRewardTabUnavailable as exc:
+                now = job_now()
+                opens_at = datetime.combine(now.date(), time(10), tzinfo=now.tzinfo)
+                if now.time() >= time(22):
+                    opens_at += timedelta(days=1)
+                row.update(
+                    status="deferred",
+                    reason=str(exc),
+                    next_time=max(opens_at, now + timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S"),
+                )
             except (InterruptedError, GeneratorExit):
                 raise
             except Exception as exc:
@@ -383,7 +395,7 @@ class DailyTaskRewardsTaskMixin:
             row
             for row in domain_results
             if row["status"]
-            not in {"already_claimed", "nothing_claimable", "claimed", "skipped_auto_mail"}
+            not in {"already_claimed", "nothing_claimable", "claimed", "skipped_auto_mail", "deferred"}
         ]
         if incomplete:
             summary = "；".join(
@@ -391,8 +403,14 @@ class DailyTaskRewardsTaskMixin:
             )
             raise RuntimeError(f"日常_任务奖励部分域未完成：{summary}")
 
-        context.set_next_time(None)
         claimed_count = sum(len(row.get("claimed_task_ids") or []) for row in domain_results)
+        next_time = min((row["next_time"] for row in domain_results if row["status"] == "deferred"), default=None)
+        context.set_next_time(next_time)
+        if next_time is not None:
+            context.set_completion_message(
+                f"日常_任务奖励：论道停课，保留待领奖励，{next_time} 复查；本次领取 {claimed_count} 项"
+            )
+            return {"current_scene": 34, "domains": domain_results, "outcome": "deferred"}
         context.set_completion_message(
             f"日常_任务奖励：三域幂等完成，本次领取 {claimed_count} 项；"
             "洞天05:00未取收益由邮件自动承接"
