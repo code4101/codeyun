@@ -24,6 +24,7 @@ export interface GalleryPreviewModel {
   cover?: { label: string; busy: boolean }
   local?: { label: string; busy: boolean }
   reader?: { label: string; busy: boolean }
+  copy?: { label: string; busy: boolean }
   delete?: { label: string; busy: boolean }
   reveal?: { label: string; busy: boolean }
 }
@@ -35,6 +36,7 @@ export interface GalleryPreviewActions {
   setCover: () => void
   openLocal: (image: GalleryItem) => void
   read: (image: GalleryItem) => void
+  copy: () => void
   remove: (id: string) => void
   reveal: () => void
   adjustWeight: (id: string, direction: 1 | -1) => void
@@ -116,6 +118,7 @@ export function GalleryPreview({ model, actions }: {
           </button>
         </div>}
         {model.reader && <Command {...model.reader} action={() => actions.read(image)} />}
+        {model.copy && <Command {...model.copy} action={actions.copy} />}
       </div>
       <div className={styles.previewHeaderSide}>
         <span className={styles.position}>{model.position}</span>

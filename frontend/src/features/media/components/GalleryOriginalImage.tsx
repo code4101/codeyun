@@ -1,7 +1,10 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { copyImageToClipboard } from '@/utils/imageClipboard'
 import styles from './galleryOriginalImage.module.css'
 
 const initial = { scale: 1, rotation: 0, x: 0, y: 0 }
+type ToolIcon = 'minus' | 'plus' | 'fit' | 'actual' | 'left' | 'right' | 'copy'
+type Tool = { label: string; icon: ToolIcon; run: () => void; disabled?: boolean }
 
 export function GalleryOriginalImage({ url, name, close }: { url: string; name: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -9,6 +12,8 @@ export function GalleryOriginalImage({ url, name, close }: { url: string; name: 
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [transform, setTransform] = useState(initial)
   const [actualSize, setActualSize] = useState(false)
+  const [copying, setCopying] = useState(false)
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
 
   useLayoutEffect(() => {
     const element = dialog.current
@@ -16,6 +21,12 @@ export function GalleryOriginalImage({ url, name, close }: { url: string; name: 
     canvas.current?.focus({ preventScroll: true })
     return () => element?.close()
   }, [])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(undefined), notice.error ? 8000 : 3500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   function zoom(direction: -1 | 1) {
     setTransform(value => ({ ...value, scale: Math.min(7, Math.max(.2, value.scale * (direction > 0 ? 1.2 : 1 / 1.2))) }))
@@ -30,13 +41,27 @@ export function GalleryOriginalImage({ url, name, close }: { url: string; name: 
     setTransform(initial)
   }
 
-  const tools = [
+  async function copy() {
+    if (copying) return
+    setCopying(true)
+    try {
+      await copyImageToClipboard(url)
+      setNotice({ text: '已复制图片，可直接粘贴' })
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : '复制图片失败', error: true })
+    } finally {
+      setCopying(false)
+    }
+  }
+
+  const tools: Tool[] = [
     { label: '缩小', icon: 'minus', run: () => zoom(-1) },
     { label: '放大', icon: 'plus', run: () => zoom(1) },
     { label: actualSize ? '适应窗口' : '原始尺寸', icon: actualSize ? 'fit' : 'actual', run: toggleSize },
     { label: '向左旋转', icon: 'left', run: () => rotate(-1) },
     { label: '向右旋转', icon: 'right', run: () => rotate(1) },
-  ] as const
+    { label: copying ? '正在复制图片' : '复制图片', icon: 'copy', run: () => void copy(), disabled: copying },
+  ]
 
   return <dialog ref={dialog} className={styles.dialog} data-gallery-original-dialog aria-label={`原图 · ${name}`}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close() }}
@@ -71,15 +96,22 @@ export function GalleryOriginalImage({ url, name, close }: { url: string; name: 
     <button type="button" className={styles.close} aria-label="关闭原图" onClick={close}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19" /></svg>
     </button>
+    {notice && <div className={styles.notice} role={notice.error ? 'alert' : 'status'} data-error={notice.error || undefined}>
+      {notice.text}
+    </div>}
     <div className={styles.tools} role="group" aria-label="原图工具">
-      {tools.map(tool => <button type="button" key={tool.icon} onClick={tool.run} aria-label={tool.label} title={tool.label}>
+      {tools.map(tool => <button type="button" key={tool.icon} onClick={tool.run} aria-label={tool.label} title={tool.label} disabled={tool.disabled}>
         <ViewerIcon icon={tool.icon} />
       </button>)}
     </div>
   </dialog>
 }
 
-function ViewerIcon({ icon }: { icon: 'minus' | 'plus' | 'fit' | 'actual' | 'left' | 'right' }) {
+function ViewerIcon({ icon }: { icon: ToolIcon }) {
+  if (icon === 'copy') return <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </svg>
   return <svg viewBox="0 0 24 24" aria-hidden="true">
     {icon === 'minus' || icon === 'plus' ? <>
       <circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5m-14-10.5h7" />

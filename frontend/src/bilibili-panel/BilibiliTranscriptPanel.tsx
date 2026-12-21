@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
-import api from '@/api'
+import api, { setContextSessionToken } from '@/api'
+import { PANEL_AUTH_MESSAGE, PANEL_LOGIN_PARAM, persistSessionTokens } from '@/api/authSession'
 import TranscriptTool from '@/standard/video/video-study/TranscriptTool'
 import { activeSeekFragment } from '@/standard/video/video-study/seekFragments'
 import { studyEndpoint, type Keyframe, type VideoStudy } from '@/standard/video/video-study/studyVideoTypes'
@@ -105,6 +106,25 @@ export default function BilibiliTranscriptPanel() {
   }, [postToHost])
 
   useEffect(() => {
+    function onPanelAuth(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return
+      const message = event.data as { type?: unknown; token?: unknown; refreshToken?: unknown } | null
+      if (!message || typeof message !== 'object' || message.type !== PANEL_AUTH_MESSAGE) return
+      if (typeof message.token !== 'string' || !message.token) return
+      const refreshToken = typeof message.refreshToken === 'string' && message.refreshToken ? message.refreshToken : null
+      setContextSessionToken(message.token)
+      try {
+        persistSessionTokens(message.token, refreshToken)
+      } catch { /* The in-memory token still authenticates this panel. */ }
+      setLoginRequired(false)
+      setError('')
+      setReloadToken(value => value + 1)
+    }
+    window.addEventListener('message', onPanelAuth)
+    return () => window.removeEventListener('message', onPanelAuth)
+  }, [])
+
+  useEffect(() => {
     if (!videoId) { setLoading(false); return }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -145,7 +165,7 @@ export default function BilibiliTranscriptPanel() {
           return
         }
         if (first || !loaded) {
-          setError(responseDetail(cause, '无法连接 Code 云，请确认本地服务已启动'))
+          setError(responseDetail(cause, '无法连接 CodeYun，请确认本地服务已启动'))
           setLoading(false)
         } else {
           timer = setTimeout(() => void loadStudy(false), 4_000)
@@ -232,7 +252,11 @@ export default function BilibiliTranscriptPanel() {
   }, [videoId])
 
   const retry = useCallback(() => setReloadToken(value => value + 1), [])
-  const openLogin = useCallback(() => { window.open('/login', '_blank', 'noopener,noreferrer') }, [])
+  const openLogin = useCallback(() => {
+    const url = new URL('/login', window.location.origin)
+    url.searchParams.set(PANEL_LOGIN_PARAM, '1')
+    window.open(url.toString(), '_blank')
+  }, [])
   const segments = study?.segments ?? []
   const currentSentence = useMemo(() => currentSentenceIndex(segments, time), [segments, time])
   const currentFragment = useMemo(() => activeSeekFragment(segments[currentSentence], time),
@@ -242,17 +266,17 @@ export default function BilibiliTranscriptPanel() {
   if (!videoId) {
     content = <StateView title="未识别视频" detail="请从 B 站视频页打开字幕面板。" />
   } else if (loginRequired) {
-    content = <StateView title="请先登录 Code 云" detail="字幕按 Code 云账号保存在本机，登录后会加载当前视频字幕。"
+    content = <StateView title="请先登录 CodeYun" detail="字幕按 CodeYun 账号保存在本机，登录后会自动同步并加载当前视频字幕。"
       actionLabel="打开登录页" onAction={openLogin} secondaryLabel="登录后重新加载" onSecondary={retry} />
   } else if (loading && !study && !missing) {
     content = <StateView title="正在读取字幕…" />
   } else if (missing) {
     content = importing
       ? <StateView title="正在导入视频" detail={importMessage || '正在读取视频信息…'} />
-      : <StateView title="视频尚未加入 Code 云" detail={error || `导入后会生成并保存 ${videoId} 的字幕。`}
+      : <StateView title="视频尚未加入 CodeYun" detail={error || `导入后会生成并保存 ${videoId} 的字幕。`}
         actionLabel="导入并生成字幕" onAction={() => void importVideo()} />
   } else if (error && !study) {
-    content = <StateView title="无法连接 Code 云" detail={error} actionLabel="重试" onAction={retry} />
+    content = <StateView title="无法连接 CodeYun" detail={error} actionLabel="重试" onAction={retry} />
   } else if (!study) {
     content = <StateView title="没有读取到视频信息" actionLabel="重试" onAction={retry} />
   } else if (study.subtitle_status === 'ready' && segments.length > 0) {
@@ -263,12 +287,12 @@ export default function BilibiliTranscriptPanel() {
   } else if (importing) {
     content = <StateView title="正在生成字幕" detail={importMessage || '正在读取视频信息…'} />
   } else if (['pending', 'catalog', 'processing'].includes(study.subtitle_status)) {
-    content = <StateView title="字幕生成中" detail={error || `Code 云正在为 ${videoId} 准备字幕，完成后会自动显示。`} />
+    content = <StateView title="字幕生成中" detail={error || `CodeYun 正在为 ${videoId} 准备字幕，完成后会自动显示。`} />
   } else if (study.subtitle_status === 'failed') {
     content = <StateView title="字幕生成失败" detail={error || '可以重新提交生成字幕。'}
       actionLabel="重试生成字幕" onAction={() => void importVideo()} />
   } else if (study.subtitle_status === 'unavailable') {
-    content = <StateView title="暂无独立字幕" detail={error || 'Code 云没有找到这个视频的独立字幕。'}
+    content = <StateView title="暂无独立字幕" detail={error || 'CodeYun 没有找到这个视频的独立字幕。'}
       actionLabel="重新生成字幕" onAction={() => void importVideo()} />
   } else {
     content = <StateView title="字幕为空" detail={error || '这个视频的字幕内容为空。'}

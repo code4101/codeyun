@@ -1,6 +1,7 @@
-import React, { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import React, { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { downloadWeChatDbMedia, type WeChatDbChat, type WeChatDbMessage, type WeChatDbResourceExport } from '@/api/wechatArchive'
 import { CatalogViewport } from '@/components/catalog/CatalogViewport'
+import { copyImageToClipboard } from '@/utils/imageClipboard'
 import {
   appMessageDescription, appMessageFile, appMessageKind, appMessageTitle, appMessageUrl,
   avatarText, downloadableResources, formatMessageTime, formatNumber, getErrorMessage, inlineMediaResources,
@@ -23,6 +24,8 @@ export function MessageStream({ messages, chat, device, self, loading, resources
 }) {
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<WeChatDbResourceExport | null>(null)
+  const [copying, setCopying] = useState(false)
+  const [copyNotice, setCopyNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const lifetime = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     const request = new AbortController()
@@ -32,6 +35,7 @@ export function MessageStream({ messages, chat, device, self, loading, resources
   useLayoutEffect(() => {
     setUrls({})
     setPreview(null)
+    setCopyNotice(null)
     if (!device) return
     const request = new AbortController()
     const created = new Set<string>()
@@ -47,6 +51,12 @@ export function MessageStream({ messages, chat, device, self, loading, resources
     return () => { request.abort(); created.forEach(url => URL.revokeObjectURL(url)) }
   }, [device, messages])
 
+  useEffect(() => {
+    if (!copyNotice) return
+    const timer = window.setTimeout(() => setCopyNotice(null), copyNotice.error ? 8000 : 3500)
+    return () => window.clearTimeout(timer)
+  }, [copyNotice])
+
   async function download(item: WeChatDbResourceExport) {
     const signal = lifetime.current?.signal
     if (!device || !signal) return
@@ -61,6 +71,20 @@ export function MessageStream({ messages, chat, device, self, loading, resources
       window.setTimeout(() => URL.revokeObjectURL(url), 0)
     } catch (error) {
       if (!signal.aborted) report(getErrorMessage(error))
+    }
+  }
+
+  async function copyPreview(item: WeChatDbResourceExport) {
+    const url = urls[item.download_name]
+    if (!url || copying) return
+    setCopying(true)
+    try {
+      await copyImageToClipboard(url)
+      setCopyNotice({ text: '已复制图片，可直接粘贴' })
+    } catch (error) {
+      setCopyNotice({ text: getErrorMessage(error), error: true })
+    } finally {
+      setCopying(false)
     }
   }
 
@@ -104,7 +128,12 @@ export function MessageStream({ messages, chat, device, self, loading, resources
                 return item.kind === 'video' && previewUrl
                   ? <div key={item.download_name} className="inline-media video"><video src={previewUrl} controls preload="metadata" /></div>
                   : <button type="button" key={item.download_name} className={`inline-media ${item.kind}`} title={item.stored_path}
-                    onClick={() => item.kind === 'image' && previewUrl ? setPreview(item) : void download(item)}>
+                    onClick={() => {
+                      if (item.kind === 'image' && previewUrl) {
+                        setCopyNotice(null)
+                        setPreview(item)
+                      } else void download(item)
+                    }}>
                     {previewUrl ? <img src={previewUrl} alt={item.file_name} /> : <span>{resourceName(item)}</span>}
                   </button>
               })}</div>}
@@ -119,10 +148,22 @@ export function MessageStream({ messages, chat, device, self, loading, resources
         </Fragment>
       })}
     </div>
-    {preview && urls[preview.download_name] && <ArchiveDialog label="图片预览" className="image-preview" close={() => setPreview(null)}>
-      <button type="button" className="image-preview-close" aria-label="关闭预览" onClick={() => setPreview(null)}>×</button>
+    {preview && urls[preview.download_name] && <ArchiveDialog label="图片预览" className="image-preview" close={() => {
+      setPreview(null)
+      setCopyNotice(null)
+    }}>
+      <button type="button" className="image-preview-close" aria-label="关闭预览" onClick={() => {
+        setPreview(null)
+        setCopyNotice(null)
+      }}>×</button>
       <img src={urls[preview.download_name]} alt={preview.file_name} />
-      <button type="button" className="image-preview-download" onClick={() => { void download(preview) }}>下载</button>
+      <div className="image-preview-actions">
+        <button type="button" className="image-preview-copy" disabled={copying}
+          onClick={() => { void copyPreview(preview) }}>{copying ? '正在复制…' : '复制图片'}</button>
+        <button type="button" className="image-preview-download" onClick={() => { void download(preview) }}>下载</button>
+      </div>
+      {copyNotice && <div className="image-preview-status" role={copyNotice.error ? 'alert' : 'status'}
+        data-error={copyNotice.error || undefined}>{copyNotice.text}</div>}
     </ArchiveDialog>}
   </CatalogViewport>
 }

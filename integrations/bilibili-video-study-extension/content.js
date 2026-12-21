@@ -7,6 +7,8 @@
   const DEFAULT_BASE_URL = 'http://localhost:5173'
   const HOST_ID = 'codeyun-bilibili-transcript-host'
   const PANEL_PATH = 'bilibili-panel/'
+  const DOCK_CLASS = 'codeyun-bili-sidebar-open'
+  const PAGE_STYLE_ID = 'codeyun-bili-sidebar-style'
   const PLAYBACK_EVENTS = ['timeupdate', 'seeking', 'seeked', 'play', 'pause', 'loadedmetadata', 'durationchange']
 
   let codeyunBaseUrl = DEFAULT_BASE_URL
@@ -30,17 +32,15 @@
     .shell { font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     .panel {
       position: fixed;
-      top: 72px;
-      right: 16px;
-      bottom: 16px;
-      width: min(440px, calc(100vw - 24px));
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: var(--codeyun-bili-sidebar-width, 440px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      border: 1px solid rgba(15, 23, 42, .14);
-      border-radius: 12px;
+      border-left: 1px solid #dfe5ec;
       background: #fff;
-      box-shadow: 0 18px 48px rgba(15, 23, 42, .24);
       pointer-events: auto;
     }
     .shell[data-open="false"] .panel { display: none; }
@@ -98,10 +98,74 @@
       pointer-events: auto;
     }
     .shell[data-open="false"] .tab { display: flex; }
-    @media (max-width: 640px) {
-      .panel { top: 52px; right: 8px; bottom: 8px; width: calc(100vw - 16px); }
+  `
+
+  const PAGE_STYLE = `
+    html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 440px; }
+    @media (max-width: 1600px) { html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 400px; } }
+    @media (max-width: 1280px) { html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 360px; } }
+    html.${DOCK_CLASS} #app {
+      width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
+      max-width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
+      min-width: 0 !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+    }
+    html.${DOCK_CLASS} .bili-header__menu {
+      width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
+      max-width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
+      min-width: 0 !important;
+    }
+    html.${DOCK_CLASS} .center-search-container {
+      min-width: 0 !important;
+      margin-left: 16px !important;
+      margin-right: 16px !important;
+    }
+    html.${DOCK_CLASS} .center-search__bar { width: 100% !important; min-width: 0 !important; }
+    html.${DOCK_CLASS} .left-container {
+      width: auto !important;
+      min-width: 0 !important;
+      flex: 1 1 0 !important;
+    }
+    html.${DOCK_CLASS} #bilibili-player,
+    html.${DOCK_CLASS} #playerWrap,
+    html.${DOCK_CLASS} .bpx-docker,
+    html.${DOCK_CLASS} .bpx-player-container,
+    html.${DOCK_CLASS} .bpx-player-primary-area {
+      width: 100% !important;
+      max-width: 100% !important;
+      height: auto !important;
+    }
+    html.${DOCK_CLASS} .bpx-player-video-area {
+      width: 100% !important;
+      height: auto !important;
+      flex: 0 0 auto !important;
+      aspect-ratio: 16 / 9;
+    }
+    html.${DOCK_CLASS} .bpx-player-video-perch,
+    html.${DOCK_CLASS} .bpx-player-video-wrap { width: 100% !important; height: 100% !important; }
+    html.${DOCK_CLASS} .fixed-sidenav-storage { right: var(--codeyun-bili-sidebar-width) !important; }
+    @media (max-width: 1840px) {
+      html.${DOCK_CLASS} .left-entry-main > .left-entry__item:nth-child(n+4) { display: none !important; }
+    }
+    @media (max-width: 1280px) {
+      html.${DOCK_CLASS} .left-entry-main > .left-entry__item:nth-child(n+2) { display: none !important; }
+      html.${DOCK_CLASS} .right-container { display: none !important; }
     }
   `
+
+  function ensurePageStyle() {
+    if (document.getElementById(PAGE_STYLE_ID)) return
+    const style = document.createElement('style')
+    style.id = PAGE_STYLE_ID
+    style.textContent = PAGE_STYLE
+    ;(document.head || document.documentElement).appendChild(style)
+  }
+
+  function syncDock() {
+    const open = Boolean(videoId && shell && shell.dataset.open === 'true')
+    document.documentElement.classList.toggle(DOCK_CLASS, open)
+  }
 
   function normalizeBaseUrl(value) {
     const raw = String(value || '').trim() || DEFAULT_BASE_URL
@@ -213,26 +277,31 @@
     if (iframe) return
     shadow.innerHTML = `<style>${PANEL_CSS}</style>
       <div class="shell" data-open="true">
-        <section class="panel" aria-label="Code 云视频字幕">
+        <section class="panel" aria-label="CodeYun 视频字幕">
           <header class="header">
             <span class="title">视频字幕</span>
             <span class="video-id"></span>
             <button type="button" class="close" title="收起字幕" aria-label="收起字幕面板">×</button>
           </header>
-          <iframe class="frame" title="Code 云字幕" allow="clipboard-read; clipboard-write"></iframe>
+          <iframe class="frame" title="CodeYun 字幕" allow="clipboard-read; clipboard-write"></iframe>
         </section>
         <button type="button" class="tab" title="展开字幕面板">字幕</button>
       </div>`
     shell = shadow.querySelector('.shell')
     videoIdLabel = shadow.querySelector('.video-id')
     iframe = shadow.querySelector('.frame')
-    shadow.querySelector('.close').addEventListener('click', () => { shell.dataset.open = 'false' })
+    shadow.querySelector('.close').addEventListener('click', () => {
+      shell.dataset.open = 'false'
+      syncDock()
+    })
     shadow.querySelector('.tab').addEventListener('click', () => {
       shell.dataset.open = 'true'
+      syncDock()
       postState()
       sendTime(true)
     })
     setFrameSource()
+    syncDock()
   }
 
   function updateVideoId(nextId) {
@@ -241,6 +310,7 @@
     if (!videoId) {
       host.style.display = 'none'
       bindVideoElement(null)
+      syncDock()
       return
     }
     host.style.display = ''
@@ -252,6 +322,7 @@
       setTimeout(() => { postState(); sendTime(true) }, 0)
     } else setFrameSource()
     if (videoIdLabel) videoIdLabel.textContent = videoId
+    syncDock()
   }
 
   function onWindowMessage(event) {
@@ -285,6 +356,7 @@
     } catch {
       codeyunBaseUrl = DEFAULT_BASE_URL
     }
+    ensurePageStyle()
     document.documentElement.appendChild(host)
     window.addEventListener('message', onWindowMessage)
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -297,6 +369,7 @@
       if (!shell) { sendResponse({ open: false }); return }
       const open = shell.dataset.open !== 'true'
       shell.dataset.open = open ? 'true' : 'false'
+      syncDock()
       if (open) { postState(); sendTime(true) }
       sendResponse({ open })
     })

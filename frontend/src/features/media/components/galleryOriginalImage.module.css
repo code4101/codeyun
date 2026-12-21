@@ -28,9 +28,13 @@
   cursor: pointer;
 }
 .dialog button:focus-visible { outline: 2px solid white; outline-offset: 3px; border-radius: 4px; }
+.dialog button:disabled { cursor: wait; opacity: .45; }
 .dialog button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .dialog .close { position: absolute; top: 40px; right: 40px; width: 44px; height: 44px; border-radius: 50%; background: #606266cc; }
+.notice { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px;
+  background: #111827d9; color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none; }
+.notice[data-error='true'] { background: #b91c1cd9; }
 .tools { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
-  justify-content: space-around; width: min(282px, calc(100% - 32px)); height: 44px; padding: 0 23px;
+  justify-content: space-around; width: min(332px, calc(100% - 32px)); height: 44px; padding: 0 23px;
   box-sizing: border-box; border-radius: 22px; background: #606266cc; }
 .tools button:nth-child(3) { margin-inline: 10px; }

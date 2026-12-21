@@ -24,6 +24,21 @@ function timeoutMessage(milliseconds: number | undefined): string {
 
 type SessionRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionGeneration?: number };
 let getSessionGeneration: (() => number) | undefined;
+let contextSessionToken: string | null = null;
+
+/** Embedded pages use this when third-party storage does not expose the host session. */
+export function setContextSessionToken(token: string | null) {
+  contextSessionToken = token;
+}
+
+function readSessionToken(): string | null {
+  if (contextSessionToken) return contextSessionToken;
+  try {
+    return localStorage.getItem('token');
+  } catch {
+    return null;
+  }
+}
 
 // Request interceptor for API calls
 api.interceptors.request.use(
@@ -34,7 +49,7 @@ api.interceptors.request.use(
     }
     config._sessionGeneration = generation;
     browserDiagnosticRequestStarted(config);
-    const token = localStorage.getItem('token');
+    const token = readSessionToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }

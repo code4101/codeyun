@@ -4,6 +4,7 @@ import type { GalleryPreviewActions, GalleryPreviewModel } from './GalleryPrevie
 import type { GalleryWorkspaceViewProps } from './galleryWorkspaceViews';
 import type { ResolvedGalleryWorkspaceProps } from './galleryWorkspaceConfig';
 import { createWorkspaceState } from '@/utils/workspaceState';
+import { copyImageToClipboard } from '@/utils/imageClipboard';
 import { createImageGalleryState, type GalleryMediaMetadata } from '../imageGallery';
 import {
   ALL_FOLDERS,
@@ -44,7 +45,7 @@ interface GalleryWorkspaceOutput {
   setSidebar: (visible: boolean) => void;
   setSortProgram: (value: GallerySortProgram) => void;
   updateMediaMetadata: (imageId: string, metadata: GalleryMediaMetadata) => void;
-  notify: (type: 'error', message: string) => void;
+  notify: (type: 'error' | 'info', message: string) => void;
 }
 
 /** A single gallery session with explicit media, rendering and lifecycle boundaries. */
@@ -120,6 +121,7 @@ export function createGalleryWorkspace(initial: GalleryWorkspaceInput, output: G
   const settingCoverImageId = ref<string | null>(null);
   const openingLocalBrowserImageId = ref<string | null>(null);
   const openingPdfImageId = ref<string | null>(null);
+  const copyingImageId = ref<string | null>(null);
   const updatingWeightById = ref<Record<string, boolean>>({});
   const mediaCardElements = new Map<string, Element>();
   const galleryScrollTop = ref(0);
@@ -1108,6 +1110,20 @@ export function createGalleryWorkspace(initial: GalleryWorkspaceInput, output: G
     }
   };
 
+  const handleCopyImage = async () => {
+    const image = previewImage.value;
+    if (!image || !image.url || copyingImageId.value) return;
+    copyingImageId.value = image.id;
+    try {
+      await copyImageToClipboard(image.url);
+      output.notify('info', '已复制图片，可直接粘贴');
+    } catch (error) {
+      output.notify('error', error instanceof Error ? error.message : '复制图片失败');
+    } finally {
+      copyingImageId.value = null;
+    }
+  };
+
   const isAppendOnlyVisibleSequence = (nextIds: string[], previousIds: string[]) => {
     if (!previousIds.length || nextIds.length < previousIds.length) {
       return false;
@@ -1257,6 +1273,7 @@ export function createGalleryWorkspace(initial: GalleryWorkspaceInput, output: G
       cover: video && input.value.setVideoCover ? command(input.value.setCoverButtonText, settingCoverImageId.value) : undefined,
       local: video && input.value.openFileInLocalBrowser ? command(input.value.openLocalBrowserButtonText, openingLocalBrowserImageId.value) : undefined,
       reader: pdf && input.value.openPdfDocument ? command(input.value.openPdfButtonText, openingPdfImageId.value) : undefined,
+      copy: !video && !pdf ? command('复制图片', copyingImageId.value) : undefined,
       delete: input.value.deleteImage && (input.value.canDeleteImage?.(image) ?? true)
         ? command(input.value.deleteButtonText, deletingImageId.value) : undefined,
       reveal: input.value.revealImageInFolder ? command(input.value.revealButtonText, revealingImageId.value) : undefined,
@@ -1266,6 +1283,7 @@ export function createGalleryWorkspace(initial: GalleryWorkspaceInput, output: G
   const previewActions: GalleryPreviewActions = {
     playClip: playPreviewClip, previous: handleShowPrevious, next: handleShowNext,
     setCover: handleSetVideoCover, openLocal: handleOpenFileInLocalBrowser, read: handleOpenPdfDocument,
+    copy: handleCopyImage,
     remove: handleDeleteImage, reveal: handleRevealImageInFolder, adjustWeight: handleAdjustImageWeight,
     close: () => { previewVisible.value = false; },
     imageLoaded: handleImageLoad,

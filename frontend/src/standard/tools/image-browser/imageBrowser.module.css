@@ -178,6 +178,8 @@
 .confirm p { overflow-wrap: anywhere; margin-block: 12px 18px; }
 .zoomModal { width: 1180px; background: #111827; color: #fff; }
 .zoomModal .actions button, .zoomModal .iconButton { color: #0f172a; }
+.zoomNotice { margin: 8px 0 0; color: #cbd5e1; font-size: 13px; text-align: center; }
+.zoomNotice[data-error='true'] { color: #fca5a5; }
 .zoomStage {
   display: grid;
   place-items: center;

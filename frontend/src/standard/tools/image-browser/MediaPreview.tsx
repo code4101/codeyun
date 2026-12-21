@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { formatDate, formatDuration, formatFileSize, formatResolution } from '@/features/media/imageGalleryModel'
+import { copyImageToClipboard } from '@/utils/imageClipboard'
 import { mediaFormat, type LocalMedia } from './localMedia'
 import styles from './imageBrowser.module.css'
 
@@ -46,6 +47,8 @@ export function MediaPreview({ media, position, count, confirming, deleteError, 
   const video = useRef<HTMLVideoElement>(null)
   const zoomButton = useRef<HTMLButtonElement>(null)
   const [expanded, setExpanded] = useState(false)
+  const [copying, setCopying] = useState(false)
+  const [copyNotice, setCopyNotice] = useState<{ text: string; error?: boolean }>()
   const meta = [
     ['文件夹', media.folderDisplayPath ?? media.folderPath],
     ['文件名', media.name],
@@ -75,6 +78,26 @@ export function MediaPreview({ media, position, count, confirming, deleteError, 
     return () => window.removeEventListener('keydown', handleArrow, true)
   }, [expanded, confirming, onMove])
 
+  useEffect(() => { setCopyNotice(undefined) }, [media.url])
+  useEffect(() => {
+    if (!copyNotice) return
+    const timer = window.setTimeout(() => setCopyNotice(undefined), copyNotice.error ? 8000 : 3500)
+    return () => window.clearTimeout(timer)
+  }, [copyNotice])
+
+  async function copy() {
+    if (copying) return
+    setCopying(true)
+    try {
+      await copyImageToClipboard(media.url)
+      setCopyNotice({ text: '已复制图片，可直接粘贴' })
+    } catch (error) {
+      setCopyNotice({ text: error instanceof Error ? error.message : '复制图片失败', error: true })
+    } finally {
+      setCopying(false)
+    }
+  }
+
   return <Modal label={titleId} className={styles.preview} onClose={onClose}>
     <section>
       <header className={styles.previewHeader}>
@@ -87,9 +110,16 @@ export function MediaPreview({ media, position, count, confirming, deleteError, 
           <button type="button" disabled={position >= count - 1} onClick={() => onMove(1)}>下一张</button>
           <span>{position + 1} / {count}</span>
         </div>
-        <button type="button" className={styles.danger} onClick={onDelete}>删除本地文件</button>
+        <div className={styles.actions}>
+          {media.kind === 'image' && <button type="button" disabled={copying} onClick={() => void copy()}>
+            {copying ? '正在复制…' : '复制图片'}
+          </button>}
+          <button type="button" className={styles.danger} onClick={onDelete}>删除本地文件</button>
+        </div>
       </div>
       {deleteError && <p className={`${styles.notice} ${styles.error}`} role="alert">{deleteError}</p>}
+      {copyNotice && <p className={`${styles.notice} ${copyNotice.error ? styles.error : styles.info}`}
+        role={copyNotice.error ? 'alert' : 'status'}>{copyNotice.text}</p>}
       <div className={styles.previewLayout}>
         <div className={styles.stage}>
           {media.kind === 'video'
@@ -120,8 +150,29 @@ function ImageZoom({ media, onClose }: { media: LocalMedia; onClose: () => void 
   const [scale, setScale] = useState(1)
   const [rotation, setRotation] = useState(0)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const [copying, setCopying] = useState(false)
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
   const dragOrigin = useRef<{ x: number; y: number } | null>(null)
   const zoom = (difference: number) => setScale(value => Math.min(5, Math.max(.25, value + difference)))
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(undefined), notice.error ? 8000 : 3500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  async function copy() {
+    if (copying) return
+    setCopying(true)
+    try {
+      await copyImageToClipboard(media.url)
+      setNotice({ text: '已复制图片，可直接粘贴' })
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : '复制图片失败', error: true })
+    } finally {
+      setCopying(false)
+    }
+  }
 
   return <Modal label={titleId} className={styles.zoomModal} onClose={onClose}>
     <header className={styles.previewHeader}>
@@ -148,7 +199,11 @@ function ImageZoom({ media, onClose }: { media: LocalMedia; onClose: () => void 
       <button type="button" onClick={() => setRotation(value => value - 90)}>向左旋转</button>
       <button type="button" onClick={() => setRotation(value => value + 90)}>向右旋转</button>
       <button type="button" onClick={() => { setScale(1); setRotation(0); setOffset({ x: 0, y: 0 }) }}>重置</button>
+      <button type="button" disabled={copying} onClick={() => void copy()}>{copying ? '正在复制…' : '复制图片'}</button>
     </div>
+    {notice && <p className={styles.zoomNotice} role={notice.error ? 'alert' : 'status'} data-error={notice.error || undefined}>
+      {notice.text}
+    </p>}
   </Modal>
 }
 
