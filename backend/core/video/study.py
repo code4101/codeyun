@@ -9,6 +9,10 @@ from pathlib import Path
 from backend.core.settings import get_settings
 
 STUDY_ID = r"(?:BV[0-9A-Za-z]{10}|(?:local|titan)-[0-9a-f]{24})"
+SUBTITLE_ASSET_FILES = (
+    'subtitles.json', 'reviewed-subtitles.json', 'ocr-corrected-subtitles.json',
+    'timing.json', 'punctuated-subtitles.json',
+)
 
 
 def is_local_study(video_id: str) -> bool:
@@ -21,12 +25,28 @@ def study_directory(video_id: str) -> Path:
     return get_settings().data_dir / "video-study" / video_id
 
 
+def study_subtitle_revision(video_id: str) -> str:
+    """Cheap revision used by clients to notice incremental subtitle updates."""
+    directory = study_directory(video_id)
+    parts = []
+    for name in SUBTITLE_ASSET_FILES:
+        try:
+            stat = (directory / name).stat()
+        except FileNotFoundError:
+            continue
+        parts.append(f'{name}:{stat.st_mtime_ns}:{stat.st_size}')
+    return hashlib.sha256('|'.join(parts).encode('utf-8')).hexdigest()[:16]
+
+
 def load_study(video_id: str, *, readable: bool = True) -> dict:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
-    transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
-                  if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    raw_transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
+                      if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    raw_segments = raw_transcript.get('segments', [])
+    transcript = raw_transcript
     reviewed = False
+    corrected = False
     reviewed_path = directory / 'reviewed-subtitles.json'
     if reviewed_path.exists() and (directory / 'subtitles.json').exists():
         candidate = json.loads(reviewed_path.read_text(encoding='utf-8'))
@@ -38,6 +58,7 @@ def load_study(video_id: str, *, readable: bool = True) -> dict:
         candidate = json.loads(corrected_path.read_text(encoding='utf-8'))
         if candidate.get('base_sha256') == hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest():
             transcript = candidate
+            corrected = True
     timing_path = directory / 'timing.json'
     if timing_path.exists() and not reviewed:
         timing = json.loads(timing_path.read_text(encoding='utf-8')).get('segments', [])
@@ -45,12 +66,21 @@ def load_study(video_id: str, *, readable: bool = True) -> dict:
             if original['text'] == aligned['text']:
                 original['fragments'] = aligned['fragments']
     if readable:
-        from backend.core.video.punctuation import apply_punctuation
-        transcript = {**transcript, 'segments': apply_punctuation(directory, transcript['segments'])}
+        from backend.core.video.punctuation import apply_punctuation, apply_punctuation_overlay
+        if corrected:
+            # The punctuation cache is bound to the raw draft. Re-project its
+            # punctuation onto OCR-corrected glyphs while keeping unverified
+            # suffix cues readable.
+            punctuated_raw = apply_punctuation(directory, raw_segments)
+            transcript = {**transcript,
+                          'segments': apply_punctuation_overlay(transcript['segments'], punctuated_raw)}
+        else:
+            transcript = {**transcript, 'segments': apply_punctuation(directory, transcript['segments'])}
     return {"id": video_id, "title": media["title"], "duration": media["duration"],
             "source_type": "local" if is_local_study(video_id) else "bilibili",
             "source_url": "" if is_local_study(video_id) else f"https://www.bilibili.com/video/{video_id}/",
             "subtitle_source": transcript["source"], "segments": transcript["segments"],
+            "subtitle_revision": study_subtitle_revision(video_id),
             "subtitle_status": ('ready' if transcript['source'] != 'pending' else
                 json.loads((directory / 'subtitle-status.json').read_text(encoding='utf-8')).get('status', 'pending')
                 if (directory / 'subtitle-status.json').exists() else

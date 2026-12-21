@@ -138,6 +138,12 @@ def punctuated_segment(segment: dict, text: str) -> dict:
     original = segment['text']
     if content(original) != content(text):
         raise ValueError('补标点结果改动了字幕原文，已拒绝')
+    return _remap_segment_text(segment, text)
+
+
+def _remap_segment_text(segment: dict, text: str) -> dict:
+    """Apply punctuation or glyph changes while preserving UTF-16 fragment offsets."""
+    original = segment['text']
     result = deepcopy(segment)
     result['text'] = text
     if original == text:
@@ -161,17 +167,47 @@ def punctuated_segment(segment: dict, text: str) -> dict:
     return result
 
 
+def apply_punctuation_overlay(target_segments: list[dict], source_segments: list[dict]) -> list[dict]:
+    """Project punctuation from source cues onto matching target cues.
+
+    Target cues may carry OCR glyph corrections or already-published prefixes.
+    Existing target punctuation wins; unchanged wording uses the validated
+    punctuated_segment path, while changed glyphs keep source punctuation at
+    aligned boundaries.
+    """
+    if len(target_segments) != len(source_segments):
+        return target_segments
+    result = []
+    for target, source in zip(target_segments, source_segments):
+        target_text = str(target.get('text', ''))
+        source_text = str(source.get('text', ''))
+        if target_text == source_text or any(char in MARKS for char in target_text):
+            result.append(target)
+            continue
+        if content(target_text) == content(source_text):
+            result.append(punctuated_segment(target, source_text))
+        else:
+            result.append(_remap_segment_text(target, preserve_source_punctuation(source_text, target_text)))
+    return result
+
+
 def apply_punctuation(directory, segments: list[dict]) -> list[dict]:
-    """Read a complete source-bound cache; never call a model while rendering."""
+    """Read a source-bound cache, applying verified batches as they arrive.
+
+    Batch checkpoints only cover a prefix of cues; the remaining cues keep their
+    unpunctuated text until their own batch is written.
+    """
     path = directory / 'punctuated-subtitles.json'
     if not path.exists():
         return segments
     saved = json.loads(path.read_text(encoding='utf-8'))
+    texts = saved.get('texts', [])
     if (saved.get('version') != VERSION or saved.get('source_key') != transcript_key(segments)
-            or len(saved.get('texts', [])) != len(segments)):
+            or not isinstance(texts, list) or len(texts) > len(segments)):
         return segments
     try:
-        return [punctuated_segment(s, text) for s, text in zip(segments, saved['texts'])]
+        return [punctuated_segment(segment, texts[index]) if index < len(texts) else segment
+                for index, segment in enumerate(segments)]
     except (ValueError, TypeError):
         return segments
 

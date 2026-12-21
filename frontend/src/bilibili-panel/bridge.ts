@@ -64,7 +64,10 @@ export function currentSentenceIndex(segments: readonly Segment[], time: number)
   return last && time < last.end ? start - 1 : -1
 }
 
-export function studyPollDelay(study: VideoStudy) {
-  if (study.subtitle_status === 'ready') return study.subtitle_stage === 'complete' ? undefined : 10_000
-  return ['pending', 'catalog', 'processing'].includes(study.subtitle_status) ? 4_000 : undefined
+export function studyPollDelay(study: VideoStudy, playing = false) {
+  if (study.subtitle_status === 'ready') {
+    if (study.subtitle_stage === 'complete') return undefined
+    return playing ? 4_000 : 10_000
+  }
+  return ['pending', 'catalog', 'processing'].includes(study.subtitle_status) ? playing ? 3_000 : 4_000 : undefined
 }

@@ -1,5 +1,4 @@
 import api from '@/api'
-import type { SubtitleStage } from './subtitleStage'
 import { createVideoPlayerPreferences, type VideoPlayerSettings } from './videoPlayerPreferences'
 import { isLocalStudy, studyEndpoint, videoStudyError, type VideoStudy } from './studyVideoTypes'
 
@@ -193,34 +192,44 @@ export function createStudyVideoSession(id: string, owner: string, savePosition:
   }
 
   const assetsDelay = 10_000
+  const activeAssetsDelay = 4_000
+  function activityParams() {
+    const media = snapshot.media
+    return { playing: Boolean(media && !media.paused), position: Math.max(0, media?.currentTime || snapshot.current || 0) }
+  }
+
+  function nextAssetsDelay() {
+    const media = snapshot.media
+    return media && !media.paused ? activeAssetsDelay : assetsDelay
+  }
+
   async function refreshAssets(signal: AbortSignal) {
     if (signal.aborted) return
     const study = snapshot.study
     if (study && study.subtitle_stage !== 'complete' && study.subtitle_status !== 'unavailable') {
       try {
-        const transcriptReady = study.subtitle_status === 'ready'
-        const stage = transcriptReady
-          ? (await api.get<{ subtitle_stage: SubtitleStage }>(`${endpoint}/subtitle-stage`, { signal })).data.subtitle_stage
-          : undefined
-        if (!signal.aborted && (!transcriptReady || stage !== study.subtitle_stage)) {
-          const { data } = await api.get<VideoStudy>(endpoint, { signal })
-          const currentStudy = snapshot.study
-          if (!signal.aborted && currentStudy) {
-            const changed = data.subtitle_status !== currentStudy.subtitle_status || data.subtitle_source !== currentStudy.subtitle_source
-              || data.subtitle_stage !== currentStudy.subtitle_stage
+        const { data } = await api.get<VideoStudy>(endpoint, { signal, params: activityParams() })
+        const currentStudy = snapshot.study
+        if (!signal.aborted && currentStudy) {
+          const revisionChanged = Boolean(data.subtitle_revision) && data.subtitle_revision !== currentStudy.subtitle_revision
+          const changed = data.subtitle_status !== currentStudy.subtitle_status || data.subtitle_source !== currentStudy.subtitle_source
+            || data.subtitle_stage !== currentStudy.subtitle_stage || revisionChanged
+            || (data.segments?.length ?? 0) !== currentStudy.segments.length
+          const mediaUrl = data.media_url || currentStudy.media_url
+          if (changed || mediaUrl !== currentStudy.media_url) {
             update({ study: { ...currentStudy, segments: changed ? data.segments : currentStudy.segments,
               subtitle_source: data.subtitle_source, subtitle_status: data.subtitle_status, subtitle_stage: data.subtitle_stage,
-              media_url: data.media_url || currentStudy.media_url } })
+              subtitle_revision: data.subtitle_revision, media_url: mediaUrl } })
           }
         }
       } catch { /* Optional asset failures leave playback alone. */ }
     }
-    if (!signal.aborted) assetsTimer = setTimeout(() => void refreshAssets(signal), assetsDelay)
+    if (!signal.aborted) assetsTimer = setTimeout(() => void refreshAssets(signal), nextAssetsDelay())
   }
 
   async function load(signal: AbortSignal) {
     try {
-      const { data } = await api.get<VideoStudy>(endpoint, { signal })
+      const { data } = await api.get<VideoStudy>(endpoint, { signal, params: activityParams() })
       if (signal.aborted) return
       const source = localOnly || (preferences.read().source === 'local' && data.media_url) ? 'local' : 'online'
       let run = ''

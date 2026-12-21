@@ -279,6 +279,26 @@ def test_short_video_with_one_burned_cue_stays_visible_for_review(tmp_path,monke
     assert candidate['segments'][0]['text']=='经行'
 
 
+def test_final_review_required_removes_incremental_preview(tmp_path, monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+    d = tmp_path/'study'
+    d.mkdir()
+    (d/'subtitles.json').write_text(json.dumps({'segments':[{'start':1,'end':2,'text':'hello'}]}), encoding='utf-8')
+    (d/'media.json').write_text(json.dumps({'duration':3}), encoding='utf-8')
+    (d/'ocr-corrected-subtitles.json').write_text(json.dumps({
+        'source':'ocr-corrected+asr','incremental':True,
+        'segments':[{'start':1,'end':2,'text':'hello'}]}), encoding='utf-8')
+    monkeypatch.setattr(jobs,'study_directory',lambda _:d)
+    result=jobs.audit_completed_ocr('unused',{'subtitle_sha256':'stable'},{
+        'fps':2,'total_frames':6,'ocr_frames':1,
+        'observations':[{'time':(i + .5) / 2,
+                         'lines':[{'text':'hello','score':.99}] if i == 2 else [],
+                         'recognition':'ocr'} for i in range(6)],
+    })
+    assert result['status']=='review-required'
+    assert not (d/'ocr-corrected-subtitles.json').exists()
+
+
 def test_remote_bilibili_transcript_is_queued_ahead_of_local_courses(tmp_path, monkeypatch):
     from backend.core.video import ocr_jobs as jobs
     remote = 'BV1kZWX62ENY'
@@ -406,3 +426,126 @@ def test_stale_incomplete_flag_cannot_keep_completed_scan_in_queue(tmp_path, mon
     monkeypatch.setattr(subprocess, 'run', run)
     assert ocr.scan_burned_subtitles('unused')['complete']
     assert commands == ['ffprobe']
+
+
+def test_viewer_activity_ranks_playing_recent_and_idle(tmp_path, monkeypatch):
+    from backend.core.video import activity
+
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(activity, 'time', SimpleNamespace(time=lambda: 1000.0))
+    activity.touch_video_activity('BV1aaaaaaaaa', playing=True, position=12)
+    activity.touch_video_activity('BV1bbbbbbbbb', playing=False, position=4)
+    items = activity.read_activities()
+    assert activity.activity_priority(items['BV1aaaaaaaaa'], 1005) == (0, -1000.0)
+    assert activity.activity_priority(items['BV1bbbbbbbbb'], 1005) == (1, -1000.0)
+    assert activity.activity_priority(items['BV1aaaaaaaaa'], 1030) == (1, -1000.0)
+    assert activity.activity_priority(items['BV1bbbbbbbbb'], 1301) == (2, 0.0)
+    assert activity.active_priority_delay(items, 1005) == 2.0
+    items.pop('BV1aaaaaaaaa')
+    assert activity.active_priority_delay(items, 1005) == 5.0
+
+
+def test_ocr_queue_prioritizes_playing_then_recent_video(monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+
+    rows = [
+        {'id': 'normal', 'group': 'bilibili', 'updated_at': 0, 'lifecycle': 'pending',
+         'activity_rank': 2, 'activity_at': 0},
+        {'id': 'recent', 'group': 'chan', 'updated_at': 0, 'lifecycle': 'pending',
+         'activity_rank': 1, 'activity_at': 50},
+        {'id': 'playing', 'group': 'titan', 'updated_at': 0, 'lifecycle': 'pending',
+         'activity_rank': 0, 'activity_at': 60},
+    ]
+    for row in rows:
+        row.update(status='pending', sampled_frames=0, total_frames=20, ocr_frames=0)
+    monkeypatch.setattr(jobs, 'ocr_candidate_rows', lambda group: rows)
+    assert jobs.ocr_progress()['current']['id'] == 'playing'
+    rows[2]['status'] = 'corrected'
+    rows[2]['lifecycle'] = 'checked'
+    assert jobs.ocr_progress()['current']['id'] == 'recent'
+    rows[1]['status'] = 'corrected'
+    rows[1]['lifecycle'] = 'checked'
+    assert jobs.ocr_progress()['current']['id'] == 'normal'
+
+
+def test_incremental_ocr_publishes_verified_prefix_only(tmp_path, monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    video_id = 'BV1q8yRzjEDv'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    raw = {'source': 'asr', 'segments': [
+        {'start': 0, 'end': 2, 'text': '精行'},
+        {'start': 4, 'end': 6, 'text': '第二句'},
+        {'start': 8, 'end': 9, 'text': '第三句'},
+    ]}
+    (directory / 'subtitles.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+    (directory / 'media.json').write_text(json.dumps({'title': 'Sample', 'duration': 10}), encoding='utf-8')
+    observations = {
+        'fps': 2, 'total_frames': 20, 'complete': False,
+        'observations': [{'time': t, 'lines': [{'text': '经行', 'score': .99}]}
+                         for t in (0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25)],
+    }
+    result = jobs.publish_incremental_ocr(video_id, observations)
+    assert result['status'] == 'partial'
+    saved = json.loads((directory / 'ocr-corrected-subtitles.json').read_text(encoding='utf-8'))
+    assert saved['incremental'] is True and saved['verified_through'] == 3.25
+    assert [segment['text'] for segment in saved['segments']] == ['经行', '第二句', '第三句']
+    assert saved['metrics']['verified_segments'] == 1 and saved['metrics']['changed_segments'] == 1
+
+
+def test_incremental_ocr_waits_until_window_is_fully_observed(tmp_path, monkeypatch):
+    from backend.core.video import ocr_jobs as jobs
+
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    video_id = 'BV1q8yRzjEDv'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    raw = {'source': 'asr', 'segments': [{'start': 0, 'end': 2, 'text': '精行'}]}
+    (directory / 'subtitles.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+    (directory / 'media.json').write_text(json.dumps({'title': 'Sample', 'duration': 10}), encoding='utf-8')
+    early = {
+        'fps': 2, 'total_frames': 20, 'complete': False,
+        'observations': [{'time': t, 'lines': [{'text': '经行', 'score': .99}]}
+                         for t in (0.25, 0.75, 1.25)],
+    }
+    assert jobs.publish_incremental_ocr(video_id, early) is None
+    assert not (directory / 'ocr-corrected-subtitles.json').exists()
+
+
+def test_scan_notifies_incremental_checkpoint_callback(tmp_path, monkeypatch):
+    import subprocess
+
+    directory = tmp_path / 'study'
+    directory.mkdir()
+    source = tmp_path / 'source.mp4'
+    source.write_bytes(b'video')
+    (directory / 'media.json').write_text(json.dumps({'duration': 5}), encoding='utf-8')
+    monkeypatch.setattr(ocr, 'study_directory', lambda _: directory)
+    monkeypatch.setattr(ocr, 'study_media_path', lambda _: source)
+    monkeypatch.setattr(ocr, 'plan_subtitle_ocr_frames',
+                        lambda frames, verify_frames=6: [[index] for index in range(len(frames))])
+
+    def fake_run(command, **kwargs):
+        if command[0] == 'ffprobe':
+            return SimpleNamespace(stdout=json.dumps({'streams': [{'width': 100, 'height': 50}]}).encode())
+        seconds = float(command[command.index('-t') + 1])
+        pattern = Path(command[-1])
+        for index in range(1, round(seconds * 2) + 1):
+            (pattern.parent / (f'{index:06d}.png')).touch()
+        return SimpleNamespace()
+
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    monkeypatch.setattr('backend.core.ocr.preview.run_paddle_ocr_batch',
+                        lambda paths, **kwargs: [{'document': {'flags': {'paddleocr_payload': {'line': 1}}}}
+                                                 for _ in paths])
+    monkeypatch.setattr('backend.core.ocr.spatial_document.extract_ocr_spatial_document',
+                        lambda payload: {'lines': [{'text': '经行', 'score': .99}]})
+    seen = []
+    state = ocr.scan_burned_subtitles(
+        'unused', fps=2, budget_seconds=100,
+        on_checkpoint=lambda value: seen.append((len(value['observations']), bool(value.get('complete')))),
+    )
+    assert seen == [(8, False), (10, True)]
+    assert state['complete']

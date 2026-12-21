@@ -64,6 +64,51 @@ def test_study_stream_ranges_and_scoped_ticket(tmp_path, monkeypatch):
     assert '00:00:01.250 --> 00:00:02.500' in client.get('/api/video-study/BV17C4P6CE5f/subtitles.vtt').text
 
 
+def test_study_get_records_viewer_activity(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    video_id = 'BV17C4P6CE5f'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    (directory / 'media.json').write_text(json.dumps({'title': 'Sample', 'duration': 10}), encoding='utf-8')
+    (directory / 'subtitles.json').write_text(json.dumps({
+        'source': 'test', 'segments': [{'start': 1, 'end': 2, 'text': 'Hello'}],
+    }), encoding='utf-8')
+    app = FastAPI()
+    app.include_router(router, prefix='/api/video-study')
+    app.dependency_overrides[get_current_user_from_token] = lambda: object()
+    client = TestClient(app)
+    response = client.get(f'/api/video-study/{video_id}?playing=true&position=12.5')
+    assert response.status_code == 200
+    items = json.loads((tmp_path / 'video-study' / 'activity.json').read_text(encoding='utf-8'))['items']
+    assert items[video_id]['playing'] is True and items[video_id]['position'] == 12.5
+
+
+def test_study_subtitle_revision_changes_with_incremental_correction(tmp_path, monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    video_id = 'BV17C4P6CE5f'
+    directory = video_study.study_directory(video_id)
+    directory.mkdir(parents=True)
+    (directory / 'media.json').write_text(json.dumps({'title': 'Sample', 'duration': 10}), encoding='utf-8')
+    (directory / 'subtitles.json').write_text(json.dumps({
+        'source': 'test', 'segments': [{'start': 1, 'end': 2, 'text': '精行'}],
+    }, ensure_ascii=False), encoding='utf-8')
+    first = video_study.load_study(video_id)['subtitle_revision']
+    (directory / 'ocr-corrected-subtitles.json').write_text(json.dumps({
+        'source': 'ocr-corrected+asr',
+        'base_sha256': hashlib.sha256((directory / 'subtitles.json').read_bytes()).hexdigest(),
+        'incremental': True,
+        'segments': [{'start': 1, 'end': 2, 'text': '经行'}],
+    }, ensure_ascii=False), encoding='utf-8')
+    loaded = video_study.load_study(video_id)
+    assert loaded['subtitle_revision'] != first
+    assert loaded['segments'][0]['text'] == '经行'
+
+
 def test_id_rejects_path_traversal():
     import pytest
     with pytest.raises(ValueError):

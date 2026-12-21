@@ -70,6 +70,8 @@ export default function BilibiliTranscriptPanel() {
   const [reloadToken, setReloadToken] = useState(0)
   const [frames, setFrames] = useState<Keyframe[]>([])
   const importAbort = useRef<AbortController | null>(null)
+  const timeRef = useRef(0)
+  const playingRef = useRef(false)
 
   const postToHost = useCallback((message: BiliPanelMessage) => {
     if (window.parent === window) return
@@ -87,13 +89,21 @@ export default function BilibiliTranscriptPanel() {
       if (!isHostMessage(event.data)) return
       const message = event.data
       if (message.type === 'time') {
-        setTime(Math.max(0, message.time))
+        const nextTime = Math.max(0, message.time)
+        timeRef.current = nextTime
+        if (typeof message.paused === 'boolean') playingRef.current = !message.paused
+        setTime(nextTime)
       } else if (message.type === 'video') {
         setVideoId(message.videoId)
+        timeRef.current = 0
+        playingRef.current = false
         setTime(0)
       } else if (message.type === 'state') {
         setVideoId(message.videoId)
-        setTime(Math.max(0, message.time))
+        const nextTime = Math.max(0, message.time)
+        timeRef.current = nextTime
+        if (typeof message.paused === 'boolean') playingRef.current = !message.paused
+        setTime(nextTime)
       }
     }
     window.addEventListener('message', onMessage)
@@ -138,7 +148,10 @@ export default function BilibiliTranscriptPanel() {
 
     async function loadStudy(first: boolean) {
       try {
-        const { data } = await api.get<VideoStudy>(`/video-study/${encodeURIComponent(videoId)}`, { signal: controller.signal })
+        const { data } = await api.get<VideoStudy>(`/video-study/${encodeURIComponent(videoId)}`, {
+          signal: controller.signal,
+          params: { playing: playingRef.current, position: timeRef.current },
+        })
         if (cancelled) return
         loaded = true
         setStudy(data)
@@ -146,7 +159,7 @@ export default function BilibiliTranscriptPanel() {
         setLoading(false)
         setLoginRequired(false)
         setError('')
-        const delay = studyPollDelay(data)
+        const delay = studyPollDelay(data, playingRef.current)
         if (delay) timer = setTimeout(() => void loadStudy(false), delay)
       } catch (cause) {
         if (cancelled) return
@@ -237,6 +250,7 @@ export default function BilibiliTranscriptPanel() {
   }, [videoId, importing])
 
   const seek = useCallback((seconds: number) => {
+    timeRef.current = seconds
     setTime(seconds)
     postToHost({ type: 'seek', time: seconds })
   }, [postToHost])

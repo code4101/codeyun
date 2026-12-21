@@ -12,6 +12,7 @@ from pathlib import Path
 from filelock import FileLock
 from backend.core.settings import get_settings
 from backend.core.video.study import study_directory, list_studies, study_media_path
+from backend.core.video.activity import activity_priority, read_activities
 from backend.core.video.imports import probe_video, transcribe_local_video
 
 CHAN_ROOT = Path('D:/data/m2311禅课合辑/视频')
@@ -125,14 +126,23 @@ def chan_transcription_progress() -> dict:
     def natural(row):
         return tuple((1, int(t)) if t.isdigit() else (0, t.casefold()) for t in re.split(r'(\d+)', row['path']))
     rows.sort(key=natural)
+    activities = read_activities()
+    now = time.time()
+    for row in rows:
+        activity = activities.get(row['id'])
+        priority = activity_priority(activity, now)
+        row['activity_rank'] = priority[0]
+        row['activity_at'] = float(activity.get('last_active_at') or 0) if isinstance(activity, dict) else 0.0
     pending = [r for r in rows if r['status'] == 'pending']
     # Checkpoints affect where recognition resumes, never the lesson order.
+    pending.sort(key=lambda row: (row.get('activity_rank', 2), -row.get('activity_at', 0.0)
+                                  if row.get('activity_rank', 2) < 2 else 0.0))
     queue = pending
     folders = []
     for name in dict.fromkeys(r['path'].split('/')[0] for r in rows):
         group = [r for r in rows if r['path'].split('/')[0] == name]
         folders.append({'name': name, 'total': len(group), 'completed': sum(r['status']=='completed' for r in group)})
-    return {'folders': folders, 'order': '按年份、真实目录和文件名自然顺序逐课补齐',
+    return {'folders': folders, 'order': '当前播放/最近使用优先，其余按年份、真实目录和文件名自然顺序逐课补齐',
             'total': len(rows), 'completed': sum(r['status']=='completed' for r in rows),
             'failed': sum(r['status'] in ('failed','retry') for r in rows),
             'processed_seconds': sum(r['offset'] for r in rows), 'total_seconds': sum(r['duration'] for r in rows),
@@ -153,6 +163,25 @@ def idle_resources() -> bool:
             and shutil.disk_usage(tempfile.gettempdir()).free >= 5 * 2**30)
 
 
+def _active_queue_delay() -> float | None:
+    """Short retry while a playing/recent local video still lacks a transcript."""
+    activities = read_activities()
+    now = time.time()
+    for video_id, activity in activities.items():
+        if not video_id.startswith('local-'):
+            continue
+        rank = activity_priority(activity, now)[0]
+        if rank >= 2:
+            continue
+        try:
+            directory = study_directory(video_id)
+        except ValueError:
+            continue
+        if (directory / 'media.json').is_file() and not (directory / 'subtitles.json').exists():
+            return 2.0 if rank == 0 else 5.0
+    return None
+
+
 def run_chan_transcription_slice(
     *, budget_seconds: float = 30, should_stop: Callable[[], bool] = lambda: False,
 ) -> dict:
@@ -168,12 +197,17 @@ def run_chan_transcription_slice(
             'video_study_subtitles', 'video_study_import', 'video_study_timing') is not None
 
     if resources_busy():
-        return {'status': 'deferred', 'reason': 'resources-busy'}
+        result = {'status': 'deferred', 'reason': 'resources-busy'}
+        delay = _active_queue_delay()
+        if delay is not None:
+            result['next_delay'] = delay
+        return result
     started = time.monotonic()
     windows, completed = 0, 0
     queue = chan_transcription_progress()['queue']
     if not queue:
         return {'status': 'idle', 'windows': windows, 'completed': completed}
+    priority_delay = 2.0 if queue[0].get('activity_rank') == 0 else 5.0 if queue[0].get('activity_rank') == 1 else None
     model = get_settings().data_dir / 'models' / 'wechat-sensevoice-int8-20240717'
     model_hash = json.loads((model / 'manifest.json').read_text(encoding='utf-8'))['files']['model.int8.onnx']
     for item in queue:
@@ -192,7 +226,10 @@ def run_chan_transcription_slice(
                 path = study_media_path(item['id'])
                 while state['offset'] < item['duration']:
                     if time.monotonic() - started >= budget_seconds or resources_busy():
-                        return {'status': 'yielded', 'windows': windows, 'completed': completed}
+                        result = {'status': 'yielded', 'windows': windows, 'completed': completed}
+                        if priority_delay is not None:
+                            result['next_delay'] = priority_delay
+                        return result
                     length = min(120, item['duration'] - state['offset'])
                     result = transcribe_local_video(path, model, start_seconds=state['offset'], duration_seconds=length)
                     # Revalidate original before committing timing-bound data.
@@ -209,4 +246,7 @@ def run_chan_transcription_slice(
             except Exception as exc:
                 state.update(attempts=state.get('attempts', 0) + 1, retry_at=time.time() + 3600, error=str(exc))
                 save_json(checkpoint, state)
-    return {'status': 'idle', 'windows': windows, 'completed': completed}
+    result = {'status': 'idle', 'windows': windows, 'completed': completed}
+    if priority_delay is not None:
+        result['next_delay'] = priority_delay
+    return result

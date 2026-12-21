@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import time
@@ -20,6 +21,12 @@ from pathlib import Path
 from filelock import FileLock
 
 from backend.core.ocr.preview import OcrServiceUnavailableError
+from backend.core.video.activity import (
+    active_priority_delay,
+    activity_priority,
+    is_active_priority,
+    read_activities,
+)
 from backend.core.video.chan_transcription import CHAN_ROOT, idle_resources
 from backend.core.video.study import list_studies, load_study, study_directory, study_media_path
 from backend.core.video.bilibili_import import write_asset
@@ -31,7 +38,9 @@ from backend.core.video.ocr import (
     subtitle_track,
 )
 
+logger = logging.getLogger(__name__)
 ALGORITHM = 'burned-cue-reconcile-v1'
+INCREMENTAL_SCORE_MIN = 0.93
 CHECKED_STATUSES = frozenset({'corrected', 'no-burned-subtitles', 'review-required',
                               'reviewed-preserved', 'user-revision-preserved', 'awaiting-transcript'})
 FINISHED_OCR_STATUSES = frozenset({'corrected', 'no-burned-subtitles', 'reviewed-preserved'})
@@ -141,6 +150,8 @@ def ocr_candidate_rows(group: str | None = None, *, studies: list[dict] | None =
     """Project every registered playable video into one durable audit queue."""
     if group is not None and group not in GROUPS:
         raise ValueError('分组不存在')
+    activities = read_activities()
+    now = time.time()
     rows = []
     for item in list_studies() if studies is None else studies:
         item_group = study_group(item['id'])
@@ -179,6 +190,8 @@ def ocr_candidate_rows(group: str | None = None, *, studies: list[dict] | None =
             lifecycle = 'retry'
         else:
             lifecycle = 'pending'
+        activity = activities.get(item['id'])
+        priority = activity_priority(activity, now)
         rows.append({
             **item,
             'group': item_group,
@@ -193,6 +206,8 @@ def ocr_candidate_rows(group: str | None = None, *, studies: list[dict] | None =
             'retry_at': retry_at,
             'updated_at': float(stored.get('updated_at') or 0) if same_source else 0,
             'source_signature': signature,
+            'activity_rank': priority[0],
+            'activity_at': float(activity.get('last_active_at') or 0) if isinstance(activity, dict) else 0.0,
         })
     rows.sort(key=lambda row: (row['group'] != 'bilibili',
                                row['source_signature']['subtitle_sha256'] is None,
@@ -201,17 +216,20 @@ def ocr_candidate_rows(group: str | None = None, *, studies: list[dict] | None =
 
 
 def _next_pending(rows: list[dict], video_id: str | None = None) -> dict | None:
-    """Resume each collection in order while giving every collection idle slices."""
+    """Serve the viewer's playing/recent video first, then rotate collections."""
+    if video_id is not None:
+        return next((row for row in rows if row['lifecycle'] == 'pending' and row['id'] == video_id), None)
+    pending = [row for row in rows if row['lifecycle'] == 'pending']
+    active = [row for row in pending if row.get('activity_rank', 2) < 2]
+    if active:
+        return min(active, key=lambda row: (row.get('activity_rank', 2), -float(row.get('activity_at') or 0)))
     heads = {}
     last_work = {}
-    for row in rows:
-        if row['lifecycle'] == 'pending' and video_id is not None and row['id'] == video_id:
-            return row
+    for row in pending:
         group = row.get('group', '')
-        if row['lifecycle'] == 'pending':
-            heads.setdefault(group, row)
+        heads.setdefault(group, row)
         last_work[group] = max(last_work.get(group, 0), row.get('updated_at', 0))
-    if video_id is not None or not heads:
+    if not heads:
         return None
     return heads[min(heads, key=last_work.__getitem__)]
 
@@ -222,7 +240,7 @@ def ocr_progress(group: str | None = None, *, include_stages: bool = False) -> d
     current = _next_pending(rows)
     result = {
         'group': group or 'all',
-        'order': '轮流检查各来源，同一来源优先校对有底稿的视频',
+        'order': '当前播放/最近使用优先，其余轮流检查各来源并优先校对有底稿的视频',
         'total': len(rows),
         'checked': sum(row['lifecycle'] == 'checked' for row in rows),
         'subtitle_ready_ids': [row['id'] for row in rows
@@ -316,6 +334,10 @@ def audit_completed_ocr(video_id: str, signature: dict, observations: dict, *,
         status = published['status']
     else:
         status = 'review-required'
+        corrected_path = directory / 'ocr-corrected-subtitles.json'
+        existing = _read_json(corrected_path, {}) or {}
+        if existing.get('incremental'):
+            corrected_path.unlink(missing_ok=True)
     return _write_status(
         directory, signature, status, metrics=metrics, **evidence,
     )
@@ -338,6 +360,96 @@ def reaudit_completed_video(video_id: str) -> dict:
         return audit_completed_ocr(video_id, row['source_signature'], scan, previous_reading=reading)
 
 
+def incremental_ocr_correction(video_id: str, observations: dict) -> tuple[dict, dict] | None:
+    """Build prefix-only corrections from checkpointed frame observations.
+
+    Only segments fully behind the scan frontier with stable high-confidence
+    evidence are exposed. Unverified cues keep the original draft wording.
+    """
+    directory = study_directory(video_id)
+    raw = _read_json(directory / 'subtitles.json', {}) or {}
+    media = _read_json(directory / 'media.json', {}) or {}
+    base_segments = raw.get('segments') or []
+    rows = observations.get('observations') or []
+    if not base_segments or not rows or not media.get('duration'):
+        return None
+    fps = float(observations.get('fps', 2))
+    total = int(observations.get('total_frames') or 0)
+    complete = bool(observations.get('complete')) or (total > 0 and len(rows) >= total)
+    frontier = max(float(row.get('time', 0)) for row in rows)
+    candidate, metrics = reconcile_burned_subtitles(
+        raw, rows, fps=fps, duration=float(media['duration']))
+    segments = candidate.get('segments') or []
+    if len(segments) != len(base_segments):
+        return None
+    margin = 1.0 / fps
+    verified = 0
+    for index, (base, segment) in enumerate(zip(base_segments, segments)):
+        evidence = segment.get('ocr_evidence') or {}
+        score = float(evidence.get('score') or 0)
+        observed = complete or float(base['end']) <= frontier - margin
+        if not observed or score < INCREMENTAL_SCORE_MIN:
+            segments[index] = dict(base)
+        else:
+            verified += 1
+    changed = sum(1 for base, segment in zip(base_segments, segments)
+                  if segment.get('text') != base.get('text'))
+    if not changed:
+        return None
+    candidate['segments'] = segments
+    metrics = {**metrics, 'incremental': True, 'verified_segments': verified,
+               'changed_segments': changed}
+    return candidate, metrics
+
+
+def publish_incremental_ocr(video_id: str, observations: dict) -> dict | None:
+    """Expose verified paragraph corrections while the full scan continues."""
+    try:
+        prepared = incremental_ocr_correction(video_id, observations)
+    except (OSError, ValueError, TypeError):
+        return None
+    if prepared is None:
+        return None
+    candidate, metrics = prepared
+    frontier = max(float(row.get('time', 0)) for row in observations.get('observations') or [])
+    published = publish_ocr_correction(video_id, candidate, metrics, incremental=True,
+                                       verified_through=frontier)
+    return published if published.get('status') == 'partial' else None
+
+
+def _active_pending_rank(exclude: str | None = None) -> int | None:
+    """Best activity rank among actively used videos that still need OCR."""
+    activities = read_activities()
+    if exclude:
+        activities = {key: value for key, value in activities.items() if key != exclude}
+    now = time.time()
+    active_ids = [key for key, value in activities.items()
+                  if is_active_priority(activity_priority(value, now))]
+    if not active_ids:
+        return None
+    studies = []
+    for active_id in active_ids:
+        try:
+            directory = study_directory(active_id)
+        except ValueError:
+            continue
+        media = _read_json(directory / 'media.json', {}) or {}
+        if 'title' in media and 'duration' in media:
+            studies.append({'id': active_id, 'title': media['title'], 'duration': media['duration']})
+    if not studies:
+        return None
+    pending = [row for row in ocr_candidate_rows(studies=studies) if row['lifecycle'] == 'pending']
+    if not pending:
+        return None
+    return min(int(row.get('activity_rank', 2)) for row in pending)
+
+
+def _active_pending_delay(exclude: str | None = None) -> float | None:
+    """Short delay only when an actively used video still has pending OCR work."""
+    rank = _active_pending_rank(exclude)
+    return 2.0 if rank == 0 else 5.0 if rank == 1 else None
+
+
 def run_video_study_ocr_slice(
     *, budget_seconds: float = 90, video_id: str | None = None, should_stop: Callable[[], bool] = lambda: False,
 ) -> dict:
@@ -348,14 +460,21 @@ def run_video_study_ocr_slice(
         return not idle_resources() or find_active_local_job_run(
             'video_study_subtitles', 'video_study_import', 'video_study_timing') is not None
 
-    if should_stop() or resources_busy():
+    if should_stop():
         return {'status': 'deferred', 'reason': 'resources-busy'}
+    if resources_busy():
+        result = {'status': 'deferred', 'reason': 'resources-busy'}
+        delay = _active_pending_delay()
+        if delay is not None:
+            result['next_delay'] = delay
+        return result
     rows = ocr_candidate_rows()
     current = _next_pending(rows, video_id)
     if current is None:
         return {'status': 'idle', 'remaining': 0}
     remaining = sum(row['lifecycle'] == 'pending' for row in rows)
     video_id = current['id']
+    current_rank = int(current.get('activity_rank', 2))
     directory = study_directory(video_id)
     signature = current['source_signature']
     with FileLock(str(directory / 'ocr-audit.lock'), timeout=1):
@@ -369,21 +488,48 @@ def run_video_study_ocr_slice(
         _write_status(directory, signature, 'scanning', attempts=attempts, error='', retry_at=0,
                       video_id=video_id, started_at=time.time())
         next_resource_check = time.monotonic() + 8
+        preempted = False
+
+        def higher_priority_waiting() -> bool:
+            if current_rank == 0:
+                return False
+            other_rank = _active_pending_rank(exclude=video_id)
+            return other_rank is not None and other_rank < current_rank
 
         def resources_became_busy() -> bool:
-            nonlocal next_resource_check
+            nonlocal next_resource_check, preempted
             if should_stop():
                 return True
             if time.monotonic() < next_resource_check:
                 return False
             next_resource_check = time.monotonic() + 8
-            return resources_busy()
+            if resources_busy():
+                return True
+            if higher_priority_waiting():
+                preempted = True
+                return True
+            return False
+
+        last_incremental = 0.0
+
+        def publish_checkpoint(state) -> None:
+            nonlocal last_incremental
+            now = time.monotonic()
+            if not state.get('complete') and now - last_incremental < 1.0:
+                return
+            last_incremental = now
+            try:
+                publish_incremental_ocr(video_id, state)
+            except Exception:
+                # Incremental sync is best-effort; the final audit remains authoritative.
+                logger.exception('Incremental OCR publish failed for %s', video_id)
 
         try:
             observations = scan_burned_subtitles(
                 video_id, fps=2, skip_unchanged=True, budget_seconds=budget_seconds,
                 should_pause=resources_became_busy,
                 progress=lambda message: None,
+                on_checkpoint=publish_checkpoint,
             )
             sampled = len(observations.get('observations', []))
             total = int(observations.get('total_frames', current['total_frames']))
@@ -394,12 +540,22 @@ def run_video_study_ocr_slice(
                     ocr_frames=observations.get('ocr_frames', 0),
                     error='', retry_at=0,
                 )
-                return {'status': 'yielded', 'video_id': video_id,
-                        'sampled_frames': sampled, 'total_frames': total,
-                        'remaining': remaining}
+                result = {'status': 'yielded', 'video_id': video_id,
+                          'sampled_frames': sampled, 'total_frames': total,
+                          'remaining': remaining}
+                delay = _active_pending_delay()
+                if delay is None and preempted:
+                    delay = 2.0
+                if delay is not None:
+                    result['next_delay'] = delay
+                return result
             status = audit_completed_ocr(video_id, signature, observations)
-            return {'status': status['status'], 'video_id': video_id,
-                    'metrics': status.get('metrics'), 'remaining': remaining - 1}
+            result = {'status': status['status'], 'video_id': video_id,
+                      'metrics': status.get('metrics'), 'remaining': remaining - 1}
+            delay = _active_pending_delay(exclude=video_id)
+            if delay is not None:
+                result['next_delay'] = delay
+            return result
         except OcrServiceUnavailableError as exc:
             _write_status(directory, signature, 'failed', attempts=attempts, error=str(exc),
                           retry_at=time.time() + 600)

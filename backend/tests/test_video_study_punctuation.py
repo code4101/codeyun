@@ -155,3 +155,48 @@ def test_invalid_word_changes_reduce_batch_size_without_accepting_changed_text(t
     assert sizes[3] < 27
     assert all(punctuation.content(a['text']) == punctuation.content(b['text'])
                for a, b in zip(raw, video_study.load_study(vid)['segments']))
+
+
+def test_partial_punctuation_cache_applies_prefix_and_overlays_ocr_glyphs(tmp_path, monkeypatch):
+    monkeypatch.setattr(video_study, 'get_settings', lambda: SimpleNamespace(data_dir=tmp_path))
+    vid = 'BV1kZWX62ENY'
+    root = video_study.study_directory(vid)
+    root.mkdir(parents=True)
+    (root / 'media.json').write_text(json.dumps({'title': 'test', 'duration': 10}), encoding='utf-8')
+    raw_segments = [
+        {'start': 0, 'end': 2, 'text': '精行'},
+        {'start': 2, 'end': 4, 'text': '第二句'},
+        {'start': 4, 'end': 6, 'text': '第三句'},
+    ]
+    raw = {'source': 'asr', 'segments': raw_segments}
+    (root / 'subtitles.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+    (root / 'punctuated-subtitles.json').write_text(json.dumps({
+        'version': punctuation.VERSION,
+        'source_key': punctuation.transcript_key(raw_segments),
+        'texts': ['精行，', '第二句。'],
+    }, ensure_ascii=False), encoding='utf-8')
+
+    readable = video_study.load_study(vid)['segments']
+    assert [segment['text'] for segment in readable] == ['精行，', '第二句。', '第三句']
+
+    import hashlib
+    (root / 'ocr-corrected-subtitles.json').write_text(json.dumps({
+        'source': 'ocr-corrected+asr',
+        'base_sha256': hashlib.sha256((root / 'subtitles.json').read_bytes()).hexdigest(),
+        'incremental': True,
+        'segments': [
+            {'start': 0, 'end': 2, 'text': '经行'},
+            {'start': 2, 'end': 4, 'text': '第二句'},
+            {'start': 4, 'end': 6, 'text': '第三句'},
+        ],
+    }, ensure_ascii=False), encoding='utf-8')
+    corrected_reading = video_study.load_study(vid)['segments']
+    assert [segment['text'] for segment in corrected_reading] == ['经行，', '第二句。', '第三句']
+
+    corrected = [
+        {'start': 0, 'end': 2, 'text': '经行'},
+        {'start': 2, 'end': 4, 'text': '第二句'},
+        {'start': 4, 'end': 6, 'text': '第三句'},
+    ]
+    overlaid = punctuation.apply_punctuation_overlay(corrected, readable)
+    assert [segment['text'] for segment in overlaid] == ['经行，', '第二句。', '第三句']

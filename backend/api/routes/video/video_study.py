@@ -422,12 +422,15 @@ def online_track(video_id: str, kind: Literal['audio', 'video'], ticket: str, re
 
 
 @router.get("/{video_id}")
-def get_study(video_id: str, user=Depends(get_current_user_from_token)):
+def get_study(video_id: str, playing: bool | None = None,
+              position: float | None = Query(None, ge=0), user=Depends(get_current_user_from_token)):
     from backend.core.video.ocr_jobs import subtitle_processing_stage
+    from backend.core.video.activity import touch_video_activity
     try:
         study = load_study(video_id)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "视频尚未导入")
+    touch_video_activity(video_id, playing=playing, position=position)
     if study.get('subtitle_status') == 'catalog':
         from backend.core.video.bilibili_import import import_bilibili_study
         import_bilibili_study(video_id)
@@ -450,14 +453,18 @@ def get_study(video_id: str, user=Depends(get_current_user_from_token)):
 
 
 @router.get('/{video_id}/subtitle-stage')
-def get_subtitle_stage(video_id: str, user=Depends(get_current_user_from_token)):
+def get_subtitle_stage(video_id: str, playing: bool | None = None,
+                       position: float | None = Query(None, ge=0), user=Depends(get_current_user_from_token)):
     from backend.core.video.ocr_jobs import subtitle_processing_stage
     from backend.core.video.study import study_directory
+    from backend.core.video.activity import touch_video_activity
 
     try:
         if not (study_directory(video_id) / 'media.json').is_file():
             raise FileNotFoundError
-        return {'subtitle_stage': subtitle_processing_stage(video_id)}
+        stage = subtitle_processing_stage(video_id)
+        touch_video_activity(video_id, playing=playing, position=position)
+        return {'subtitle_stage': stage}
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(404, '视频尚未导入') from exc
 

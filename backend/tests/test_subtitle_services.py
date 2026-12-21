@@ -67,8 +67,10 @@ def test_slices_yield_to_other_service_and_finish_legacy_worker(local_runtime, m
     monkeypatch.setattr(daemon, 'find_active_local_job_run', lambda *keys: object())
     monkeypatch.setattr(daemon, 'run_video_study_ocr_slice', lambda **kwargs: {'status': 'yielded'})
     with FileLock(str(services.subtitle_service_root() / 'idle-media.lock')):
-        assert daemon.run_slice(services.VIDEO_STUDY_OCR, should_stop=lambda: False)['reason'] == 'other-subtitle-service'
-    assert daemon.run_slice(services.VIDEO_STUDY_OCR, should_stop=lambda: False)['reason'] == 'previous-job-finishing'
+        deferred = daemon.run_slice(services.VIDEO_STUDY_OCR, should_stop=lambda: False)
+        assert deferred['reason'] == 'other-subtitle-service' and deferred['next_delay'] == 5.0
+    deferred = daemon.run_slice(services.VIDEO_STUDY_OCR, should_stop=lambda: False)
+    assert deferred['reason'] == 'previous-job-finishing' and deferred['next_delay'] == 5.0
     monkeypatch.setattr(daemon, 'find_active_local_job_run', lambda *keys: None)
     assert daemon.run_slice(services.VIDEO_STUDY_OCR, should_stop=lambda: False)['status'] == 'yielded'
     with FileLock(str(services.subtitle_service_root() / 'idle-media.lock'), timeout=0):
@@ -95,3 +97,43 @@ def test_service_owns_its_timer_and_observes_stop(service, monkeypatch):
     monkeypatch.setattr(daemon, 'run_slice', slice_work)
     daemon.run_service(service)
     assert started == [0, service.interval_seconds]
+
+
+def test_service_shortens_timer_for_active_priority_slice(monkeypatch):
+    service = services.VIDEO_STUDY_OCR
+    now = 0
+    started = []
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def slice_work(spec, *, should_stop):
+        started.append(now)
+        return {'status': 'yielded', 'next_delay': 2}
+
+    monkeypatch.setattr(daemon, 'time', SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(daemon, 'subtitle_service_enabled', lambda spec: len(started) < 2)
+    monkeypatch.setattr(daemon, 'run_slice', slice_work)
+    daemon.run_service(service)
+    assert started == [0, 2]
+
+
+def test_service_survives_slice_exception_before_result(monkeypatch):
+    service = services.VIDEO_STUDY_OCR
+    calls = []
+    now = 0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def slice_work(spec, *, should_stop):
+        calls.append(1)
+        raise RuntimeError('slice failed')
+
+    monkeypatch.setattr(daemon, 'time', SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(daemon, 'subtitle_service_enabled', lambda spec: len(calls) < 2)
+    monkeypatch.setattr(daemon, 'run_slice', slice_work)
+    daemon.run_service(service)
+    assert len(calls) == 2

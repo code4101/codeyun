@@ -89,7 +89,8 @@ def plan_subtitle_ocr_frames(frames: list[Path], *, verify_frames: int = 6) -> l
 
 
 def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unchanged: bool = True,
-                          budget_seconds: float | None = None, should_pause=None, progress=print) -> dict:
+                          budget_seconds: float | None = None, should_pause=None, progress=print,
+                          on_checkpoint=None) -> dict:
     """Lightweight change detection precedes OCR, with bounded batches and checkpoints.
 
     OCR always receives the full-width band. Only image comparison is cheap;
@@ -202,6 +203,8 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
                 state['complete']=state['next_frame']>=state['total_frames']
                 write_asset(directory,name,state)
                 progress(f'OCR samples {len(state["observations"])}/{state["total_frames"]}, recognized {state["ocr_frames"]}')
+                if on_checkpoint is not None:
+                    on_checkpoint(state)
                 if should_yield() and not state['complete']:
                     state['yielded']=True
                     break
@@ -425,7 +428,8 @@ def publish_reviewed_subtitles(video_id: str, segments: list[dict], *, review_no
         return {'id':video_id,'segments':len(segments),'source':data['source']}
 
 
-def publish_ocr_correction(video_id: str, candidate: dict, metrics: dict) -> dict:
+def publish_ocr_correction(video_id: str, candidate: dict, metrics: dict, *,
+                           incremental: bool = False, verified_through: float | None = None) -> dict:
     """Publish a high-confidence OCR correction without changing the raw ASR.
 
     Segment boundaries and user revision indices remain stable. Any manual or
@@ -446,8 +450,13 @@ def publish_ocr_correction(video_id: str, candidate: dict, metrics: dict) -> dic
             'metrics':metrics,
             'review_notes':['稳定画面字幕高置信度自动校正；原始 ASR 与人工修订均保留'],
         }
+        if incremental:
+            data['incremental']=True
+            data['review_notes']=['画面校验进行中，已同步已验证分段的高置信度校正；原始 ASR 与人工修订均保留']
+            if verified_through is not None:
+                data['verified_through']=float(verified_through)
         write_asset(directory,'ocr-corrected-subtitles',data)
-        return {'id':video_id,'status':'corrected','segments':len(data['segments'])}
+        return {'id':video_id,'status':'corrected' if not incremental else 'partial','segments':len(data['segments'])}
 
 
 def build_reviewed_ocr_track(video_id: str, *, speech_end: float, text_edits: dict[str,str]) -> list[dict]:

@@ -29,11 +29,11 @@ def run_slice(service: SubtitleService, *, should_stop) -> dict:
     try:
         slot = media_lock.acquire(timeout=0)
     except Timeout:
-        return {'status': 'deferred', 'reason': 'other-subtitle-service'}
+        return {'status': 'deferred', 'reason': 'other-subtitle-service', 'next_delay': 5.0}
     with slot:
         # An already launched Worker from before migration can finish its slice.
         if find_active_local_job_run(*SUBTITLE_SERVICES) is not None:
-            return {'status': 'deferred', 'reason': 'previous-job-finishing'}
+            return {'status': 'deferred', 'reason': 'previous-job-finishing', 'next_delay': 5.0}
         if service == CHAN_TRANSCRIPTION:
             return run_chan_transcription_slice(should_stop=should_stop)
         result = run_video_study_ocr_slice(should_stop=should_stop)
@@ -48,6 +48,7 @@ def run_service(service: SubtitleService) -> None:
 
     last_result = None
     while not should_stop():
+        result = None
         try:
             result = run_slice(service, should_stop=should_stop)
             if result != last_result:
@@ -55,7 +56,13 @@ def run_service(service: SubtitleService) -> None:
                 last_result = result
         except Exception:
             logger.exception('Subtitle slice failed')
-        next_slice = time.monotonic() + service.interval_seconds
+        next_delay = service.interval_seconds
+        if isinstance(result, dict) and result.get('next_delay') is not None:
+            try:
+                next_delay = min(service.interval_seconds, max(1.0, float(result['next_delay'])))
+            except (TypeError, ValueError):
+                next_delay = service.interval_seconds
+        next_slice = time.monotonic() + next_delay
         while not should_stop():
             remaining = next_slice - time.monotonic()
             if remaining <= 0:

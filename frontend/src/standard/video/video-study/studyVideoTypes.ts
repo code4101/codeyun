@@ -9,6 +9,7 @@ export interface VideoStudy {
   subtitle_source: string
   subtitle_status: string
   subtitle_stage: SubtitleStage
+  subtitle_revision?: string
   segments: Segment[]
   playback_needs_preparation?: boolean
 }
