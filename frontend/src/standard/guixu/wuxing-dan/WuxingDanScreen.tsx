@@ -3,19 +3,26 @@ import 'katex/dist/katex.min.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import styles from './wuxing-dan.module.css'
 import {
-  bestTierRanges,
-  computeTier,
+  bestScenarioRanges,
   defaultConfig,
+  formatNumber,
   loadConfig,
+  rankScenarios,
   saveConfig,
+  SCENARIOS,
   type WuxingDanConfig,
-  type WuxingDanTier,
 } from './wuxingDan'
 
-const tierLabels = ['一品', '二品', '三品', '四品', '五品']
-const tierColors = ['#c25b6b', '#d99a2b', '#2aa889', '#4f7cff', '#8a63d2']
+const scenarioColors: Record<string, string> = {
+  'buy-2-mid': '#d99a2b',
+  'buy-3-mid': '#2aa889',
+  'craft-3-top': '#4f7cff',
+  'craft-4-mid': '#8a63d2',
+  'craft-4-upper': '#c25b6b',
+  'craft-4-top': '#1f8f7a',
+}
 
-// 5960 以上恒为一品，再高的值没有新的最优区间；滑块到 6000 为止。
+// 平时悟性超过约 1055 后恒为买三品中阶最优；滑块到 6000 为止。
 const SLIDER_STEPS = 1000
 const SLIDER_MIN = 1
 const SLIDER_MAX = 6000
@@ -59,50 +66,38 @@ function NumberField(props: {
   </label>
 }
 
+function scenarioColor(id: string): string {
+  return scenarioColors[id] ?? '#888'
+}
+
+function percent(value: number | null, digits = 1): string {
+  return value === null ? '—' : `${value.toFixed(digits)}%`
+}
+
 export default function WuxingDanScreen() {
   const [config, setConfig] = useState<WuxingDanConfig>(loadConfig)
 
   useEffect(() => { saveConfig(config) }, [config])
 
-  const results = useMemo(
-    () => config.tiers.map(tier => computeTier(config.baseWuxing, tier)),
-    [config],
-  )
+  const ranked = useMemo(() => rankScenarios(config.baseWuxing), [config.baseWuxing])
+  const fastest = ranked[0] ?? null
+  const fastestColor = fastest ? scenarioColor(fastest.scenario.id) : undefined
 
-  const bestIndex = useMemo(() => {
-    let best = -1
-    results.forEach((result, index) => {
-      if (result.averageWuxing === null) return
-      if (best < 0 || result.averageWuxing > (results[best].averageWuxing ?? -Infinity)) best = index
-    })
-    return best
-  }, [results])
-
-  const bestRanges = useMemo(() => bestTierRanges(config.tiers), [config.tiers])
-  const best = bestIndex >= 0 ? results[bestIndex] : null
-  const activeColor = bestIndex >= 0 ? tierColors[bestIndex] : undefined
-
+  const bestRanges = useMemo(() => bestScenarioRanges(SCENARIOS), [])
   const segments = useMemo(() => bestRanges.map(range => {
     const from = sliderPosition(Math.max(SLIDER_MIN, range.from))
     const to = range.to === null ? SLIDER_STEPS : sliderPosition(range.to)
     return {
-      tierIndex: range.tierIndex,
+      scenario: SCENARIOS[range.scenarioIndex],
       left: Math.min(from, to) / SLIDER_STEPS * 100,
       width: Math.max(0, Math.abs(to - from)) / SLIDER_STEPS * 100,
     }
   }), [bestRanges])
 
   const formula = useMemo(() => katex.renderToString(
-    String.raw`v_2 = \frac{n\,m\,(v_0 + v_1)}{t + n\,m}`,
+    String.raw`v_2 = \frac{n\,m\,(v_0 + v_1)}{t + n\,m} \qquad D = 1000\,\frac{v_0}{v_2}`,
     { displayMode: true, throwOnError: false },
   ), [])
-
-  function updateTier(index: number, patch: Partial<WuxingDanTier>) {
-    setConfig(previous => ({
-      ...previous,
-      tiers: previous.tiers.map((tier, tierIndex) => tierIndex === index ? { ...tier, ...patch } : tier),
-    }))
-  }
 
   return <main className={styles.page}>
     <header className={styles.head}>
@@ -110,21 +105,21 @@ export default function WuxingDanScreen() {
       <button type="button" className={styles.reset} onClick={() => setConfig(defaultConfig())}>恢复默认</button>
     </header>
     <p className={styles.intro}>
-      悟性就是读书速度。炼丹的 t 天读不了书，丹药存着按需服用；把一轮的炼制和药效摊平，得到长期速度 v2，和 v0 直接比。
+      按 1000 天读书量比较几种方案，唯一变量是平时悟性 v<sub>0</sub>；买丹视为无限供应，自炼按一轮炼制加药效覆盖摊平。
     </p>
 
     <section className={styles.controls} aria-label="基础参数">
       <div className={styles.v0Row}>
-        <span className={styles.v0Label}>平时速度 v0</span>
+        <span className={styles.v0Label}>平时悟性 v<sub>0</sub></span>
         <NumberField
           value={config.baseWuxing}
-          label="平时悟性速度"
+          label="平时悟性"
           suffix="%"
           onChange={value => setConfig(previous => ({ ...previous, baseWuxing: value }))}
         />
-        {best && best.averageWuxing !== null && <span className={styles.bestNow}>
-          <i className={styles.bestDot} style={{ background: activeColor }} />
-          {tierLabels[bestIndex]} · v2 {Math.round(best.averageWuxing)}%
+        {fastest && fastest.result.readingDays !== null && <span className={styles.bestNow}>
+          <i className={styles.bestDot} style={{ background: fastestColor }} />
+          最快 {fastest.scenario.label} · {Math.round(fastest.result.readingDays)} 天
         </span>}
       </div>
       <div className={styles.sliderRow}>
@@ -134,7 +129,7 @@ export default function WuxingDanScreen() {
             {segments.map((segment, index) => <span
               key={`segment-${index}`}
               className={styles.segment}
-              style={{ left: `${segment.left}%`, width: `${segment.width}%`, background: tierColors[segment.tierIndex] }}
+              style={{ left: `${segment.left}%`, width: `${segment.width}%`, background: scenarioColor(segment.scenario.id) }}
             />)}
           </div>
           <input
@@ -144,8 +139,8 @@ export default function WuxingDanScreen() {
             max={SLIDER_STEPS}
             step={1}
             value={sliderPosition(config.baseWuxing)}
-            aria-label="拖动调整平时速度 v0"
-            style={{ '--active': activeColor } as React.CSSProperties}
+            aria-label="拖动调整平时悟性"
+            style={{ '--active': fastestColor } as React.CSSProperties}
             onChange={event => setConfig(previous => ({ ...previous, baseWuxing: sliderValue(Number(event.target.value)) }))}
           />
         </div>
@@ -154,38 +149,29 @@ export default function WuxingDanScreen() {
     </section>
 
     <div className={styles.tableWrap}>
-      <table className={styles.table} aria-label="悟性丹效益计算表">
+      <table className={styles.table} aria-label="悟性丹时间效益对比表">
         <thead>
           <tr>
-            <th scope="col">品级</th>
-            <th scope="col">炼制 t <span>天</span></th>
-            <th scope="col">产量 n <span>颗</span></th>
-            <th scope="col">持续 m <span>天</span></th>
-            <th scope="col">额外增速 v1 <span>点</span></th>
-            <th scope="col">折算速度 v2</th>
+            <th scope="col">方案</th>
+            <th scope="col">额外增速 v<sub>1</sub></th>
+            <th scope="col">折算速度 v<sub>2</sub></th>
+            <th scope="col">节省时间</th>
+            <th scope="col">原 1000 天现需</th>
           </tr>
         </thead>
         <tbody>
-          {config.tiers.map((tier, index) => {
-            const result = results[index]
-            const isBest = index === bestIndex
-            return <tr key={tierLabels[index]}>
+          {ranked.map(({ scenario, result }, index) => {
+            const isFastest = index === 0 && result.readingDays !== null
+            return <tr key={scenario.id}>
               <th scope="row">
-                <i className={styles.tierDot} style={{ background: tierColors[index] }} />
-                {tierLabels[index]}
-                {isBest && <span className={styles.bestTag}>最优</span>}
+                <i className={styles.tierDot} style={{ background: scenarioColor(scenario.id) }} />
+                {scenario.label}
+                {isFastest && <span className={styles.bestTag}>最快</span>}
               </th>
-              <td><NumberField value={tier.craftDays} label={`${tierLabels[index]}炼制天数`}
-                onChange={value => updateTier(index, { craftDays: value })} /></td>
-              <td><NumberField value={tier.yieldPerCraft} label={`${tierLabels[index]}单次产量`}
-                onChange={value => updateTier(index, { yieldPerCraft: value })} /></td>
-              <td><NumberField value={tier.effectDays} label={`${tierLabels[index]}每颗持续天数`}
-                onChange={value => updateTier(index, { effectDays: value })} /></td>
-              <td><NumberField value={tier.bonusPct} label={`${tierLabels[index]}额外增速`}
-                onChange={value => updateTier(index, { bonusPct: value })} /></td>
-              <td className={styles.v2}>
-                {result.averageWuxing === null ? '—' : `${Math.round(result.averageWuxing)}%`}
-              </td>
+              <td>+{formatNumber(scenario.tier.bonusPct)}</td>
+              <td className={styles.v2}>{percent(result.averageWuxing)}</td>
+              <td>{percent(result.daysSavedPct)}</td>
+              <td>{result.readingDays === null ? '—' : `${Math.round(result.readingDays)} 天`}</td>
             </tr>
           })}
         </tbody>
@@ -194,9 +180,9 @@ export default function WuxingDanScreen() {
 
     <div className={styles.formula} dangerouslySetInnerHTML={{ __html: formula }} />
     <p className={styles.note}>
-      v<sub>0</sub> 平时速度，t 炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度。
-      丹药存背包按需服用，不必炼完即吃；但一本书读完时药效可能还没结束，m 越大越容易剩。
-      v<sub>2</sub> 接近时优先选 m 小的品级。各品级独立计算，改动即时重算并保存在当前浏览器。
+      v<sub>0</sub> 平时悟性，t 炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度，D 是读完原 1000 天读书量所需天数。
+      买丹不占炼制时间，折算速度就是 v<sub>0</sub> + v<sub>1</sub>；自炼的 t 天不读书，药效期按 v<sub>0</sub> + v<sub>1</sub> 读，整轮摊平得到 v<sub>2</sub>。
+      表格按 D 升序排列，改动 v<sub>0</sub> 即时重算并保存在当前浏览器。
     </p>
   </main>
 }

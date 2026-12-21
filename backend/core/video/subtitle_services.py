@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 from filelock import FileLock
@@ -18,6 +19,17 @@ from backend.models import AppSetting
 
 logger = logging.getLogger(__name__)
 DAEMON_MODULE = 'backend.services.subtitle_daemon'
+WORKER_SOURCE_FILES = (
+    'backend/services/subtitle_daemon.py',
+    'backend/core/video/subtitle_services.py',
+    'backend/core/video/activity.py',
+    'backend/core/video/chan_transcription.py',
+    'backend/core/video/ocr.py',
+    'backend/core/video/ocr_jobs.py',
+    'backend/core/video/study.py',
+    'backend/core/video/punctuation.py',
+    'backend/core/video/bilibili_import.py',
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +55,20 @@ VIDEO_STUDY_OCR = SubtitleService(
     default_enabled=True,
 )
 SUBTITLE_SERVICES = {service.key: service for service in (CHAN_TRANSCRIPTION, VIDEO_STUDY_OCR)}
+
+
+def subtitle_worker_code_signature() -> str:
+    """Fingerprint the code an independent subtitle worker has loaded."""
+    digest = sha256()
+    for relative in WORKER_SOURCE_FILES:
+        digest.update(relative.encode('utf-8'))
+        digest.update(b'\0')
+        try:
+            digest.update((ROOT_DIR / relative).read_bytes())
+        except OSError:
+            pass
+        digest.update(b'\0')
+    return digest.hexdigest()[:16]
 
 
 def subtitle_service_root() -> Path:

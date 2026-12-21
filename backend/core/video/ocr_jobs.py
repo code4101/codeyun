@@ -32,6 +32,7 @@ from backend.core.video.study import list_studies, load_study, study_directory, 
 from backend.core.video.bilibili_import import write_asset
 from backend.core.video.library import GROUPS, study_group
 from backend.core.video.ocr import (
+    OCR_RECONCILE_ALGORITHM,
     publish_ocr_correction,
     reconcile_burned_subtitles,
     scan_burned_subtitles,
@@ -39,7 +40,7 @@ from backend.core.video.ocr import (
 )
 
 logger = logging.getLogger(__name__)
-ALGORITHM = 'burned-cue-reconcile-v1'
+ALGORITHM = OCR_RECONCILE_ALGORITHM
 INCREMENTAL_SCORE_MIN = 0.93
 CHECKED_STATUSES = frozenset({'corrected', 'no-burned-subtitles', 'review-required',
                               'reviewed-preserved', 'user-revision-preserved', 'awaiting-transcript'})

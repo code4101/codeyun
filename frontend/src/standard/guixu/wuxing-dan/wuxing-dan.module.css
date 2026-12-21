@@ -174,7 +174,7 @@
 }
 
 .table {
-  width: 100%;
+  width: auto;
   max-width: 100%;
   border-collapse: collapse;
   font-size: 14px;
@@ -194,21 +194,6 @@
 .table td:first-child {
   padding-left: 0;
   text-align: left;
-}
-
-/* 列宽按内容收紧（width 不含左右 padding），避免字段之间出现大片空白。 */
-.table thead th:first-child {
-  width: 56px;
-}
-
-.table thead th:nth-child(2),
-.table thead th:nth-child(3),
-.table thead th:nth-child(4) {
-  width: 62px;
-}
-
-.table thead th:nth-child(5) {
-  width: 74px;
 }
 
 .table thead th {

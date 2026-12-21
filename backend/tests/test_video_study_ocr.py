@@ -111,6 +111,81 @@ def test_reconcile_splits_spanning_caption_and_ignores_unrelated_screen_line():
     assert metrics['changed_segments'] == 2
 
 
+def test_multiline_ui_text_does_not_pollute_long_spoken_paragraph():
+    raw = {'segments': [{'start': 0, 'end': 20, 'text': '还快还能指挥他画UI剪片子，甚至能弹电子吉他，每周只能用俩小时。'}]}
+    rows = [
+        {'time': time, 'lines': [
+            {'text': 'Take what we just cut and', 'score': .99},
+            {'text': 'move it to a new sequence.', 'score': .99},
+            {'text': '还能指挥它画UI剪片子', 'score': .99},
+        ]} for time in (1, 1.5)
+    ] + [
+        {'time': time, 'lines': [{'text': '甚至能弹电子吉他', 'score': .99}]} for time in (3, 3.5)
+    ] + [
+        {'time': time, 'lines': [{'text': '每周只能用俩小时', 'score': .99}]} for time in (6, 6.5)
+    ]
+    candidate, metrics = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=20)
+    assert candidate['segments'][0]['text'] == '还快还能指挥它画UI剪片子，甚至能弹电子吉他，每周只能用俩小时。'
+    assert 'Take what' not in candidate['segments'][0]['text']
+    assert metrics['accepted_cues'] >= 3 and metrics['auto_publish']
+
+
+def test_local_phrase_correction_preserves_paragraph_and_ignores_title_card():
+    raw = {'segments': [{
+        'start': 0, 'end': 20,
+        'text': '好在有个开发者只会他逆向复刻自己，30分钟搓出来开源版open AI放出skyd背后。',
+    }]}
+    rows = [
+        {'time': time, 'lines': [{'text': text, 'score': .99}]}
+        for time, text in [
+            (1, '好在有个开发者'), (1.5, '好在有个开发者'),
+            (3, '指挥他逆向复刻自己'), (3.5, '指挥他逆向复刻自己'),
+            (6, '30分钟搓出来开源版「Freefall」'), (6.5, '30分钟搓出来开源版「Freefall」'),
+            (9, 'OpenAI放出Skydrive背后'),
+        ]
+    ]
+    candidate, metrics = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=20)
+    text = candidate['segments'][0]['text']
+    assert text == '好在有个开发者指挥他逆向复刻自己，30分钟搓出来开源版openAI放出Skydrive背后。'
+    assert '「Freefall」' not in text and metrics['changed_segments'] == 1
+
+
+def test_title_card_spanning_segment_boundary_only_corrects_matching_words():
+    raw = {'segments': [
+        {'start': 0, 'end': 10, 'text': '30分钟搓出来开源版open AI放出skyd背后。'},
+        {'start': 9.9, 'end': 20, 'text': '后的实时对话模型，原声支持全双攻视频。'},
+    ]}
+    rows = [
+        {'time': time, 'lines': [{'text': 'OpenAI放出Skydrive背后的实时对话模型', 'score': .99}]}
+        for time in (9, 9.5, 10, 10.5)
+    ]
+    candidate, _ = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=20)
+    assert candidate['segments'][0]['text'] == '30分钟搓出来开源版openAI放出Skydrive背后。'
+    assert candidate['segments'][1]['text'] == '后的实时对话模型，原声支持全双攻视频。'
+
+
+def test_ocr_noise_fragments_do_not_corrupt_chinese_text():
+    raw = {'segments': [{'start': 0, 'end': 15, 'text': '参数少4分之1，扫描一下脑信号就能还原画面。'}]}
+    rows = [
+        {'time': time, 'lines': [{'text': '参数少1/4', 'score': .99}]} for time in (1, 1.5)
+    ] + [
+        {'time': time, 'lines': [{'text': '扫描一下脑信号ng', 'score': .99}]} for time in (4, 4.5)
+    ] + [
+        {'time': time, 'lines': [{'text': '就能还原画面', 'score': .99}]} for time in (7, 7.5)
+    ]
+    candidate, _ = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=15)
+    assert candidate['segments'][0]['text'] == raw['segments'][0]['text']
+
+
+def test_uncovered_speech_is_never_deleted_by_a_short_cue():
+    raw = {'segments': [{'start': 0, 'end': 10, 'text': '前面一句话后面一句话很长'}]}
+    rows = [
+        {'time': time, 'lines': [{'text': '前面一句话', 'score': .99}]} for time in (.5, 1)
+    ]
+    candidate, _ = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=10)
+    assert candidate['segments'][0]['text'] == raw['segments'][0]['text']
+
+
 def test_ocr_derivative_is_source_bound_and_reviewed_final_wins(tmp_path,monkeypatch):
     import hashlib
     monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path))

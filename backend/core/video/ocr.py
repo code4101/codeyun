@@ -216,61 +216,121 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     return state
 
 
-OCR_RECONCILE_ALGORITHM = 'burned-cue-reconcile-v2'
+OCR_RECONCILE_ALGORITHM = 'burned-cue-reconcile-v3'
+
+
+def _ocr_plain(text: str) -> str:
+    """Normalize text for OCR alignment while keeping decimal points intact."""
+    from backend.core.video.punctuation import MARKS
+
+    chars = []
+    for index, char in enumerate(text):
+        if char.isspace():
+            continue
+        if char in MARKS:
+            if (char == '.' and 0 < index < len(text) - 1
+                    and text[index - 1].isdigit() and text[index + 1].isdigit()):
+                chars.append(char)
+            continue
+        chars.append(char)
+    return ''.join(chars)
+
+
+def _restore_source_text(original: str, normalized: str) -> str:
+    """Project source punctuation onto corrected text without losing decimals."""
+    from backend.core.video.punctuation import preserve_source_punctuation
+
+    placeholder = '\u2024'
+    restored = preserve_source_punctuation(original, normalized.replace('.', placeholder))
+    return restored.replace(placeholder, '.')
+
+
+def _speech_affinity(text: str, speech: str) -> float:
+    """Measure how much of an OCR line occurs in nearby speech, rejecting scattered letters."""
+    from backend.core.video.punctuation import content
+
+    plain = content(text).casefold()
+    if not plain or not speech:
+        return 0.0
+    blocks = SequenceMatcher(None, plain, speech, autojunk=False).get_matching_blocks()
+    matched = sum(block.size for block in blocks)
+    longest = max((block.size for block in blocks), default=0)
+    has_han = any('\u4e00' <= char <= '\u9fff' for char in plain)
+    if len(plain) <= 3:
+        if longest < 2 and not (has_han and matched >= 1):
+            return 0.0
+    elif longest < 2:
+        return 0.0
+    return matched / len(plain)
 
 
 def _prefer_spoken_lines(observations: list[dict], segments: list[dict], fps: float) -> list[dict]:
-    """Keep wrapped subtitles, but drop unrelated lines from the same frame."""
+    """Keep wrapped subtitles, but drop unrelated UI lines from the same frame."""
     from backend.core.video.punctuation import content
 
     normalized = []
     for frame in observations:
         lines = frame['lines']
         if len(lines) > 1:
-            nearby = [content(s['text']) for s in segments
-                      if s['start'] < frame['time'] + .5 / fps and s['end'] > frame['time'] - .5 / fps]
-            if nearby and any(nearby):
-                references = [*nearby, ''.join(nearby)]
-                def similarity(text):
-                    return max(SequenceMatcher(None, content(text), speech, autojunk=False).ratio()
-                               for speech in references if speech)
-                best = max(lines, key=lambda line: similarity(line['text']))
-                best_score = similarity(best['text'])
-                if best_score >= .5 and best_score >= similarity(''.join(line['text'] for line in lines)) + .04:
-                    lines = [best]
+            nearby = ''.join(content(s['text']).casefold() for s in segments
+                             if s['start'] < frame['time'] + 1.0 and s['end'] > frame['time'] - 1.0)
+            if nearby:
+                scored = [(_speech_affinity(line['text'], nearby), line) for line in lines]
+                best = max((score for score, _ in scored), default=0.0)
+                if best >= .55:
+                    threshold = max(.55, best - .30)
+                    lines = [line for score, line in scored if score >= threshold]
+                else:
+                    lines = []
         normalized.append({**frame, 'lines': lines})
     return normalized
 
 
-def _split_overlapping_cue(text: str, originals: list[str]) -> tuple[float, list[str]]:
-    """Split an OCR cue at aligned speech boundaries, preserving original timestamps."""
-    if len(originals) < 2 or not all(originals):
-        return 0, []
-    alignment = SequenceMatcher(None, ''.join(originals), text, autojunk=False)
-    strongest = max(SequenceMatcher(None, original, text, autojunk=False).ratio() for original in originals)
-    score = alignment.ratio()
-    if score < max(.58, strongest + .08):
-        return 0, []
-    offsets, offset = [0], 0
-    for original in originals[:-1]:
-        offset += len(original)
-        for _, start, end, target_start, target_end in alignment.get_opcodes():
-            if start < offset <= end:
-                position = target_start + round((offset - start) * (target_end - target_start) / (end - start))
-                offsets.append(position)
-                break
-    offsets.append(len(text))
-    parts = [text[start:end] for start, end in zip(offsets, offsets[1:])]
-    return (score, parts) if len(parts) == len(originals) and all(parts) else (0, [])
+def _safe_ocr_edit(tag: str, speech: str, ocr: str, a1: int, a2: int, b1: int, b2: int,
+                   whole_short: bool) -> bool:
+    """Bound automatic changes to small locally anchored substitutions and insertions."""
+    a_text, b_text = speech[a1:a2], ocr[b1:b2]
+    alen, blen = len(a_text), len(b_text)
+    interior = a1 > 0 and a2 < len(speech) and b1 > 0 and b2 < len(ocr)
+    if tag == 'replace':
+        if not (interior or whole_short) or not alen or not blen:
+            return False
+        if any('\u4e00' <= char <= '\u9fff' for char in a_text + b_text):
+            return max(alen, blen) <= 4 and max(alen, blen) <= 2.5 * min(alen, blen)
+        return max(alen, blen) <= 12 and max(alen, blen) <= 2.5 * min(alen, blen)
+    if tag == 'insert':
+        if not interior or blen > 4:
+            return False
+        folded = b_text.casefold()
+        following = speech[a1:a1 + blen].casefold()
+        if following and (following.startswith(folded) or folded.startswith(following)):
+            return False
+        before = speech[a1 - 1] if a1 else ''
+        after = speech[a1] if a1 < len(speech) else ''
+        if any(ord(char) < 128 for char in b_text):
+            if any(char.isascii() and char.isalpha() for char in b_text):
+                if not ((before.isascii() and before.isalnum()) or (after.isascii() and after.isalnum())):
+                    return False
+            else:
+                nearby = speech[max(0, a1 - 4):a1 + 4]
+                anchored = ((before.isascii() and before.isalpha())
+                            or (after.isascii() and after.isdigit()))
+                if not anchored or all(char in nearby for char in b_text if char.isdigit()):
+                    return False
+        return True
+    if tag == 'delete':
+        return interior and alen <= 2
+    return False
 
 
 def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: float, duration: float) -> tuple[dict, dict]:
     """Use stable burned-in cues to revise text while retaining speech segments.
 
-    Align a visual line across speech boundaries when its wording supports the split.
-    Cues outside spoken bounds, low-confidence UI text and text unrelated to the
-    ASR are excluded. The result is a constrained correction rather than a second
-    unaligned transcript.
+    Each speech segment is aligned independently against the visual cues that
+    overlap it. Only small, locally anchored edits are applied, so a short cue or
+    a title card can correct its matching words without replacing the paragraph.
+    Cues outside spoken bounds, low-confidence UI text and unrelated screen text
+    are excluded.
     """
     from backend.core.video.timing import timed_fragments
     # Automatic evidence may revise text but must never remove or reorder a
@@ -283,94 +343,82 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
             'auto_publish':False}
     speech_end=max(float(item['end']) for item in segments)
     cues=[cue for cue in subtitle_track(_prefer_spoken_lines(observations, segments, fps),fps)
-          if cue['start'] < speech_end and cue['start'] < duration]
-    assignments=[[] for _ in segments]
-    accepted=[]
-    for cue in cues:
-        text=re.sub(r'\s+','',cue['text']).strip()
-        if not text or len(text)>5000 or sum('\u4e00'<=c<='\u9fff' for c in text)<1:
+          if cue['start'] < speech_end and cue['start'] < duration and cue.get('score',0) >= .90]
+    accepted={};covered=[set() for _ in segments];corrected=[];changed=0
+    for index, segment in enumerate(segments):
+        original = str(segment['text'])
+        speech = _ocr_plain(original)
+        overlapping = [
+            (cue_index, cue) for cue_index, cue in enumerate(cues)
+            if min(cue['end'], float(segment['end'])) - max(cue['start'], float(segment['start'])) > 0
+        ]
+        if not speech or not overlapping:
+            corrected.append({**segment})
             continue
-        overlaps=[]
-        for index,segment in enumerate(segments):
-            overlap=max(0,min(cue['end'],float(segment['end']))-max(cue['start'],float(segment['start'])))
-            if overlap>0:
-                overlaps.append((overlap,index))
-        if not overlaps:
+        parts, ranges, cursor = [], [], 0
+        for cue_index, cue in overlapping:
+            plain = _ocr_plain(cue['text'])
+            if not plain:
+                continue
+            parts.append(plain)
+            ranges.append((cue_index, cursor, cursor + len(plain)))
+            cursor += len(plain)
+        ocr = ''.join(parts)
+        if len(ocr) < 2:
+            corrected.append({**segment})
             continue
-        overlap,index=max(overlaps)
-        if cue.get('score',0)<.90:
-            continue
-        touching = sorted(i for amount, i in overlaps if amount >= .18)
-        centers = touching.index(index) if index in touching else -1
-        texts = [re.sub(r'\s+', '', str(segments[i]['text'])) for i in touching]
-        parts, split_at, score = [], 0, 0
-        if centers >= 0:
-            for left in range(centers + 1):
-                for right in range(max(left + 2, centers + 1), len(touching) + 1):
-                    strength, pieces = _split_overlapping_cue(text, texts[left:right])
-                    if strength > score:
-                        score, parts, split_at = strength, pieces, left
-        if parts:
-            for i, part in zip(touching[split_at:], parts):
-                assignments[i].append((cue, part))
-            accepted.append(cue)
-            continue
-        original=re.sub(r'\s+','',str(segments[index]['text']))
-        if not original:
-            continue
-        similarity=SequenceMatcher(None,text,original,autojunk=False).ratio()
-        length_ratio=len(text)/max(1,len(original))
-        if similarity<.18 or not .25<=length_ratio<=2.5:
-            continue
-        assignments[index].append((cue,text))
-        accepted.append(cue)
-    corrected=[];changed=0;covered_seconds=0.0
-    from backend.core.video.punctuation import content, preserve_source_punctuation
-    for index, (segment, selected) in enumerate(zip(segments, assignments)):
-        text=''.join(item[1] for item in selected) if selected else str(segment['text'])
-        if selected and index > 0:
-            previous = segments[index - 1]
-            first_cue = selected[0][0]
-            # Frame sampling can put the beginning of a line just after a speech boundary.
-            if previous['start'] < segment['start'] and first_cue['start'] <= previous['end'] + .5 / fps:
-                left, original = content(previous['text']), content(segment['text'])
-                for length in range(min(len(left), len(text) - 1), 1, -1):
-                    prefix = left[-length:]
-                    if text.startswith(prefix) and not original.startswith(prefix):
-                        text = text[length:].lstrip()
-                        break
-        if selected and (not text.strip() or not .25<=len(text)/max(1,len(str(segment['text'])))<=2.5):
-            text=str(segment['text']);selected=[]
-        # A matching substring alone does not justify deleting observable speech.
-        if selected and content(text) in content(str(segment['text'])):
-            text=str(segment['text'])
-        text=preserve_source_punctuation(str(segment['text']),text)
-        updated={**segment,'text':text}
-        tokens=updated.get('tokens',[]);timestamps=updated.get('timestamps',[])
-        updated['fragments']=(timed_fragments(text,tokens,timestamps,float(updated['end']))
-                              if tokens and timestamps else [])
-        if selected:
-            updated['ocr_evidence']={
-                'source':'burned-in-ocr','samples':sum(item[0]['samples'] for item in selected),
-                'ocr_samples':sum(item[0].get('ocr_samples',0) for item in selected),
-                'score':min(item[0]['score'] for item in selected),
+        opcodes = SequenceMatcher(None, speech, ocr, autojunk=False).get_opcodes()
+        whole_short = len(speech) <= 4 and len(ocr) <= 8
+        edits, covered_positions = [], set()
+        seg_cues = set()
+        for tag, a1, a2, b1, b2 in opcodes:
+            if tag == 'equal':
+                if a2 - a1 >= 2 or len(speech) <= 4:
+                    covered_positions.update(range(a1, a2))
+            elif _safe_ocr_edit(tag, speech, ocr, a1, a2, b1, b2, whole_short):
+                edits.append((a1, a2, ocr[b1:b2]))
+                if tag == 'replace' and (a2 - a1 >= 2 or len(speech) <= 4):
+                    covered_positions.update(range(a1, a2))
+            if tag in {'equal', 'replace'} and (b2 - b1 >= 2 or len(speech) <= 4):
+                for cue_index, start, end in ranges:
+                    if b1 < end and b2 > start:
+                        seg_cues.add(cue_index)
+        for cue_index in seg_cues:
+            accepted[cue_index] = float(cues[cue_index].get('score') or 0)
+        updated = {**segment}
+        if edits:
+            revised = speech
+            for a1, a2, replacement in sorted(edits, key=lambda item: (item[0], item[1]), reverse=True):
+                revised = revised[:a1] + replacement + revised[a2:]
+            text = _restore_source_text(original, revised)
+            updated['text'] = text
+            tokens = updated.get('tokens', [])
+            timestamps = updated.get('timestamps', [])
+            if tokens and timestamps:
+                updated['fragments'] = timed_fragments(text, tokens, timestamps, float(updated['end']))
+            if text != original:
+                changed += 1
+        if seg_cues:
+            covered[index] = covered_positions
+            updated['ocr_evidence'] = {
+                'source': 'burned-in-ocr',
+                'samples': sum(int(cues[cue_index].get('samples') or 0) for cue_index in seg_cues),
+                'ocr_samples': sum(int(cues[cue_index].get('ocr_samples') or 0) for cue_index in seg_cues),
+                'score': min(float(cues[cue_index].get('score') or 0) for cue_index in seg_cues),
             }
-            covered_seconds+=sum(max(0,min(item[0]['end'],float(segment['end']))-max(item[0]['start'],float(segment['start'])))
-                                 for item in selected)
-        if text!=segment['text']:
-            changed+=1
         corrected.append(updated)
-    accepted_cues=len(accepted)
-    speech_seconds=sum(max(0,float(item['end'])-float(item['start'])) for item in segments)
+    total_chars = sum(len(_ocr_plain(str(item['text']))) for item in segments)
+    covered_chars = sum(len(positions) for positions in covered)
+    accepted_segments = sum('ocr_evidence' in item for item in corrected)
     metrics={
-        'cues':len(cues),'accepted_cues':accepted_cues,'segments':len(segments),
-        'accepted_segments':sum(bool(items) for items in assignments),
-        'segment_ratio':sum(bool(items) for items in assignments)/len(segments),
-        'coverage_ratio':min(1.0,covered_seconds/max(.001,speech_seconds)),
-        'confidence':(sum(float(cue['score']) for cue in accepted)/accepted_cues if accepted_cues else 0),
+        'cues':len(cues),'accepted_cues':len(accepted),'segments':len(segments),
+        'accepted_segments':accepted_segments,
+        'segment_ratio':accepted_segments/max(1,len(segments)),
+        'coverage_ratio':min(1.0,covered_chars/max(1,total_chars)),
+        'confidence':(sum(accepted.values())/len(accepted) if accepted else 0),
         'changed_segments':changed,
     }
-    metrics['auto_publish']=bool(accepted_cues>=3 and metrics['segment_ratio']>=.45
+    metrics['auto_publish']=bool(len(accepted)>=3 and metrics['segment_ratio']>=.45
                                  and metrics['coverage_ratio']>=.55 and metrics['confidence']>=.93)
     return {'source':'ocr-corrected+asr','algorithm':OCR_RECONCILE_ALGORITHM,'segments':corrected},metrics
 

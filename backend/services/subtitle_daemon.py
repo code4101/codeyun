@@ -19,9 +19,11 @@ from backend.core.video.subtitle_services import (
     SubtitleService,
     subtitle_service_enabled,
     subtitle_service_root,
+    subtitle_worker_code_signature,
 )
 
 logger = logging.getLogger(__name__)
+WORKER_CODE_CHECK_SECONDS = 30.0
 
 
 def run_slice(service: SubtitleService, *, should_stop) -> dict:
@@ -43,8 +45,25 @@ def run_slice(service: SubtitleService, *, should_stop) -> dict:
 
 
 def run_service(service: SubtitleService) -> None:
+    code_signature = subtitle_worker_code_signature()
+    next_code_check = time.monotonic() + WORKER_CODE_CHECK_SECONDS
+    code_changed = False
+
     def should_stop() -> bool:
-        return not subtitle_service_enabled(service)
+        nonlocal next_code_check, code_changed
+        if code_changed:
+            return True
+        if not subtitle_service_enabled(service):
+            return True
+        now = time.monotonic()
+        if now < next_code_check:
+            return False
+        next_code_check = now + WORKER_CODE_CHECK_SECONDS
+        if subtitle_worker_code_signature() == code_signature:
+            return False
+        code_changed = True
+        logger.info('Worker source changed; restarting from updated code')
+        return True
 
     last_result = None
     while not should_stop():

@@ -137,3 +137,25 @@ def test_service_survives_slice_exception_before_result(monkeypatch):
     monkeypatch.setattr(daemon, 'run_slice', slice_work)
     daemon.run_service(service)
     assert len(calls) == 2
+
+
+def test_service_exits_when_worker_code_changes(monkeypatch):
+    service = services.VIDEO_STUDY_OCR
+    now = 0
+    calls = []
+    signatures = iter(('code-a', 'code-b'))
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def slice_work(spec, *, should_stop):
+        calls.append(now)
+        return {'status': 'deferred'}
+
+    monkeypatch.setattr(daemon, 'time', SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(daemon, 'subtitle_service_enabled', lambda spec: True)
+    monkeypatch.setattr(daemon, 'subtitle_worker_code_signature', lambda: next(signatures))
+    monkeypatch.setattr(daemon, 'run_slice', slice_work)
+    daemon.run_service(service)
+    assert calls == [0]

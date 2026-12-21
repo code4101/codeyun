@@ -9,10 +9,15 @@ export interface WuxingDanTier {
   bonusPct: number
 }
 
+export interface WuxingDanScenario {
+  id: string
+  label: string
+  tier: WuxingDanTier
+}
+
 export interface WuxingDanConfig {
   /** 平时悟性，100 表示基准读书速度，167 表示 167%。 */
   baseWuxing: number
-  tiers: WuxingDanTier[]
 }
 
 export interface WuxingDanTierResult {
@@ -30,48 +35,80 @@ export interface WuxingDanTierResult {
   gainPoints: number | null
 }
 
+export interface WuxingDanScenarioResult extends WuxingDanTierResult {
+  /** 相比不吃丹节省的时间比例（百分比）；参数不合法时为 null。 */
+  daysSavedPct: number | null
+  /** 读完原本需要 1000 天的读书量，现在所需天数；参数不合法时为 null。 */
+  readingDays: number | null
+}
+
+export interface WuxingDanRankedScenario {
+  scenarioIndex: number
+  scenario: WuxingDanScenario
+  result: WuxingDanScenarioResult
+}
+
+/** 固定的比较基准：原本需要 1000 天读完的读书量。 */
+export const READING_DAYS = 1000
+
 /** 工具数据结构版本。改动默认值或字段时 +1，旧缓存会整份作废并回到新默认值。 */
-export const TOOL_VERSION = 1
+export const TOOL_VERSION = 2
 export const STORAGE_KEY = 'guixu:wuxing-dan'
+
+/**
+ * 商店直接购买的丹药不占炼制时间（t=0、n=1），
+ * 相当于无限供应、吃完立刻接下一颗，v2 = v0 + v1。
+ */
+export const SCENARIOS: WuxingDanScenario[] = [
+  {
+    id: 'buy-2-mid',
+    label: '买二品中阶',
+    tier: { craftDays: 0, yieldPerCraft: 1, effectDays: 45, bonusPct: 15 },
+  },
+  {
+    id: 'buy-3-mid',
+    label: '买三品中阶',
+    tier: { craftDays: 0, yieldPerCraft: 1, effectDays: 60, bonusPct: 25 },
+  },
+  {
+    id: 'craft-3-top',
+    label: '自炼三品顶阶',
+    tier: { craftDays: 5, yieldPerCraft: 6, effectDays: 60, bonusPct: 40 },
+  },
+  {
+    id: 'craft-4-mid',
+    label: '自炼四品中阶',
+    tier: { craftDays: 12, yieldPerCraft: 5, effectDays: 75, bonusPct: 30 },
+  },
+  {
+    id: 'craft-4-upper',
+    label: '自炼四品上阶',
+    tier: { craftDays: 12, yieldPerCraft: 5, effectDays: 75, bonusPct: 39 },
+  },
+  {
+    id: 'craft-4-top',
+    label: '自炼四品顶阶',
+    tier: { craftDays: 12, yieldPerCraft: 5, effectDays: 75, bonusPct: 56 },
+  },
+]
 
 export const DEFAULT_CONFIG: WuxingDanConfig = {
   baseWuxing: 100,
-  tiers: [
-    { craftDays: 1, yieldPerCraft: 6, effectDays: 30, bonusPct: 13 },
-    { craftDays: 2, yieldPerCraft: 6, effectDays: 45, bonusPct: 24 },
-    { craftDays: 5, yieldPerCraft: 6, effectDays: 60, bonusPct: 40 },
-    { craftDays: 12, yieldPerCraft: 5, effectDays: 75, bonusPct: 56 },
-    { craftDays: 30, yieldPerCraft: 3, effectDays: 90, bonusPct: 58 },
-  ],
 }
 
 export function defaultConfig(): WuxingDanConfig {
-  return { baseWuxing: DEFAULT_CONFIG.baseWuxing, tiers: DEFAULT_CONFIG.tiers.map(tier => ({ ...tier })) }
+  return { baseWuxing: DEFAULT_CONFIG.baseWuxing }
 }
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function readTier(value: unknown): WuxingDanTier | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as Record<string, unknown>
-  const craftDays = finiteNumber(record.craftDays)
-  const yieldPerCraft = finiteNumber(record.yieldPerCraft)
-  const effectDays = finiteNumber(record.effectDays)
-  const bonusPct = finiteNumber(record.bonusPct)
-  if (craftDays === null || yieldPerCraft === null || effectDays === null || bonusPct === null) return null
-  return { craftDays, yieldPerCraft, effectDays, bonusPct }
-}
-
 function readConfig(value: unknown): WuxingDanConfig | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Record<string, unknown>
   const baseWuxing = finiteNumber(record.baseWuxing)
-  if (baseWuxing === null || !Array.isArray(record.tiers) || record.tiers.length !== DEFAULT_CONFIG.tiers.length) return null
-  const tiers = record.tiers.map(readTier)
-  if (tiers.some(tier => tier === null)) return null
-  return { baseWuxing, tiers: tiers as WuxingDanTier[] }
+  return baseWuxing === null ? null : { baseWuxing }
 }
 
 /** 读取本浏览器缓存；没有缓存、版本过旧或结构损坏都回到当前默认值。 */
@@ -112,22 +149,55 @@ export function computeTier(baseWuxing: number, tier: WuxingDanTier): WuxingDanT
   }
 }
 
+export function computeScenario(baseWuxing: number, scenario: WuxingDanScenario): WuxingDanScenarioResult {
+  const tierResult = computeTier(baseWuxing, scenario.tier)
+  const averageWuxing = tierResult.averageWuxing
+  const valid = averageWuxing !== null && averageWuxing > 0 && baseWuxing > 0
+  return {
+    ...tierResult,
+    daysSavedPct: valid ? (1 - baseWuxing / averageWuxing) * 100 : null,
+    readingDays: valid ? READING_DAYS * baseWuxing / averageWuxing : null,
+  }
+}
+
+/** 计算各方案并按读完 1000 天读书量所需天数升序排列（最快在前）。 */
+export function rankScenarios(
+  baseWuxing: number,
+  scenarios: WuxingDanScenario[] = SCENARIOS,
+): WuxingDanRankedScenario[] {
+  return scenarios
+    .map((scenario, scenarioIndex) => ({
+      scenarioIndex,
+      scenario,
+      result: computeScenario(baseWuxing, scenario),
+    }))
+    .sort((left, right) => {
+      const leftDays = left.result.readingDays
+      const rightDays = right.result.readingDays
+      if (leftDays === null && rightDays === null) return left.scenarioIndex - right.scenarioIndex
+      if (leftDays === null) return 1
+      if (rightDays === null) return -1
+      return leftDays - rightDays || left.scenarioIndex - right.scenarioIndex
+    })
+}
+
 /**
  * v2 关于 v0 是直线：v2_i(v0) = A_i·v0 + B_i，
  * A_i = n·m/(t+n·m)，B_i = A_i·v1。
- * 所有直线取上包络，就得到 v0 从 0 增大时最优品级的切换区间。
+ * 所有直线取上包络，就得到 v0 从 0 增大时最快方案的切换区间。
  */
 export interface WuxingDanBestRange {
-  tierIndex: number
+  scenarioIndex: number
   /** 区间起点（含）。 */
   from: number
   /** 区间终点（不含）；null 表示没有上限。 */
   to: number | null
 }
 
-export function bestTierRanges(tiers: WuxingDanTier[]): WuxingDanBestRange[] {
-  if (tiers.length === 0) return []
-  const lines = tiers.map(tier => {
+export function bestScenarioRanges(scenarios: WuxingDanScenario[] = SCENARIOS): WuxingDanBestRange[] {
+  if (scenarios.length === 0) return []
+  const lines = scenarios.map(scenario => {
+    const tier = scenario.tier
     const coverage = tier.yieldPerCraft * tier.effectDays
     const cycle = coverage + tier.craftDays
     const usable = Number.isFinite(coverage) && Number.isFinite(cycle) && coverage >= 0 && cycle > 0
@@ -162,12 +232,12 @@ export function bestTierRanges(tiers: WuxingDanTier[]): WuxingDanBestRange[] {
     const sample = next === undefined ? from * 2 + 1 : (from + next) / 2
     const best = bestAt(sample)
     const previous = ranges[ranges.length - 1]
-    if (previous && previous.tierIndex === best) {
+    if (previous && previous.scenarioIndex === best) {
       previous.to = next ?? null
       continue
     }
     if (previous) previous.to = from
-    ranges.push({ tierIndex: best, from, to: next ?? null })
+    ranges.push({ scenarioIndex: best, from, to: next ?? null })
   }
   return ranges
 }
