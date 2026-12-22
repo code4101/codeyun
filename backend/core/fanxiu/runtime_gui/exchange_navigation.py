@@ -71,6 +71,7 @@ def open_exchange_shop_product(
     prefer_current_viewport: bool = False,
     traversal_ratio: float = SHOP_TRAVERSAL_RATIO,
     traversal_duration_seconds: float = SHOP_TRAVERSAL_DURATION_SECONDS,
+    row_ocr_aliases: tuple[str, ...] = (),
 ):
     """Find the next planned product by live row identity before clicking it.
 
@@ -94,6 +95,7 @@ def open_exchange_shop_product(
         raise RuntimeError(f"{label}：缺少 #{shop_scene} 商品列表正式几何")
 
     observations: list[dict[str, Any]] = []
+    compact_aliases = {_compact(alias) for alias in row_ocr_aliases}
 
     def record_miss(tokens, *, page: int, stage: str, reason: str) -> None:
         # Keep the origin observations when a caller permits a long traversal.
@@ -108,7 +110,11 @@ def open_exchange_shop_product(
         # Preserve both linked product lines and standalone numeric prices;
         # the same resolver gates the optional shortcut and normal traversal.
         tokens = tuple(tokens)
-        lines = tuple(_group_ocr_tokens(tokens)) + tuple(
+        grouped_lines = _group_ocr_tokens(tokens)
+        lines = tuple(
+            {**line, "text": name} if _compact(line.get("text")) in compact_aliases else line
+            for line in grouped_lines
+        ) + tuple(
             token for token in tokens
             if re.fullmatch(r"\d+", _compact(token.get("text")))
         )

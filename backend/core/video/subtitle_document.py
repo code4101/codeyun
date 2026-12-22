@@ -25,6 +25,7 @@ _TRANSITION = re.compile(
     r'^(那(?:么|所以|我|接下来)|但(?:是)?|不过|然而|其实|所以|总之|换句话说|'
     r'另一方面|接下来|首先|其次|最后|相比之下|给不了解|一是|二是)'
 )
+_TERMINAL = re.compile(r'[。！？!?…]["”’」』）】》\]]*\s*$')
 
 
 def _json_copy(value):
@@ -80,7 +81,7 @@ def _cue(index: int, segment: dict) -> dict:
 
 
 def _default_groups(cues: list[dict]) -> list[list[str]]:
-    """Build a readable initial paragraph layout, independent of cue timing."""
+    """Combine natural cues into readable paragraphs without cutting mid-sentence."""
     if not cues:
         return []
     groups: list[list[str]] = []
@@ -90,19 +91,22 @@ def _default_groups(cues: list[dict]) -> list[list[str]]:
         chosen = first
         for end in range(first, len(cues)):
             current = cues[end]
-            chars += len(current['text'])
+            chars += len(current['text'].strip())
             nxt = cues[end + 1] if end + 1 < len(cues) else None
             duration = current['end'] - cues[first]['start']
             gap = nxt['start'] - current['end'] if nxt else 0
-            complete = bool(re.search(r'[。！？!?]$', current['text'].strip()))
+            complete = bool(_TERMINAL.search(current['text'].strip()))
             shift = bool(nxt and _TRANSITION.match(nxt['text'].strip()))
             chosen = end
             if nxt is None:
                 break
-            if chars < 65:
-                continue
-            if ((chars >= 170 and (complete or shift or gap >= 1.5))
-                    or chars >= 300 or duration >= 65 or gap >= 2.5):
+            if chars >= 190 or duration >= 45 or gap >= 2.5:
+                break
+            if shift and chars >= 24 and (complete or chars >= 35):
+                break
+            if chars >= 45 and (
+                    (complete and (chars >= 75 or shift or gap >= 1.2))
+                    or chars >= 120 or duration >= 28 or gap >= 1.5):
                 break
         groups.append([cue['id'] for cue in cues[first:chosen + 1]])
         first = chosen + 1

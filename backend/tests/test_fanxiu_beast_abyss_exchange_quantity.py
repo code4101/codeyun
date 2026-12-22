@@ -39,7 +39,7 @@ def test_beast_exchange_uses_common_shop_runtime_quantity_proof(monkeypatch):
     assert calls == [(
         context,
         8,
-        {"unit_price": 400, "label": "兽渊_兑换/道则碎片"},
+        {"unit_price": 400, "label": "兽渊_兑换/道则碎片", "initial_snapshot": None},
     )]
     assert proof["quantity"] == 8
 

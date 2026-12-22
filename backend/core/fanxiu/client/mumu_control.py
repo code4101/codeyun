@@ -437,6 +437,7 @@ def _write_mumu_device_recovery_state(state: dict[str, Any]) -> None:
         "last_recovery_at": float(state.get("last_recovery_at") or 0.0),
         "last_recovery_reason": str(state.get("last_recovery_reason") or ""),
         "startup_grace_active": state.get("startup_grace_active"),
+        "startup_setup_pending": bool(state.get("startup_setup_pending")),
         "vmindex": str(state.get("vmindex") or "1"),
         "updated_at": time.time(),
     }
@@ -1403,6 +1404,20 @@ def mumu_device_health_check(*, vmindex: str = "1", force: bool = False) -> dict
         if not adb_observed:
             info = _mumu_manager_player_info(str(vmindex or "1"))
         status = _mumu_device_health_status_from_info(info)
+        if status == "healthy" and not adb_observed and not any(
+            os.environ.get(key, "").strip() for key in MUMU_ADB_SERIAL_ENV_KEYS
+        ):
+            # After a network mode change the persisted discovery cache can
+            # still contain the old endpoint. Reconcile it with the running
+            # instance before treating a failed cached route as a VM fault.
+            serial = f"{info.get('adb_host_ip', '')}:{info.get('adb_port', '')}"
+            if serial in _dedupe_mumu_adb_serials([serial]):
+                candidates = _mumu_manager_adb_serial_candidates(force_refresh=True)
+                if serial in candidates:
+                    confirmed = _mumu_adb_health_info(str(vmindex or "1"), serials=[serial])
+                    if confirmed is not None:
+                        info = confirmed
+                        adb_observed = True
         error = ""
         if status == "healthy" and not adb_observed:
             # MuMuManager lifecycle flags prove the Android container booted,
@@ -1655,6 +1670,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                     # down so concurrent screenshot callers cannot enqueue a
                     # second force-restart behind this recovery.
                     "startup_grace_active": True,
+                    "startup_setup_pending": True,
                 })
                 _write_mumu_device_recovery_state(_mumu_device_health_state)
             _append_mumu_device_health_event(
@@ -1749,6 +1765,7 @@ def recover_mumu_device(*, vmindex: str = "1", reason: str = "device_health", fo
                 _mumu_device_health_state["frame_ready"] = frame_ready
                 _mumu_device_health_state["graceful_shutdown_error"] = graceful_shutdown_error
                 _mumu_device_health_state["startup_grace_active"] = True
+                _mumu_device_health_state["startup_setup_pending"] = False
                 _write_mumu_device_recovery_state(_mumu_device_health_state)
             _clear_mumu_adb_failure_cache()
             final_state = mumu_device_health_check(vmindex=vmindex, force=True)
@@ -1878,6 +1895,22 @@ def ensure_mumu_device_healthy(*, vmindex: str = "1", recover: bool = True, forc
         return state
     if recover and state.get("status") in {"broken", "stopped", "starting"}:
         return recover_mumu_device(vmindex=vmindex, reason=reason)
+    if recover and state.get("status") == "healthy" and _mumu_device_auto_recovery_enabled():
+        recovery = _read_mumu_device_recovery_state()
+        if recovery.get("startup_setup_pending") and recovery.get("vmindex") == str(vmindex):
+            with mumu_device_recovery_boundary() as acquired:
+                # The original recovery may have finished while this probe ran.
+                recovery = _read_mumu_device_recovery_state() if acquired else {}
+                if recovery.get("startup_setup_pending") and recovery.get("vmindex") == str(vmindex):
+                    info = state["info"]
+                    serial = f"{info['adb_host_ip']}:{info['adb_port']}"
+                    launched = complete_pending_mumu_startup(vmindex=vmindex, expected_serial=serial)
+                    frame_ready = wait_mumu_recovery_frame_ready(timeout_s=25)
+                    _write_mumu_device_recovery_state({**recovery, "startup_setup_pending": False})
+                    _append_mumu_device_health_event("delayed_startup_completed", {
+                        "vmindex": vmindex, "serial": serial, "launched": launched,
+                    })
+                    return {**state, "frame_ready": frame_ready, "recovered": True}
     return state
 
 
@@ -1911,26 +1944,40 @@ def _mumu_adb_serial_candidates() -> list[str]:
     return _dedupe_mumu_adb_serials(candidates)
 
 
-def _mumu_adb_health_info(vmindex: str = "1") -> dict[str, Any] | None:
+def _mumu_adb_health_info(vmindex: str = "1", *, serials: list[str] | None = None) -> dict[str, Any] | None:
+    from adb_shell.adb_device import AdbDeviceTcp
+
     probe_timeout = _mumu_adb_port_probe_timeout()
-    for serial in _mumu_adb_serial_candidates():
+    candidates = serials if serials is not None else _mumu_adb_serial_candidates()
+    for serial in candidates:
         parsed = _parse_adb_serial_host_port(serial)
         if parsed is None:
             continue
         host, port = parsed
+        device = AdbDeviceTcp(host, port, default_transport_timeout_s=probe_timeout)
         try:
-            with socket.create_connection((host, port), timeout=probe_timeout):
-                return {
-                    "index": str(vmindex or "1"),
-                    "is_process_started": True,
-                    "is_android_started": True,
-                    "player_state": "start_finished",
-                    "adb_host_ip": host,
-                    "adb_port": port,
-                    "health_source": "adb_socket",
-                }
-        except OSError:
+            # MuMu's NAT listener can accept TCP after losing the guest. Only
+            # a round trip to Android can clear the failed transport state.
+            if not device.connect(rsa_keys=[], auth_timeout_s=probe_timeout, read_timeout_s=probe_timeout):
+                continue
+            boot_completed = device.shell(
+                "getprop sys.boot_completed", transport_timeout_s=probe_timeout, read_timeout_s=probe_timeout,
+            )
+            if boot_completed.strip() != "1":
+                continue
+        except Exception:
             continue
+        finally:
+            device.close()
+        return {
+            "index": str(vmindex or "1"),
+            "is_process_started": True,
+            "is_android_started": True,
+            "player_state": "start_finished",
+            "adb_host_ip": host,
+            "adb_port": port,
+            "health_source": "adb_socket",
+        }
     return None
 
 
@@ -2881,6 +2928,24 @@ def read_mumu_adb_runtime_process_file(kind: str, *, pid: int | None = None,
     data, meta = _runtime_readonly_bytes(command, expected_serial=expected_serial, timeout_s=timeout_s,
                                        process_file_cli_fallback=True)
     return data.decode('utf-8', errors='strict').strip(), meta
+
+
+def complete_pending_mumu_startup(*, vmindex: str, expected_serial: str) -> bool:
+    """Finish a pending local recovery when Android became ready after its deadline."""
+    reject_local_device_access("post-recovery startup")
+    # A recovery that stopped before ADB readiness also skipped root and
+    # display setup. Reconcile both before admitting gameplay Runtime reads.
+    ensure_mumu_adb_root(vmindex=vmindex)
+    ensure_mumu_adb_resolution(vmindex=vmindex)
+    pids, _ = read_mumu_adb_runtime_process_file("pid", expected_serial=expected_serial)
+    if pids:
+        if not all(pid.isdecimal() and int(pid) > 0 for pid in pids.split()):
+            raise RuntimeError("凡修进程状态无法确认")
+        return False
+    result = _mumu_manager_launch_app(vmindex)
+    if result.get("errcode") != 0:
+        raise RuntimeError(f"Android 已就绪，但凡修启动失败：{result}")
+    return True
 
 
 def read_mumu_android_memory_snapshot(*, expected_serial: str | None = None) -> dict[str, Any]:

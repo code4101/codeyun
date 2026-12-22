@@ -18,12 +18,16 @@ export interface WuxingDanScenario {
 export interface WuxingDanConfig {
   /** 平时悟性，100 表示基准读书速度，167 表示 167%。 */
   baseWuxing: number
+  /** 累计减工期百分比（多级/多来源先相加），0 表示不减。 */
+  craftDaysReductionPct: number
 }
 
 export interface WuxingDanTierResult {
   /** 一轮丹药覆盖的天数：产量 × 每颗持续天数。 */
   coverageDays: number
-  /** 一轮总耗时：炼制天数 + 覆盖天数。 */
+  /** 按减工期规则取整后的实际炼制天数。 */
+  effectiveCraftDays: number
+  /** 一轮总耗时：实际炼制天数 + 覆盖天数。 */
   cycleDays: number
   /** 炼制时间占一轮的比例。 */
   craftShare: number
@@ -52,7 +56,7 @@ export interface WuxingDanRankedScenario {
 export const READING_DAYS = 1000
 
 /** 工具数据结构版本。改动默认值或字段时 +1，旧缓存会整份作废并回到新默认值。 */
-export const TOOL_VERSION = 2
+export const TOOL_VERSION = 3
 export const STORAGE_KEY = 'guixu:wuxing-dan'
 
 /**
@@ -94,10 +98,14 @@ export const SCENARIOS: WuxingDanScenario[] = [
 
 export const DEFAULT_CONFIG: WuxingDanConfig = {
   baseWuxing: 100,
+  craftDaysReductionPct: 0,
 }
 
 export function defaultConfig(): WuxingDanConfig {
-  return { baseWuxing: DEFAULT_CONFIG.baseWuxing }
+  return {
+    baseWuxing: DEFAULT_CONFIG.baseWuxing,
+    craftDaysReductionPct: DEFAULT_CONFIG.craftDaysReductionPct,
+  }
 }
 
 function finiteNumber(value: unknown): number | null {
@@ -108,7 +116,11 @@ function readConfig(value: unknown): WuxingDanConfig | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Record<string, unknown>
   const baseWuxing = finiteNumber(record.baseWuxing)
-  return baseWuxing === null ? null : { baseWuxing }
+  if (baseWuxing === null) return null
+  return {
+    baseWuxing,
+    craftDaysReductionPct: finiteNumber(record.craftDaysReductionPct) ?? 0,
+  }
 }
 
 /** 读取本浏览器缓存；没有缓存、版本过旧或结构损坏都回到当前默认值。 */
@@ -117,7 +129,8 @@ export function loadConfig(): WuxingDanConfig {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaultConfig()
     const stored = JSON.parse(raw) as { version?: unknown; config?: unknown }
-    if (stored.version !== TOOL_VERSION) return defaultConfig()
+    // v2 只有 baseWuxing，可沿用其中的悟性值并把减工期视为 0。
+    if (stored.version !== TOOL_VERSION && stored.version !== 2) return defaultConfig()
     return readConfig(stored.config) ?? defaultConfig()
   } catch {
     return defaultConfig()
@@ -132,25 +145,48 @@ export function saveConfig(config: WuxingDanConfig): void {
   }
 }
 
-export function computeTier(baseWuxing: number, tier: WuxingDanTier): WuxingDanTierResult {
+/**
+ * 对齐游戏 CraftAffinityRules.CraftDaysAfterSaving：
+ * 所有减工期来源先相加成 r，再对单次炼制天数取整；
+ * 1 天及以下不变，否则四舍五入（.5 远离零进位）且至少留 1 天。
+ */
+export function effectiveCraftDays(craftDays: number, reductionPct = 0): number {
+  if (!Number.isFinite(craftDays) || !Number.isFinite(reductionPct)) return craftDays
+  if (craftDays <= 1) return craftDays
+  const adjusted = craftDays * (1 + (-reductionPct) / 100)
+  const rounded = adjusted < 0 ? -Math.round(-adjusted) : Math.round(adjusted)
+  return Math.max(1, rounded)
+}
+
+export function computeTier(
+  baseWuxing: number,
+  tier: WuxingDanTier,
+  craftDaysReductionPct = 0,
+): WuxingDanTierResult {
   const coverageDays = tier.yieldPerCraft * tier.effectDays
-  const cycleDays = coverageDays + tier.craftDays
+  const effectiveCraftDaysValue = effectiveCraftDays(tier.craftDays, craftDaysReductionPct)
+  const cycleDays = coverageDays + effectiveCraftDaysValue
   const effectiveWuxing = baseWuxing + tier.bonusPct
-  const valid = baseWuxing > 0 && cycleDays > 0 && coverageDays >= 0 && tier.craftDays >= 0
+  const valid = baseWuxing > 0 && cycleDays > 0 && coverageDays >= 0 && effectiveCraftDaysValue >= 0
   // 炼丹的几天不读书（速度 0），药效期按 v0 + v1 读；整轮平均下来就是 v2。
   const averageWuxing = valid ? coverageDays * effectiveWuxing / cycleDays : null
   return {
     coverageDays,
+    effectiveCraftDays: effectiveCraftDaysValue,
     cycleDays,
-    craftShare: cycleDays > 0 ? tier.craftDays / cycleDays : 0,
+    craftShare: cycleDays > 0 ? effectiveCraftDaysValue / cycleDays : 0,
     effectiveWuxing,
     averageWuxing,
     gainPoints: averageWuxing === null ? null : averageWuxing - baseWuxing,
   }
 }
 
-export function computeScenario(baseWuxing: number, scenario: WuxingDanScenario): WuxingDanScenarioResult {
-  const tierResult = computeTier(baseWuxing, scenario.tier)
+export function computeScenario(
+  baseWuxing: number,
+  scenario: WuxingDanScenario,
+  craftDaysReductionPct = 0,
+): WuxingDanScenarioResult {
+  const tierResult = computeTier(baseWuxing, scenario.tier, craftDaysReductionPct)
   const averageWuxing = tierResult.averageWuxing
   const valid = averageWuxing !== null && averageWuxing > 0 && baseWuxing > 0
   return {
@@ -163,13 +199,14 @@ export function computeScenario(baseWuxing: number, scenario: WuxingDanScenario)
 /** 计算各方案并按读完 1000 天读书量所需天数升序排列（最快在前）。 */
 export function rankScenarios(
   baseWuxing: number,
+  craftDaysReductionPct = 0,
   scenarios: WuxingDanScenario[] = SCENARIOS,
 ): WuxingDanRankedScenario[] {
   return scenarios
     .map((scenario, scenarioIndex) => ({
       scenarioIndex,
       scenario,
-      result: computeScenario(baseWuxing, scenario),
+      result: computeScenario(baseWuxing, scenario, craftDaysReductionPct),
     }))
     .sort((left, right) => {
       const leftDays = left.result.readingDays
@@ -194,12 +231,16 @@ export interface WuxingDanBestRange {
   to: number | null
 }
 
-export function bestScenarioRanges(scenarios: WuxingDanScenario[] = SCENARIOS): WuxingDanBestRange[] {
+export function bestScenarioRanges(
+  scenarios: WuxingDanScenario[] = SCENARIOS,
+  craftDaysReductionPct = 0,
+): WuxingDanBestRange[] {
   if (scenarios.length === 0) return []
   const lines = scenarios.map(scenario => {
     const tier = scenario.tier
     const coverage = tier.yieldPerCraft * tier.effectDays
-    const cycle = coverage + tier.craftDays
+    const craftDays = effectiveCraftDays(tier.craftDays, craftDaysReductionPct)
+    const cycle = coverage + craftDays
     const usable = Number.isFinite(coverage) && Number.isFinite(cycle) && coverage >= 0 && cycle > 0
     const slope = usable ? coverage / cycle : Number.NEGATIVE_INFINITY
     return { slope, intercept: usable ? slope * tier.bonusPct : 0 }

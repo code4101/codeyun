@@ -24,9 +24,12 @@ WORKER_SOURCE_FILES = (
     'backend/core/video/subtitle_services.py',
     'backend/core/video/activity.py',
     'backend/core/video/chan_transcription.py',
+    'backend/core/video/imports.py',
     'backend/core/video/ocr.py',
     'backend/core/video/ocr_jobs.py',
+    'backend/core/video/segmentation.py',
     'backend/core/video/study.py',
+    'backend/core/video/timing.py',
     'backend/core/video/punctuation.py',
     'backend/core/video/bilibili_import.py',
 )

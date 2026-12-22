@@ -86,7 +86,7 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
       <small>
         {view.blockCount > 0 && <span>{view.blockCount} 段 · </span>}
         {view.blockCount > 0 && provisional && <span>初稿，画面校验中，自动同步 · </span>}
-        {editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击片段定位播放'} {view.status}
+        {editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击字幕定位播放'} {view.status}
       </small>
       <button type="button" onClick={controller.resumeFollowing}>{view.follow ? '跟随播放中' : '回到播放位置'}</button>
     </div>

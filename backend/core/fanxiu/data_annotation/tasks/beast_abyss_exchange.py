@@ -21,6 +21,7 @@ from backend.core.fanxiu.instrumentation.common_shop_buy_dialog import read_comm
 
 BEAST_ABYSS_SHOP_SCENE = 536
 COMMON_SHOP_DETAIL_SCENE = 566
+BEAST_ABYSS_ROW_OCR_ALIASES = {"三阶灵环大宝匣": ("三阶灵环大宝厘",)}
 
 
 def _exchange_dialog_maximum(row: Any, *, wallet: int, unit_price: int) -> int:
@@ -192,6 +193,7 @@ def execute_beast_abyss_exchange(
             # Slow half-page drags retain overlapping rows for name+price
             # matching; keep the other shop variants' proven gesture intact.
             traversal_ratio=0.5, traversal_duration_seconds=1.5,
+            row_ocr_aliases=BEAST_ABYSS_ROW_OCR_ALIASES.get(str(action.name), ()),
         )
         identity = read_common_shop_buy_dialog_snapshot()
         if (not identity.get("complete") or not identity.get("identity_complete")

@@ -895,40 +895,94 @@ def test_codex_continuation_keeps_bounded_instructions(tmp_path):
     assert '只回答本轮用户的最新问题' in runner.calls[1]['text']
 
 
-def test_long_silent_turn_sends_one_natural_ack_before_answer(tmp_path):
+def test_short_turn_sends_only_final_answer(tmp_path):
     relay = FakeRelay({'status': 'ok', 'text': '查好了。'})
     clock = Clock()
     worker, inbox, _, _, sent, _, _ = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
 
     def during():
-        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS - 5
         time.sleep(0.8)  # 让 watch 线程跑一轮
 
     relay.during = during
     worker.step()
     inbox.add('@管家 查一下', mention=True)
     assert worker.step() == 'replied'
-    assert sent[0] == '收到，我看下。'
-    assert sent[-1] == '查好了。'
-    assert sent.count('收到，我看下。') == 1
+    assert sent == ['查好了。']
 
 
-def test_failed_turn_after_ack_tells_user_naturally(tmp_path):
+def test_long_silent_turn_sends_one_progress_notice_before_answer(tmp_path):
+    relay = FakeRelay({'status': 'ok', 'text': '查好了。'})
+    clock = Clock()
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+
+    def during():
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS + 5
+        time.sleep(0.8)
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS + 5
+        time.sleep(0.8)  # 再跑一轮，确认同一轮不会重复回报
+
+    relay.during = during
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'replied'
+    assert sent == ['还在处理中，稍等。', '查好了。']
+
+
+def test_long_turn_progress_notice_reflects_current_stage(tmp_path):
+    def hooks(kwargs):
+        kwargs['on_event']({'type': 'item.started', 'item': {'type': 'web_search'}})
+
+    relay = FakeRelay({'status': 'ok', 'text': '查到了。'}, hooks=hooks)
+    clock = Clock()
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+
+    def during():
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS + 5
+        time.sleep(0.8)
+
+    relay.during = during
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'replied'
+    assert sent == ['正在查资料，稍等。', '查到了。']
+
+
+def test_long_silent_failed_turn_closes_progress_notice(tmp_path):
     relay = FakeRelay({'status': 'failed', 'text': '', 'error': 'model exploded'})
     clock = Clock()
     worker, inbox, _, _, sent, _, _ = build(
         tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
 
     def during():
-        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS + 5
         time.sleep(0.8)
 
     relay.during = during
     worker.step()
     inbox.add('@管家 查一下', mention=True)
     assert worker.step() == 'failed'
-    assert sent == ['收到，我看下。', '这条我这边没处理成功，麻烦再发一次。']
+    assert sent == ['还在处理中，稍等。', '这条没处理成功，麻烦再发一次。']
+
+
+def test_short_failed_turn_stays_silent_without_progress_notice(tmp_path):
+    relay = FakeRelay({'status': 'failed', 'text': '', 'error': 'model exploded'})
+    clock = Clock()
+    worker, inbox, _, _, sent, _, _ = build(
+        tmp_path, relay, chat=make_chat(tmp_path, debounce_seconds=0), clock=clock)
+
+    def during():
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS - 5
+        time.sleep(0.8)
+
+    relay.during = during
+    worker.step()
+    inbox.add('@管家 查一下', mention=True)
+    assert worker.step() == 'failed'
+    assert sent == []
 
 
 def test_idle_chat_advances_continuous_goal_and_stops_on_done(tmp_path):
@@ -997,7 +1051,7 @@ def test_goal_round_does_not_send_user_ack_notice(tmp_path):
     sent.clear()
 
     def during():
-        clock.now += direct_worker.ACK_NOTICE_SECONDS + 5
+        clock.now += direct_worker.PROGRESS_NOTICE_SECONDS + 5
         time.sleep(0.8)
 
     relay.during = during

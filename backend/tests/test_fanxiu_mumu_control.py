@@ -1112,21 +1112,26 @@ def test_mumu_device_health_check_prefers_adb_and_uses_one_minute_cache(monkeypa
 
 
 def test_mumu_adb_health_info_reports_online_without_manager(monkeypatch):
+    from adb_shell import adb_device
+
     monkeypatch.setattr(mumu, "_mumu_adb_serial_candidates", lambda: ["192.168.31.181:5555"])
-    connections = []
+    operations = []
 
-    class FakeSocket:
-        def __enter__(self):
-            return self
+    class FakeAdbDevice:
+        def __init__(self, host, port, *, default_transport_timeout_s):
+            operations.append((host, port, default_transport_timeout_s))
 
-        def __exit__(self, *_args):
-            return False
+        def connect(self, **_options):
+            return True
 
-    def fake_create_connection(address, *, timeout):
-        connections.append((address, timeout))
-        return FakeSocket()
+        def shell(self, command, **_options):
+            operations.append(command)
+            return "1\n"
 
-    monkeypatch.setattr(mumu.socket, "create_connection", fake_create_connection)
+        def close(self):
+            operations.append("close")
+
+    monkeypatch.setattr(adb_device, "AdbDeviceTcp", FakeAdbDevice)
 
     info = mumu._mumu_adb_health_info("1")
 
@@ -1139,7 +1144,34 @@ def test_mumu_adb_health_info_reports_online_without_manager(monkeypatch):
         "adb_port": 5555,
         "health_source": "adb_socket",
     }
-    assert connections == [(("192.168.31.181", 5555), mumu._mumu_adb_port_probe_timeout())]
+    assert operations == [
+        ("192.168.31.181", 5555, mumu._mumu_adb_port_probe_timeout()),
+        "getprop sys.boot_completed",
+        "close",
+    ]
+
+
+def test_mumu_adb_health_info_rejects_unresponsive_nat_forward(monkeypatch):
+    from adb_shell import adb_device
+
+    monkeypatch.setattr(mumu, "_mumu_adb_serial_candidates", lambda: ["127.0.0.1:16416"])
+
+    class UnresponsiveNatDevice:
+        def __init__(self, *_args, **_options):
+            pass
+
+        def connect(self, **_options):
+            return True
+
+        def shell(self, _command, **_options):
+            raise TimeoutError("NAT listener accepted the connection, but Android did not answer")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adb_device, "AdbDeviceTcp", UnresponsiveNatDevice)
+
+    assert mumu._mumu_adb_health_info("1") is None
 
 
 def test_mumu_adb_failures_recover_only_after_three_recent_failures(monkeypatch):
@@ -1389,6 +1421,82 @@ def test_mumu_device_health_adb_observation_clears_failure_state(monkeypatch):
     assert result["status"] == "healthy"
     assert result["failure_count"] == 0
     assert mumu._get_mumu_adb_failure_cache() is None
+
+
+def test_mumu_health_refreshes_cached_endpoint_after_network_change(monkeypatch):
+    current_serial = "192.168.31.181:5555"
+    manager_info = {
+        "index": "1",
+        "is_process_started": True,
+        "is_android_started": True,
+        "player_state": "start_finished",
+        "adb_host_ip": "192.168.31.181",
+        "adb_port": 5555,
+    }
+    probes = []
+    refreshes = []
+
+    def probe(_vmindex, *, serials=None):
+        probes.append(serials)
+        return {**manager_info, "health_source": "adb_socket"} if serials == [current_serial] else None
+
+    def refresh(*, force_refresh):
+        refreshes.append(force_refresh)
+        return [current_serial]
+
+    monkeypatch.delenv("FANXIU_MUMU_ADB_SERIAL", raising=False)
+    monkeypatch.setattr(mumu, "_mumu_adb_health_info", probe)
+    monkeypatch.setattr(mumu, "_mumu_manager_player_info", lambda _vmindex: manager_info)
+    monkeypatch.setattr(mumu, "_mumu_manager_adb_serial_candidates", refresh)
+
+    assert mumu.mumu_device_health_check(force=True)["status"] == "healthy"
+    assert probes == [None, [current_serial]]
+    assert refreshes == [True]
+
+
+@pytest.mark.parametrize("pids, should_launch", [("", True), ("2687", False)])
+def test_delayed_recovery_launches_only_missing_game(monkeypatch, pids, should_launch):
+    serial = "192.168.31.181:5555"
+    launches = []
+    setup = []
+
+    def read_process(kind, *, expected_serial):
+        assert kind == "pid" and expected_serial == serial
+        return pids, {"adb_serial": serial}
+
+    monkeypatch.setattr(mumu, "read_mumu_adb_runtime_process_file", read_process)
+    monkeypatch.setattr(mumu, "_mumu_manager_launch_app", lambda vmindex: launches.append(vmindex) or {"errcode": 0})
+    monkeypatch.setattr(mumu, "ensure_mumu_adb_root", lambda *, vmindex: setup.append(("root", vmindex)))
+    monkeypatch.setattr(mumu, "ensure_mumu_adb_resolution", lambda *, vmindex: setup.append(("resolution", vmindex)))
+
+    assert mumu.complete_pending_mumu_startup(vmindex="1", expected_serial=serial) is should_launch
+    assert setup == [("root", "1"), ("resolution", "1")]
+    assert launches == (["1"] if should_launch else [])
+
+
+def test_health_guard_completes_android_startup_after_recovery_timeout(monkeypatch):
+    from contextlib import nullcontext
+
+    recovery = {"vmindex": "1", "startup_grace_active": True, "startup_setup_pending": True}
+    setup = []
+    writes = []
+    monkeypatch.setattr(mumu, "mumu_device_health_check", lambda **_kwargs: {
+        "status": "healthy", "info": {"adb_host_ip": "192.168.31.181", "adb_port": 5555},
+    })
+    monkeypatch.setattr(mumu, "_mumu_device_in_startup_grace", lambda: (False, 0))
+    monkeypatch.setattr(mumu, "_mumu_device_auto_recovery_enabled", lambda: True)
+    monkeypatch.setattr(mumu, "_read_mumu_device_recovery_state", lambda: recovery)
+    monkeypatch.setattr(mumu, "_write_mumu_device_recovery_state", writes.append)
+    monkeypatch.setattr(mumu, "mumu_device_recovery_boundary", lambda: nullcontext(True))
+    monkeypatch.setattr(mumu, "complete_pending_mumu_startup", lambda **kwargs: setup.append(kwargs) or True)
+    monkeypatch.setattr(mumu, "wait_mumu_recovery_frame_ready", lambda **_kwargs: {"ok": True})
+    monkeypatch.setattr(mumu, "_append_mumu_device_health_event", lambda *_args: None)
+
+    result = mumu.ensure_mumu_device_healthy(reason="resident_heartbeat")
+
+    assert result["recovered"] is True
+    assert setup == [{"vmindex": "1", "expected_serial": "192.168.31.181:5555"}]
+    assert writes == [{**recovery, "startup_setup_pending": False}]
 
 
 def test_mumu_manager_launch_uses_windows_task_scheduler_broker(monkeypatch):

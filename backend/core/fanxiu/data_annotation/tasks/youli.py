@@ -377,7 +377,13 @@ class DailyYouliTaskMixin:
 
     def _daily_youli_text_is_home(self, text: str) -> bool:
         normalized = _sanitize_ocr_text(text)
-        if "修仙传" not in normalized:
+        # The illustrated title can produce a stray digit between 修 and 仙.
+        # Accept that observed spelling only with the travel menu and regions.
+        region = re.search(r"[一-鿿]{2}仙[域区]", normalized) is not None
+        title_read = "修仙传" in normalized or (
+            "修2仙传" in normalized and "游历" in normalized and "逸闻" in normalized and region
+        )
+        if not title_read:
             return False
         if any(token in normalized for token in ("道祖鸿蒙", "幻境", "供奉", "机缘", "寻找机缘")):
             return False
@@ -390,7 +396,7 @@ class DailyYouliTaskMixin:
             or "探索完成" in normalized
             # #228 shapes OCR only the title, region row and menu; the 仙界
             # tab row lies outside them, so its region names are the proof.
-            or re.search(r"[一-鿿]{2}仙[域区]", normalized) is not None
+            or region
         )
 
     def _daily_youli_text_is_region_detail(self, text: str) -> bool:

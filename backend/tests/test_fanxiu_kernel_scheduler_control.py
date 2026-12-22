@@ -1351,7 +1351,7 @@ def test_read_doctor_watch_latest_prefers_heartbeat_latest_path_when_stale(monke
     assert payload["heartbeat"]["active"] is False
 
 
-def test_ensure_doctor_watch_background_uses_repo_root_script(monkeypatch, tmp_path):
+def test_ensure_doctor_watch_background_uses_fanxiu_cli_from_repo_root(monkeypatch, tmp_path):
     calls = []
 
     class TempRoot:
@@ -1375,11 +1375,11 @@ def test_ensure_doctor_watch_background_uses_repo_root_script(monkeypatch, tmp_p
     assert result["started"] is True
     assert calls
     script_path = calls[0]["script_path"]
-    assert script_path.name == "fanxiu_bt.py"
-    assert script_path.parent.name == "scripts"
+    repo_root = script_path.parents[2]
+    assert script_path == repo_root / "scripts" / "fanxiu" / "fanxiu_bt.py"
     assert script_path.is_file()
     assert "backend/core/scripts" not in script_path.as_posix()
-    assert calls[0]["kwargs"]["cwd"] == str(script_path.parents[1])
+    assert calls[0]["kwargs"]["cwd"] == str(repo_root)
     assert "--auto-run-due" not in calls[0]["args"]
 
 

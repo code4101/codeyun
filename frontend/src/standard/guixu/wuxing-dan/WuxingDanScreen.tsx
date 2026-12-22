@@ -79,11 +79,17 @@ export default function WuxingDanScreen() {
 
   useEffect(() => { saveConfig(config) }, [config])
 
-  const ranked = useMemo(() => rankScenarios(config.baseWuxing), [config.baseWuxing])
+  const ranked = useMemo(
+    () => rankScenarios(config.baseWuxing, config.craftDaysReductionPct),
+    [config.baseWuxing, config.craftDaysReductionPct],
+  )
   const fastest = ranked[0] ?? null
   const fastestColor = fastest ? scenarioColor(fastest.scenario.id) : undefined
 
-  const bestRanges = useMemo(() => bestScenarioRanges(SCENARIOS), [])
+  const bestRanges = useMemo(
+    () => bestScenarioRanges(SCENARIOS, config.craftDaysReductionPct),
+    [config.craftDaysReductionPct],
+  )
   const segments = useMemo(() => bestRanges.map(range => {
     const from = sliderPosition(Math.max(SLIDER_MIN, range.from))
     const to = range.to === null ? SLIDER_STEPS : sliderPosition(range.to)
@@ -94,8 +100,13 @@ export default function WuxingDanScreen() {
     }
   }), [bestRanges])
 
+  const craftFormula = useMemo(() => katex.renderToString(
+    String.raw`t_r = \begin{cases} t, & t \le 1 \\ \max\left(1,\operatorname{round}\left(t\left(1-\frac{r}{100}\right)\right)\right), & t > 1 \end{cases}`,
+    { displayMode: true, throwOnError: false },
+  ), [])
+
   const formula = useMemo(() => katex.renderToString(
-    String.raw`v_2 = \frac{n\,m\,(v_0 + v_1)}{t + n\,m} \qquad D = 1000\,\frac{v_0}{v_2}`,
+    String.raw`v_2 = \frac{n\,m\,(v_0 + v_1)}{t_r + n\,m} \qquad D = 1000\,\frac{v_0}{v_2}`,
     { displayMode: true, throwOnError: false },
   ), [])
 
@@ -105,7 +116,7 @@ export default function WuxingDanScreen() {
       <button type="button" className={styles.reset} onClick={() => setConfig(defaultConfig())}>恢复默认</button>
     </header>
     <p className={styles.intro}>
-      按 1000 天读书量比较几种方案，唯一变量是平时悟性 v<sub>0</sub>；买丹视为无限供应，自炼按一轮炼制加药效覆盖摊平。
+      按 1000 天读书量比较几种方案，变量是平时悟性 v<sub>0</sub> 和累计减工期 r；买丹视为无限供应，自炼按一轮炼制加药效覆盖摊平。
     </p>
 
     <section className={styles.controls} aria-label="基础参数">
@@ -116,6 +127,13 @@ export default function WuxingDanScreen() {
           label="平时悟性"
           suffix="%"
           onChange={value => setConfig(previous => ({ ...previous, baseWuxing: value }))}
+        />
+        <span className={styles.v0Label}>减工期 r</span>
+        <NumberField
+          value={config.craftDaysReductionPct}
+          label="减工期百分比"
+          suffix="%"
+          onChange={value => setConfig(previous => ({ ...previous, craftDaysReductionPct: value }))}
         />
         {fastest && fastest.result.readingDays !== null && <span className={styles.bestNow}>
           <i className={styles.bestDot} style={{ background: fastestColor }} />
@@ -153,6 +171,7 @@ export default function WuxingDanScreen() {
         <thead>
           <tr>
             <th scope="col">方案</th>
+            <th scope="col">炼制 t</th>
             <th scope="col">额外增速 v<sub>1</sub></th>
             <th scope="col">折算速度 v<sub>2</sub></th>
             <th scope="col">节省时间</th>
@@ -162,12 +181,21 @@ export default function WuxingDanScreen() {
         <tbody>
           {ranked.map(({ scenario, result }, index) => {
             const isFastest = index === 0 && result.readingDays !== null
+            const originalCraftDays = scenario.tier.craftDays
+            const effectiveCraftDays = result.effectiveCraftDays
             return <tr key={scenario.id}>
               <th scope="row">
                 <i className={styles.tierDot} style={{ background: scenarioColor(scenario.id) }} />
                 {scenario.label}
                 {isFastest && <span className={styles.bestTag}>最快</span>}
               </th>
+              <td>
+                {originalCraftDays <= 0
+                  ? '—'
+                  : effectiveCraftDays !== originalCraftDays
+                    ? `${formatNumber(originalCraftDays)}→${formatNumber(effectiveCraftDays)} 天`
+                    : `${formatNumber(effectiveCraftDays)} 天`}
+              </td>
               <td>+{formatNumber(scenario.tier.bonusPct)}</td>
               <td className={styles.v2}>{percent(result.averageWuxing)}</td>
               <td>{percent(result.daysSavedPct)}</td>
@@ -178,11 +206,13 @@ export default function WuxingDanScreen() {
       </table>
     </div>
 
+    <div className={styles.formula} dangerouslySetInnerHTML={{ __html: craftFormula }} />
     <div className={styles.formula} dangerouslySetInnerHTML={{ __html: formula }} />
     <p className={styles.note}>
-      v<sub>0</sub> 平时悟性，t 炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度，D 是读完原 1000 天读书量所需天数。
-      买丹不占炼制时间，折算速度就是 v<sub>0</sub> + v<sub>1</sub>；自炼的 t 天不读书，药效期按 v<sub>0</sub> + v<sub>1</sub> 读，整轮摊平得到 v<sub>2</sub>。
-      表格按 D 升序排列，改动 v<sub>0</sub> 即时重算并保存在当前浏览器。
+      v<sub>0</sub> 平时悟性，r 为累计减工期（多级/多来源先相加），t 原炼制天数，t<sub>r</sub> 实际炼制天数，n 单次产量，m 每颗持续天数，v<sub>1</sub> 额外增速，v<sub>2</sub> 折算长期速度，D 是读完原 1000 天读书量所需天数。
+      减工期只作用于单炉炼制天数：四舍五入（.5 进位）且至少留 1 天，t≤1 不变，药效覆盖 n·m 不缩；如 5 天减 25% 为 4 天、12 天减 25% 为 9 天。
+      买丹不占炼制时间，折算速度就是 v<sub>0</sub> + v<sub>1</sub>；自炼的 t<sub>r</sub> 天不读书，药效期按 v<sub>0</sub> + v<sub>1</sub> 读，整轮摊平得到 v<sub>2</sub>。
+      表格按 D 升序排列，改动 v<sub>0</sub> 或 r 即时重算并保存在当前浏览器。
     </p>
   </main>
 }

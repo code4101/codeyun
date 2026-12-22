@@ -5,6 +5,7 @@ import type { PlateEditorHandle } from '@/components/rich-text/PlateEditor'
 import type { Segment } from './transcriptParagraphs'
 import { seekFragments } from './seekFragments'
 import { transcriptSearch } from './transcriptSearch'
+import { cueSeparator as joinCues } from './transcriptText'
 import type { Keyframe } from './studyVideoTypes'
 import type { SubtitleStage } from './subtitleStage'
 
@@ -71,11 +72,8 @@ export function createTranscriptController(initial: TranscriptProps) {
 
   const source = computed(() => props.value.editable && loaded.value ? mine.value : props.value.segments)
   const cueIndex = computed(() => new Map((document.value?.cues || []).map((cue, index) => [cue.id, index])))
-  // Platform cues are timed fragments, often without punctuation. Keep a readable
-  // word boundary until contextual punctuation is ready; use real text for copying.
   function cueSeparator(parts: BlockPart[], index: number) {
-    const left = parts[index]?.text ?? '', right = parts[index + 1]?.text ?? ''
-    return /[\p{L}\p{N}]$/u.test(left) && /^[\p{L}\p{N}]/u.test(right) ? ' ' : ''
+    return joinCues(parts[index]?.text ?? '', parts[index + 1]?.text ?? '')
   }
   const blockViews = computed<BlockView[]>(() => {
     if (!document.value) return []

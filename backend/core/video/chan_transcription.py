@@ -14,6 +14,7 @@ from backend.core.settings import get_settings
 from backend.core.video.study import study_directory, list_studies, study_media_path
 from backend.core.video.activity import activity_priority, read_activities
 from backend.core.video.imports import probe_video, transcribe_local_video
+from backend.core.video.segmentation import LOCAL_TRANSCRIPT_SOURCE, LOCAL_TRANSCRIPT_TIMING
 
 CHAN_ROOT = Path('D:/data/m2311禅课合辑/视频')
 
@@ -240,8 +241,8 @@ def run_chan_transcription_slice(
                     windows += 1
                 if not state['segments']:
                     raise ValueError('未识别出可用语音')
-                save_json(directory / 'subtitles.json', {'source': 'local-sensevoice-int8:energy-phrases-v1',
-                          'timing': 'approximate-speech-boundaries', 'model': model_hash, 'segments': state['segments']})
+                save_json(directory / 'subtitles.json', {'source': LOCAL_TRANSCRIPT_SOURCE,
+                          'timing': LOCAL_TRANSCRIPT_TIMING, 'model': model_hash, 'segments': state['segments']})
                 completed += 1
             except Exception as exc:
                 state.update(attempts=state.get('attempts', 0) + 1, retry_at=time.time() + 3600, error=str(exc))

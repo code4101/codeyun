@@ -55,8 +55,8 @@ FAILURE_BACKOFF_SECONDS = 60
 # 单轮总时长上限：模型可以长时间干活，但聊天不能长时间没有回应。到点先回一句
 # 进度说明再结束本轮；用户回“继续”时按原会话接着做，仍在同一个 codex thread 里。
 TURN_WALL_SECONDS = 1200
-# 模型运行超过这个时间仍没有任何结果时，先回一句自然确认，避免用户以为没人理。
-ACK_NOTICE_SECONDS = 90
+# 长任务中途只回报一次当前进展：短任务直接给结果，不刷“收到”类空确认。
+PROGRESS_NOTICE_SECONDS = 120
 # 运行时中断（进程退出/长时间无事件）且尚无回复时，自动按原任务续跑一次；
 # 续跑轮次再失败不再自动链式重试，避免同一任务无限循环。
 TRANSPORT_FAILURE_MARKERS = ('app-server exited', 'stalled: no events', 'reconnecting over',
@@ -718,35 +718,35 @@ class DirectWorker:
 
         wall_deadline = self.monotonic() + self.turn_wall
         flags = {'wall': False}
-        ack = {'sent': False}
+        progress = {'sent': False}
 
-        def maybe_ack():
-            # 模型还在跑且用户尚未收到正文时，先回一句自然确认；只发一次。
+        def maybe_progress_notice():
+            # 运行超过阈值且用户还没收到正文时，按实际阶段回一句进展；每轮最多一次。
             # 用 notice 记录，不占用 reply 发送槽，因此不会阻断运行时中断后的自动续跑。
-            if payload.get('goal_round') or ack['sent'] or self.stop_event.is_set() or turn_stop.is_set():
+            if payload.get('goal_round') or progress['sent'] or self.stop_event.is_set() or turn_stop.is_set():
                 return
-            if self.clock() - started < ACK_NOTICE_SECONDS:
+            if self.clock() - started < PROGRESS_NOTICE_SECONDS:
                 return
             with self.attempt_lock:
-                if ack['sent'] or attempt.phase not in {'model', 'guiding'}:
+                if progress['sent'] or attempt.phase not in {'model', 'guiding'}:
                     return
-                ack['sent'] = True
+                progress['sent'] = True
             if any(row['kind'] in {'reply', 'image', 'file'} for row in self.store.sends(turn)):
                 return
-            text = '收到，我处理一下，稍等。' if private else '收到，我看下。'
+            text = progress_notice_text(runtime.get('latest', ''))
             try:
                 self._send(chat, text, kind='notice', turn=turn, lease=lease)
                 with lease.fence():
                     self.store.record_operational_notice(self.key, category='routine_housekeeping',
-                        message=f'任务 {turn} 超过 {ACK_NOTICE_SECONDS} 秒无结果，已先回执'[:1000])
+                        message=f'任务 {turn} 运行超过 {PROGRESS_NOTICE_SECONDS} 秒，已回报进展：{text}'[:1000])
             except LeaseError:
                 return
             except Exception:
-                logger.exception('wechat ack notice failed for turn %s', turn)
+                logger.exception('wechat progress notice failed for turn %s', turn)
 
         def watch_service_stop():
             while not done.wait(0.5):
-                maybe_ack()
+                maybe_progress_notice()
                 try:
                     lost = lease.lost()
                 except Exception:
@@ -855,27 +855,22 @@ class DirectWorker:
             self.store.finish_turn(turn, status='failed', raw_text=result.text or None, error=result.error[:2000])
         if self._queue_transport_retry(turn, result):
             self.retry_after = self.monotonic() + 2
-            self._notify_failure(chat, turn, retrying=True, lease=lease)
         else:
-            self._notify_failure(chat, turn, retrying=False, lease=lease)
             if not result.accepted:
                 self.unaccepted_notified = True
                 # 换会话后立即重带，别的失败仍按退避避免空转。
                 self.retry_after = self.monotonic() + (2 if rotated else FAILURE_BACKOFF_SECONDS)
+            if progress['sent'] and not rotated:
+                self._notify_failure(chat, turn, lease=lease)
         return 'failed'
 
-    def _notify_failure(self, chat: dict, turn: int, *, retrying: bool, lease=None):
-        # 只有已经回过“收到”的长任务才补一句交代，避免用户停在“稍等”后没下文。
-        # 短任务失败仍只进诊断：既有契约要求失败不向微信刷错误，自动续跑会补结果。
+    def _notify_failure(self, chat: dict, turn: int, *, lease=None):
+        # 只有已经向用户发过进展的长任务，最终失败才补一句收尾。
+        # 短任务失败仍只记诊断，自动续跑会补结果，不向微信刷错误。
         try:
-            rows = self.store.sends(turn)
-            if any(row['kind'] in {'reply', 'image', 'file'} for row in rows):
+            if any(row['kind'] in {'reply', 'image', 'file'} for row in self.store.sends(turn)):
                 return
-            if not any(row['kind'] == 'notice' and str(row['text']).startswith('收到，') for row in rows):
-                return
-            text = ('这条我这边卡了一下，正在自动重试，稍等。' if retrying
-                    else '这条我这边没处理成功，麻烦再发一次。')
-            self._send(chat, text, kind='notice', turn=turn, lease=lease)
+            self._send(chat, '这条没处理成功，麻烦再发一次。', kind='notice', turn=turn, lease=lease)
         except Exception:
             logger.exception('wechat failure notice failed for turn %s', turn)
 
@@ -1522,6 +1517,22 @@ def progress_text(event: dict) -> str:
         if kind == 'mcp_tool_call':
             return f"正在使用工具 {item.get('tool') or item.get('server') or '未知'}"
     return ''
+
+
+def progress_notice_text(latest: str = '') -> str:
+    """把运行时的最近进展翻成一句用户可读的中途回报，不暴露命令和内部日志。"""
+    latest = str(latest or '')
+    for prefix, text in (
+        ('正在运行命令', '正在执行处理，稍等。'),
+        ('正在修改', '正在整理文件，稍等。'),
+        ('正在查资料', '正在查资料，稍等。'),
+        ('正在派子任务', '正在并行处理，稍等。'),
+        ('正在写：', '正在整理结果，稍等。'),
+        ('正在使用工具', '正在处理，稍等。'),
+    ):
+        if latest.startswith(prefix):
+            return text
+    return '还在处理中，稍等。'
 
 
 class WakeContext:

@@ -41,8 +41,18 @@ def study_subtitle_revision(video_id: str) -> str:
 def load_study(video_id: str, *, readable: bool = True) -> dict:
     directory = study_directory(video_id)
     media = json.loads((directory / "media.json").read_text(encoding="utf-8"))
-    raw_transcript = (json.loads((directory / "subtitles.json").read_text(encoding="utf-8"))
-                      if (directory / "subtitles.json").exists() else {'source': 'pending', 'segments': []})
+    raw_path = directory / "subtitles.json"
+    raw_transcript = (json.loads(raw_path.read_text(encoding="utf-8"))
+                      if raw_path.exists() else {'source': 'pending', 'segments': []})
+    if str(raw_transcript.get('source') or '').startswith('local-sensevoice'):
+        from backend.core.video.segmentation import LOCAL_TRANSCRIPT_SOURCE, migrate_local_subtitle_segments
+        if raw_transcript.get('source') != LOCAL_TRANSCRIPT_SOURCE:
+            try:
+                migrate_local_subtitle_segments(video_id)
+                raw_transcript = json.loads(raw_path.read_text(encoding="utf-8"))
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception('Unable to migrate subtitle segmentation for %s', video_id)
     raw_segments = raw_transcript.get('segments', [])
     transcript = raw_transcript
     reviewed = False

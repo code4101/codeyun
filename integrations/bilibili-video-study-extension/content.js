@@ -8,8 +8,16 @@
   const HOST_ID = 'codeyun-bilibili-transcript-host'
   const PANEL_PATH = 'bilibili-panel/'
   const DOCK_CLASS = 'codeyun-bili-sidebar-open'
+  const RIGHT_EXPANDED_CLASS = 'codeyun-bili-right-expanded'
+  const RESIZING_CLASS = 'codeyun-bili-resizing'
   const PAGE_STYLE_ID = 'codeyun-bili-sidebar-style'
   const PLAYBACK_EVENTS = ['timeupdate', 'seeking', 'seeked', 'play', 'pause', 'loadedmetadata', 'durationchange']
+  const PANEL_MIN_WIDTH = 320
+  const PANEL_MAX_WIDTH = 720
+  const RIGHT_MIN_WIDTH = 280
+  const RIGHT_MAX_WIDTH = 480
+  const RIGHT_SNAP_WIDTH = 160
+  const VIDEO_MIN_WIDTH = 480
 
   let codeyunBaseUrl = DEFAULT_BASE_URL
   let videoId = ''
@@ -20,6 +28,14 @@
   let iframe = null
   let shell = null
   let videoIdLabel = null
+  let panelElement = null
+  let panelResize = null
+  let rightHandle = null
+  let panelWidth = null
+  let nativeRightWidth = 0
+  let lastRightWidth = 0
+  let rightLastDragEnd = 0
+  let rightClickTimer = 0
 
   const host = document.createElement('div')
   host.id = HOST_ID
@@ -80,6 +96,57 @@
     }
     .close:hover { background: #eef2f6; color: #273447; }
     .frame { flex: 1; width: 100%; min-height: 0; display: block; border: 0; background: #fff; }
+    .panel-resize {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      right: calc(var(--codeyun-bili-sidebar-width, 440px) - 5px);
+      width: 10px;
+      z-index: 3;
+      cursor: col-resize;
+      touch-action: none;
+      pointer-events: auto;
+    }
+    .panel-resize::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 4px;
+      width: 2px;
+      background: transparent;
+    }
+    .panel-resize:is(:hover, :focus-visible, [data-dragging="true"])::after { background: #2368d1; opacity: .55; }
+    .panel-resize:focus-visible { outline: 0; }
+    .right-handle {
+      position: fixed;
+      top: 50%;
+      right: calc(var(--codeyun-bili-sidebar-width, 440px) + var(--codeyun-bili-right-width, 0px) + 2px);
+      transform: translateY(-50%);
+      width: 16px;
+      height: 64px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #cfd9e4;
+      border-right: 0;
+      border-radius: 8px 0 0 8px;
+      background: rgba(255, 255, 255, .96);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, .14);
+      color: #657286;
+      cursor: col-resize;
+      touch-action: none;
+      pointer-events: auto;
+      user-select: none;
+      font: 600 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .right-handle:is(:hover, :focus-visible, [data-dragging="true"]) {
+      border-color: #9fc0ee;
+      background: #eaf3ff;
+      color: #1b5fc1;
+    }
+    .right-handle:focus-visible { outline: 2px solid #2368d1; outline-offset: 1px; }
     .tab {
       position: fixed;
       top: 96px;
@@ -98,12 +165,22 @@
       pointer-events: auto;
     }
     .shell[data-open="false"] .tab { display: flex; }
+    .shell[data-open="false"] .panel,
+    .shell[data-open="false"] .panel-resize,
+    .shell[data-open="false"] .right-handle { display: none; }
   `
 
   const PAGE_STYLE = `
-    html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 440px; }
+    html.${DOCK_CLASS} {
+      --codeyun-bili-sidebar-width: 440px;
+      --codeyun-bili-right-width: 0px;
+    }
     @media (max-width: 1600px) { html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 400px; } }
     @media (max-width: 1280px) { html.${DOCK_CLASS} { --codeyun-bili-sidebar-width: 360px; } }
+    html.${RESIZING_CLASS}, html.${RESIZING_CLASS} * {
+      cursor: col-resize !important;
+      user-select: none !important;
+    }
     html.${DOCK_CLASS} #app {
       width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
       max-width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
@@ -127,6 +204,15 @@
       min-width: 0 !important;
       flex: 1 1 0 !important;
     }
+    html.${DOCK_CLASS} .right-container {
+      width: var(--codeyun-bili-right-width) !important;
+      min-width: 0 !important;
+      max-width: var(--codeyun-bili-right-width) !important;
+      flex: 0 0 var(--codeyun-bili-right-width) !important;
+      margin-left: 16px !important;
+    }
+    html.${DOCK_CLASS} .right-container-inner { width: 100% !important; min-width: 0 !important; }
+    html.${DOCK_CLASS}:not(.${RIGHT_EXPANDED_CLASS}) .right-container { display: none !important; }
     html.${DOCK_CLASS} #bilibili-player,
     html.${DOCK_CLASS} #playerWrap,
     html.${DOCK_CLASS} .bpx-docker,
@@ -150,7 +236,6 @@
     }
     @media (max-width: 1280px) {
       html.${DOCK_CLASS} .left-entry-main > .left-entry__item:nth-child(n+2) { display: none !important; }
-      html.${DOCK_CLASS} .right-container { display: none !important; }
     }
   `
 
@@ -162,9 +247,162 @@
     ;(document.head || document.documentElement).appendChild(style)
   }
 
+  function clampNumber(value, min, max) {
+    return Math.min(Math.max(value, min), Math.max(min, max))
+  }
+
+  function defaultPanelWidth() {
+    return window.innerWidth <= 1280 ? 360 : window.innerWidth <= 1600 ? 400 : 440
+  }
+
+  function defaultRightWidth() {
+    return clampNumber(Math.round(window.innerWidth * 0.2), RIGHT_MIN_WIDTH, 350)
+  }
+
+  function normalizeStoredPanelWidth(value) {
+    const numeric = Number(value)
+    return Number.isFinite(numeric) && numeric >= PANEL_MIN_WIDTH
+      ? clampNumber(Math.round(numeric), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH)
+      : null
+  }
+
+  function currentPanelWidth() {
+    if (panelElement) {
+      const measured = panelElement.getBoundingClientRect().width
+      if (measured > 0) return Math.round(measured)
+    }
+    const configured = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--codeyun-bili-sidebar-width'))
+    return Number.isFinite(configured) && configured > 0 ? Math.round(configured) : defaultPanelWidth()
+  }
+
+  function panelMaxWidth() {
+    const rightSpace = nativeRightWidth > 0 ? nativeRightWidth + 16 : 0
+    return Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, Math.floor(window.innerWidth - rightSpace - 20 - VIDEO_MIN_WIDTH)))
+  }
+
+  function rightMaxWidth() {
+    return Math.max(RIGHT_MIN_WIDTH, Math.min(RIGHT_MAX_WIDTH, Math.floor(window.innerWidth - currentPanelWidth() - 20 - 16 - VIDEO_MIN_WIDTH)))
+  }
+
+  function applyPanelWidth(width) {
+    panelWidth = width == null ? null : Math.round(width)
+    const root = document.documentElement
+    if (panelWidth == null) root.style.removeProperty('--codeyun-bili-sidebar-width')
+    else root.style.setProperty('--codeyun-bili-sidebar-width', `${panelWidth}px`)
+    syncAria()
+  }
+
+  function applyNativeRightWidth(width) {
+    nativeRightWidth = Math.max(0, Math.round(width))
+    const root = document.documentElement
+    if (nativeRightWidth > 0) root.style.setProperty('--codeyun-bili-right-width', `${nativeRightWidth}px`)
+    else root.style.removeProperty('--codeyun-bili-right-width')
+    syncDock()
+  }
+
+  function persistPanelWidth() {
+    try { void chrome.storage.local.set({ codeyunPanelWidth: panelWidth }) } catch { /* Storage is optional. */ }
+  }
+
+  function syncAria() {
+    if (panelResize) {
+      const max = panelMaxWidth()
+      const width = clampNumber(currentPanelWidth(), PANEL_MIN_WIDTH, max)
+      panelResize.setAttribute('aria-valuenow', String(width))
+      panelResize.setAttribute('aria-valuemin', String(PANEL_MIN_WIDTH))
+      panelResize.setAttribute('aria-valuemax', String(Math.round(max)))
+    }
+    if (rightHandle) {
+      const expanded = nativeRightWidth > 0
+      rightHandle.textContent = expanded ? '›' : '‹'
+      rightHandle.setAttribute('aria-valuenow', String(nativeRightWidth))
+      rightHandle.setAttribute('aria-valuemin', '0')
+      rightHandle.setAttribute('aria-valuemax', String(Math.round(rightMaxWidth())))
+      rightHandle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+      const label = expanded ? '调整或收起 B 站右栏（双击恢复默认宽度）' : '拖动或单击展开 B 站右栏'
+      rightHandle.title = label
+      rightHandle.setAttribute('aria-label', label)
+    }
+  }
+
   function syncDock() {
     const open = Boolean(videoId && shell && shell.dataset.open === 'true')
-    document.documentElement.classList.toggle(DOCK_CLASS, open)
+    const root = document.documentElement
+    root.classList.toggle(DOCK_CLASS, open)
+    root.classList.toggle(RIGHT_EXPANDED_CLASS, open && nativeRightWidth > 0)
+    syncAria()
+  }
+
+  function beginHorizontalDrag(target, event, onMove, onEnd) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    try { target.focus({ preventScroll: true }) } catch { /* Focus is optional. */ }
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    let lastX = startX
+    target.setAttribute('data-dragging', 'true')
+    target.setPointerCapture(pointerId)
+    document.documentElement.classList.add(RESIZING_CLASS)
+    if (iframe) iframe.style.pointerEvents = 'none'
+    function move(next) {
+      if (next.pointerId !== pointerId) return
+      lastX = next.clientX
+      onMove(lastX - startX)
+    }
+    function finish(next) {
+      if (next && next.pointerId !== pointerId) return
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', finish)
+      target.removeEventListener('pointercancel', finish)
+      target.removeEventListener('lostpointercapture', finish)
+      target.removeAttribute('data-dragging')
+      document.documentElement.classList.remove(RESIZING_CLASS)
+      if (iframe) iframe.style.pointerEvents = ''
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
+      onEnd(lastX - startX, Math.abs(lastX - startX) >= 3)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', finish)
+    target.addEventListener('pointercancel', finish)
+    target.addEventListener('lostpointercapture', finish)
+  }
+
+  function startPanelResize(event) {
+    if (!panelResize) return
+    const startWidth = currentPanelWidth()
+    beginHorizontalDrag(panelResize, event, (delta) => {
+      applyPanelWidth(clampNumber(startWidth - delta, PANEL_MIN_WIDTH, panelMaxWidth()))
+    }, (_delta, moved) => {
+      if (!moved) { syncAria(); return }
+      applyPanelWidth(clampNumber(currentPanelWidth(), PANEL_MIN_WIDTH, panelMaxWidth()))
+      persistPanelWidth()
+    })
+  }
+
+  function openNativeRight(width) {
+    const next = clampNumber(Math.round(width || defaultRightWidth()), RIGHT_MIN_WIDTH, rightMaxWidth())
+    lastRightWidth = next
+    applyNativeRightWidth(next)
+  }
+
+  function toggleNativeRight() {
+    if (nativeRightWidth > 0) applyNativeRightWidth(0)
+    else openNativeRight(lastRightWidth > 0 ? lastRightWidth : defaultRightWidth())
+  }
+
+  function startRightResize(event) {
+    if (!rightHandle) return
+    const startWidth = nativeRightWidth
+    beginHorizontalDrag(rightHandle, event, (delta) => {
+      applyNativeRightWidth(clampNumber(startWidth - delta, 0, rightMaxWidth()))
+    }, (delta, moved) => {
+      if (!moved) return
+      rightLastDragEnd = performance.now()
+      const next = clampNumber(startWidth - delta, 0, rightMaxWidth())
+      if (next < RIGHT_SNAP_WIDTH) applyNativeRightWidth(0)
+      else openNativeRight(Math.max(next, RIGHT_MIN_WIDTH))
+    })
   }
 
   function normalizeBaseUrl(value) {
@@ -285,11 +523,74 @@
           </header>
           <iframe class="frame" title="CodeYun 字幕" allow="clipboard-read; clipboard-write"></iframe>
         </section>
+        <div class="panel-resize" role="separator" aria-label="调整字幕面板宽度" aria-orientation="vertical" aria-valuemin="${PANEL_MIN_WIDTH}" aria-valuemax="${PANEL_MAX_WIDTH}" aria-valuenow="440" tabindex="0" title="拖动调整字幕面板宽度，双击恢复默认"></div>
+        <div class="right-handle" role="separator" aria-label="拖动或单击展开 B 站右栏" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${RIGHT_MAX_WIDTH}" aria-valuenow="0" aria-expanded="false" tabindex="0" title="拖动或单击展开 B 站右栏">‹</div>
         <button type="button" class="tab" title="展开字幕面板">字幕</button>
       </div>`
     shell = shadow.querySelector('.shell')
     videoIdLabel = shadow.querySelector('.video-id')
     iframe = shadow.querySelector('.frame')
+    panelElement = shadow.querySelector('.panel')
+    panelResize = shadow.querySelector('.panel-resize')
+    rightHandle = shadow.querySelector('.right-handle')
+    panelResize.addEventListener('pointerdown', startPanelResize)
+    panelResize.addEventListener('dblclick', (event) => {
+      event.preventDefault()
+      applyPanelWidth(null)
+      persistPanelWidth()
+    })
+    panelResize.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 48 : 20
+      if (event.key === 'Home' || event.key === 'Enter') {
+        event.preventDefault()
+        applyPanelWidth(null)
+        persistPanelWidth()
+        return
+      }
+      const delta = event.key === 'ArrowLeft' ? step : event.key === 'ArrowRight' ? -step : 0
+      if (!delta) return
+      event.preventDefault()
+      applyPanelWidth(clampNumber(currentPanelWidth() + delta, PANEL_MIN_WIDTH, panelMaxWidth()))
+      persistPanelWidth()
+    })
+    rightHandle.addEventListener('pointerdown', startRightResize)
+    rightHandle.addEventListener('click', (event) => {
+      if (rightLastDragEnd && performance.now() - rightLastDragEnd < 250) return
+      clearTimeout(rightClickTimer)
+      if (event.detail > 1) return
+      rightClickTimer = setTimeout(toggleNativeRight, 180)
+    })
+    rightHandle.addEventListener('dblclick', (event) => {
+      event.preventDefault()
+      clearTimeout(rightClickTimer)
+      openNativeRight(defaultRightWidth())
+    })
+    rightHandle.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 40 : 20
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        toggleNativeRight()
+        return
+      }
+      if (event.key === 'Home') {
+        event.preventDefault()
+        openNativeRight(defaultRightWidth())
+        return
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        if (nativeRightWidth === 0) openNativeRight(lastRightWidth > 0 ? lastRightWidth : defaultRightWidth())
+        else openNativeRight(nativeRightWidth + step)
+        return
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        if (nativeRightWidth === 0) return
+        const next = nativeRightWidth - step
+        if (next < RIGHT_MIN_WIDTH) applyNativeRightWidth(0)
+        else openNativeRight(next)
+      }
+    })
     shadow.querySelector('.close').addEventListener('click', () => {
       shell.dataset.open = 'false'
       syncDock()
@@ -300,6 +601,7 @@
       postState()
       sendTime(true)
     })
+    if (panelWidth != null) applyPanelWidth(clampNumber(panelWidth, PANEL_MIN_WIDTH, panelMaxWidth()))
     setFrameSource()
     syncDock()
   }
@@ -351,18 +653,28 @@
 
   async function start() {
     try {
-      const stored = await chrome.storage.local.get({ codeyunBaseUrl: DEFAULT_BASE_URL })
+      const stored = await chrome.storage.local.get({
+        codeyunBaseUrl: DEFAULT_BASE_URL,
+        codeyunPanelWidth: null,
+      })
       codeyunBaseUrl = normalizeBaseUrl(stored.codeyunBaseUrl)
+      panelWidth = normalizeStoredPanelWidth(stored.codeyunPanelWidth)
     } catch {
       codeyunBaseUrl = DEFAULT_BASE_URL
     }
     ensurePageStyle()
+    if (panelWidth != null) applyPanelWidth(panelWidth)
     document.documentElement.appendChild(host)
     window.addEventListener('message', onWindowMessage)
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes.codeyunBaseUrl) return
-      codeyunBaseUrl = normalizeBaseUrl(changes.codeyunBaseUrl.newValue)
-      if (iframe && videoId) setFrameSource()
+      if (area !== 'local') return
+      if (changes.codeyunBaseUrl) {
+        codeyunBaseUrl = normalizeBaseUrl(changes.codeyunBaseUrl.newValue)
+        if (iframe && videoId) setFrameSource()
+      }
+      if (changes.codeyunPanelWidth) {
+        applyPanelWidth(normalizeStoredPanelWidth(changes.codeyunPanelWidth.newValue))
+      }
     })
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message?.type !== 'codeyun-bilibili-toggle') return
@@ -375,6 +687,17 @@
     })
     window.addEventListener('popstate', sync)
     window.addEventListener('hashchange', sync)
+    window.addEventListener('resize', () => {
+      if (panelWidth != null) {
+        const fitted = clampNumber(panelWidth, PANEL_MIN_WIDTH, panelMaxWidth())
+        if (fitted !== panelWidth) applyPanelWidth(fitted)
+      }
+      if (nativeRightWidth > 0) {
+        const fitted = clampNumber(nativeRightWidth, RIGHT_MIN_WIDTH, rightMaxWidth())
+        if (fitted !== nativeRightWidth) applyNativeRightWidth(fitted)
+      }
+      syncDock()
+    })
     sync()
     setInterval(sync, 800)
   }

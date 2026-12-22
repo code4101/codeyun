@@ -1,8 +1,18 @@
 """Keep original transcript text and paragraph indices while enriching seek timing."""
 import json
+import re
 from difflib import SequenceMatcher
 from filelock import FileLock
 from backend.core.video.study import study_directory, study_media_path
+
+_SENTENCE_BREAK = re.compile(
+    r'[。！？!?…]+[”’」』）】》\]]*'
+    r'|(?<!\d)[.．](?!\d)[”’」』）】》\]]*(?=\s|$)'
+)
+_CLAUSE_BREAK = re.compile(r'[，,；;：:、]+[”’」』）】》\]]*')
+_MAX_FRAGMENT_CHARS = 72
+_MIN_FRAGMENT_ALNUM = 4
+_PAUSE_SECONDS = 0.8
 
 
 def timed_fragments(text: str, tokens: list[str], times: list[float], end: float) -> list[dict]:
@@ -10,6 +20,8 @@ def timed_fragments(text: str, tokens: list[str], times: list[float], end: float
 
     Punctuation and ITN can differ from the saved text. Only matching characters
     anchor seeks; unaligned text stays attached to the previous reliable anchor.
+    Boundaries follow sentence/clause punctuation and genuine pauses, never a
+    fixed character count that cuts phrases in half.
     """
     if len(tokens) != len(times) or not tokens:
         return []
@@ -24,24 +36,60 @@ def timed_fragments(text: str, tokens: list[str], times: list[float], end: float
                 anchors[block.a+k] = stamps[block.b+k]
     if not anchors or len(anchors) < sum(c.isalnum() for c in text) * .65:
         return []
-    cuts = [0]
-    for i in range(1, len(text)):
-        if i not in anchors:
-            continue
-        if i-cuts[-1] >= 10 or text[i-1] in '，。！？；：,!?;:':
-            cuts.append(i)
-    cuts.append(len(text))
+    cuts = {0, len(text)}
+    for pattern in (_SENTENCE_BREAK, _CLAUSE_BREAK):
+        cuts.update(match.end() for match in pattern.finditer(text) if 0 < match.end() < len(text))
+    ordered = sorted(anchors)
+    for left, right in zip(ordered, ordered[1:]):
+        preceding = max((cut for cut in cuts if cut <= right), default=0)
+        if right - preceding >= _MIN_FRAGMENT_ALNUM and anchors[right] - anchors[left] >= _PAUSE_SECONDS:
+            cuts.add(right)
+    # Only very long unpunctuated stretches fall back to a balanced cut; short
+    # subtitles and one-sentence cues remain a single seekable phrase.
+    changed = True
+    while changed:
+        changed = False
+        bounds = sorted(cuts)
+        for left, right in zip(bounds, bounds[1:]):
+            visible = sum(text[i].isalnum() for i in range(left, right))
+            if visible <= _MAX_FRAGMENT_CHARS:
+                continue
+            inner = [i for i in ordered if left + 6 < i < right - 6]
+            if not inner:
+                continue
+            target = (left + right) / 2
+            cuts.add(min(inner, key=lambda i: abs(i - target)))
+            changed = True
+            break
+    # Attach tiny greeting/filler fragments to a neighbour instead of exposing a
+    # one- or two-character hover target.
+    changed = True
+    while changed:
+        changed = False
+        bounds = sorted(cuts)
+        for left, middle, right in zip(bounds, bounds[1:], bounds[2:]):
+            left_visible = sum(text[i].isalnum() for i in range(left, middle))
+            right_visible = sum(text[i].isalnum() for i in range(middle, right))
+            if (left_visible < _MIN_FRAGMENT_ALNUM or right_visible < _MIN_FRAGMENT_ALNUM) and left_visible + right_visible <= _MAX_FRAGMENT_CHARS:
+                cuts.remove(middle)
+                changed = True
+                break
+    bounds = sorted(cuts)
     result = []
-    for left, right in zip(cuts, cuts[1:]):
-        matching = [v for k,v in anchors.items() if left <= k < right]
+    for left, right in zip(bounds, bounds[1:]):
+        matching = [anchors[i] for i in range(left, right) if i in anchors]
         if not matching:
-            if result: result[-1]['to'] = right
+            if result:
+                result[-1]['to'] = right
             continue
-        result.append({'from':left,'to':right,'start':min(matching),'end':min(end,max(matching)+.18)})
+        if not result:
+            left = 0
+        result.append({'from': left, 'to': right, 'start': min(matching), 'end': min(end, max(matching) + .18)})
     # An unaligned leading clause must remain visible, attached to the first
     # genuine speech anchor rather than silently disappearing from the UI.
     if result:
         result[0]['from'] = 0
+        result[-1]['to'] = len(text)
         result[0]['start'] = min(result[0]['start'], min(times))
     # Browser string offsets use UTF-16 code units (including emoji surrogate pairs).
     for fragment in result:

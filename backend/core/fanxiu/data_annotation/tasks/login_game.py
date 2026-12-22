@@ -9,11 +9,13 @@ from typing import Any
 
 from backend.core.fanxiu.data_annotation.effective_time import job_now
 from backend.core.fanxiu.client.mumu_control import (
+    complete_pending_mumu_startup,
     mark_mumu_device_startup_ready,
     mumu_device_health_check,
     mumu_device_startup_grace_state,
     recover_mumu_device,
 )
+from backend.core.fanxiu.client.remote_transport import remote_device_active
 from backend.core.fanxiu.data_annotation.kernel_scheduler_defaults import (
     LOGIN_GAME_SCHEDULER_TASK_ID,
 )
@@ -142,15 +144,22 @@ class LoginGameTaskMixin:
         loading_timeout = max(1.0, float(payload.get("loading_timeout_seconds") or 300.0))
         loading_poll = max(0.1, float(payload.get("loading_poll_seconds") or 2.0))
         health = mumu_device_health_check(vmindex=vmindex, force=True)
-        device_started = str(health.get("status") or "") == "healthy"
-        if not device_started:
-            recovery = recover_mumu_device(
+        if health.get("status") != "healthy":
+            health = recover_mumu_device(
                 vmindex=vmindex,
                 reason="login_game_device_not_started",
             )
-            device_started = str(recovery.get("status") or "") == "healthy"
-            if not device_started:
-                raise RuntimeError(f"登录游戏：模拟器未启动且标准恢复失败：{recovery}")
+            if health.get("status") != "healthy":
+                raise RuntimeError(f"登录游戏：模拟器未启动且标准恢复失败：{health}")
+        if not remote_device_active() and mumu_device_startup_grace_state().get("login_required"):
+            # A VM recovery can time out before ADB is ready, leaving Android
+            # running the launcher without ever having started the game.
+            info = health.get("info") or {}
+            host, port = info.get("adb_host_ip"), info.get("adb_port")
+            if not host or not port:
+                raise RuntimeError("登录游戏：恢复待完成，缺少已确认的 ADB 设备")
+            if complete_pending_mumu_startup(vmindex=vmindex, expected_serial=f"{host}:{port}"):
+                self._log("action", "登录游戏：Android 已就绪，补启动未运行的凡修")
         asset_tree_path = ctx.get("asset_tree_path")
         context = self._behavior_tree_context(
             ctx,

@@ -19,6 +19,10 @@ from filelock import FileLock
 
 from backend.core.settings import get_settings
 from backend.core.temp_paths import codeyun_temp_root
+from backend.core.video.segmentation import (
+    LOCAL_TRANSCRIPT_SOURCE, LOCAL_TRANSCRIPT_TIMING, WINDOW_CONTEXT_SECONDS,
+    merge_recognized_windows, split_recognized_segments,
+)
 from backend.core.video.study import study_directory
 
 
@@ -75,19 +79,22 @@ def speech_ranges(samples, sample_rate: int = 16000) -> list[tuple[float, float]
     """Energy silence >= 0.30s divides phrases; cap each at 15s for bounded inference.
 
     Return source offsets, preserving pauses for grouping in the existing UI.
-    Forced caps can cut speech, so provenance explicitly marks approximate timing.
+    Returned speech ranges never overlap; decoding adds a separate left-context
+    overlap per window so a word crossing the 15s cap is not cut in half. Cues
+    are later split at token punctuation and pauses.
     """
     import numpy as np
     hop = sample_rate // 50
     quiet = 0
     start = None
+    previous_end = 0
     ranges = []
     for offset in range(0, len(samples), hop):
         frame = samples[offset:offset + hop]
         voiced = float(np.sqrt(np.mean(frame * frame))) >= 0.008
         if voiced:
             if start is None:
-                start = max(0, offset - hop * 5)
+                start = max(previous_end, offset - hop * 5)
             quiet = 0
         elif start is not None:
             quiet += hop
@@ -95,9 +102,11 @@ def speech_ranges(samples, sample_rate: int = 16000) -> list[tuple[float, float]
             end = min(len(samples), offset + hop - max(0, quiet - hop * 5))
             if end - start >= sample_rate * 0.15:
                 ranges.append((start / sample_rate, end / sample_rate))
+            previous_end = max(previous_end, end)
             start, quiet = None, 0
     if start is not None:
-        ranges.append((start / sample_rate, len(samples) / sample_rate))
+        end = max(start, len(samples))
+        ranges.append((start / sample_rate, end / sample_rate))
     return ranges
 
 
@@ -127,23 +136,24 @@ def transcribe_local_video(path: Path, model_dir: Path, *, start_seconds: float 
     recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
         model=str(model_dir / 'model.int8.onnx'), tokens=str(model_dir / 'tokens.txt'),
         num_threads=2, language='zh', use_itn=True, provider='cpu')
-    segments = []
+    windows = []
     for start, end in speech_ranges(samples):
+        context_start = max(0.0, start - WINDOW_CONTEXT_SECONDS)
         stream = recognizer.create_stream()
-        stream.accept_waveform(16000, samples[round(start * 16000):round(end * 16000)])
+        stream.accept_waveform(16000, samples[round(context_start * 16000):round(end * 16000)])
         recognizer.decode_stream(stream)
         text = stream.result.text.strip()
         if text:
-            from backend.core.video.timing import timed_fragments
             tokens = list(stream.result.tokens)
-            timestamps = [float(t) + start + start_seconds for t in stream.result.timestamps]
-            segments.append({'start': start + start_seconds, 'end': end + start_seconds, 'text': text,
-                             'tokens': tokens, 'timestamps': timestamps,
-                             'fragments': timed_fragments(text, tokens, timestamps, end + start_seconds)})
+            timestamps = [float(t) + context_start + start_seconds for t in stream.result.timestamps]
+            windows.append({'start': start + start_seconds, 'end': end + start_seconds,
+                            'context_start': context_start + start_seconds, 'text': text,
+                            'tokens': tokens, 'timestamps': timestamps})
+    segments = split_recognized_segments(merge_recognized_windows(windows))
     if not segments and duration_seconds is None:
         raise ValueError('没有识别出语音，不发布空字幕资源')
-    return {'source': 'local-sensevoice-int8:energy-phrases-v1',
-            'timing': 'approximate-speech-boundaries', 'segments': segments,
+    return {'source': LOCAL_TRANSCRIPT_SOURCE,
+            'timing': LOCAL_TRANSCRIPT_TIMING, 'segments': segments,
             'processing_seconds': time.perf_counter() - started}
 
 
