@@ -325,6 +325,44 @@ def test_structured_subtitle_commands_preserve_cue_timestamps_and_links():
     assert 'fragments' not in payload['segments'][1]
 
 
+def test_structured_subtitle_arbitrary_block_edits_preserve_cue_timeline():
+    from backend.core.video.subtitle_document import apply_command, new_document
+    document = new_document(_structured_source())
+    block_id = document['blocks'][0]['id']
+    document = apply_command(document, {
+        'action': 'insert_markdown', 'before_block_id': block_id, 'text': '保持不变的笔记',
+    })
+    outline = [(cue['id'], cue['start'], cue['end']) for cue in document['cues']]
+
+    for text in [
+        '甲乙改写丁戊己',
+        '完全重写：new text with spaces  123',
+        '短',
+        '',
+        '甲乙丙丁戊己新增到整段末尾的更长内容',
+    ]:
+        document = apply_command(document, {
+            'action': 'set_block_text', 'block_id': block_id, 'text': text,
+        })
+        assert [(cue['id'], cue['start'], cue['end']) for cue in document['cues']] == outline
+        assert ''.join(cue['text'] for cue in document['cues']) == text
+        for cue in document['cues']:
+            expected = cue['sourceFragments'] if cue['text'] == cue['sourceText'] else []
+            assert cue['fragments'] == expected
+        assert document['blocks'][0]['text'] == '保持不变的笔记'
+
+    document = apply_command(document, {
+        'action': 'set_block_text', 'block_id': block_id, 'text': '甲乙丙丁戊己',
+    })
+    document = apply_command(document, {
+        'action': 'split_block', 'block_id': block_id, 'cue_id': 'cue-0003', 'text': '甲乙丙丁戊己',
+    })
+    assert [block['cueIds'] for block in document['blocks'][1:]] == [
+        ['cue-0001', 'cue-0002'], ['cue-0003'],
+    ]
+    assert [(cue['id'], cue['start'], cue['end']) for cue in document['cues']] == outline
+
+
 def test_structured_subtitle_split_at_position_snaps_to_sentence_boundary_api(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from backend.core.video import tools

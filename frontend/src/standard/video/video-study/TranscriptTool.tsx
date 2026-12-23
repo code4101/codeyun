@@ -7,6 +7,17 @@ import { registerContextMenuSurface } from '@/utils/contextMenu'
 import { createTranscriptController, seekFragments, transcriptStamp as stamp, type TranscriptController, type TranscriptProps } from './transcriptController'
 import './transcriptTool.css'
 
+function textOffsetAtPoint(container: HTMLElement, clientX: number, clientY: number) {
+  const owner = container.ownerDocument
+  const range = (owner as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null })
+    .caretRangeFromPoint?.(clientX, clientY)
+  if (!range || !container.contains(range.startContainer)) return undefined
+  const prefix = owner.createRange()
+  prefix.selectNodeContents(container)
+  prefix.setEnd(range.startContainer, range.startOffset)
+  return prefix.toString().length
+}
+
 function RemoveNoteDialog({ onConfirm }: { onConfirm: (confirmed: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
@@ -76,27 +87,17 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
 
   const provisional = props.subtitleStage === 'provisional'
   const { currentSentence, currentFragment, editable } = props
-  const hint = view.editingBlock
-    ? '原文编辑中 · Enter 在句界拆段 · Esc 取消'
-    : view.editMode
-      ? '编辑中 · 双击段落或 Markdown 原地编辑'
-      : editable ? '只读 · 点击字幕定位播放' : '点击字幕定位播放'
   return <section className={`transcript-tool${provisional ? ' transcript-provisional' : ''}${view.editMode ? ' is-editing' : ''}`}>
     <div className="toolbar">
       <input value={view.query} disabled={!!view.noteDraft} type="search" placeholder="搜索字幕…" aria-label="搜索字幕"
         onChange={event => controller.setQuery(event.currentTarget.value)} />
+      {props.frameSave && <button type="button" className="frame-save" disabled={props.frameSave.busy}
+        onClick={props.frameSave.save}>{props.frameSave.busy ? '保存中…' : props.frameSave.saved ? '已保存' : '保存帧'}</button>}
       {editable && <button type="button" className="edit-toggle" aria-pressed={view.editMode} disabled={!view.loaded}
         onClick={() => void controller.toggleEditMode()}>{view.editMode ? '完成编辑' : '编辑'}</button>}
     </div>
-    <div className="toolbar">
-      <small>
-        {view.blockCount > 0 && <span>{view.blockCount} 段 · </span>}
-        {view.blockCount > 0 && provisional && <span>初稿，画面校验中，自动同步 · </span>}
-        {hint} {view.status}
-      </small>
-      <button type="button" onClick={controller.resumeFollowing}>{view.follow ? '跟随播放中' : '回到播放位置'}</button>
-    </div>
     {view.error && <p role="alert">{view.error} <button type="button" onClick={() => void controller.load()}>重新加载</button></p>}
+    {props.frameSave?.error && <p className="frame-error" role="alert">{props.frameSave.error}</p>}
     <div ref={scroll.frame} className="rows" onWheel={controller.stopFollowing} onTouchStart={controller.stopFollowing}
       onPointerDown={event => {
         if (event.target === event.currentTarget || event.target === scroll.body.current) controller.stopFollowing()
@@ -127,10 +128,15 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
           </div> : <div className="subtitle-row" data-index={cell.number - 1}>
             <div className="paragraph-meta">
               <span className="paragraph-number">第 {cell.number} 段</span>
-              <button type="button" className="time" aria-label={`跳转到 ${stamp(cell.start)}`}
-                onClick={() => controller.seek(cell.start)}>{stamp(cell.start)}</button>
+              {!view.editMode && <button type="button" className="time" aria-label={`跳转到 ${stamp(cell.start)}`}
+                onClick={() => controller.seek(cell.start)}>{stamp(cell.start)}</button>}
             </div>
-            <div className="paragraph-text" onDoubleClick={view.editMode ? event => { event.stopPropagation(); void controller.startBlockEdit(cell.id) } : undefined}>
+            <div className="paragraph-text" onClick={view.editMode ? event => {
+              if (view.editingBlock === cell.id || (event.target as HTMLElement).closest('.frame-image')) return
+              event.stopPropagation()
+              const caret = textOffsetAtPoint(event.currentTarget, event.clientX, event.clientY)
+              void controller.startBlockEdit(cell.id, caret)
+            } : undefined}>
               {view.editingBlock === cell.id ? <textarea className="block-editor" value={view.blockDraft} rows={1} aria-label="编辑字幕段落"
                 onDoubleClick={event => event.stopPropagation()}
                 onChange={event => controller.onBlockInput(event.currentTarget.value)} onBlur={() => void controller.finishBlockEdit(cell.id)}
@@ -140,10 +146,12 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
                     {seekFragments(part, view.source[part.index]!, cell.chunks[position] ?? []).map(fragment => {
                       const active = currentSentence === part.index && currentFragment >= 0
                         && (part.text !== view.source[part.index]!.text || currentFragment === fragment.from)
-                      return <span key={fragment.from} className={`seek-fragment${active ? ' fragment-active' : ''}`}
-                        data-active-fragment={active ? 'true' : undefined} role="button" tabIndex={0} data-start={fragment.start}
-                        aria-label={`从 ${stamp(fragment.start)} 播放：${fragment.chunks.map(chunk => chunk.text).join('')}`}
-                        onClick={event => { event.stopPropagation(); controller.clickSentence(fragment.start) }} onKeyDown={event => {
+                      return <span key={fragment.from} className={view.editMode ? undefined : `seek-fragment${active ? ' fragment-active' : ''}`}
+                        data-active-fragment={!view.editMode && active ? 'true' : undefined}
+                        role={view.editMode ? undefined : 'button'} tabIndex={view.editMode ? undefined : 0}
+                        data-start={view.editMode ? undefined : fragment.start}
+                        aria-label={view.editMode ? undefined : `从 ${stamp(fragment.start)} 播放：${fragment.chunks.map(chunk => chunk.text).join('')}`}
+                        onClick={view.editMode ? undefined : event => { event.stopPropagation(); controller.clickSentence(fragment.start) }} onKeyDown={view.editMode ? undefined : event => {
                           if (event.key === 'Enter' || event.key === ' ') {
                             if (event.key === ' ') event.preventDefault()
                             event.stopPropagation()
@@ -161,7 +169,7 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
                 {cell.frames.map(frame => <figure key={frame.id} className="transcript-frame">
                   <button type="button" className="frame-image" aria-label={`播放 ${stamp(frame.time)} 保存的画面`} onContextMenu={event => {
                     event.preventDefault(); event.stopPropagation(); controller.openFrameMenu(event.nativeEvent, frame)
-                  }} onClick={() => controller.seek(frame.time)} onKeyDown={event => {
+                  }} onClick={view.editMode ? undefined : () => controller.seek(frame.time)} onKeyDown={event => {
                     if (event.key === 'Delete') { event.preventDefault(); event.stopPropagation(); props.onDeleteFrame(frame) }
                   }}>
                     <img src={frame.image_url} alt={`视频画面 ${stamp(frame.time)}`} loading="lazy" /><span>{stamp(frame.time)}</span>

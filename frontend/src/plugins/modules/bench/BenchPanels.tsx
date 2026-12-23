@@ -118,6 +118,12 @@ export function formatStartTime(value: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 同年省略年份的紧凑开始时间，如 12-19 15:25；跨年保留完整日期。 */
+export function formatCompactStartTime(value: string): string {
+  const full = formatStartTime(value)
+  return full.length === 16 && full.startsWith(`${new Date().getFullYear()}-`) ? full.slice(5) : full
+}
+
 export function runHarnessLabel(run: BenchRun): string {
   const alias = harnessAlias[run.harnessLabel ?? '']
   const base = alias || run.harnessLabel || harnessById(run.harnessId)?.name || run.harnessId
@@ -901,8 +907,7 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, runHref
       {taskRuns.length === 0
         ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
         : viewMode === 'matrix'
-          ? <BenchMatrixView runs={taskRuns} runHref={run => runHref(run.id)} onOpenRun={onOpenRun}
-              onSetFavorite={onSetFavorite} embedded />
+          ? <BenchMatrixView runs={taskRuns} runHref={run => runHref(run.id)} onOpenRun={onOpenRun} embedded />
           : <div className="bench-runs-sheet">
           <div className="bench-runs-table-wrap">
             <table ref={tableRef} className="bench-runs-table">
@@ -1055,16 +1060,13 @@ function matrixHarnessGroup(run: BenchRun): { id: string; label: string } {
 }
 
 /** 模型 × Harness 交叉表：行是模型、列是 harness，单元格列出该组合下的运行记录并省略推理强度。 */
-function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
+function BenchMatrixContent({ runs, runHref, onOpenRun }: {
   runs: readonly BenchRun[]
   runHref: (run: BenchRun) => string
   onOpenRun: (id: string) => void
-  onSetFavorite?: (id: string, favorite: boolean) => Promise<void>
 }) {
   const [successOnly, setSuccessOnly] = useState(true)
   const [favoriteOnly, setFavoriteOnly] = useState(false)
-  const [busyIds, setBusyIds] = useState(() => new Set<string>())
-  const [error, setError] = useState('')
 
   const visibleRuns = useMemo(() => runs.filter(run => (!successOnly || run.status === 'success')
     && (!favoriteOnly || run.favorite)), [runs, successOnly, favoriteOnly])
@@ -1077,7 +1079,13 @@ function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
       if (run.harnessVersion) entry.versions.add(run.harnessVersion)
       map.set(group.id, entry)
     }
-    return [...map.values()].sort((left, right) => left.label.localeCompare(right.label, 'zh-CN', { numeric: true }))
+    return [...map.values()]
+      .map(({ id, label, versions }) => ({
+        id,
+        label,
+        versions: [...versions].sort((left, right) => left.localeCompare(right, 'zh-CN', { numeric: true })),
+      }))
+      .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN', { numeric: true }))
   }, [visibleRuns])
 
   const models = useMemo(() => [...new Set(visibleRuns.map(run => runModelLabel(run)))]
@@ -1091,33 +1099,15 @@ function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
       if (rows) rows.push(run)
       else map.set(key, [run])
     }
-    for (const rows of map.values()) rows.sort((left, right) => String(right.startedAt).localeCompare(String(left.startedAt)))
+    for (const rows of map.values()) rows.sort((left, right) => String(left.startedAt).localeCompare(String(right.startedAt)))
     return map
   }, [visibleRuns])
-
-  async function toggleFavorite(run: BenchRun) {
-    if (!onSetFavorite || busyIds.has(run.id)) return
-    setBusyIds(current => new Set(current).add(run.id))
-    setError('')
-    try {
-      await onSetFavorite(run.id, !run.favorite)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '收藏状态保存失败，请重试。')
-    } finally {
-      setBusyIds(current => {
-        const next = new Set(current)
-        next.delete(run.id)
-        return next
-      })
-    }
-  }
 
   const emptyText = favoriteOnly ? '还没有符合筛选条件的收藏记录。'
     : successOnly ? '还没有成功的运行记录。' : '还没有运行记录。'
 
   return <div className="bench-matrix-content">
     <div className="bench-matrix-toolbar">
-      <span className="bench-matrix-count">{visibleRuns.length} 条记录</span>
       <div className="bench-matrix-actions">
         <button type="button" className="bench-matrix-option" aria-pressed={successOnly}
           onClick={() => setSuccessOnly(current => !current)}>仅成功</button>
@@ -1127,16 +1117,19 @@ function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
         </button>
       </div>
     </div>
-    {error && <p className="bench-form-message is-error bench-matrix-error" role="alert">{error}</p>}
     <div className="bench-matrix-scroll">
       {!visibleRuns.length
         ? <p className="bench-muted bench-matrix-empty-note">{emptyText}</p>
-        : <table className="bench-matrix">
+        : <table className="bench-matrix" aria-label={`模型 × Harness 交叉表，共 ${visibleRuns.length} 条记录`}>
           <thead><tr>
-            <th className="bench-matrix-corner" scope="col">模型 \ Harness</th>
-            {harnesses.map(harness => <th key={harness.id} scope="col">
+            <th className="bench-matrix-corner" scope="col" aria-label="行为模型，列为 Harness">
+              <span className="bench-matrix-corner-axis is-harness" aria-hidden="true">Harness</span>
+              <span className="bench-matrix-corner-axis is-model" aria-hidden="true">模型</span>
+            </th>
+            {harnesses.map(harness => <th key={harness.id} scope="col"
+              title={harness.versions.length ? `使用版本：${harness.versions.join(' / ')}` : undefined}
+              aria-label={harness.versions.length ? `${harness.label}，使用版本 ${harness.versions.join(' / ')}` : undefined}>
               <span>{harness.label}</span>
-              {harness.versions.size > 0 && <small>{[...harness.versions].sort().join(' / ')}</small>}
             </th>)}
           </tr></thead>
           <tbody>{models.map(model => <tr key={model}>
@@ -1147,38 +1140,28 @@ function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
                 {cellRuns.length
                   ? <div className="bench-matrix-runs">{cellRuns.map(run => {
                     const started = formatStartTime(run.startedAt)
+                    const compactStarted = formatCompactStartTime(run.startedAt)
+                    const [compactDate = '', compactClock = ''] = compactStarted.split(' ')
                     const status = runStatusLabel[run.status]
                     const reason = run.status === 'failed' ? runFailureReason(run) : ''
                     const provider = runProviderLabel(run)
                     const version = runTaskVersionLabel(run)
-                    return <div key={run.id} className="bench-matrix-run-row">
-                      {onSetFavorite && <button type="button"
-                        className={`bench-fav-toggle bench-matrix-fav${run.favorite ? ' is-active' : ''}`}
-                        aria-pressed={Boolean(run.favorite)}
-                        aria-label={`${run.favorite ? '取消收藏' : '收藏'}${started ? ` ${started}` : ''} 的 ${provider} 运行`}
-                        title={run.favorite ? '取消收藏' : '收藏'}
-                        disabled={busyIds.has(run.id)}
-                        onClick={() => { void toggleFavorite(run) }}>
-                        <span aria-hidden="true">{run.favorite ? '★' : '☆'}</span>
-                      </button>}
-                      <a className="bench-matrix-run" href={runHref(run)} target="_self"
+                    return <a key={run.id} className="bench-matrix-run" href={runHref(run)} target="_self"
                         title={[started && `开始 ${started}`, provider, version, status, reason]
                           .filter(Boolean).join(' · ')}
                         aria-label={`查看${started ? ` ${started}` : '该次'} ${provider} 的运行效果（${status}）`}
                         onClick={event => activateRunLink(event, run.id, onOpenRun)}>
                         <span className="bench-matrix-run-main">
                           <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-                          <span className="bench-matrix-run-provider">{provider}</span>
+                          <time className="bench-matrix-run-time" dateTime={run.startedAt || undefined} title={started || undefined}>
+                            {compactDate && <span className="bench-matrix-run-date">{compactDate} </span>}
+                            {compactClock}
+                          </time>
                           {run.status !== 'success' && <span className={`bench-matrix-run-status is-${run.status}`}>{status}</span>}
                         </span>
-                        <span className="bench-matrix-run-meta">
-                          <span className="bench-matrix-run-version">{version}</span>
-                          <span className="bench-matrix-run-duration">{formatDuration(run.durationMs)}</span>
-                        </span>
                       </a>
-                    </div>
                   })}</div>
-                  : <span className="bench-matrix-empty" aria-label="无记录">—</span>}
+                  : null}
               </td>
             })}
           </tr>)}</tbody>
@@ -1188,16 +1171,15 @@ function BenchMatrixContent({ runs, runHref, onOpenRun, onSetFavorite }: {
 }
 
 /** 模型 × Harness 交叉表，行是模型、列是 harness。 */
-export function BenchMatrixView({ runs, runHref, onOpenRun, onSetFavorite, embedded = false }: {
+export function BenchMatrixView({ runs, runHref, onOpenRun, embedded = false }: {
   runs: readonly BenchRun[]
   runHref: (run: BenchRun) => string
   onOpenRun: (id: string) => void
-  onSetFavorite?: (id: string, favorite: boolean) => Promise<void>
   embedded?: boolean
 }) {
   if (embedded) {
     return <div className="bench-runs-sheet bench-matrix-sheet">
-      <BenchMatrixContent runs={runs} runHref={runHref} onOpenRun={onOpenRun} onSetFavorite={onSetFavorite} />
+      <BenchMatrixContent runs={runs} runHref={runHref} onOpenRun={onOpenRun} />
     </div>
   }
   return <div className="bench-doc-scroll">
@@ -1206,7 +1188,7 @@ export function BenchMatrixView({ runs, runHref, onOpenRun, onSetFavorite, embed
         <h1>模型 × Harness</h1>
         <p className="bench-muted">行是模型，列是 harness；单元格列出该组合下的不同供应与多次运行，省略推理强度。</p>
       </header>
-      <BenchMatrixContent runs={runs} runHref={runHref} onOpenRun={onOpenRun} onSetFavorite={onSetFavorite} />
+      <BenchMatrixContent runs={runs} runHref={runHref} onOpenRun={onOpenRun} />
       <section>
         <h2>说明</h2>
         <p className="bench-muted">同一次比较应固定任务、素材与预算，只替换模型或 harness 其中一条轴；两条轴同时变化时无法判断差异来自哪一端。</p>

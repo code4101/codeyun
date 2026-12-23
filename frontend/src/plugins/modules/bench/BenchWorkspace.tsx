@@ -154,7 +154,7 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
     detail = <BenchPaneBack onBack={() => onPane(null)}>
       <BenchMatrixView runs={runs.filter(run => run.taskId === task.id)}
         runHref={run => runHref(run.taskId || task.id, run.id, 'matrix')}
-        onOpenRun={id => onOpenRun(id, 'matrix')} onSetFavorite={onSetFavorite} />
+        onOpenRun={id => onOpenRun(id, 'matrix')} />
     </BenchPaneBack>
   }
 

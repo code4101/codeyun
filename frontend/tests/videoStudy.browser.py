@@ -73,6 +73,14 @@ class Fixture:
         self.block_attempts = 0
         self.waiting_refresh = asyncio.Event()
         self.release_refresh = asyncio.Event()
+        self.command_actions = []
+        self.first_cues = [
+            {"id": "sentence-1", "start": 0, "end": 9, "text": "第一段视频字幕"},
+            {"id": "sentence-2", "start": 9, "end": 19, "text": "第二句字幕结尾"},
+        ]
+        self.first_blocks = [{"id": "paragraph", "kind": "paragraph", "cueIds": ["sentence-1", "sentence-2"]}]
+        self.block_text = "".join(cue["text"] for cue in self.first_cues)
+        self.split_count = 0
         self.resource_items = [{"id": identity, "title": study(identity)["title"], "duration": 23, "parent": None}
                                for identity in (FIRST, SECOND)]
         self.resource_folders = []
@@ -116,12 +124,17 @@ class Fixture:
                 payload = request.post_data_json
                 assert payload["revision"] == self.revision
                 command = payload["command"]
+                self.command_actions.append(command["action"])
                 if command["action"] == "set_block_text":
                     assert command["block_id"] == "paragraph"
                     self.block_attempts += 1
                     if self.block_attempts == 1:
                         return await route.fulfill(status=503, json={"detail": "字幕暂未保存，请重试"})
-                    self.block_text = command["text"]
+                    self.replace_block_text(command["block_id"], command["text"])
+                elif command["action"] == "split_block":
+                    self.split_first_block(command)
+                elif command["action"] == "join_blocks":
+                    self.join_first_blocks(command)
                 elif command["action"] == "delete_markdown":
                     assert command["block_id"] == "note"
                     del self.notes[identity]
@@ -147,6 +160,36 @@ class Fixture:
 
     def resource_render(self):
         return {"items": self.resource_items, "folders": self.resource_folders}
+
+    def replace_block_text(self, block_id, text):
+        block = next(block for block in self.first_blocks if block["id"] == block_id)
+        cues = [next(cue for cue in self.first_cues if cue["id"] == cue_id) for cue_id in block["cueIds"]]
+        if text == "".join(cue["text"] for cue in cues):
+            return
+        cues[0]["text"] = text
+        for cue in cues[1:]:
+            cue["text"] = ""
+        self.block_text = text
+
+    def split_first_block(self, command):
+        assert command["block_id"] == "paragraph"
+        assert command["cue_id"] == "sentence-2"
+        self.replace_block_text(command["block_id"], command["text"])
+        block = next(block for block in self.first_blocks if block["id"] == "paragraph")
+        split_at = block["cueIds"].index(command["cue_id"])
+        tail = block["cueIds"][split_at:]
+        block["cueIds"] = block["cueIds"][:split_at]
+        self.split_count += 1
+        self.first_blocks.insert(1, {"id": f"paragraph-split-{self.split_count}", "kind": "paragraph", "cueIds": tail})
+
+    def join_first_blocks(self, command):
+        assert command["block_id"].startswith("paragraph-split-")
+        assert command["target_block_id"] == "paragraph"
+        self.replace_block_text(command["block_id"], command["text"])
+        source = next(block for block in self.first_blocks if block["id"] == command["block_id"])
+        target = next(block for block in self.first_blocks if block["id"] == command["target_block_id"])
+        target["cueIds"].extend(source["cueIds"])
+        self.first_blocks.remove(source)
 
     async def mutate_resource(self, route, endpoint):
         payload = route.request.post_data_json
@@ -212,19 +255,26 @@ class Fixture:
         return await route.fulfill(status=404, json={})
 
     def transcript(self, identity):
+        if identity == FIRST:
+            blocks = [dict(block, cueIds=list(block["cueIds"])) for block in self.first_blocks]
+            cues = [{"id": cue["id"], "start": cue["start"], "end": cue["end"]} for cue in self.first_cues]
+            segments = [dict(cue) for cue in self.first_cues]
+            if identity in self.notes:
+                blocks.insert(0, {"id": "note", "kind": "markdown", "cueIds": [], "text": self.notes[identity]})
+            return {"revision": self.revision, "segments": segments,
+                    "document": {"cues": cues, "blocks": blocks}}
         blocks = [{"id": "paragraph", "kind": "paragraph", "cueIds": ["sentence"]}]
         cues = [{"id": "sentence", "start": 0, "end": 19}]
         if identity in self.notes:
             blocks.insert(0, {"id": "note", "kind": "markdown", "cueIds": [], "text": self.notes[identity]})
-        segments = [{**SEGMENTS[0], "text": self.block_text if identity == FIRST else SEGMENTS[0]["text"]}]
-        if identity == SECOND:
-            for index in range(32):
-                start = 19 + index / 10
-                cue_id = f"extra-{index}"
-                cues.append({"id": cue_id, "start": start, "end": start + 0.1})
-                segments.append({"start": start, "end": start + 0.1, "text": f"用于验证滚动的字幕 {index + 1}"})
-                blocks.append({"id": f"paragraph-{index}", "kind": "paragraph", "cueIds": [cue_id]})
-        return {"revision": self.revision if identity == FIRST else 1, "segments": segments, "document": {
+        segments = [{**SEGMENTS[0], "text": SEGMENTS[0]["text"]}]
+        for index in range(32):
+            start = 19 + index / 10
+            cue_id = f"extra-{index}"
+            cues.append({"id": cue_id, "start": start, "end": start + 0.1})
+            segments.append({"start": start, "end": start + 0.1, "text": f"用于验证滚动的字幕 {index + 1}"})
+            blocks.append({"id": f"paragraph-{index}", "kind": "paragraph", "cueIds": [cue_id]})
+        return {"revision": 1, "segments": segments, "document": {
             "cues": cues,
             "blocks": blocks,
         }}
@@ -274,7 +324,9 @@ async def verify_video(browser, context):
     await expect(transcript.locator("mark")).to_have_text("视频")
     await subtitle_search.fill("不存在的字幕")
     await expect(transcript.get_by_text("没有匹配的字幕")).to_be_visible()
-    await transcript.get_by_role("button", name="跟随播放中").click()
+    await expect(transcript.locator(".toolbar")).to_have_count(1)
+    await expect(transcript.get_by_role("button", name="跟随播放中")).to_have_count(0)
+    await subtitle_search.fill("")
     await expect(subtitle_search).to_have_value("")
 
     edit_button = transcript.get_by_role("button", name="编辑", exact=True)
@@ -284,6 +336,9 @@ async def verify_video(browser, context):
     await expect(transcript.get_by_role("button", name="在文末插入 Markdown", exact=True)).to_have_count(0)
 
     first_sentence = transcript.get_by_text("第一段视频字幕", exact=True)
+    second_sentence = transcript.get_by_text("第二句字幕结尾", exact=True)
+    await second_sentence.click()
+    assert await video.evaluate("(video) => video.currentTime") == 9
     await first_sentence.click(button="right")
     await expect(transcript.get_by_role("textbox", name="编辑字幕段落")).to_have_count(0)
     await first_sentence.dblclick()
@@ -293,13 +348,49 @@ async def verify_video(browser, context):
     await expect(transcript.get_by_role("button", name="完成编辑", exact=True)).to_have_attribute("aria-pressed", "true")
     await expect(transcript.get_by_role("button", name="在此插入 Markdown", exact=True)).to_be_visible()
     await expect(transcript.get_by_role("button", name="在文末插入 Markdown", exact=True)).to_be_visible()
+    await expect(transcript.locator(".paragraph-meta .time")).to_have_count(0)
 
-    await transcript.get_by_text("第一段视频字幕", exact=True).dblclick()
+    before_edit_click = await video.evaluate("(video) => video.currentTime")
+    await second_sentence.click()
     block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
     await expect(block_editor).to_be_focused()
+    assert await video.evaluate("(video) => video.currentTime") == before_edit_click
+    entire_block = "第一段视频字幕第二句字幕结尾"
+    await expect(block_editor).to_have_value(entire_block)
     assert await block_editor.evaluate("el => el.tagName") == "TEXTAREA"
     assert await block_editor.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
     assert await block_editor.evaluate("el => getComputedStyle(el).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
+
+    await block_editor.evaluate("el => { el.focus(); el.setSelectionRange(3, 3) }")
+    await block_editor.press("Enter")
+    await page.wait_for_timeout(100)
+    assert "split_block" not in fixture.command_actions
+    await expect(transcript.locator(".subtitle-row")).to_have_count(1)
+    await expect(block_editor).to_have_value(entire_block)
+
+    boundary = len("第一段视频字幕")
+    await block_editor.evaluate(f"el => {{ el.focus(); el.setSelectionRange({boundary}, {boundary}) }}")
+    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")
+                                    and response.request.method == "POST") as split:
+        await block_editor.press("Enter")
+    assert (await split.value).ok
+    await expect(transcript.locator(".subtitle-row")).to_have_count(2)
+    block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
+    await expect(block_editor).to_be_focused()
+    await expect(block_editor).to_have_value("第二句字幕结尾")
+    assert [cue["start"] for cue in fixture.first_cues] == [0, 9]
+
+    await block_editor.evaluate("el => { el.focus(); el.setSelectionRange(0, 0) }")
+    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")
+                                    and response.request.method == "POST") as joined:
+        await block_editor.press("Backspace")
+    assert (await joined.value).ok
+    await expect(transcript.locator(".subtitle-row")).to_have_count(1)
+    block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
+    await expect(block_editor).to_be_focused()
+    await expect(block_editor).to_have_value(entire_block)
+    assert await block_editor.evaluate("el => el.selectionStart") == len(entire_block)
+
     async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as failed:
         await block_editor.fill("按段落修订的字幕")
     assert (await failed.value).status == 503
@@ -310,7 +401,6 @@ async def verify_video(browser, context):
         await page.locator(".study-player h1").click()
     assert (await saved.value).ok and fixture.block_text == "按段落修订的字幕"
     assert fixture.block_attempts == 2
-    await expect(transcript.get_by_text("已保存", exact=False)).to_be_visible()
     await expect(block_editor).to_have_count(0)
     await expect(transcript.get_by_text("按段落修订的字幕", exact=True)).to_be_visible()
 

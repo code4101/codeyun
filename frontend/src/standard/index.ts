@@ -227,6 +227,15 @@ export const standardPageRegistry: AppPageDefinition[] = [
     react: () => import('./guigubahuang/guide/route'),
   },
   {
+    routeName: 'PbzHealth',
+    pageLayout: 'workspace',
+    canonicalPath: '/pbz/health',
+    permissionKey: 'pbz.health',
+    requiresAuth: true,
+    requiresAdmin: true,
+    react: () => import('./pbz/health/route'),
+  },
+  {
     routeName: 'GuixuWuxingDan',
     pageLayout: 'workspace',
     canonicalPath: '/guixu/wuxing-dan',
@@ -555,6 +564,14 @@ export const standardPageRegistry: AppPageDefinition[] = [
     routeName: 'Units',
     canonicalPath: '/tools/units',
     react: () => import('./tools/units/route'),
+  },
+  {
+    routeName: 'InterfacePatterns',
+    pageLayout: 'workspace',
+    defaultUi: 1,
+    canonicalPath: '/tools/interface-patterns',
+    react: () => import('./tools/interface-patterns/route'),
+    permissionKey: 'tools.interface-patterns',
   },
   {
     routeName: 'Globe',

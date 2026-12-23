@@ -8,11 +8,14 @@ export type BiliPanelMessage =
   | { type: 'ready' }
   | { type: 'request-state' }
   | { type: 'seek'; time: number }
+  | { type: 'capture-frame'; requestId: string }
 
 export type BiliHostMessage =
   | { type: 'time'; time: number; paused?: boolean }
   | { type: 'video'; videoId: string }
   | { type: 'state'; videoId: string; time: number; paused?: boolean }
+  | { type: 'frame'; requestId: string; time: number; image: string }
+  | { type: 'frame-error'; requestId: string; message: string }
 
 export interface PanelParams {
   videoId: string
@@ -36,7 +39,9 @@ export function isPanelMessage(data: unknown): data is BiliPanelMessage & { chan
   const message = data as Record<string, unknown>
   if (message.channel !== BILI_PANEL_CHANNEL || message.version !== BILI_PANEL_VERSION) return false
   if (message.type === 'ready' || message.type === 'request-state') return true
-  return message.type === 'seek' && typeof message.time === 'number' && Number.isFinite(message.time)
+  if (message.type === 'seek') return typeof message.time === 'number' && Number.isFinite(message.time)
+  return message.type === 'capture-frame' && typeof message.requestId === 'string'
+    && message.requestId.length > 0 && message.requestId.length <= 80
 }
 
 export function isHostMessage(data: unknown): data is BiliHostMessage & { channel: string; version: number } {
@@ -47,6 +52,16 @@ export function isHostMessage(data: unknown): data is BiliHostMessage & { channe
   if (message.type === 'time') return typeof message.time === 'number' && Number.isFinite(message.time)
   if (message.type === 'state') {
     return typeof message.videoId === 'string' && typeof message.time === 'number' && Number.isFinite(message.time)
+  }
+  if (message.type === 'frame') {
+    return typeof message.requestId === 'string' && message.requestId.length > 0 && message.requestId.length <= 80
+      && typeof message.time === 'number' && Number.isFinite(message.time) && message.time >= 0
+      && typeof message.image === 'string' && message.image.startsWith('data:image/jpeg;base64,')
+      && message.image.length <= 3_000_000
+  }
+  if (message.type === 'frame-error') {
+    return typeof message.requestId === 'string' && message.requestId.length > 0 && message.requestId.length <= 80
+      && typeof message.message === 'string' && message.message.length <= 500
   }
   return false
 }

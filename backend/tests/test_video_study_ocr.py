@@ -13,6 +13,21 @@ def test_track_retains_blank_gaps_and_exact_character_disagreements():
     assert track[0]['samples']==2 and track[0]['end']<track[1]['start']
 
 
+def test_track_joins_wrapped_english_lines_with_a_word_gap():
+    rows = [
+        {'time': 1, 'lines': [
+            {'text': 'In Your Own', 'score': .99},
+            {'text': 'Words skill', 'score': .99},
+        ]},
+        {'time': 2, 'lines': [
+            {'text': '中文', 'score': .99},
+            {'text': '字幕', 'score': .99},
+        ]},
+    ]
+    track = ocr.subtitle_track(rows)
+    assert [cue['text'] for cue in track] == ['In Your Own Words skill', '中文字幕']
+
+
 def test_review_is_version_bound_and_preserves_original_and_user_revision(tmp_path,monkeypatch):
     monkeypatch.setattr(video_study,'get_settings',lambda:SimpleNamespace(data_dir=tmp_path))
     vid='local-'+'a'*24;d=video_study.study_directory(vid);d.mkdir(parents=True)
@@ -148,6 +163,36 @@ def test_local_phrase_correction_preserves_paragraph_and_ignores_title_card():
     text = candidate['segments'][0]['text']
     assert text == '好在有个开发者指挥他逆向复刻自己，30分钟搓出来开源版openAI放出Skydrive背后。'
     assert '「Freefall」' not in text and metrics['changed_segments'] == 1
+
+
+def test_reconcile_restores_source_spaces_between_english_words():
+    raw = {'segments': [{
+        'start': 0, 'end': 10,
+        'text': '对于能说清楚需求的场景，我们可以选择土豆姐的in your own words skill。',
+    }]}
+    rows = [
+        {'time': time, 'lines': [
+            {'text': '选择土豆姐的 In Your Own Words skill', 'score': .99},
+        ]}
+        for time in (1, 1.5, 2)
+    ]
+    candidate, _ = ocr.reconcile_burned_subtitles(raw, rows, fps=2, duration=10)
+    assert candidate['segments'][0]['text'] == (
+        '对于能说清楚需求的场景，我们可以选择土豆姐的In Your Own Words skill。'
+    )
+
+
+def test_source_spacing_only_joins_acronym_when_ocr_consistently_does():
+    from backend.core.video.punctuation import preserve_source_spacing
+    assert preserve_source_spacing(
+        'in your own words skill', 'InYourOwnWordsskill', ocr='InYourOwnWordsskill',
+    ) == 'In Your Own Words skill'
+    assert preserve_source_spacing(
+        '调用 open AI 接口', '调用 openAI 接口', ocr='调用 OpenAI 接口',
+    ) == '调用 openAI 接口'
+    assert preserve_source_spacing(
+        '调用 test API 接口', '调用 testAPI 接口', ocr='调用 test API 接口',
+    ) == '调用 test API 接口'
 
 
 def test_title_card_spanning_segment_boundary_only_corrects_matching_words():

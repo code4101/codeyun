@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>界面设计模式 · 模式库</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="veil" data-act="nav"></div>
+<aside id="sidebar"></aside>
+<div class="workspace">
+<header id="top">
+<button class="icon mobile" data-act="nav" aria-label="打开目录" data-icon="menu"></button>
+<label id="search"><span data-icon="search"></span><input type="search" placeholder="搜索模式、使用场景或关键词…" aria-label="搜索全书" autocomplete="off"><kbd>/</kbd><button class="icon" hidden data-act="clear" aria-label="清空搜索" data-icon="x" type="button"></button></label>
+<div class="actions">
+<button data-act="random" title="随机模式" aria-label="随机模式"><span data-icon="shuffle"></span><span>随机模式</span></button>
+<button data-act="compare" title="模式对比" aria-label="模式对比"><span data-icon="compare"></span><span>模式对比</span></button>
+<i></i>
+<button class="icon" data-act="theme" aria-label="切换明暗主题"></button>
+</div>
+</header>
+<main></main>
+</div>
+<button id="up" class="icon" data-act="up" aria-label="回到顶部" hidden data-icon="up"></button>
+<dialog></dialog>
+<div role="status" id="toast"></div>
+<script src="materials/book.js"></script>
+<script src="sizes.js"></script><script src="art.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
+

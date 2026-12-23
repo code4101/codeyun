@@ -672,6 +672,29 @@
     return boundVideo && Number.isFinite(boundVideo.currentTime) ? boundVideo.currentTime : 0
   }
 
+  function captureCurrentFrame() {
+    const element = boundVideo || findVideoElement()
+    if (!element || element.readyState < 2 || element.videoWidth <= 0 || element.videoHeight <= 0) {
+      return { error: '视频画面尚未加载，请开始播放后再试' }
+    }
+    const ratio = Math.min(1, 1280 / element.videoWidth)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(element.videoWidth * ratio))
+    canvas.height = Math.max(1, Math.round(element.videoHeight * ratio))
+    const context = canvas.getContext('2d')
+    if (!context) return { error: '保存画面失败，请稍后重试' }
+    try {
+      context.drawImage(element, 0, 0, canvas.width, canvas.height)
+      return {
+        time: Number.isFinite(element.currentTime) ? Math.max(0, element.currentTime) : currentVideoTime(),
+        image: canvas.toDataURL('image/jpeg', .85),
+      }
+    } catch (error) {
+      const blocked = Boolean(error) && (error.name === 'SecurityError' || /tainted/i.test(String(error.message || '')))
+      return { error: blocked ? '当前视频来源不允许截取画面，请切换可用播放源后重试' : '保存画面失败，请稍后重试' }
+    }
+  }
+
   function postToPanel(message) {
     if (!iframe || !frameReady || !iframe.contentWindow) return
     iframe.contentWindow.postMessage({ channel: CHANNEL, version: VERSION, ...message }, codeyunOrigin())
@@ -912,6 +935,11 @@
       sendTime(true)
     } else if (message.type === 'seek' && typeof message.time === 'number' && Number.isFinite(message.time)) {
       seekVideo(message.time)
+    } else if (message.type === 'capture-frame' && typeof message.requestId === 'string'
+      && message.requestId.length > 0 && message.requestId.length <= 80) {
+      const captured = captureCurrentFrame()
+      if (captured.error) postToPanel({ type: 'frame-error', requestId: message.requestId, message: captured.error })
+      else postToPanel({ type: 'frame', requestId: message.requestId, time: captured.time, image: captured.image })
     }
   }
 

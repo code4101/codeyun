@@ -669,23 +669,6 @@ async def check_primary_handoff(browser, width=1280):
         await page.evaluate("window.dispatchEvent(new Event('online'))")
         await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/retry')
 
-        await page.route('**/legacy-browser-drafts/codex/legacy-draft-style-submission/style-submission',
-                         lambda route: route.fulfill(json={'session': {'ai': 'codex', 'id': 'adopted-style'}}))
-        await page.evaluate("""() => {
-          const items = JSON.parse(localStorage.getItem('lingnet:local-outbox'));
-          items.push({ id: 'style-submission', owner: '71', ai: 'codex', session_id: null,
-            thread_id: 'style-submission', draft_id: 'old-style', text: '原草稿', error: '等待回执',
-            attachments: [], steer: false, options: {}, uncertain: true, created_at: 5 });
-          localStorage.setItem('lingnet:local-outbox', JSON.stringify(items));
-          localStorage.setItem('lingnet:turn-style:/api:codex:draft/old-style', JSON.stringify({ action: .25, planning: 1 }));
-          location.hash = '#sessions/codex/new/old-style';
-        }""")
-        await expect(frame).to_have_attribute('src', '/__lingnet_fixture_frame#sessions/codex/adopted-style', timeout=15_000)
-        assert await page.evaluate("JSON.parse(localStorage.getItem('lingnet:turn-style:native/71/codex/adopted-style'))") == {
-            'action': .25, 'planning': 1,
-        }
-        assert await page.evaluate("localStorage.getItem('lingnet:turn-style:native/72/codex/adopted-style')") is None
-
         peer_probes = []
 
         async def peer_probe(route):

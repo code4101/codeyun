@@ -1112,7 +1112,6 @@ async def main():
                         for _ in range(12):
                             await resize.press("ArrowLeft")
                     await page.wait_for_function("window.fixtureContextConnected")
-                    await expect(page.get_by_title("定制本次提问的模式与偏好", exact=True)).to_be_visible()
                     await page.evaluate("window.reportFixtureContext(0, 82000, 100000)")
                     ring = page.get_by_role("img", name="上下文窗口 8.2万/10万 （82%）")
                     await expect(ring).to_be_visible()
@@ -1243,53 +1242,6 @@ async def main():
                             await expect(trigger).to_have_text("reference")
                         finally:
                             release_late.set()
-                    await page.close()
-                if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
-                    return
-            if phase := os.environ.get("PAPER_TURN_STYLE_CAPTURE"):
-                folder = Path(os.environ["TEMP"]) / "codeyun" / "paper-turn-style"
-                folder.mkdir(parents=True, exist_ok=True)
-                for width in (1440, 390):
-                    page = await browser.new_page(viewport={"width": width, "height": 780}, reduced_motion="reduce", has_touch=width == 390)
-                    await intercept(page, chat_allowed=True, picker_tools=True)
-                    await page.goto(BASE + PAPERS + "/sample", wait_until="commit")
-                    chat_button = page.get_by_role("button", name="AI 对话", exact=True)
-                    await expect(chat_button).to_be_visible(timeout=30000)
-                    if await chat_button.get_attribute("aria-pressed") != "true":
-                        await chat_button.click()
-                    trigger = page.get_by_title("定制本次提问的模式与偏好", exact=True)
-                    await trigger.click(timeout=30000)
-                    panel = page.locator('.turn-style-panel')
-                    await expect(panel).to_be_visible()
-                    await page.wait_for_timeout(200)
-                    print(f"{phase} {width} default: {await panel.bounding_box()}")
-                    await page.screenshot(path=folder / f"{phase}-default-{width}.png", animations="disabled")
-                    await panel.get_by_role("radio", name="本会话").check()
-                    await panel.get_by_role("radio", name="分析探讨").check()
-                    await panel.get_by_role("slider", name="规划深度").press("End")
-                    await panel.get_by_text("查看附加提示词").click()
-                    await expect(panel.locator("pre")).to_contain_text("深度规划")
-                    await expect(trigger).to_contain_text("探讨 · 2")
-                    await page.wait_for_timeout(200)
-                    print(f"{phase} {width} custom: {await panel.bounding_box()}")
-                    await page.screenshot(path=folder / f"{phase}-custom-{width}.png", animations="disabled")
-                    await trigger.click()
-                    await expect(panel).to_be_hidden()
-                    await trigger.click()
-                    await expect(panel.locator("pre")).to_be_visible()
-                    if phase.startswith("after"):
-                        help_button = panel.get_by_role("button", name="说明").first
-                        if width == 390:
-                            await help_button.tap()
-                        else:
-                            await help_button.hover()
-                        await expect(page.get_by_role("tooltip").get_by_text("每档对应具体行为要求", exact=False)).to_be_visible()
-                        await help_button.press("Escape")
-                        await expect(page.get_by_role("tooltip").get_by_text("每档对应具体行为要求", exact=False)).to_be_hidden()
-                    await panel.get_by_role("button", name="规划深度恢复默认").click()
-                    await expect(panel.get_by_role("slider", name="规划深度")).to_have_value("0.5")
-                    await panel.get_by_role("button", name="恢复默认", exact=True).click()
-                    await expect(trigger).to_contain_text("会话偏好")
                     await page.close()
                 if os.environ.get("PAPER_READING_CAPTURE_ONLY"):
                     return

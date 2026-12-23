@@ -10,6 +10,7 @@ from .bench import register as register_bench_standard_features
 from .cluster import register as register_cluster_standard_features
 from .fanxiu import register as register_fanxiu_standard_features
 from .notes import register as register_notes_standard_features
+from .pbz import register as register_pbz_standard_features
 from .tools import register as register_tools_standard_features
 from .zaohua import register as register_zaohua_standard_features
 
@@ -23,6 +24,7 @@ STANDARD_MODULE_REGISTRARS: tuple[StandardModuleRegistrar, ...] = (
     register_cluster_standard_features,
     register_fanxiu_standard_features,
     register_notes_standard_features,
+    register_pbz_standard_features,
     register_tools_standard_features,
     register_zaohua_standard_features,
 )

@@ -4,7 +4,8 @@ import api, { setContextSessionToken } from '@/api'
 import { PANEL_AUTH_MESSAGE, PANEL_LOGIN_PARAM, persistSessionTokens } from '@/api/authSession'
 import TranscriptTool from '@/standard/video/video-study/TranscriptTool'
 import { activeSeekFragment } from '@/standard/video/video-study/seekFragments'
-import { studyEndpoint, type Keyframe, type VideoStudy } from '@/standard/video/video-study/studyVideoTypes'
+import type { VideoStudy } from '@/standard/video/video-study/studyVideoTypes'
+import { useKeyframeLibrary } from '@/standard/video/video-study/useVideoKeyframes'
 import {
   BILI_PANEL_CHANNEL, BILI_PANEL_VERSION, currentSentenceIndex, isHostMessage, readPanelParams,
   studyPollDelay, type BiliPanelMessage,
@@ -68,10 +69,18 @@ export default function BilibiliTranscriptPanel() {
   const [importing, setImporting] = useState(false)
   const [importMessage, setImportMessage] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
-  const [frames, setFrames] = useState<Keyframe[]>([])
   const importAbort = useRef<AbortController | null>(null)
   const timeRef = useRef(0)
   const playingRef = useRef(false)
+  const frameRequests = useRef(new Map<string, {
+    resolve: (frame: { time: number; image: string }) => void
+    reject: (reason: Error) => void
+    timer: ReturnType<typeof setTimeout>
+  }>())
+  const frameSequence = useRef(0)
+  const [capturingFrame, setCapturingFrame] = useState(false)
+  const [captureError, setCaptureError] = useState('')
+  const keyframes = useKeyframeLibrary(videoId, Boolean(videoId && study?.subtitle_status === 'ready'))
 
   const postToHost = useCallback((message: BiliPanelMessage) => {
     if (window.parent === window) return
@@ -88,6 +97,15 @@ export default function BilibiliTranscriptPanel() {
       if (hostOrigin && event.origin !== hostOrigin) return
       if (!isHostMessage(event.data)) return
       const message = event.data
+      if (message.type === 'frame' || message.type === 'frame-error') {
+        const pending = frameRequests.current.get(message.requestId)
+        if (!pending) return
+        frameRequests.current.delete(message.requestId)
+        clearTimeout(pending.timer)
+        if (message.type === 'frame') pending.resolve({ time: message.time, image: message.image })
+        else pending.reject(new Error(message.message))
+        return
+      }
       if (message.type === 'time') {
         const nextTime = Math.max(0, message.time)
         timeRef.current = nextTime
@@ -109,6 +127,14 @@ export default function BilibiliTranscriptPanel() {
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [hostOrigin])
+
+  useEffect(() => () => {
+    for (const pending of frameRequests.current.values()) {
+      clearTimeout(pending.timer)
+      pending.reject(new Error('面板已关闭'))
+    }
+    frameRequests.current.clear()
+  }, [])
 
   useEffect(() => {
     postToHost({ type: 'ready' })
@@ -203,15 +229,6 @@ export default function BilibiliTranscriptPanel() {
 
   useEffect(() => () => importAbort.current?.abort(), [])
 
-  useEffect(() => {
-    setFrames([])
-    if (!videoId || !study || study.subtitle_status !== 'ready') return
-    const controller = new AbortController()
-    api.get<{ items: Keyframe[] }>(`${studyEndpoint(videoId)}/keyframes`, { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setFrames(data.items || []) }, () => {})
-    return () => controller.abort()
-  }, [videoId, study?.subtitle_status, reloadToken])
-
   const importVideo = useCallback(async () => {
     if (!videoId || importing) return
     importAbort.current?.abort()
@@ -255,15 +272,32 @@ export default function BilibiliTranscriptPanel() {
     postToHost({ type: 'seek', time: seconds })
   }, [postToHost])
 
-  const deleteFrame = useCallback(async (frame: Keyframe) => {
-    if (!videoId) return
+  function captureFrame() {
+    return new Promise<{ time: number; image: string }>((resolve, reject) => {
+      if (window.parent === window) { reject(new Error('请在 B 站视频页的字幕面板中保存画面')); return }
+      const requestId = `${Date.now().toString(36)}-${++frameSequence.current}`
+      const timer = setTimeout(() => {
+        if (!frameRequests.current.delete(requestId)) return
+        reject(new Error('未收到视频画面，请确认 B 站视频已加载后重试'))
+      }, 8000)
+      frameRequests.current.set(requestId, { resolve, reject, timer })
+      postToHost({ type: 'capture-frame', requestId })
+    })
+  }
+
+  async function saveFrame() {
+    if (!videoId || capturingFrame || keyframes.busy) return
+    setCaptureError('')
+    setCapturingFrame(true)
     try {
-      const { data } = await api.post<{ items: Keyframe[] }>(`${studyEndpoint(videoId)}/keyframes`, {
-        action: 'delete', frame_id: frame.id, note: frame.note,
-      })
-      setFrames(data.items || [])
-    } catch { /* The transcript remains usable when a frame cannot be removed. */ }
-  }, [videoId])
+      const captured = await captureFrame()
+      await keyframes.create(() => captured)
+    } catch (cause) {
+      setCaptureError(cause instanceof Error && cause.message ? cause.message : '保存画面失败，请稍后重试')
+    } finally {
+      setCapturingFrame(false)
+    }
+  }
 
   const retry = useCallback(() => setReloadToken(value => value + 1), [])
   const openLogin = useCallback(() => {
@@ -296,8 +330,10 @@ export default function BilibiliTranscriptPanel() {
   } else if (study.subtitle_status === 'ready' && segments.length > 0) {
     content = <TranscriptTool key={videoId} videoId={videoId} segments={segments}
       subtitleStatus={study.subtitle_status} subtitleStage={study.subtitle_stage}
-      currentSentence={currentSentence} currentFragment={currentFragment} editable active frames={frames}
-      onSeek={seek} onDeleteFrame={frame => { void deleteFrame(frame) }} />
+      currentSentence={currentSentence} currentFragment={currentFragment} editable active frames={keyframes.items}
+      frameSave={{ busy: capturingFrame || keyframes.busy, saved: keyframes.saved,
+        error: captureError || keyframes.error, save: () => void saveFrame() }}
+      onSeek={seek} onDeleteFrame={frame => { void keyframes.remove(frame) }} />
   } else if (importing) {
     content = <StateView title="正在生成字幕" detail={importMessage || '正在读取视频信息…'} />
   } else if (['pending', 'catalog', 'processing'].includes(study.subtitle_status)) {

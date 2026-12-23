@@ -16,6 +16,7 @@ type DraftCell = { id: string; kind: 'draft' }
 type SubtitleDocument = { schema: string; sourceDigest: string; cues: Cue[]; blocks: (Block | MarkdownBlock)[] }
 type BlockPart = Segment & { cueId: string; index: number }
 type BlockView = Block & { number: number; start: number; end: number; parts: BlockPart[]; text: string; chunks: ReturnType<typeof transcriptSearch>; frames: Keyframe[] }
+type CueBoundary = { offset: number; cueId: string }
 type SubtitleCommand =
   | { action: 'set_block_text'; block_id: string; text: string }
   | { action: 'split_block'; block_id: string; cue_id: string; text: string }
@@ -34,6 +35,12 @@ export interface TranscriptProps {
   frames?: Keyframe[]
   editable?: boolean
   active?: boolean
+  frameSave?: {
+    busy: boolean
+    saved: boolean
+    error: string
+    save: () => void
+  }
   onSeek: (seconds: number) => void
   onDeleteFrame: (frame: Keyframe) => void
 }
@@ -42,6 +49,34 @@ export { seekFragments }
 
 export function transcriptStamp(seconds: number) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
+}
+
+function shiftCueBoundaries(previous: string, next: string, boundaries: CueBoundary[]) {
+  if (previous === next || !boundaries.length) return boundaries
+  let prefix = 0
+  const limit = Math.min(previous.length, next.length)
+  while (prefix < limit && previous[prefix] === next[prefix]) prefix += 1
+  let suffix = 0
+  while (suffix < previous.length - prefix && suffix < next.length - prefix
+    && previous[previous.length - suffix - 1] === next[next.length - suffix - 1]) suffix += 1
+  const from = prefix
+  const to = previous.length - suffix
+  const delta = next.length - previous.length
+  const insertion = from === to
+  const replacementLength = next.length - prefix - suffix
+  const shifted: CueBoundary[] = []
+  const seen = new Set<number>()
+  for (const boundary of boundaries) {
+    let offset: number
+    if (insertion) offset = boundary.offset < from ? boundary.offset : boundary.offset + delta
+    else if (boundary.offset <= from) offset = boundary.offset
+    else if (boundary.offset >= to) offset = boundary.offset + delta
+    else offset = from + Math.round((boundary.offset - from) / (to - from) * replacementLength)
+    if (seen.has(offset)) continue
+    seen.add(offset)
+    shifted.push({ ...boundary, offset })
+  }
+  return shifted
 }
 
 export function createTranscriptController(initial: TranscriptProps) {
@@ -68,6 +103,7 @@ export function createTranscriptController(initial: TranscriptProps) {
   const editingTranscript = computed(() => editMode.value || !!editingBlock.value || !!noteDraft.value || noteBusy.value || saving.value)
   const showGaps = computed(() => props.value.editable && editMode.value && loaded.value && !query.value.trim())
   let blockSaveTimer: ReturnType<typeof setTimeout> | undefined
+  let blockBoundaries: CueBoundary[] = []
   let commandChain: Promise<unknown> = Promise.resolve()
 
   const source = computed(() => props.value.editable && loaded.value ? mine.value : props.value.segments)
@@ -130,6 +166,7 @@ export function createTranscriptController(initial: TranscriptProps) {
     const videoId = props.value.videoId
     if (!refresh) {
       loaded.value = false; editMode.value = false; editingBlock.value = ''; blockDraft.value = ''; focus.value = null
+      blockBoundaries = []
       noteDraft.value = undefined; noteText.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
     }
     try {
@@ -170,6 +207,7 @@ export function createTranscriptController(initial: TranscriptProps) {
   }
 
   function clickSentence(start: number) {
+    if (editMode.value) return
     const selection = rows.value?.ownerDocument.getSelection()
     if (selection && !selection.isCollapsed && rows.value &&
       (rows.value.contains(selection.anchorNode) || rows.value.contains(selection.focusNode))) return
@@ -203,25 +241,27 @@ export function createTranscriptController(initial: TranscriptProps) {
     const previous = index > 0 ? blocks[index - 1] : undefined
     return previous?.kind === 'markdown' ? undefined : previous
   }
-  function cueBoundaryForCaret(block: Block, caret: number) {
+  function cueBoundaries(block: BlockView) {
+    const boundaries: CueBoundary[] = []
     let offset = 0
-    const boundaries: { offset: number; cueId: string }[] = []
-    for (const cueId of block.cueIds) {
-      offset += source.value[cueIndex.value.get(cueId)!]?.text.length || 0
-      boundaries.push({ offset, cueId })
+    for (let index = 0; index < block.parts.length - 1; index += 1) {
+      offset += block.parts[index]!.text.length + cueSeparator(block.parts, index).length
+      boundaries.push({ offset, cueId: block.parts[index + 1]!.cueId })
     }
-    return boundaries.slice(0, -1).reduce<{ offset: number; cueId: string } | undefined>((best, row) =>
-      !best || Math.abs(row.offset - caret) < Math.abs(best.offset - caret) ? row : best, undefined)
+    return boundaries
   }
-  async function startBlockEdit(id: string, caret = 0) {
+  async function startBlockEdit(id: string, caret?: number) {
     if (!editMode.value || !props.value.editable || !loaded.value) return
     if (editingBlock.value === id) return
     if (editingBlock.value && !await finishBlockEdit(editingBlock.value)) return
     if (signal.aborted) return
     if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
     follow.value = false
-    editingBlock.value = id; blockDraft.value = blockText(id)
-    const position = Math.max(0, Math.min(caret || blockDraft.value.length, blockDraft.value.length))
+    const text = blockText(id)
+    const block = blockById(id)
+    editingBlock.value = id; blockDraft.value = text
+    blockBoundaries = block ? cueBoundaries(block) : []
+    const position = caret === undefined ? text.length : Math.max(0, Math.min(caret, text.length))
     focus.value = { position }
   }
   let blockSave: { id: string; text: string; result: Promise<boolean> } | undefined
@@ -242,10 +282,12 @@ export function createTranscriptController(initial: TranscriptProps) {
     if (!await flushBlockEdit(id)) return false
     if (editingBlock.value === id && blockDraft.value === text) {
       editingBlock.value = ''; blockDraft.value = ''; focus.value = null
+      blockBoundaries = []
     }
     return editingBlock.value !== id
   }
   function onBlockInput(text: string) {
+    blockBoundaries = shiftCueBoundaries(blockDraft.value, text, blockBoundaries)
     blockDraft.value = text
     if (blockSaveTimer) clearTimeout(blockSaveTimer)
     const id = editingBlock.value
@@ -258,17 +300,27 @@ export function createTranscriptController(initial: TranscriptProps) {
     if (event.key === 'Escape') {
       event.preventDefault()
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
-      editingBlock.value = ''; blockDraft.value = ''; focus.value = null; return
+      editingBlock.value = ''; blockDraft.value = ''; focus.value = null; blockBoundaries = []; return
     }
     const input = event.currentTarget
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter') {
       event.preventDefault()
-      const boundary = cueBoundaryForCaret(block, input.selectionStart)
+      if (input.selectionStart !== input.selectionEnd || input.selectionStart <= 0
+        || input.selectionStart >= blockDraft.value.length) {
+        status.value = '请把光标放在完整句子的交界处再换行'
+        return
+      }
+      const boundary = blockBoundaries.find(row => row.offset === input.selectionStart)
       if (!boundary) { status.value = '请把光标移到句子交界处再拆段'; return }
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
       try {
-        await enqueue({ action: 'split_block', block_id: id, cue_id: boundary.cueId, text: blockDraft.value })
-        editingBlock.value = ''; blockDraft.value = ''; focus.value = null; status.value = '已按句边界拆分段落'
+        const data = await enqueue({ action: 'split_block', block_id: id, cue_id: boundary.cueId, text: blockDraft.value })
+        editingBlock.value = ''; blockDraft.value = ''; blockBoundaries = []; focus.value = null
+        const blocks = (data as { document?: { blocks?: (Block | MarkdownBlock)[] } }).document?.blocks ?? []
+        const next = blocks.find((candidate): candidate is Block => candidate.kind !== 'markdown'
+          && candidate.cueIds.includes(boundary.cueId))
+        if (next) await startBlockEdit(next.id, 0)
+        status.value = '已按句边界拆分段落'
       } catch { /* Keep the draft open after a validation/save failure. */ }
       return
     }
@@ -279,7 +331,7 @@ export function createTranscriptController(initial: TranscriptProps) {
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
       try {
         await enqueue({ action: 'join_blocks', block_id: id, target_block_id: previous.id, text: blockDraft.value })
-        editingBlock.value = ''
+        editingBlock.value = ''; blockDraft.value = ''; blockBoundaries = []; focus.value = null
         await startBlockEdit(previous.id, blockText(previous.id).length)
         status.value = '已与上一段合并'
       } catch { /* Keep the draft open after a validation/save failure. */ }
@@ -335,7 +387,7 @@ export function createTranscriptController(initial: TranscriptProps) {
       if (noteDraft.value && !await finishNote()) return
       if (editingBlock.value && !await finishBlockEdit(editingBlock.value)) return
       if (signal.aborted) return
-      focus.value = null
+      focus.value = null; blockBoundaries = []
       editMode.value = false
     } finally { modePending = false }
   }
@@ -389,6 +441,7 @@ export function createTranscriptController(initial: TranscriptProps) {
   watch(query, () => { if (rows.value) rows.value.scrollTop = 0 })
 
   function seek(seconds: number) {
+    if (editMode.value) return
     follow.value = true
     props.value.onSeek(seconds)
   }

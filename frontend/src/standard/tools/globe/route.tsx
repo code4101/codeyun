@@ -15,6 +15,7 @@ type Projection = 'globe' | 'equalEarth'
 
 export default function GlobePage() {
   const [projection, setProjection] = useState<Projection>('globe')
+  const [night, setNight] = useState(true)
   const [selectedCountry, setSelectedCountry] = useState('')
   const [selectedRegion, setSelectedRegion] = useState<AdminFeature | null>(null)
   const [display, setDisplay] = useState(() => {
@@ -64,12 +65,16 @@ export default function GlobePage() {
   return <main className="globe-page" aria-label="地球仪">
     <WorldClock />
     <section aria-labelledby="globe-heading">
-      <header className="section-heading"><h2 id="globe-heading">地球仪</h2></header>
+      <header className="section-heading">
+        <h2 id="globe-heading">地球仪</h2>
+        {globe && <button type="button" className={night ? 'night-toggle active' : 'night-toggle'}
+          aria-pressed={night} onClick={() => setNight(value => !value)}>昼夜</button>}
+      </header>
       <section className="globe-frame" aria-label="交互式世界地图" onContextMenu={event => {
         event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY })
       }}>
         <Suspense fallback={null}><GlobeSurface attempt={attempt}
-          view={{ visible: globe, display, country: selectedCountry, region: region?.code ?? '', features: regions.features }}
+          view={{ visible: globe, display, night, country: selectedCountry, region: region?.code ?? '', features: regions.features }}
           events={{
             viewport: value => { if (globe) updateViewport(value) },
             interacting: active => { if (globe) admin.setInteracting(active) },

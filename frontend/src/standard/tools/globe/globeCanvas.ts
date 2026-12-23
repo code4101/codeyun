@@ -5,6 +5,7 @@ import { chooseDragAxis, constrainGlobeCamera, preserveGlobeScale, GLOBE_CENTER_
 import { fitGlobeZoom } from './fitGlobe'
 import { countries, countryAt } from './countryData'
 import { showBasemapLabel, displayGroup, type MapDisplay } from './mapDisplay'
+import { nightShading } from './dayNight'
 import type { AdminFeature, AdminViewport } from './adminRegions'
 
 setWorkerUrl(mapWorkerUrl)
@@ -12,6 +13,7 @@ setWorkerUrl(mapWorkerUrl)
 export interface GlobeView {
   visible: boolean
   display: MapDisplay
+  night: boolean
   country: string
   region: string
   features: AdminFeature[]
@@ -48,9 +50,19 @@ export function mountGlobe(container: HTMLDivElement, current: () => GlobeView, 
     } })
   }
 
+  function updateNight() {
+    const source = map?.getSource('night-shade')
+    if (!source || !current().visible || !current().night) return
+    ;(source as GeoJSONSource).setData(nightShading(new Date()))
+  }
+
   function synchronize() {
     if (!map || !map.getSource('admin-regions') || !current().visible) return
-    const { display, features, country, region } = current()
+    const { display, features, country, region, night } = current()
+    if (rendered?.night !== night) {
+      map.setLayoutProperty('night-shade', 'visibility', night ? 'visible' : 'none')
+      if (night) updateNight()
+    }
     if (rendered?.features !== features) {
       ;(map.getSource('admin-regions') as GeoJSONSource).setData({ type: 'FeatureCollection', features })
       const parents = new Set(features.map(feature => feature.properties.parent))
@@ -198,6 +210,11 @@ export function mountGlobe(container: HTMLDivElement, current: () => GlobeView, 
         const empty = { type: 'FeatureCollection' as const, features: [] }
         instance.addSource('admin-regions', { type: 'geojson', data: empty })
         instance.addSource('admin-labels', { type: 'geojson', data: empty })
+        instance.addSource('night-shade', { type: 'geojson', data: empty })
+        instance.addLayer({
+          id: 'night-shade', type: 'fill', source: 'night-shade',
+          paint: { 'fill-color': '#0b1d33', 'fill-opacity': 0.42 },
+        }, instance.getStyle().layers.find(layer => layer.type === 'symbol')?.id)
         instance.addLayer({ id: 'admin-hit', type: 'fill', source: 'admin-regions', paint: { 'fill-opacity': 0 } })
         instance.addLayer({ id: 'admin-selection', type: 'fill', source: 'admin-regions', filter: ['==', ['get', 'code'], current().region], paint: { 'fill-color': '#489e8b', 'fill-opacity': .22 } })
         instance.addLayer({ id: 'admin-borders', type: 'line', source: 'admin-regions', paint: { 'line-color': '#528391', 'line-width': ['match', ['get','level'], 1, 1.4, 2, 1, .7], 'line-opacity': .85 } })
@@ -264,12 +281,14 @@ export function mountGlobe(container: HTMLDivElement, current: () => GlobeView, 
   for (const [name, listener] of pointerEvents) container.addEventListener(name, listener)
   const observer = new ResizeObserver(resize)
   observer.observe(container)
+  const nightTimer = setInterval(updateNight, 60_000)
   initialize()
 
   return {
     synchronize, resize, updateAdminView,
     dispose() {
       observer.disconnect()
+      clearInterval(nightTimer)
       for (const [name, listener] of pointerEvents) container.removeEventListener(name, listener)
       cancelAnimationFrame(dragFrame)
       clearTimeout(loadingTimer)

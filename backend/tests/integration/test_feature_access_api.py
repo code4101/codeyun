@@ -20,6 +20,7 @@ EXPECTED_DEFAULT_ANONYMOUS_KEYS = {
     "tools",
     "tools.password-generator",
     "tools.image-browser",
+    "tools.interface-patterns",
     "tools.color-tools",
     "tools.music-tools",
     "tools.open-score-study",

@@ -394,6 +394,17 @@
       "default_anonymous_allow": true
     },
     {
+      "key": "tools.interface-patterns",
+      "title": "界面设计模式",
+      "node_type": "feature",
+      "parent_key": "tools",
+      "sort_order": 59,
+      "route_paths": ["/tools/interface-patterns"],
+      "menu_paths": ["/tools/interface-patterns"],
+      "api_scopes": [],
+      "default_anonymous_allow": true
+    },
+    {
       "key": "guigubahuang",
       "title": "鬼谷八荒",
       "node_type": "group",
@@ -474,6 +485,29 @@
       "menu_items_inline": true,
       "api_scopes": [],
       "default_anonymous_allow": true
+    },
+    {
+      "key": "pbz",
+      "title": "影之刃零",
+      "node_type": "group",
+      "parent_key": "game-tools",
+      "sort_order": 31,
+      "route_paths": [],
+      "menu_paths": [],
+      "api_scopes": [],
+      "default_anonymous_allow": false
+    },
+    {
+      "key": "pbz.health",
+      "title": "生命回复",
+      "node_type": "feature",
+      "parent_key": "pbz",
+      "sort_order": 10,
+      "route_paths": ["/pbz/health"],
+      "menu_paths": ["/pbz/health"],
+      "menu_items_inline": true,
+      "api_scopes": [],
+      "default_anonymous_allow": false
     },
     {
       "key": "fanxiu.xianqiao",

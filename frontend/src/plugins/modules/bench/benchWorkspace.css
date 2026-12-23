@@ -1610,8 +1610,7 @@
   background: var(--reader-panel);
 }
 
-.bench-matrix-count { color: var(--reader-muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bench-matrix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-left: auto; }
+.bench-matrix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 
 .bench-matrix-option {
   display: inline-flex;
@@ -1633,8 +1632,6 @@
 .bench-matrix-option[aria-pressed="true"] { border-color: currentColor; background: var(--reader-hover); color: var(--reader-active-text); }
 .bench-matrix-option.is-active { color: #b45309; }
 .bench-matrix-option:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: 1px; }
-.bench-matrix-error { flex: none; margin: 0; padding: 8px 12px; border-bottom: 1px solid #f0c7c2; }
-
 .bench-matrix-scroll {
   flex: 1 1 auto;
   min-width: 0;
@@ -1676,14 +1673,6 @@
   color: var(--reader-text);
 }
 
-.bench-matrix thead th small {
-  display: block;
-  margin-top: 2px;
-  color: var(--reader-muted);
-  font-size: 10px;
-  font-weight: 400;
-}
-
 .bench-matrix tbody th {
   position: sticky;
   left: 0;
@@ -1701,10 +1690,47 @@
 
 .bench-matrix tbody th,
 .bench-matrix thead th:first-child { border-right: 1px solid var(--reader-border); }
-.bench-matrix thead th.bench-matrix-corner { color: var(--reader-muted); font-size: 10px; font-weight: 500; letter-spacing: .02em; }
+.bench-matrix thead th.bench-matrix-corner {
+  position: sticky;
+  width: 128px;
+  min-width: 128px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--reader-muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .02em;
+}
+
+.bench-matrix thead th.bench-matrix-corner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.5px),
+    var(--reader-border) calc(50% - 0.5px),
+    var(--reader-border) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+  pointer-events: none;
+}
+
+.bench-matrix thead th.bench-matrix-corner .bench-matrix-corner-axis {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  font-size: inherit;
+  line-height: 1.15;
+  color: var(--reader-muted);
+  white-space: nowrap;
+}
+
+.bench-matrix-corner-axis.is-harness { top: 6px; right: 8px; text-align: right; }
+.bench-matrix-corner-axis.is-model { bottom: 6px; left: 8px; }
 .bench-matrix-cell { white-space: nowrap; }
 .bench-matrix-runs { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
-.bench-matrix-run-row { display: flex; align-items: center; gap: 2px; max-width: 100%; }
 
 .bench-matrix-run {
   display: inline-flex;
@@ -1717,21 +1743,14 @@
   font: inherit;
 }
 
-.bench-matrix-run-main,
-.bench-matrix-run-meta { display: inline-flex; align-items: center; min-width: 0; }
-.bench-matrix-run-main { gap: 4px; }
-.bench-matrix-run-meta { gap: 3px; }
+.bench-matrix-run-main { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .bench-matrix-run:hover { background: var(--reader-hover); }
 .bench-matrix-run:focus-visible { outline: 2px solid var(--reader-active-text); outline-offset: 1px; }
-.bench-matrix-run-provider { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.bench-matrix-run-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bench-matrix-run-status { font-size: 10px; white-space: nowrap; }
 .bench-matrix-run-status.is-failed { color: #b42318; }
 .bench-matrix-run-status.is-running { color: var(--reader-active-text); }
-.bench-matrix-run-version { color: var(--reader-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.bench-matrix-run-duration { color: var(--reader-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.bench-matrix-fav { width: 18px; height: 18px; font-size: 13px; }
 
-.bench-matrix-empty { color: var(--reader-muted); opacity: .45; }
 .bench-matrix-empty-note { margin: 8px; }
 
 @container bench-matrix (max-width: 560px) {
@@ -1745,29 +1764,32 @@
   .bench-matrix tbody th { min-width: 0; }
   .bench-matrix thead th span,
   .bench-matrix tbody th span { font-size: 11.5px; }
+  .bench-matrix thead th.bench-matrix-corner { width: 112px; min-width: 112px; height: 44px; font-size: 10px; }
+  .bench-matrix-corner-axis.is-harness { top: 5px; right: 6px; }
+  .bench-matrix-corner-axis.is-model { bottom: 5px; left: 6px; }
 
   .bench-matrix-run { gap: 3px; padding: 1px 3px; font-size: 11.5px; }
   .bench-matrix-run-main { gap: 3px; }
-  .bench-matrix-run-provider { max-width: 100px; }
-  .bench-matrix-run-version { font-size: 9.5px; }
-  .bench-matrix-run-duration { font-size: 10.5px; }
 }
 
 @container bench-matrix (max-width: 440px) {
-  .bench-matrix thead th small { max-width: 96px; white-space: normal; line-height: 1.25; }
   .bench-matrix tbody th span { max-width: 104px; white-space: normal; overflow-wrap: anywhere; }
-  .bench-matrix-run-row { align-items: flex-start; }
-  .bench-matrix-run { flex-direction: column; align-items: flex-start; gap: 1px; max-width: 100px; }
+  .bench-matrix thead th.bench-matrix-corner { width: 100px; min-width: 100px; height: 42px; }
+  .bench-matrix-run { max-width: 100px; }
   .bench-matrix-run-main { gap: 3px; max-width: 100%; }
-  .bench-matrix-run-provider { max-width: 76px; }
 }
 
 @container bench-matrix (max-width: 380px) {
   .bench-matrix-scroll { padding-right: 4px; }
-  .bench-matrix thead th small { max-width: 84px; }
-  .bench-matrix tbody th span { max-width: 92px; }
-  .bench-matrix-run { max-width: 86px; }
-  .bench-matrix-run-provider { max-width: 54px; }
+  .bench-matrix th,
+  .bench-matrix td { padding: 5px 4px; }
+  .bench-matrix thead th span { font-size: 11px; }
+  .bench-matrix thead th.bench-matrix-corner { width: 84px; min-width: 84px; height: 40px; padding: 0; font-size: 9.5px; }
+  .bench-matrix-corner-axis.is-harness { top: 4px; right: 4px; }
+  .bench-matrix-corner-axis.is-model { bottom: 4px; left: 4px; }
+  .bench-matrix tbody th span { max-width: 84px; }
+  .bench-matrix-run { max-width: 78px; }
+  .bench-matrix-run-date { display: none; }
 }
 
 

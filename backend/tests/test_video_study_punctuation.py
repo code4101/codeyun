@@ -25,6 +25,17 @@ def test_ocr_keeps_source_punctuation_when_correcting_glyphs():
     assert punctuation.preserve_source_punctuation('你好，精行。', '你好经行') == '你好，经行。'
 
 
+def test_punctuation_keeps_english_word_spaces_when_model_omits_them():
+    assert punctuation.distribute_punctuation(
+        [{'text': '使用 in your own words skill'}],
+        '使用inyourownwordsskill。',
+    ) == ['使用 in your own words skill。']
+    segment = {'start': 0, 'end': 4, 'text': '使用 in your own words skill。'}
+    assert punctuation.punctuated_segment(
+        segment, '使用inyourownwordsskill，',
+    )['text'] == '使用 in your own words skill，'
+
+
 def test_continuous_prose_maps_back_to_cues_without_word_or_time_changes():
     cues = [{'start': 1, 'end': 2, 'text': '你觉得'}, {'start': 2, 'end': 3, 'text': '怎么样'},
             {'start': 3, 'end': 4, 'text': '我觉得很好'}]

@@ -43,7 +43,7 @@ def distribute_punctuation(segments: list[dict], text: str) -> list[str]:
             continue
         count += size
         end = positions[count] if count < len(positions) else len(text)
-        result.append(text[cursor:end])
+        result.append(preserve_source_spacing(segment['text'], text[cursor:end]))
         cursor = end
     return result
 
@@ -138,7 +138,7 @@ def punctuated_segment(segment: dict, text: str) -> dict:
     original = segment['text']
     if content(original) != content(text):
         raise ValueError('补标点结果改动了字幕原文，已拒绝')
-    return _remap_segment_text(segment, text)
+    return _remap_segment_text(segment, preserve_source_spacing(original, text))
 
 
 def _remap_segment_text(segment: dict, text: str) -> dict:
@@ -245,10 +245,12 @@ def restore_subtitle_punctuation(video_id: str, *, progress=lambda message: None
                     if not isinstance(value, str):
                         raise ValueError('结果不是文本')
                     output = distribute_punctuation(segments[start:end], value)
+                    validated = []
                     for segment, text in zip(segments[start:end], output):
                         if not isinstance(text, str):
                             raise ValueError('结果不是文本')
-                        punctuated_segment(segment, text)
+                        validated.append(punctuated_segment(segment, text)['text'])
+                    output = validated
                     break
                 except (ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
                     output = None
@@ -293,3 +295,103 @@ def preserve_source_punctuation(original: str, corrected: str) -> str:
         else:
             position += 1
     return ''.join(marks.get(i, '') + char for i, char in enumerate(corrected)) + marks.get(len(corrected), '')
+
+
+def _ocr_joined_acronym(original: str, left: int, right: int, observed: str) -> bool:
+    """Allow OCR to join an acronym only when it consistently drops the gap."""
+    if not observed or left < 0 or right >= len(original):
+        return False
+    if any(char in MARKS for char in original[left + 1:right]):
+        return False
+    if not (original[left].isascii() and original[left].isalpha()
+            and original[right].isascii() and original[right].isalpha()):
+        return False
+    start = left
+    while start > 0 and original[start - 1].isascii() and original[start - 1].isalpha():
+        start -= 1
+    end = right + 1
+    while end < len(original) and original[end].isascii() and original[end].isalpha():
+        end += 1
+    left_token, right_token = original[start:left + 1], original[right:end]
+    if len(right_token) < 2 or not right_token.isupper():
+        return False
+    joined = re.search(
+        rf'(?<![A-Za-z]){re.escape(left_token)}{re.escape(right_token)}(?![A-Za-z])',
+        observed, re.IGNORECASE,
+    )
+    spaced = re.search(
+        rf'(?<![A-Za-z]){re.escape(left_token)}\s+{re.escape(right_token)}(?![A-Za-z])',
+        observed, re.IGNORECASE,
+    )
+    return bool(joined and not spaced)
+
+
+def preserve_source_spacing(original: str, corrected: str, *, ocr: str = '') -> str:
+    """Restore source word spacing after a whitespace-insensitive transform.
+
+    Alignment intentionally ignores whitespace so ASR and OCR can match across
+    different spacing. Re-project source gaps onto the corrected text, while
+    keeping an OCR-joined acronym such as ``open AI`` -> ``OpenAI`` when OCR
+    consistently shows it as one token.
+    """
+    if not corrected or not any(char.isspace() for char in original):
+        return corrected
+    original_chars, original_positions = [], []
+    for index, char in enumerate(original):
+        if char in MARKS or char.isspace():
+            continue
+        original_chars.append(char)
+        original_positions.append(index)
+    corrected_chars, corrected_positions = [], []
+    for index, char in enumerate(corrected):
+        if char in MARKS or char.isspace():
+            continue
+        corrected_chars.append(char)
+        corrected_positions.append(index)
+    anchors = {}
+    for block in SequenceMatcher(None,
+                                 [char.casefold() for char in original_chars],
+                                 [char.casefold() for char in corrected_chars],
+                                 autojunk=False).get_matching_blocks():
+        for offset in range(block.size):
+            anchors[original_positions[block.a + offset]] = corrected_positions[block.b + offset]
+    inserts = set()
+    index = 0
+    while index < len(original):
+        if not original[index].isspace():
+            index += 1
+            continue
+        start = index
+        while index < len(original) and original[index].isspace():
+            index += 1
+        left = start - 1
+        while left >= 0 and original[left] in MARKS:
+            left -= 1
+        right = index
+        while right < len(original) and original[right] in MARKS:
+            right += 1
+        if left < 0 or right >= len(original):
+            continue
+        left_at, right_at = anchors.get(left), anchors.get(right)
+        if left_at is None and right_at is None:
+            continue
+        if _ocr_joined_acronym(original, left, right, ocr):
+            continue
+        if left_at is not None and right_at is not None and any(
+                char.isspace() for char in corrected[left_at:right_at]):
+            continue
+        if right_at is not None:
+            if right_at and not corrected[right_at - 1].isspace():
+                inserts.add(right_at)
+        elif left_at is not None:
+            insert_at = left_at + 1
+            if insert_at < len(corrected) and not corrected[insert_at].isspace():
+                inserts.add(insert_at)
+    if not inserts:
+        return corrected
+    parts = []
+    for index, char in enumerate(corrected):
+        if index in inserts and parts and not parts[-1].isspace():
+            parts.append(' ')
+        parts.append(char)
+    return ''.join(parts)

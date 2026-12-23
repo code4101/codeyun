@@ -216,7 +216,7 @@ def scan_burned_subtitles(video_id: str, *, fps: float = 2, crop=None, skip_unch
     return state
 
 
-OCR_RECONCILE_ALGORITHM = 'burned-cue-reconcile-v3'
+OCR_RECONCILE_ALGORITHM = 'burned-cue-reconcile-v4'
 
 
 def _ocr_plain(text: str) -> str:
@@ -236,12 +236,13 @@ def _ocr_plain(text: str) -> str:
     return ''.join(chars)
 
 
-def _restore_source_text(original: str, normalized: str) -> str:
-    """Project source punctuation onto corrected text without losing decimals."""
-    from backend.core.video.punctuation import preserve_source_punctuation
+def _restore_source_text(original: str, normalized: str, observed: str = '') -> str:
+    """Project source spacing and punctuation onto corrected text without losing decimals."""
+    from backend.core.video.punctuation import preserve_source_punctuation, preserve_source_spacing
 
+    spaced = preserve_source_spacing(original, normalized, ocr=observed)
     placeholder = '\u2024'
-    restored = preserve_source_punctuation(original, normalized.replace('.', placeholder))
+    restored = preserve_source_punctuation(original, spaced.replace('.', placeholder))
     return restored.replace(placeholder, '.')
 
 
@@ -355,15 +356,17 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
         if not speech or not overlapping:
             corrected.append({**segment})
             continue
-        parts, ranges, cursor = [], [], 0
+        parts, raw_parts, ranges, cursor = [], [], [], 0
         for cue_index, cue in overlapping:
             plain = _ocr_plain(cue['text'])
             if not plain:
                 continue
             parts.append(plain)
+            raw_parts.append(str(cue['text']))
             ranges.append((cue_index, cursor, cursor + len(plain)))
             cursor += len(plain)
         ocr = ''.join(parts)
+        observed = '\n'.join(raw_parts)
         if len(ocr) < 2:
             corrected.append({**segment})
             continue
@@ -390,7 +393,7 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
             revised = speech
             for a1, a2, replacement in sorted(edits, key=lambda item: (item[0], item[1]), reverse=True):
                 revised = revised[:a1] + replacement + revised[a2:]
-            text = _restore_source_text(original, revised)
+            text = _restore_source_text(original, revised, observed)
             updated['text'] = text
             tokens = updated.get('tokens', [])
             timestamps = updated.get('timestamps', [])
@@ -423,6 +426,20 @@ def reconcile_burned_subtitles(raw: dict, observations: list[dict], *, fps: floa
     return {'source':'ocr-corrected+asr','algorithm':OCR_RECONCILE_ALGORITHM,'segments':corrected},metrics
 
 
+def _join_ocr_lines(lines: list[dict]) -> str:
+    """Join subtitle rows, keeping a word gap when English wraps across lines."""
+    text = ''
+    for line in lines:
+        piece = str(line.get('text', ''))
+        if not piece:
+            continue
+        if (text and text[-1].isascii() and text[-1].isalnum()
+                and piece[0].isascii() and piece[0].isalnum()):
+            text += ' '
+        text += piece
+    return text
+
+
 def subtitle_track(observations: list[dict], fps: float = 2) -> list[dict]:
     """Keep stable text runs, including single-frame candidates for manual review.
 
@@ -431,7 +448,7 @@ def subtitle_track(observations: list[dict], fps: float = 2) -> list[dict]:
     """
     track=[]
     for row in observations:
-        text=''.join(v['text'] for v in row['lines'])
+        text=_join_ocr_lines(row['lines'])
         if not text: continue
         if track and text==track[-1]['text'] and row['time']-track[-1]['last_seen'] <= 1.5/fps:
             track[-1]['end']=row['time']+.5/fps;track[-1]['last_seen']=row['time'];track[-1]['samples']+=1;track[-1]['ocr_samples']+=row.get('recognition')!='reused'
