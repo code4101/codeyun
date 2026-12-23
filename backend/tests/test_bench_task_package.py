@@ -181,6 +181,7 @@ def test_task_version_history_and_diff_compare_committed_versions(tmp_path, monk
     assert "-prompt\n+prompt v2\n+second line" in instruction["patch"]
     assert "index " not in instruction["patch"]
     assert by_path["materials/notes.md"]["status"] == "added"
+    assert by_path["materials/notes.md"]["oldPath"] == ""
     assert by_path["materials/picture.webp"]["binary"] is True
     assert by_path["materials/picture.webp"]["patch"] == ""
 
@@ -222,6 +223,7 @@ def test_task_diff_reports_renamed_and_deleted_files(tmp_path, monkeypatch) -> N
     assert renamed["patch"] == ""
     deleted = by_path["materials/obsolete.txt"]
     assert deleted["status"] == "deleted"
+    assert deleted["oldPath"] == ""
     assert deleted["deletions"] == 1
     assert "-old" in deleted["patch"]
 

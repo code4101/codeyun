@@ -19,6 +19,7 @@ from .tasks import DEFAULT_TASK_ID
 
 _AGENT_LOCK = threading.RLock()
 _RUN_LOCK = threading.RLock()
+_FAVORITE_LOCK = threading.RLock()
 
 # Starter agents used to be named after their full harness/model combination.
 # Keep the tab and tree readable by migrating only those exact seed names.
@@ -41,6 +42,10 @@ def agents_file() -> Path:
 
 def runs_root() -> Path:
     return bench_root() / "runs"
+
+
+def favorites_file() -> Path:
+    return bench_root() / "favorites.json"
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -246,6 +251,35 @@ def list_runtime_runs() -> list[dict[str, Any]]:
         if isinstance(meta, dict) and meta.get("id"):
             rows.append(_reconcile_interrupted_run(path.parent, meta))
     return rows
+
+
+def list_favorite_run_ids() -> set[str]:
+    """Favorite run ids live apart from run files so published runs can be marked too."""
+    with _FAVORITE_LOCK:
+        rows = _read_json(favorites_file(), [])
+    if not isinstance(rows, list):
+        return set()
+    return {str(item).strip() for item in rows if isinstance(item, str) and item.strip()}
+
+
+def set_run_favorite(run_id: str, favorite: bool) -> bool:
+    with _FAVORITE_LOCK:
+        ids = list_favorite_run_ids()
+        if favorite:
+            if run_id not in ids:
+                _write_json(favorites_file(), sorted(ids | {run_id}))
+        elif run_id in ids:
+            _write_json(favorites_file(), sorted(ids - {run_id}))
+    return favorite
+
+
+def remove_run_favorite(run_id: str) -> bool:
+    with _FAVORITE_LOCK:
+        ids = list_favorite_run_ids()
+        if run_id not in ids:
+            return False
+        _write_json(favorites_file(), sorted(ids - {run_id}))
+        return True
 
 
 def _pid_alive(pid: int) -> bool:

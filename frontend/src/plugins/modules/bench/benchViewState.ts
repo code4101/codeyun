@@ -2,28 +2,59 @@
  * CodeYun Bench 的视图停留状态：按题目记住右侧视图、目录展开/选中文件、
  * 运行清单筛选和分页，刷新或切回题目时恢复上次查看位置。
  */
+import type { BrowserQuery } from '@/router/resolveCompatibility'
+
+export type BenchRunSource = 'matrix' | 'list'
+
+export interface BenchRunLink {
+  taskId: string
+  runId: string
+  from: BenchRunSource
+}
+
+/** 运行结果深链：新标签页据此直接恢复题目与结果预览。 */
+export function benchRunHref(path: string, taskId: string, runId: string, from: BenchRunSource): string {
+  const query = new URLSearchParams({ task: taskId, run: runId })
+  if (from === 'matrix') query.set('from', 'matrix')
+  return `${path}?${query.toString()}`
+}
+
+export function readBenchRunLink(query: BrowserQuery): BenchRunLink | undefined {
+  const read = (value: BrowserQuery[string]) => (Array.isArray(value) ? value[0] : value)?.trim() ?? ''
+  const runId = read(query.run)
+  if (!runId) return undefined
+  return {
+    taskId: read(query.task),
+    runId,
+    from: read(query.from) === 'matrix' ? 'matrix' : 'list',
+  }
+}
+
 export type BenchPaneState =
-  | { kind: 'run'; runId: string; from: 'matrix' | 'list' }
+  | { kind: 'run'; runId: string; from: BenchRunSource }
   | { kind: 'runs' }
   | { kind: 'versions' }
   | { kind: 'review' }
   | { kind: 'matrix' }
   | null
 
-export const RUN_FILTER_KEYS = ['version', 'harness', 'provider', 'model', 'effort', 'status'] as const
+export const RUN_FILTER_KEYS = ['favorite', 'version', 'harness', 'provider', 'model', 'effort', 'status'] as const
 export type RunFilterKey = typeof RUN_FILTER_KEYS[number]
 export type RunFilters = Record<RunFilterKey, string>
 
 export const EMPTY_RUN_FILTERS: RunFilters = {
-  version: '', harness: '', provider: '', model: '', effort: '', status: '',
+  favorite: '', version: '', harness: '', provider: '', model: '', effort: '', status: '',
 }
 
 /** 运行清单默认只看成功记录；用户仍可在列头切回全部。 */
 export const DEFAULT_RUN_FILTERS: RunFilters = { ...EMPTY_RUN_FILTERS, status: 'success' }
 
+export type BenchRunsViewMode = 'matrix' | 'records'
+
 export interface BenchRunsViewState {
   filters?: RunFilters
   page?: number
+  view?: BenchRunsViewMode
 }
 
 export interface BenchVersionsViewState {
@@ -111,7 +142,10 @@ export function readBenchTaskView(taskId: string): BenchTaskViewState {
     const page = typeof runs.page === 'number' && Number.isFinite(runs.page) && runs.page >= 1
       ? Math.floor(runs.page)
       : undefined
-    if (filters || page) view.runs = { ...(filters ? { filters } : {}), ...(page ? { page } : {}) }
+    const mode = runs.view === 'matrix' || runs.view === 'records' ? runs.view : undefined
+    if (filters || page || mode) {
+      view.runs = { ...(filters ? { filters } : {}), ...(page ? { page } : {}), ...(mode ? { view: mode } : {}) }
+    }
   }
   if (saved.versions && typeof saved.versions === 'object' && !Array.isArray(saved.versions)) {
     const versions = saved.versions as Record<string, unknown>

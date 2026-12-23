@@ -411,7 +411,7 @@ def _parse_diff_section(header: str, lines: list[str]) -> dict[str, Any]:
         status = "modified"
     return {
         "path": new_path or old_path,
-        "oldPath": old_path if old_path != new_path else "",
+        "oldPath": old_path if status == "renamed" and old_path != new_path else "",
         "status": status,
         "binary": binary,
         "lines": lines[hunk_index:] if hunk_index is not None else [],

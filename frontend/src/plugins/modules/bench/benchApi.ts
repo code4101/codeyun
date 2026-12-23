@@ -202,3 +202,11 @@ export async function deleteBenchRun(runId: string, confirmed = false) {
   })
   return response.data
 }
+
+/** 持久化单条运行记录的收藏标记，列表与发布归档共用同一份状态。 */
+export async function setBenchRunFavorite(runId: string, favorite: boolean) {
+  const response = await api.put(`/bench/runs/${encodeURIComponent(runId)}/favorite`, { favorite }, {
+    timeout: 30_000,
+  })
+  return response.data as { id: string; favorite: boolean }
+}

@@ -53,6 +53,7 @@ def bench_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     dist.mkdir()
     monkeypatch.setattr(router, "runs_root", lambda: runtime)
     monkeypatch.setattr(store, "runs_root", lambda: runtime)
+    monkeypatch.setattr(store, "bench_root", lambda: tmp_path / "bench-data")
     monkeypatch.setattr(router, "PUBLIC_RUNS", public)
     monkeypatch.setattr(router, "DIST_RUNS", dist)
     return runtime, public, dist

@@ -19,7 +19,8 @@ from .runner import launch_run, validate_agent
 from . import tasks
 from .store import (
     decorate_agents, list_agents, list_runtime_runs, next_agent_id, normalize_agent,
-    run_process_alive, runs_root, save_agents, seed_agents, stop_run_processes,
+    list_favorite_run_ids, remove_run_favorite, run_process_alive, runs_root, save_agents,
+    seed_agents, set_run_favorite, stop_run_processes,
 )
 
 router = APIRouter()
@@ -128,6 +129,7 @@ def _published_runs() -> list[dict[str, Any]]:
 
 def _decorate_runs(rows: list[dict[str, Any]], catalog: dict[str, Any]) -> list[dict[str, Any]]:
     harnesses = {item["id"]: item for item in catalog.get("harnesses") or []}
+    favorite_ids = list_favorite_run_ids()
     result = []
     for source in rows:
         row = {key: value for key, value in source.items() if not key.startswith("_")}
@@ -137,6 +139,7 @@ def _decorate_runs(rows: list[dict[str, Any]], catalog: dict[str, Any]) -> list[
         row["resourceLabel"] = row.get("resourceLabel") or row.get("provider") or row.get("resourceId") or "—"
         model = str(row.get("model") or row.get("modelId") or row.get("modelLabel") or "").strip()
         row["modelLabel"] = canonical_model_name(model) if model else "—"
+        row["favorite"] = str(row.get("id") or "") in favorite_ids
         result.append(row)
     result.sort(key=lambda item: str(item.get("startedAt") or ""), reverse=True)
     return result
@@ -353,6 +356,22 @@ def get_run(run_id: str) -> dict[str, Any]:
     return row
 
 
+@router.put("/runs/{run_id}/favorite")
+def update_run_favorite(run_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Mark or unmark one run as a favorite without rewriting run artifacts."""
+    if not _RUN_ID.fullmatch(run_id or ""):
+        raise HTTPException(404, "运行不存在")
+    favorite = body.get("favorite")
+    if not isinstance(favorite, bool):
+        raise HTTPException(400, "favorite 必须是布尔值")
+    exists = any(str(row.get("id") or "") == run_id
+                 for row in [*_published_runs(), *list_runtime_runs()])
+    if not exists:
+        raise HTTPException(404, "运行不存在")
+    set_run_favorite(run_id, favorite)
+    return {"id": run_id, "favorite": favorite}
+
+
 @router.delete("/runs/{run_id}")
 def delete_run(run_id: str, confirm: bool = False) -> dict[str, Any]:
     """Delete one run and every generated copy of its packaged result.
@@ -413,6 +432,8 @@ def delete_run(run_id: str, confirm: bool = False) -> dict[str, Any]:
             dist_index_changed = _remove_index_entries(dist_index, dist_rows, run_id)
             if dist_index_changed:
                 removed.append("dist-index")
+            if remove_run_favorite(run_id):
+                removed.append("favorite")
         except OSError as error:
             raise HTTPException(500, f"清理运行数据失败：{str(error)[:200]}") from error
 

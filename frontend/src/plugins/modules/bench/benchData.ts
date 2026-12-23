@@ -68,6 +68,7 @@ export interface BenchRun {
   startedAt: string
   durationMs: number
   status: BenchRunStatus
+  favorite?: boolean
   outputUrl: string
   notes: string
   check?: { passed: boolean; output: string }

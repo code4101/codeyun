@@ -121,9 +121,9 @@ export function BenchVersionsView({ task }: { task: BenchTask }) {
   }, [task.id, versionsReload])
 
   useEffect(() => {
-    if (!fromNumber || !toNumber) return
+    if (!history || history.versions.length < 2 || !fromNumber || !toNumber) return
     writeBenchTaskView(task.id, { versions: { from: fromNumber, to: toNumber } })
-  }, [task.id, fromNumber, toNumber])
+  }, [task.id, history, fromNumber, toNumber])
 
   useEffect(() => {
     if (!history || !fromNumber || !toNumber) return
@@ -253,7 +253,7 @@ export function BenchVersionsView({ task }: { task: BenchTask }) {
                                   <ul className="bench-diff-binary-list">
                                     {binaryFiles.map(file => <li key={`${diff.from.versionNumber}-${diff.to.versionNumber}-${file.path}`}>
                                       <span className={`bench-diff-status is-${file.status}`}>{diffStatusLabel[file.status]}</span>
-                                      <span className="bench-diff-binary-path">{file.path}</span>
+                                      <span className="bench-diff-binary-path" title={file.path}>{file.path}</span>
                                     </li>)}
                                   </ul>
                                 </details>}
