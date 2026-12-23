@@ -50,10 +50,9 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
 
   useLayoutEffect(() => {
     if (!view.focus) return
-    const input = scroll.frame.current?.querySelector<HTMLTextAreaElement>(`.${view.focus.kind}-editor`)
+    const input = scroll.frame.current?.querySelector<HTMLTextAreaElement>('.block-editor')
     input?.focus()
-    if (view.focus.kind === 'sentence') input?.select()
-    else if (view.focus.position !== undefined) input?.setSelectionRange(view.focus.position, view.focus.position)
+    input?.setSelectionRange(view.focus.position, view.focus.position)
   }, [scroll.frame, view.focus])
 
   useLayoutEffect(() => {
@@ -77,16 +76,23 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
 
   const provisional = props.subtitleStage === 'provisional'
   const { currentSentence, currentFragment, editable } = props
-  return <section className={`transcript-tool${provisional ? ' transcript-provisional' : ''}`}>
+  const hint = view.editingBlock
+    ? '原文编辑中 · Enter 在句界拆段 · Esc 取消'
+    : view.editMode
+      ? '编辑中 · 双击段落或 Markdown 原地编辑'
+      : editable ? '只读 · 点击字幕定位播放' : '点击字幕定位播放'
+  return <section className={`transcript-tool${provisional ? ' transcript-provisional' : ''}${view.editMode ? ' is-editing' : ''}`}>
     <div className="toolbar">
       <input value={view.query} disabled={!!view.noteDraft} type="search" placeholder="搜索字幕…" aria-label="搜索字幕"
         onChange={event => controller.setQuery(event.currentTarget.value)} />
+      {editable && <button type="button" className="edit-toggle" aria-pressed={view.editMode} disabled={!view.loaded}
+        onClick={() => void controller.toggleEditMode()}>{view.editMode ? '完成编辑' : '编辑'}</button>}
     </div>
     <div className="toolbar">
       <small>
         {view.blockCount > 0 && <span>{view.blockCount} 段 · </span>}
         {view.blockCount > 0 && provisional && <span>初稿，画面校验中，自动同步 · </span>}
-        {editable ? '双击段落连续编辑 · 右键句子单句编辑' : '点击字幕定位播放'} {view.status}
+        {hint} {view.status}
       </small>
       <button type="button" onClick={controller.resumeFollowing}>{view.follow ? '跟随播放中' : '回到播放位置'}</button>
     </div>
@@ -109,12 +115,14 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
               {view.noteDraft.id && <button type="button" disabled={view.noteBusy} onClick={controller.requestDelete}>删除</button>}
             </div>
           </div> : cell.kind === 'markdown' ? <div className="markdown-cell" hidden={view.noteDraft?.id === cell.id}
-            tabIndex={editable ? 0 : undefined} onDoubleClick={() => controller.editNote(cell.id, cell)} onKeyDown={event => {
+            tabIndex={view.editMode ? 0 : undefined}
+            onDoubleClick={view.editMode ? () => controller.editNote(cell.id, cell) : undefined}
+            onKeyDown={view.editMode ? event => {
               if (event.key === 'Enter' && event.target === event.currentTarget) {
                 event.preventDefault()
                 controller.editNote(cell.id, cell)
               }
-            }}>
+            } : undefined}>
             <LingnetMarkdownContent text={cell.text} />
           </div> : <div className="subtitle-row" data-index={cell.number - 1}>
             <div className="paragraph-meta">
@@ -122,25 +130,13 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
               <button type="button" className="time" aria-label={`跳转到 ${stamp(cell.start)}`}
                 onClick={() => controller.seek(cell.start)}>{stamp(cell.start)}</button>
             </div>
-            <div className="paragraph-text" onDoubleClick={event => { event.stopPropagation(); void controller.startBlockEdit(cell.id) }}>
-              {view.editingBlock === cell.id ? <textarea className="block-editor" value={view.blockDraft} rows={4} aria-label="编辑字幕段落"
+            <div className="paragraph-text" onDoubleClick={view.editMode ? event => { event.stopPropagation(); void controller.startBlockEdit(cell.id) } : undefined}>
+              {view.editingBlock === cell.id ? <textarea className="block-editor" value={view.blockDraft} rows={1} aria-label="编辑字幕段落"
+                onDoubleClick={event => event.stopPropagation()}
                 onChange={event => controller.onBlockInput(event.currentTarget.value)} onBlur={() => void controller.finishBlockEdit(cell.id)}
                 onKeyDown={event => { if (!event.nativeEvent.isComposing) void controller.blockKeydown(event) }} /> : <>
                 {cell.parts.map((part, position) => <Fragment key={part.cueId}>
-                  {view.editing === part.index ? <textarea className="sentence-editor" value={view.draft} rows={3}
-                    aria-label="编辑此句字幕" maxLength={5000} onClick={event => event.stopPropagation()}
-                    onChange={event => controller.setSentenceText(event.currentTarget.value)} onBlur={() => void controller.commitSentence()}
-                    onKeyDown={event => {
-                      if (event.nativeEvent.isComposing) return
-                      if (event.key === 'Escape' || (event.ctrlKey && event.key === 'Enter')) {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        if (event.key === 'Escape') controller.cancelSentence()
-                        else void controller.commitSentence()
-                      }
-                    }} /> : <span className="sentence" data-sentence={part.index} onContextMenu={event => {
-                    event.preventDefault(); event.stopPropagation(); void controller.editSentence(part.index)
-                  }}>
+                  <span className="sentence" data-sentence={part.index}>
                     {seekFragments(part, view.source[part.index]!, cell.chunks[position] ?? []).map(fragment => {
                       const active = currentSentence === part.index && currentFragment >= 0
                         && (part.text !== view.source[part.index]!.text || currentFragment === fragment.from)
@@ -159,7 +155,7 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
                           : <Fragment key={index}>{chunk.text}</Fragment>)}
                       </span>
                     })}
-                  </span>}
+                  </span>
                   {controller.cueSeparator(cell.parts, position)}
                 </Fragment>)}
                 {cell.frames.map(frame => <figure key={frame.id} className="transcript-frame">

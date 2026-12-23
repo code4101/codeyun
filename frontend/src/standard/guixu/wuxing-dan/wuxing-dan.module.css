@@ -1,7 +1,7 @@
 .page {
   box-sizing: border-box;
   width: 100%;
-  max-width: 600px;
+  max-width: 900px;
   height: 100%;
   min-height: 0;
   overflow: auto;
@@ -38,24 +38,28 @@
   color: inherit;
 }
 
-.intro {
-  margin: 6px 0 22px;
-  padding-right: 24px;
-  font-size: 14px;
-  color: inherit;
-}
-
 .controls {
-  margin-bottom: 14px;
+  margin: 18px 0 14px;
 }
 
 .v0Row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 24px;
   margin-bottom: 4px;
   padding-right: 24px;
+}
+
+.paramPair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.equals {
+  color: color-mix(in srgb, currentColor 60%, transparent);
+  font-weight: 400;
 }
 
 .v0Label {
@@ -63,21 +67,30 @@
   font-weight: 600;
 }
 
-.bestNow {
+.valueDisplay {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  font-size: 13px;
-  color: color-mix(in srgb, currentColor 72%, transparent);
+  align-items: baseline;
+  gap: 1px;
+  margin: -2px 0;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  line-height: inherit;
+  cursor: text;
 }
 
-.bestDot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.valueDisplay:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.valueDisplay:focus-visible {
+  outline: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  outline-offset: 0;
 }
 
 .sliderRow {
@@ -230,14 +243,128 @@
   border-bottom: 0;
 }
 
-.bestTag {
-  margin-left: 8px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 999px;
-  color: color-mix(in srgb, currentColor 55%, transparent);
-  font-size: 11px;
+.nameCell {
+  display: inline-flex;
+  align-items: center;
+}
+
+.nameInput {
+  box-sizing: border-box;
+  width: 6.8em;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-weight: 500;
+}
+
+.nameInput:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.nameInput:focus {
+  outline: none;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.craftCell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.convertedDays {
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.table .field input {
+  width: 36px;
+  padding: 3px 4px;
+}
+
+.table .stepButton {
+  width: 18px;
+  height: 22px;
+}
+
+.rowAction {
+  padding-right: 0;
+  padding-left: 4px;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.removeRow {
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 48%, transparent);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.removeRow:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+}
+
+.table td.empty {
+  padding: 14px 0;
+  color: color-mix(in srgb, currentColor 58%, transparent);
+  text-align: left;
+}
+
+.tableActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.creatorTitle {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.creatorSelect {
+  padding: 3px 4px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.creatorSelect:hover {
+  border-color: color-mix(in srgb, currentColor 34%, transparent);
+}
+
+.addScenario {
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 5px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.addScenario:hover {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
 }
 
 .v2 {
@@ -249,12 +376,41 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 3px;
+  gap: 1px;
+}
+
+.stepButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  cursor: pointer;
+}
+
+.stepButton svg {
+  display: block;
+}
+
+.stepButton:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+}
+
+.stepButton:disabled {
+  opacity: 0.28;
+  cursor: default;
 }
 
 .field input {
   box-sizing: border-box;
-  width: 56px;
+  width: 48px;
   padding: 3px 5px;
   border: 0;
   border-radius: 4px;
@@ -264,6 +420,14 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.field input::-webkit-outer-spin-button,
+.field input::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
 .field input:hover {
@@ -299,20 +463,91 @@
   font-size: 1.05em;
 }
 
+.symbolSection {
+  margin-top: 20px;
+}
+
+.sectionTitle {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.symbolTable {
+  width: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.symbolTable th,
+.symbolTable td {
+  padding: 5px 14px 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+
+.symbolTable thead th {
+  padding-top: 0;
+  border-bottom-color: color-mix(in srgb, currentColor 24%, transparent);
+  font-weight: 600;
+}
+
+.symbolTable tbody th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.symbolTable tbody tr:last-child th,
+.symbolTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .note {
-  margin: 20px 0 0;
+  margin: 16px 0 0;
   padding-right: 24px;
   font-size: 13px;
   color: inherit;
 }
 
+.bathSection,
+.bodyPillSection {
+  margin-top: 30px;
+}
+
+.bathHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  padding-right: 24px;
+}
+
+.bathHead .sectionTitle {
+  margin-bottom: 0;
+}
+
+.bathMeta {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 12px;
+}
+
+.table td.bathZero {
+  color: color-mix(in srgb, currentColor 36%, transparent);
+}
+
+.bathNote {
+  margin: 10px 0 0;
+  padding-right: 24px;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 18px 14px 40px;
-  }
-
-  .bestNow {
-    margin-left: 0;
-    width: 100%;
   }
 }

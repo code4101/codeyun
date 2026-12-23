@@ -18,7 +18,6 @@ type BlockPart = Segment & { cueId: string; index: number }
 type BlockView = Block & { number: number; start: number; end: number; parts: BlockPart[]; text: string; chunks: ReturnType<typeof transcriptSearch>; frames: Keyframe[] }
 type SubtitleCommand =
   | { action: 'set_block_text'; block_id: string; text: string }
-  | { action: 'set_cue_text'; cue_id: string; text: string }
   | { action: 'split_block'; block_id: string; cue_id: string; text: string }
   | { action: 'join_blocks'; block_id: string; target_block_id: string; text: string }
   | { action: 'insert_markdown'; before_block_id: string | null; text: string }
@@ -57,7 +56,8 @@ export function createTranscriptController(initial: TranscriptProps) {
   const revision = ref(0), query = ref(''), follow = ref(true), status = ref(''), error = ref('')
   const loaded = ref(false), saving = ref(false)
   const rows = ref<HTMLElement | undefined>(undefined)
-  const editing = ref(-1), draft = ref('')
+  const editMode = ref(false)
+  const focus = ref<{ position: number } | null>(null)
   const editingBlock = ref(''), blockDraft = ref('')
   const noteDraft = ref<{ id?: string; before: string | null } | undefined>(undefined)
   const noteText = ref('')
@@ -65,8 +65,8 @@ export function createTranscriptController(initial: TranscriptProps) {
   function bindNoteEditor(editor: PlateEditorHandle | null) { noteEditor.value = editor ?? undefined }
   const noteBusy = ref(false)
   const sourceChanged = ref(false)
-  const editingTranscript = computed(() => editing.value >= 0 || !!editingBlock.value || !!noteDraft.value || noteBusy.value || saving.value)
-  const showGaps = computed(() => props.value.editable && loaded.value && !query.value.trim())
+  const editingTranscript = computed(() => editMode.value || !!editingBlock.value || !!noteDraft.value || noteBusy.value || saving.value)
+  const showGaps = computed(() => props.value.editable && editMode.value && loaded.value && !query.value.trim())
   let blockSaveTimer: ReturnType<typeof setTimeout> | undefined
   let commandChain: Promise<unknown> = Promise.resolve()
 
@@ -129,7 +129,8 @@ export function createTranscriptController(initial: TranscriptProps) {
     if (!props.value.editable || signal.aborted) return
     const videoId = props.value.videoId
     if (!refresh) {
-      loaded.value = false; editing.value = -1; editingBlock.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
+      loaded.value = false; editMode.value = false; editingBlock.value = ''; blockDraft.value = ''; focus.value = null
+      noteDraft.value = undefined; noteText.value = ''; status.value = ''; error.value = ''; mine.value = []; document.value = undefined
     }
     try {
       const { data } = await api.get(`/video-study/${encodeURIComponent(videoId)}/my-subtitles`, { signal })
@@ -194,33 +195,6 @@ export function createTranscriptController(initial: TranscriptProps) {
     }
   }
 
-  async function editSentence(index: number) {
-    if (!props.value.editable || !loaded.value || saving.value) return
-    if (editingBlock.value && !await finishBlockEdit(editingBlock.value)) return
-    if (editing.value >= 0 && editing.value !== index && !await commitSentence()) return
-    if (signal.aborted || !source.value[index]) return
-    follow.value = false
-    editing.value = index; draft.value = source.value[index]!.text
-    focus.value = { kind: 'sentence' }
-  }
-  let sentenceSave: Promise<boolean> | undefined
-  function commitSentence() {
-    if (sentenceSave) return sentenceSave
-    sentenceSave = saveSentence().finally(() => { sentenceSave = undefined })
-    return sentenceSave
-  }
-  async function saveSentence() {
-    const index = editing.value
-    if (index < 0) return true
-    const text = draft.value
-    if (mine.value[index]?.text !== text) {
-      try { await enqueue({ action: 'set_cue_text', cue_id: document.value!.cues[index]!.id, text }) }
-      catch { return false }
-    }
-    if (editing.value === index && draft.value === text) editing.value = -1
-    return editing.value < 0
-  }
-
   function blockById(id: string) { return blockViews.value.find(block => block.id === id) }
   function blockText(id: string) { return blockViews.value.find(block => block.id === id)?.text || '' }
   function previousBlock(id: string) {
@@ -240,16 +214,15 @@ export function createTranscriptController(initial: TranscriptProps) {
       !best || Math.abs(row.offset - caret) < Math.abs(best.offset - caret) ? row : best, undefined)
   }
   async function startBlockEdit(id: string, caret = 0) {
-    if (!props.value.editable || !loaded.value) return
+    if (!editMode.value || !props.value.editable || !loaded.value) return
     if (editingBlock.value === id) return
-    if (editing.value >= 0 && !await commitSentence()) return
     if (editingBlock.value && !await finishBlockEdit(editingBlock.value)) return
     if (signal.aborted) return
     if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
     follow.value = false
     editingBlock.value = id; blockDraft.value = blockText(id)
     const position = Math.max(0, Math.min(caret || blockDraft.value.length, blockDraft.value.length))
-    focus.value = { kind: 'block', position }
+    focus.value = { position }
   }
   let blockSave: { id: string; text: string; result: Promise<boolean> } | undefined
   async function flushBlockEdit(id: string) {
@@ -267,7 +240,9 @@ export function createTranscriptController(initial: TranscriptProps) {
     if (editingBlock.value !== id) return true
     const text = blockDraft.value
     if (!await flushBlockEdit(id)) return false
-    if (editingBlock.value === id && blockDraft.value === text) editingBlock.value = ''
+    if (editingBlock.value === id && blockDraft.value === text) {
+      editingBlock.value = ''; blockDraft.value = ''; focus.value = null
+    }
     return editingBlock.value !== id
   }
   function onBlockInput(text: string) {
@@ -283,7 +258,7 @@ export function createTranscriptController(initial: TranscriptProps) {
     if (event.key === 'Escape') {
       event.preventDefault()
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
-      editingBlock.value = ''; blockDraft.value = ''; return
+      editingBlock.value = ''; blockDraft.value = ''; focus.value = null; return
     }
     const input = event.currentTarget
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -293,7 +268,7 @@ export function createTranscriptController(initial: TranscriptProps) {
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
       try {
         await enqueue({ action: 'split_block', block_id: id, cue_id: boundary.cueId, text: blockDraft.value })
-        editingBlock.value = ''; status.value = '已按句边界拆分段落'
+        editingBlock.value = ''; blockDraft.value = ''; focus.value = null; status.value = '已按句边界拆分段落'
       } catch { /* Keep the draft open after a validation/save failure. */ }
       return
     }
@@ -311,45 +286,64 @@ export function createTranscriptController(initial: TranscriptProps) {
     }
   }
   function editNote(before: string | null, note?: MarkdownBlock) {
-    if (!showGaps.value || noteDraft.value) return
+    if (!editMode.value || !showGaps.value || noteDraft.value) return
     stopFollowing()
     noteText.value = note?.text ?? ''
     noteDraft.value = { id: note?.id, before }
   }
   function cancelNote() { if (!noteBusy.value) noteDraft.value = undefined }
-  async function finishNote(remove = false) {
+  async function finishNote(remove = false): Promise<boolean> {
     const draft = noteDraft.value
-    if (!draft || noteBusy.value) return
+    if (!draft || noteBusy.value) return false
     noteBusy.value = true
     try {
       if (remove) {
-        if (!draft.id) return
-        if (draft !== noteDraft.value) return
+        if (!draft.id) return false
+        if (draft !== noteDraft.value) return false
         await enqueue({ action: 'delete_markdown', block_id: draft.id })
       } else {
         const editor = noteEditor.value
         await editor?.flush()
-        if (draft !== noteDraft.value) return
+        if (draft !== noteDraft.value) return false
         const text = editor?.snapshotMarkdown() ?? noteText.value
         if (text.trim()) {
           if (draft.id) await enqueue({ action: 'set_markdown', block_id: draft.id, text })
           else await enqueue({ action: 'insert_markdown', before_block_id: draft.before, text })
         } else if (draft.id) {
           error.value = 'Markdown 内容为空；要移除整块，请使用删除。'
-          return
+          return false
         }
       }
       if (draft === noteDraft.value) noteDraft.value = undefined
+      return noteDraft.value !== draft
     } catch {
       if (draft === noteDraft.value && !error.value) error.value = 'Markdown 保存失败，草稿仍保留。'
+      return false
     } finally { noteBusy.value = false }
+  }
+  let modePending = false
+  async function toggleEditMode() {
+    if (modePending) return
+    modePending = true
+    try {
+      if (!editMode.value) {
+        if (!props.value.editable || !loaded.value) return
+        editMode.value = true
+        error.value = ''
+        return
+      }
+      if (noteDraft.value && !await finishNote()) return
+      if (editingBlock.value && !await finishBlockEdit(editingBlock.value)) return
+      if (signal.aborted) return
+      focus.value = null
+      editMode.value = false
+    } finally { modePending = false }
   }
 
   const frameMenu = ref<{ frame: Keyframe; x: number; y: number } | undefined>(undefined)
   const frameMenuRoot = ref<HTMLElement | undefined>(undefined)
   const frameMenuTheme = ref<Record<string, string>>({})
   const confirmDelete = ref(false)
-  const focus = ref<{ kind: 'sentence' | 'block'; position?: number } | null>(null)
   const followRequest = ref(0)
   let frameMenuTrigger: HTMLElement | null = null
   function closeFrameMenu() { frameMenu.value = undefined }
@@ -410,7 +404,7 @@ export function createTranscriptController(initial: TranscriptProps) {
 
   const view = computed(() => ({
     query: query.value, follow: follow.value, status: status.value, error: error.value,
-    editing: editing.value, draft: draft.value, editingBlock: editingBlock.value, blockDraft: blockDraft.value,
+    editMode: editMode.value, loaded: loaded.value, editingBlock: editingBlock.value, blockDraft: blockDraft.value,
     noteDraft: noteDraft.value, noteText: noteText.value, noteBusy: noteBusy.value, confirmDelete: confirmDelete.value,
     showGaps: showGaps.value, blockCount: blockViews.value.length, visibleCount: visible.value.length,
     source: source.value, cells: cells.value, focus: focus.value, followRequest: followRequest.value,
@@ -438,8 +432,7 @@ export function createTranscriptController(initial: TranscriptProps) {
     setRows(node: HTMLElement | null) { rows.value = node ?? undefined },
     setMenuRoot(node: HTMLElement | null) { frameMenuRoot.value = node ?? undefined },
     bindNoteEditor, load, seek, clickSentence, scroll, resumeFollowing, stopFollowing, cueSeparator,
-    editSentence, commitSentence, setSentenceText(text: string) { draft.value = text },
-    cancelSentence() { editing.value = -1 },
+    toggleEditMode,
     setQuery(value: string) { query.value = value },
     startBlockEdit, finishBlockEdit, onBlockInput, blockKeydown,
     editNote, cancelNote, finishNote, requestDelete, deleteNote,

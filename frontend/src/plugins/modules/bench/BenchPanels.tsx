@@ -10,7 +10,7 @@ import { benchRunOutputHtml, harnessById, modelById, type BenchRun, type BenchTa
 import BenchCodeView from './BenchCodeView'
 import { BenchRunEditor } from './BenchRunEditor'
 import {
-  EMPTY_RUN_FILTERS, RUN_FILTER_KEYS, readBenchTaskView, writeBenchTaskView,
+  DEFAULT_RUN_FILTERS, EMPTY_RUN_FILTERS, RUN_FILTER_KEYS, readBenchTaskView, writeBenchTaskView,
   type RunFilterKey, type RunFilters,
 } from './benchViewState'
 
@@ -169,7 +169,7 @@ function TaskVersionBadge({ version }: { version?: BenchTaskVersion }) {
   const dirty = version.dirty || !!version.error
   const title = version.error || (version.dirtyFiles.length
     ? `未提交：${version.dirtyFiles.join('、')}`
-    : `题目树 ${version.treeShort}`)
+    : undefined)
   const label = version.error ? '版本不可用' : version.dirty ? '未提交' : version.versionLabel || '无版本'
   return <span className={`bench-task-version-badge${dirty ? ' is-dirty' : ''}`} title={title}>{label}</span>
 }
@@ -451,7 +451,28 @@ export function BenchTaskView({ task, tasks, versions, selectedTaskId, onSelectT
 }
 
 
-const RUNS_PAGE_SIZE = 20
+const RUNS_PAGE_SIZE_FALLBACK = 20
+const RUNS_PAGE_SIZE_MAX = 200
+const RUNS_HEADER_HEIGHT_FALLBACK = 31
+const RUNS_ROW_HEIGHT_FALLBACK = 35
+const RUNS_PAGER_HEIGHT = 45
+const RUNS_TOP_PADDING = 14
+const RUNS_BOTTOM_GAP = 12
+const RUNS_SHEET_BORDER = 2
+
+/** 按运行记录区域的实际可用高度计算每页条数，让表格铺满可用高度且不产生内部纵向滚动。 */
+function measureRunsPageSize(view: HTMLElement, compose: HTMLElement | null, table: HTMLTableElement | null,
+  total: number): number {
+  const headerHeight = table?.querySelector('thead tr')?.getBoundingClientRect().height || RUNS_HEADER_HEIGHT_FALLBACK
+  const rowHeight = table?.querySelector('tbody tr:not(.bench-runs-empty-row)')?.getBoundingClientRect().height
+    || RUNS_ROW_HEIGHT_FALLBACK
+  const budget = view.clientHeight - (compose?.offsetHeight ?? 0)
+    - RUNS_TOP_PADDING - RUNS_BOTTOM_GAP - RUNS_SHEET_BORDER
+  const fittedWithoutPager = Math.floor((budget - headerHeight) / rowHeight)
+  const fittedWithPager = Math.floor((budget - headerHeight - RUNS_PAGER_HEIGHT) / rowHeight)
+  const fitted = total <= fittedWithoutPager ? fittedWithoutPager : fittedWithPager
+  return Math.max(1, Math.min(RUNS_PAGE_SIZE_MAX, fitted))
+}
 
 interface ColumnFilterOption {
   value: string
@@ -690,21 +711,46 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
   onOpenRun: (id: string) => void
 }) {
   const [page, setPage] = useState(() => readBenchTaskView(task.id).runs?.page ?? 1)
-  const [filters, setFilters] = useState<RunFilters>(() => readBenchTaskView(task.id).runs?.filters ?? EMPTY_RUN_FILTERS)
+  const [filters, setFilters] = useState<RunFilters>(() => readBenchTaskView(task.id).runs?.filters ?? DEFAULT_RUN_FILTERS)
   const [runMenu, setRunMenu] = useState<{ runId: string; x: number; y: number } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<BenchRun | null>(null)
   const [deletingId, setDeletingId] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  const [pageSize, setPageSize] = useState(RUNS_PAGE_SIZE_FALLBACK)
   const deletingRef = useRef(false)
+  const viewRef = useRef<HTMLDivElement>(null)
+  const composeRef = useRef<HTMLDivElement>(null)
+  const tableRef = useRef<HTMLTableElement>(null)
   const currentYear = String(new Date().getFullYear())
   const taskRuns = runs.filter(run => run.taskId === task.id)
   const filteredRuns = taskRuns.filter(run => {
     const values = runFilterValues(run)
     return RUN_FILTER_KEYS.every(key => !filters[key] || values[key] === filters[key])
   })
-  const pageCount = Math.max(1, Math.ceil(filteredRuns.length / RUNS_PAGE_SIZE))
+  const pageCount = Math.max(1, Math.ceil(filteredRuns.length / pageSize))
   const pageIndex = Math.min(page, pageCount)
-  const pageRuns = filteredRuns.slice((pageIndex - 1) * RUNS_PAGE_SIZE, pageIndex * RUNS_PAGE_SIZE)
+  const pageRuns = filteredRuns.slice((pageIndex - 1) * pageSize, pageIndex * pageSize)
+
+  useLayoutEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    let frame = 0
+    const measure = () => {
+      const next = measureRunsPageSize(view, composeRef.current, tableRef.current, filteredRuns.length)
+      setPageSize(current => current === next ? current : next)
+    }
+    measure()
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
+    observer.observe(view)
+    if (composeRef.current) observer.observe(composeRef.current)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [filteredRuns.length])
 
   useEffect(() => {
     writeBenchTaskView(task.id, { runs: { filters, page: pageIndex } })
@@ -776,97 +822,100 @@ export function BenchRunsView({ task, runs, catalog, version, loadError, onStart
 
   const menuRun = runMenu ? taskRuns.find(run => run.id === runMenu.runId) : undefined
 
-  return <div className="bench-runs-view">
-    {deleteError && <div className="bench-runs-delete-error" role="alert">
-      <span>{deleteError}</span>
-      <button type="button" className="bench-link" onClick={() => setDeleteError('')}>关闭</button>
-    </div>}
-    {taskRuns.length === 0
-      ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
-      : <div className="bench-runs-table-wrap">
-        <table className="bench-runs-table">
-          <thead><tr>
-            <th title="提交时间" aria-label="提交时间">时间</th>
-            <th className="bench-runs-version"><BenchColumnFilter label="版本" fullLabel="题目版本" value={filters.version}
-              options={buildRunFilterOptions(taskRuns, 'version')}
-              onChange={value => setFilter('version', value)} /></th>
-            <th className="bench-runs-duration" title="时长（分钟）" aria-label="时长（分钟）">时长</th>
-            <th><BenchColumnFilter label="Harness" value={filters.harness}
-              options={buildRunFilterOptions(taskRuns, 'harness')}
-              onChange={value => setFilter('harness', value)} /></th>
-            <th><BenchColumnFilter label="供应" value={filters.provider}
-              options={buildRunFilterOptions(taskRuns, 'provider')}
-              onChange={value => setFilter('provider', value)} /></th>
-            <th><BenchColumnFilter label="模型" value={filters.model}
-              options={buildRunFilterOptions(taskRuns, 'model')}
-              onChange={value => setFilter('model', value)} /></th>
-            <th><BenchColumnFilter label="强度" fullLabel="推理强度" value={filters.effort}
-              options={buildRunFilterOptions(taskRuns, 'effort')}
-              onChange={value => setFilter('effort', value)} /></th>
-            <th><BenchColumnFilter label="状态" value={filters.status}
-              options={buildRunFilterOptions(taskRuns, 'status')}
-              onChange={value => setFilter('status', value)} /></th>
-          </tr></thead>
-          <tbody>{filteredRuns.length === 0
-            ? <tr className="bench-runs-empty-row">
-              <td colSpan={8} className="bench-runs-empty-cell">
-                没有符合筛选条件的运行记录。
-                <button type="button" className="bench-link" onClick={clearFilters}>清除筛选</button>
-              </td>
-            </tr>
-            : pageRuns.map(run => {
-            const harness = runHarnessLabel(run)
-            const provider = runProviderLabel(run)
-            const model = runModelLabel(run)
-            const effort = run.effort?.trim() || '默认'
-            const taskVersion = runTaskVersionLabel(run)
-            const failureReason = run.status === 'failed' ? runFailureReason(run) : ''
-            const started = formatStartTime(run.startedAt)
-            const [startedDate = '', startedClock = ''] = started.split(' ')
-            const compactDate = startedDate.replace(/^\d{4}-/, '')
-            const yearPart = compactDate === startedDate ? '' : startedDate.slice(0, startedDate.length - compactDate.length)
-            const startedYear = yearPart.slice(0, 4) === currentYear ? '' : yearPart
-            return <tr key={run.id} tabIndex={0} title={failureReason || undefined}
-              onClick={() => onOpenRun(run.id)}
-              onContextMenu={event => openRunMenu(event, run)}
-              onKeyDown={event => {
-                if (event.key !== 'Enter' && event.key !== ' ') return
-                event.preventDefault()
-                onOpenRun(run.id)
-              }}>
-              <td><time dateTime={run.startedAt || undefined} title={started || undefined} aria-label={started || undefined}>
-                {startedYear && <span className="bench-runs-time-year">{startedYear}</span>}
-                {compactDate && <span className="bench-runs-time-date">{compactDate} </span>}
-                {startedClock}
-              </time></td>
-              <td className="bench-runs-version"><code className="bench-run-version-code"
-                title={[run.taskCommit, run.taskTree && `tree ${run.taskTree}`].filter(Boolean).join(' · ') || undefined}>
-                {taskVersion}
-              </code></td>
-              <td className="bench-runs-duration">{formatDurationMinutes(run.durationMs)}</td>
-              <td><span className="bench-runs-cell" title={harness}>{harness}</span></td>
-              <td><span className="bench-runs-cell" title={provider}>{provider}</span></td>
-              <td><span className="bench-runs-cell" title={model}>{model}</span></td>
-              <td><span className="bench-runs-cell" title={effort}>{effort}</span></td>
-              <td>
-                <span className={`bench-runs-status is-${run.status}`} title={failureReason || undefined}>
-                  <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
-                  <span className="bench-runs-status-label">{runStatusLabel[run.status]}</span>
-                  {failureReason && <span className="bench-runs-reason-text">{failureReason}</span>}
-                </span>
-              </td>
-            </tr>
-          })}</tbody>
-        </table>
+  return <div ref={viewRef} className="bench-runs-view">
+    <div className="bench-runs-body">
+      {deleteError && <div className="bench-runs-delete-error" role="alert">
+        <span>{deleteError}</span>
+        <button type="button" className="bench-link" onClick={() => setDeleteError('')}>关闭</button>
       </div>}
-    {pageCount > 1 && <nav className="bench-runs-pager" aria-label="运行记录分页">
-      <button type="button" className="bench-action" disabled={pageIndex === 1}
-        onClick={() => setPage(pageIndex - 1)}>上一页</button>
-      <span>第 {pageIndex} / {pageCount} 页</span>
-      <button type="button" className="bench-action" disabled={pageIndex === pageCount}
-        onClick={() => setPage(pageIndex + 1)}>下一页</button>
-    </nav>}
-    <div className="bench-run-compose">
+      {taskRuns.length === 0
+        ? <p className="bench-muted bench-runs-empty">还没有运行记录。</p>
+        : <div className="bench-runs-sheet">
+          <div className="bench-runs-table-wrap">
+            <table ref={tableRef} className="bench-runs-table">
+              <thead><tr>
+                <th title="提交时间" aria-label="提交时间">时间</th>
+                <th className="bench-runs-version"><BenchColumnFilter label="版本" fullLabel="题目版本" value={filters.version}
+                  options={buildRunFilterOptions(taskRuns, 'version')}
+                  onChange={value => setFilter('version', value)} /></th>
+                <th className="bench-runs-duration" title="时长（分钟）" aria-label="时长（分钟）">时长</th>
+                <th><BenchColumnFilter label="Harness" value={filters.harness}
+                  options={buildRunFilterOptions(taskRuns, 'harness')}
+                  onChange={value => setFilter('harness', value)} /></th>
+                <th><BenchColumnFilter label="供应" value={filters.provider}
+                  options={buildRunFilterOptions(taskRuns, 'provider')}
+                  onChange={value => setFilter('provider', value)} /></th>
+                <th><BenchColumnFilter label="模型" value={filters.model}
+                  options={buildRunFilterOptions(taskRuns, 'model')}
+                  onChange={value => setFilter('model', value)} /></th>
+                <th><BenchColumnFilter label="强度" fullLabel="推理强度" value={filters.effort}
+                  options={buildRunFilterOptions(taskRuns, 'effort')}
+                  onChange={value => setFilter('effort', value)} /></th>
+                <th><BenchColumnFilter label="状态" value={filters.status}
+                  options={buildRunFilterOptions(taskRuns, 'status')}
+                  onChange={value => setFilter('status', value)} /></th>
+              </tr></thead>
+              <tbody>{filteredRuns.length === 0
+                ? <tr className="bench-runs-empty-row">
+                  <td colSpan={8} className="bench-runs-empty-cell">
+                    没有符合筛选条件的运行记录。
+                    <button type="button" className="bench-link" onClick={clearFilters}>清除筛选</button>
+                  </td>
+                </tr>
+                : pageRuns.map(run => {
+                const harness = runHarnessLabel(run)
+                const provider = runProviderLabel(run)
+                const model = runModelLabel(run)
+                const effort = run.effort?.trim() || '默认'
+                const taskVersion = runTaskVersionLabel(run)
+                const failureReason = run.status === 'failed' ? runFailureReason(run) : ''
+                const started = formatStartTime(run.startedAt)
+                const [startedDate = '', startedClock = ''] = started.split(' ')
+                const compactDate = startedDate.replace(/^\d{4}-/, '')
+                const yearPart = compactDate === startedDate ? '' : startedDate.slice(0, startedDate.length - compactDate.length)
+                const startedYear = yearPart.slice(0, 4) === currentYear ? '' : yearPart
+                return <tr key={run.id} tabIndex={0} title={failureReason || undefined}
+                  onClick={() => onOpenRun(run.id)}
+                  onContextMenu={event => openRunMenu(event, run)}
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    onOpenRun(run.id)
+                  }}>
+                  <td><time dateTime={run.startedAt || undefined} title={started || undefined} aria-label={started || undefined}>
+                    {startedYear && <span className="bench-runs-time-year">{startedYear}</span>}
+                    {compactDate && <span className="bench-runs-time-date">{compactDate} </span>}
+                    {startedClock}
+                  </time></td>
+              <td className="bench-runs-version"><code className="bench-run-version-code">
+                    {taskVersion}
+                  </code></td>
+                  <td className="bench-runs-duration">{formatDurationMinutes(run.durationMs)}</td>
+                  <td><span className="bench-runs-cell" title={harness}>{harness}</span></td>
+                  <td><span className="bench-runs-cell" title={provider}>{provider}</span></td>
+                  <td><span className="bench-runs-cell" title={model}>{model}</span></td>
+                  <td><span className="bench-runs-cell" title={effort}>{effort}</span></td>
+                  <td>
+                    <span className={`bench-runs-status is-${run.status}`} title={failureReason || undefined}>
+                      <span className={`bench-status-dot is-${run.status}`} aria-hidden="true" />
+                      <span className="bench-runs-status-label">{runStatusLabel[run.status]}</span>
+                      {failureReason && <span className="bench-runs-reason-text">{failureReason}</span>}
+                    </span>
+                  </td>
+                </tr>
+              })}</tbody>
+            </table>
+          </div>
+          {pageCount > 1 && <nav className="bench-runs-pager" aria-label="运行记录分页">
+            <button type="button" className="bench-action" disabled={pageIndex === 1}
+              onClick={() => setPage(pageIndex - 1)}>上一页</button>
+            <span>第 {pageIndex} / {pageCount} 页</span>
+            <button type="button" className="bench-action" disabled={pageIndex === pageCount}
+              onClick={() => setPage(pageIndex + 1)}>下一页</button>
+          </nav>}
+        </div>}
+    </div>
+    <div ref={composeRef} className="bench-run-compose">
       {catalog
         ? <BenchRunEditor catalog={catalog} taskId={task.id} seed={taskRuns[0]} version={version}
           onRun={async draft => {

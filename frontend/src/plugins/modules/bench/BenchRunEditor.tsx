@@ -51,14 +51,14 @@ function harnessLabel(harness: BenchCatalogHarness): string {
   return harness.version ? `${harness.label} ${harness.version}` : harness.label
 }
 
-interface BenchSelectOption {
+export interface BenchSelectOption {
   value: string
   label: string
   disabled?: boolean
 }
 
 /** 单选项下拉：列表锚定在控件下方，不遮挡正文，也不触发移动端原生模态选择器。 */
-function BenchSelect({ label, value, options, disabled, onChange }: {
+export function BenchSelect({ label, value, options, disabled, onChange }: {
   label: string
   value: string
   options: readonly BenchSelectOption[]

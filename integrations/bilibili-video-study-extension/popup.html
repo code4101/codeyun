@@ -12,6 +12,9 @@
       .actions { display: flex; gap: 8px; margin-top: 10px; }
       button { padding: 7px 12px; border: 1px solid #dce1e8; border-radius: 5px; background: #fff; color: #2368d1; cursor: pointer; font: inherit; }
       button.primary { border-color: #2368d1; background: #2368d1; color: #fff; }
+      .dock { display: flex; gap: 6px; }
+      .dock button { flex: 1; padding: 6px 8px; color: #657286; }
+      .dock button.active { border-color: #2368d1; background: #eaf3ff; color: #1b5fc1; }
       p { margin: 10px 0 0; color: #657286; font-size: 12px; }
     </style>
   </head>
@@ -19,6 +22,11 @@
     <h1>CodeYun 视频字幕</h1>
     <label for="baseUrl">CodeYun 地址</label>
     <input id="baseUrl" type="url" placeholder="http://localhost:5173" spellcheck="false" />
+    <label style="margin-top: 10px">面板停靠位置</label>
+    <div class="dock" role="group" aria-label="面板停靠位置">
+      <button id="dockRight" type="button" data-dock="right">视频右侧</button>
+      <button id="dockBottom" type="button" data-dock="bottom">视频下方</button>
+    </div>
     <div class="actions">
       <button id="save" class="primary" type="button">保存</button>
       <button id="toggle" type="button">显示 / 隐藏面板</button>

@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from backend.core.runtime.lingnet_combinations import canonical_model_name
@@ -164,6 +164,30 @@ def get_task(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
         "defaultInstruction": tasks.committed_instruction(task) or tasks.read_instruction(task),
         "version": tasks.task_version(task),
     }
+
+
+@router.get("/task/versions")
+def get_task_versions(task: str = tasks.DEFAULT_TASK_ID) -> dict[str, Any]:
+    if not tasks.task_exists(task):
+        raise HTTPException(404, "任务不存在")
+    try:
+        return tasks.task_version_history(task)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@router.get("/task/diff")
+def get_task_diff(
+    task: str = tasks.DEFAULT_TASK_ID,
+    from_version: str = Query(..., alias="from"),
+    to_version: str = Query(..., alias="to"),
+) -> dict[str, Any]:
+    if not tasks.task_exists(task):
+        raise HTTPException(404, "任务不存在")
+    try:
+        return tasks.task_diff(task, from_version, to_version)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
 
 
 @router.get("/task/files")

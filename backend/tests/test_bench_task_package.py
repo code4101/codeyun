@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import subprocess
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 import pytest
 
 from backend.standard.bench import tasks
@@ -149,6 +152,104 @@ def test_list_task_versions_keeps_versions_per_task(tmp_path, monkeypatch) -> No
 
     assert [(row["id"], row["version"]["versionLabel"]) for row in rows] == [("task-a", "v1")]
     assert rows[0]["title"] == "task-a"
+
+
+def test_task_version_history_and_diff_compare_committed_versions(tmp_path, monkeypatch) -> None:
+    task_root = _make_task_repo(tmp_path, monkeypatch)
+    repo = task_root.parents[1]
+
+    (task_root / "task" / "instruction.md").write_text("prompt v2\nsecond line\n", encoding="utf-8")
+    (task_root / "materials" / "book.json").write_text('{"items": [1, 2, 3]}\n', encoding="utf-8")
+    (task_root / "materials" / "notes.md").write_text("notes\n", encoding="utf-8")
+    (task_root / "materials" / "picture.webp").write_bytes(b"RIFF\x00\x01\x02WEBP")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "task v2")
+
+    history = tasks.task_version_history("task-a")
+    assert [row["versionLabel"] for row in history["versions"]] == ["v1", "v2"]
+    assert history["current"]["versionLabel"] == "v2"
+    assert history["current"]["dirty"] is False
+    assert all("commit" not in row and "tree" not in row for row in history["versions"])
+
+    diff = tasks.task_diff("task-a", "v1", "v2")
+    assert diff["summary"] == {"files": 4, "additions": 4, "deletions": 2, "binary": 1}
+    by_path = {row["path"]: row for row in diff["files"]}
+    instruction = by_path["task/instruction.md"]
+    assert instruction["status"] == "modified"
+    assert instruction["additions"] == 2
+    assert instruction["deletions"] == 1
+    assert "-prompt\n+prompt v2\n+second line" in instruction["patch"]
+    assert "index " not in instruction["patch"]
+    assert by_path["materials/notes.md"]["status"] == "added"
+    assert by_path["materials/picture.webp"]["binary"] is True
+    assert by_path["materials/picture.webp"]["patch"] == ""
+
+    commit = tasks.task_version("task-a")["commit"]
+    assert commit not in json.dumps(diff, ensure_ascii=False)
+    reverse = tasks.task_diff("task-a", "v2", "v1")
+    reverse_instruction = {row["path"]: row for row in reverse["files"]}["task/instruction.md"]
+    assert "-prompt v2\n-second line\n+prompt" in reverse_instruction["patch"]
+    assert tasks.task_diff("task-a", "v2", "v2")["files"] == []
+    with pytest.raises(ValueError, match="不存在"):
+        tasks.task_diff("task-a", "v1", "v9")
+
+    (task_root / "task" / "instruction.md").write_text("dirty\n", encoding="utf-8")
+    dirty_history = tasks.task_version_history("task-a")
+    assert dirty_history["current"]["dirty"] is True
+    assert len(dirty_history["versions"]) == 2
+
+
+def test_task_diff_reports_renamed_and_deleted_files(tmp_path, monkeypatch) -> None:
+    task_root = _make_task_repo(tmp_path, monkeypatch)
+    repo = task_root.parents[1]
+    guide = task_root / "materials" / "guide.txt"
+    obsolete = task_root / "materials" / "obsolete.txt"
+    guide.write_text("".join(f"line {index}\n" for index in range(1, 21)), encoding="utf-8")
+    obsolete.write_text("old\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "task v2")
+
+    guide.rename(task_root / "materials" / "book-guide.txt")
+    obsolete.unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "task v3")
+
+    diff = tasks.task_diff("task-a", "v2", "v3")
+    by_path = {row["path"]: row for row in diff["files"]}
+    renamed = by_path["materials/book-guide.txt"]
+    assert renamed["status"] == "renamed"
+    assert renamed["oldPath"] == "materials/guide.txt"
+    assert renamed["patch"] == ""
+    deleted = by_path["materials/obsolete.txt"]
+    assert deleted["status"] == "deleted"
+    assert deleted["deletions"] == 1
+    assert "-old" in deleted["patch"]
+
+
+def test_task_version_routes_return_history_and_diff(tmp_path, monkeypatch) -> None:
+    from backend.standard.bench import router
+
+    task_root = _make_task_repo(tmp_path, monkeypatch)
+    (task_root / "task" / "instruction.md").write_text("route v2\n", encoding="utf-8")
+    _git(task_root.parents[1], "add", "-A")
+    _git(task_root.parents[1], "commit", "-m", "task v2")
+    app = FastAPI()
+    app.include_router(router.router, prefix="/api/bench")
+    client = TestClient(app)
+
+    history = client.get("/api/bench/task/versions", params={"task": "task-a"})
+    assert history.status_code == 200
+    assert [row["versionLabel"] for row in history.json()["versions"]] == ["v1", "v2"]
+
+    diff = client.get("/api/bench/task/diff", params={"task": "task-a", "from": "v1", "to": "v2"})
+    assert diff.status_code == 200
+    assert diff.json()["summary"]["files"] == 1
+    assert diff.json()["files"][0]["path"] == "task/instruction.md"
+
+    missing_version = client.get("/api/bench/task/diff", params={"task": "task-a", "from": "v1", "to": "v9"})
+    assert missing_version.status_code == 400
+    missing_task = client.get("/api/bench/task/versions", params={"task": "missing-task"})
+    assert missing_task.status_code == 404
 
 
 def test_task_snapshot_uses_committed_content(tmp_path, monkeypatch) -> None:

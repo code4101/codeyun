@@ -9,7 +9,10 @@
   const PANEL_PATH = 'bilibili-panel/'
   const DOCK_CLASS = 'codeyun-bili-sidebar-open'
   const RIGHT_EXPANDED_CLASS = 'codeyun-bili-right-expanded'
+  const BOTTOM_CLASS = 'codeyun-bili-bottom-open'
+  const BELOW_EXPANDED_CLASS = 'codeyun-bili-below-expanded'
   const RESIZING_CLASS = 'codeyun-bili-resizing'
+  const RESIZING_Y_CLASS = 'codeyun-bili-resizing-y'
   const PAGE_STYLE_ID = 'codeyun-bili-sidebar-style'
   const PLAYBACK_EVENTS = ['timeupdate', 'seeking', 'seeked', 'play', 'pause', 'loadedmetadata', 'durationchange']
   const PANEL_MIN_WIDTH = 320
@@ -18,6 +21,11 @@
   const RIGHT_MAX_WIDTH = 480
   const RIGHT_SNAP_WIDTH = 160
   const VIDEO_MIN_WIDTH = 480
+  const DOCK_RIGHT = 'right'
+  const DOCK_BOTTOM = 'bottom'
+  const BOTTOM_MIN_HEIGHT = 240
+  const BOTTOM_MAX_HEIGHT = 760
+  const BOTTOM_DEFAULT_HEIGHT = 420
 
   let codeyunBaseUrl = DEFAULT_BASE_URL
   let videoId = ''
@@ -31,11 +39,19 @@
   let panelElement = null
   let panelResize = null
   let rightHandle = null
+  let dockSwitch = null
+  let bottomHandle = null
+  let hostStyleMode = ''
   let panelWidth = null
+  let bottomHeight = null
+  let dockMode = DOCK_RIGHT
+  let belowExpanded = false
   let nativeRightWidth = 0
   let lastRightWidth = 0
   let rightLastDragEnd = 0
   let rightClickTimer = 0
+  let bottomLastDragEnd = 0
+  let bottomClickTimer = 0
 
   const host = document.createElement('div')
   host.id = HOST_ID
@@ -95,13 +111,26 @@
       line-height: 1;
     }
     .close:hover { background: #eef2f6; color: #273447; }
+    .dock-switch {
+      flex: none;
+      height: 28px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: #657286;
+      cursor: pointer;
+      font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .dock-switch:hover { background: #eef2f6; color: #273447; }
+    .dock-switch:focus { outline: 0; }
     .frame { flex: 1; width: 100%; min-height: 0; display: block; border: 0; background: #fff; }
     .panel-resize {
       position: fixed;
       top: 0;
       bottom: 0;
-      right: calc(var(--codeyun-bili-sidebar-width, 440px) - 5px);
-      width: 10px;
+      right: calc(var(--codeyun-bili-sidebar-width, 440px) - 3px);
+      width: 6px;
       z-index: 3;
       cursor: col-resize;
       touch-action: none;
@@ -112,7 +141,7 @@
       position: absolute;
       top: 0;
       bottom: 0;
-      left: 4px;
+      left: 2px;
       width: 2px;
       background: transparent;
     }
@@ -121,7 +150,7 @@
     .right-handle {
       position: fixed;
       top: 50%;
-      right: calc(var(--codeyun-bili-sidebar-width, 440px) + var(--codeyun-bili-right-width, 0px) + 2px);
+      right: calc(var(--codeyun-bili-sidebar-width, 440px) + 3px);
       transform: translateY(-50%);
       width: 16px;
       height: 64px;
@@ -135,18 +164,17 @@
       background: rgba(255, 255, 255, .96);
       box-shadow: 0 2px 8px rgba(15, 23, 42, .14);
       color: #657286;
-      cursor: col-resize;
+      cursor: pointer;
       touch-action: none;
       pointer-events: auto;
       user-select: none;
       font: 600 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     .right-handle:is(:hover, :focus-visible, [data-dragging="true"]) {
-      border-color: #9fc0ee;
       background: #eaf3ff;
       color: #1b5fc1;
     }
-    .right-handle:focus-visible { outline: 2px solid #2368d1; outline-offset: 1px; }
+    .right-handle:focus { outline: 0; }
     .tab {
       position: fixed;
       top: 96px;
@@ -168,6 +196,67 @@
     .shell[data-open="false"] .panel,
     .shell[data-open="false"] .panel-resize,
     .shell[data-open="false"] .right-handle { display: none; }
+    .bottom-handle {
+      position: absolute;
+      left: 50%;
+      bottom: -8px;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 16px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #cfd9e4;
+      border-top: 0;
+      border-radius: 0 0 8px 8px;
+      background: rgba(255, 255, 255, .96);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, .14);
+      color: #657286;
+      cursor: pointer;
+      touch-action: none;
+      pointer-events: auto;
+      user-select: none;
+      font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .bottom-handle:is(:hover, :focus-visible, [data-dragging="true"]) {
+      background: #eaf3ff;
+      color: #1b5fc1;
+    }
+    .bottom-handle:focus { outline: 0; }
+    .shell[data-dock="right"] .bottom-handle { display: none; }
+    .shell[data-dock="bottom"] {
+      position: relative;
+      display: block;
+      width: 100%;
+      pointer-events: auto;
+    }
+    .shell[data-dock="bottom"] .panel {
+      position: relative;
+      top: auto;
+      right: auto;
+      bottom: auto;
+      left: auto;
+      width: 100%;
+      height: var(--codeyun-bili-bottom-height, 420px);
+      border-left: 0;
+      border-top: 1px solid #dfe5ec;
+    }
+    .shell[data-dock="bottom"] .panel-resize,
+    .shell[data-dock="bottom"] .right-handle,
+    .shell[data-dock="bottom"][data-open="false"] .bottom-handle { display: none; }
+    .shell[data-dock="bottom"] .tab {
+      position: static;
+      justify-content: center;
+      width: 100%;
+      padding: 10px 12px;
+      border: 0;
+      border-top: 1px solid #dfe5ec;
+      border-bottom: 1px solid #dfe5ec;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .shell[data-dock="bottom"][data-open="false"] .tab { display: flex; }
   `
 
   const PAGE_STYLE = `
@@ -180,6 +269,13 @@
     html.${RESIZING_CLASS}, html.${RESIZING_CLASS} * {
       cursor: col-resize !important;
       user-select: none !important;
+    }
+    html.${RESIZING_Y_CLASS}, html.${RESIZING_Y_CLASS} * {
+      cursor: row-resize !important;
+      user-select: none !important;
+    }
+    html.${BOTTOM_CLASS}:not(.${BELOW_EXPANDED_CLASS}) .left-container > :not(#viewbox_report):not(#playerWrap):not(#${HOST_ID}) {
+      display: none !important;
     }
     html.${DOCK_CLASS} #app {
       width: calc(100% - var(--codeyun-bili-sidebar-width)) !important;
@@ -266,6 +362,63 @@
       : null
   }
 
+  function normalizeStoredBottomHeight(value) {
+    const numeric = Number(value)
+    return Number.isFinite(numeric) && numeric >= BOTTOM_MIN_HEIGHT
+      ? clampNumber(Math.round(numeric), BOTTOM_MIN_HEIGHT, BOTTOM_MAX_HEIGHT)
+      : null
+  }
+
+  function normalizeDock(value) {
+    return value === DOCK_BOTTOM ? DOCK_BOTTOM : DOCK_RIGHT
+  }
+
+  function bottomMaxHeight() {
+    return Math.max(BOTTOM_MIN_HEIGHT, Math.min(BOTTOM_MAX_HEIGHT, Math.floor(window.innerHeight - 120)))
+  }
+
+  function currentBottomHeight() {
+    if (panelElement && dockMode === DOCK_BOTTOM) {
+      const measured = panelElement.getBoundingClientRect().height
+      if (measured > 0) return Math.round(measured)
+    }
+    const configured = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--codeyun-bili-bottom-height'))
+    return Number.isFinite(configured) && configured > 0 ? Math.round(configured) : BOTTOM_DEFAULT_HEIGHT
+  }
+
+  function applyBottomHeight(height) {
+    bottomHeight = height == null ? null : Math.round(height)
+    const root = document.documentElement
+    if (bottomHeight == null) root.style.removeProperty('--codeyun-bili-bottom-height')
+    else root.style.setProperty('--codeyun-bili-bottom-height', `${bottomHeight}px`)
+    syncAria()
+  }
+
+  function persistBottomHeight() {
+    try { void chrome.storage.local.set({ codeyunBottomPanelHeight: bottomHeight }) } catch { /* Storage is optional. */ }
+  }
+
+  function persistDockMode() {
+    try { void chrome.storage.local.set({ codeyunPanelDock: dockMode }) } catch { /* Storage is optional. */ }
+  }
+
+  function setDockMode(value, persist = false) {
+    const mode = normalizeDock(value)
+    if (mode === dockMode) {
+      if (persist) persistDockMode()
+      return
+    }
+    dockMode = mode
+    belowExpanded = false
+    if (persist) persistDockMode()
+    syncDock()
+  }
+
+  function toggleBelow() {
+    belowExpanded = !belowExpanded
+    syncDock()
+  }
+
   function currentPanelWidth() {
     if (panelElement) {
       const measured = panelElement.getBoundingClientRect().width
@@ -319,36 +472,88 @@
       rightHandle.setAttribute('aria-valuemin', '0')
       rightHandle.setAttribute('aria-valuemax', String(Math.round(rightMaxWidth())))
       rightHandle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
-      const label = expanded ? '调整或收起 B 站右栏（双击恢复默认宽度）' : '拖动或单击展开 B 站右栏'
+      const label = expanded ? '向右拖动调宽，向左拖动收起 B 站右栏（双击恢复默认宽度）' : '向右拖动或单击展开 B 站右栏'
       rightHandle.title = label
       rightHandle.setAttribute('aria-label', label)
     }
+    if (dockSwitch) {
+      const bottom = dockMode === DOCK_BOTTOM
+      const label = bottom ? '停靠到视频右侧' : '停靠到视频下方'
+      dockSwitch.textContent = bottom ? '右侧' : '下方'
+      dockSwitch.title = label
+      dockSwitch.setAttribute('aria-label', label)
+    }
+    if (bottomHandle) {
+      const expanded = belowExpanded
+      bottomHandle.textContent = expanded ? '⌃' : '⌄'
+      bottomHandle.setAttribute('aria-valuenow', String(Math.round(currentBottomHeight())))
+      bottomHandle.setAttribute('aria-valuemin', String(BOTTOM_MIN_HEIGHT))
+      bottomHandle.setAttribute('aria-valuemax', String(Math.round(bottomMaxHeight())))
+      bottomHandle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+      const label = expanded ? '折叠 B 站视频下方内容（双击恢复默认高度）' : '展开 B 站视频下方内容（拖动调整字幕高度）'
+      bottomHandle.title = label
+      bottomHandle.setAttribute('aria-label', label)
+    }
+  }
+
+  function setHostStyle(style) {
+    if (hostStyleMode === style) return
+    hostStyleMode = style
+    host.style.cssText = style
+  }
+
+  function mountHost() {
+    if (!videoId) {
+      setHostStyle('display:none;')
+      if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host)
+      return
+    }
+    if (dockMode !== DOCK_BOTTOM) {
+      setHostStyle('position:fixed;inset:0;z-index:2147483647;pointer-events:none;')
+      if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host)
+      return
+    }
+    const playerWrap = document.getElementById('playerWrap')
+    const left = playerWrap?.parentElement
+    if (!playerWrap || !left) {
+      setHostStyle('display:none;')
+      if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host)
+      return
+    }
+    setHostStyle('display:block;width:100%;position:relative;pointer-events:auto;')
+    if (playerWrap.nextSibling !== host) playerWrap.after(host)
   }
 
   function syncDock() {
     const open = Boolean(videoId && shell && shell.dataset.open === 'true')
+    const bottom = dockMode === DOCK_BOTTOM
     const root = document.documentElement
-    root.classList.toggle(DOCK_CLASS, open)
-    root.classList.toggle(RIGHT_EXPANDED_CLASS, open && nativeRightWidth > 0)
+    if (shell) shell.dataset.dock = bottom ? DOCK_BOTTOM : DOCK_RIGHT
+    root.classList.toggle(DOCK_CLASS, open && !bottom)
+    root.classList.toggle(RIGHT_EXPANDED_CLASS, open && !bottom && nativeRightWidth > 0)
+    root.classList.toggle(BOTTOM_CLASS, open && bottom)
+    root.classList.toggle(BELOW_EXPANDED_CLASS, open && bottom && belowExpanded)
+    mountHost()
     syncAria()
   }
 
-  function beginHorizontalDrag(target, event, onMove, onEnd) {
+  function beginResizeDrag(target, event, axis, onMove, onEnd) {
     if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     try { target.focus({ preventScroll: true }) } catch { /* Focus is optional. */ }
     const pointerId = event.pointerId
-    const startX = event.clientX
-    let lastX = startX
+    const start = axis === 'y' ? event.clientY : event.clientX
+    let last = start
+    const resizingClass = axis === 'y' ? RESIZING_Y_CLASS : RESIZING_CLASS
     target.setAttribute('data-dragging', 'true')
     target.setPointerCapture(pointerId)
-    document.documentElement.classList.add(RESIZING_CLASS)
+    document.documentElement.classList.add(resizingClass)
     if (iframe) iframe.style.pointerEvents = 'none'
     function move(next) {
       if (next.pointerId !== pointerId) return
-      lastX = next.clientX
-      onMove(lastX - startX)
+      last = axis === 'y' ? next.clientY : next.clientX
+      onMove(last - start)
     }
     function finish(next) {
       if (next && next.pointerId !== pointerId) return
@@ -357,15 +562,23 @@
       target.removeEventListener('pointercancel', finish)
       target.removeEventListener('lostpointercapture', finish)
       target.removeAttribute('data-dragging')
-      document.documentElement.classList.remove(RESIZING_CLASS)
+      document.documentElement.classList.remove(resizingClass)
       if (iframe) iframe.style.pointerEvents = ''
       if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
-      onEnd(lastX - startX, Math.abs(lastX - startX) >= 3)
+      onEnd(last - start, Math.abs(last - start) >= 3)
     }
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', finish)
     target.addEventListener('pointercancel', finish)
     target.addEventListener('lostpointercapture', finish)
+  }
+
+  function beginHorizontalDrag(target, event, onMove, onEnd) {
+    beginResizeDrag(target, event, 'x', onMove, onEnd)
+  }
+
+  function beginVerticalDrag(target, event, onMove, onEnd) {
+    beginResizeDrag(target, event, 'y', onMove, onEnd)
   }
 
   function startPanelResize(event) {
@@ -395,13 +608,26 @@
     if (!rightHandle) return
     const startWidth = nativeRightWidth
     beginHorizontalDrag(rightHandle, event, (delta) => {
-      applyNativeRightWidth(clampNumber(startWidth - delta, 0, rightMaxWidth()))
+      applyNativeRightWidth(clampNumber(startWidth + delta, 0, rightMaxWidth()))
     }, (delta, moved) => {
       if (!moved) return
       rightLastDragEnd = performance.now()
-      const next = clampNumber(startWidth - delta, 0, rightMaxWidth())
+      const next = clampNumber(startWidth + delta, 0, rightMaxWidth())
       if (next < RIGHT_SNAP_WIDTH) applyNativeRightWidth(0)
       else openNativeRight(Math.max(next, RIGHT_MIN_WIDTH))
+    })
+  }
+
+  function startBottomResize(event) {
+    if (!bottomHandle) return
+    const startHeight = currentBottomHeight()
+    beginVerticalDrag(bottomHandle, event, (delta) => {
+      applyBottomHeight(clampNumber(startHeight + delta, BOTTOM_MIN_HEIGHT, bottomMaxHeight()))
+    }, (delta, moved) => {
+      if (!moved) return
+      bottomLastDragEnd = performance.now()
+      applyBottomHeight(clampNumber(startHeight + delta, BOTTOM_MIN_HEIGHT, bottomMaxHeight()))
+      persistBottomHeight()
     })
   }
 
@@ -514,17 +740,19 @@
   function createPanel() {
     if (iframe) return
     shadow.innerHTML = `<style>${PANEL_CSS}</style>
-      <div class="shell" data-open="true">
+      <div class="shell" data-dock="${dockMode}" data-open="true">
         <section class="panel" aria-label="CodeYun 视频字幕">
           <header class="header">
             <span class="title">视频字幕</span>
             <span class="video-id"></span>
+            <button type="button" class="dock-switch" title="停靠到视频下方" aria-label="停靠到视频下方">下方</button>
             <button type="button" class="close" title="收起字幕" aria-label="收起字幕面板">×</button>
           </header>
           <iframe class="frame" title="CodeYun 字幕" allow="clipboard-read; clipboard-write"></iframe>
         </section>
         <div class="panel-resize" role="separator" aria-label="调整字幕面板宽度" aria-orientation="vertical" aria-valuemin="${PANEL_MIN_WIDTH}" aria-valuemax="${PANEL_MAX_WIDTH}" aria-valuenow="440" tabindex="0" title="拖动调整字幕面板宽度，双击恢复默认"></div>
         <div class="right-handle" role="separator" aria-label="拖动或单击展开 B 站右栏" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${RIGHT_MAX_WIDTH}" aria-valuenow="0" aria-expanded="false" tabindex="0" title="拖动或单击展开 B 站右栏">‹</div>
+        <div class="bottom-handle" role="separator" aria-label="调整字幕高度或展开 B 站视频下方内容" aria-orientation="horizontal" aria-valuemin="${BOTTOM_MIN_HEIGHT}" aria-valuemax="${BOTTOM_MAX_HEIGHT}" aria-valuenow="${BOTTOM_DEFAULT_HEIGHT}" aria-expanded="false" tabindex="0" title="调整字幕高度或展开 B 站视频下方内容">⌄</div>
         <button type="button" class="tab" title="展开字幕面板">字幕</button>
       </div>`
     shell = shadow.querySelector('.shell')
@@ -533,6 +761,8 @@
     panelElement = shadow.querySelector('.panel')
     panelResize = shadow.querySelector('.panel-resize')
     rightHandle = shadow.querySelector('.right-handle')
+    dockSwitch = shadow.querySelector('.dock-switch')
+    bottomHandle = shadow.querySelector('.bottom-handle')
     panelResize.addEventListener('pointerdown', startPanelResize)
     panelResize.addEventListener('dblclick', (event) => {
       event.preventDefault()
@@ -577,18 +807,59 @@
         openNativeRight(defaultRightWidth())
         return
       }
-      if (event.key === 'ArrowLeft') {
+      if (event.key === 'ArrowRight') {
         event.preventDefault()
         if (nativeRightWidth === 0) openNativeRight(lastRightWidth > 0 ? lastRightWidth : defaultRightWidth())
         else openNativeRight(nativeRightWidth + step)
         return
       }
-      if (event.key === 'ArrowRight') {
+      if (event.key === 'ArrowLeft') {
         event.preventDefault()
         if (nativeRightWidth === 0) return
         const next = nativeRightWidth - step
         if (next < RIGHT_MIN_WIDTH) applyNativeRightWidth(0)
         else openNativeRight(next)
+      }
+    })
+    dockSwitch.addEventListener('click', () => {
+      setDockMode(dockMode === DOCK_BOTTOM ? DOCK_RIGHT : DOCK_BOTTOM, true)
+    })
+    bottomHandle.addEventListener('pointerdown', startBottomResize)
+    bottomHandle.addEventListener('click', (event) => {
+      if (bottomLastDragEnd && performance.now() - bottomLastDragEnd < 250) return
+      clearTimeout(bottomClickTimer)
+      if (event.detail > 1) return
+      bottomClickTimer = setTimeout(toggleBelow, 180)
+    })
+    bottomHandle.addEventListener('dblclick', (event) => {
+      event.preventDefault()
+      clearTimeout(bottomClickTimer)
+      applyBottomHeight(null)
+      persistBottomHeight()
+    })
+    bottomHandle.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        toggleBelow()
+        return
+      }
+      if (event.key === 'Home') {
+        event.preventDefault()
+        applyBottomHeight(null)
+        persistBottomHeight()
+        return
+      }
+      const step = event.shiftKey ? 48 : 20
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        applyBottomHeight(clampNumber(currentBottomHeight() + step, BOTTOM_MIN_HEIGHT, bottomMaxHeight()))
+        persistBottomHeight()
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        applyBottomHeight(clampNumber(currentBottomHeight() - step, BOTTOM_MIN_HEIGHT, bottomMaxHeight()))
+        persistBottomHeight()
       }
     })
     shadow.querySelector('.close').addEventListener('click', () => {
@@ -602,6 +873,7 @@
       sendTime(true)
     })
     if (panelWidth != null) applyPanelWidth(clampNumber(panelWidth, PANEL_MIN_WIDTH, panelMaxWidth()))
+    if (bottomHeight != null) applyBottomHeight(clampNumber(bottomHeight, BOTTOM_MIN_HEIGHT, bottomMaxHeight()))
     setFrameSource()
     syncDock()
   }
@@ -609,13 +881,12 @@
   function updateVideoId(nextId) {
     if (nextId === videoId) return
     videoId = nextId
+    belowExpanded = false
     if (!videoId) {
-      host.style.display = 'none'
       bindVideoElement(null)
       syncDock()
       return
     }
-    host.style.display = ''
     if (!iframe) createPanel()
     else if (frameReady && panelVideoId === videoId) postState()
     else if (frameReady) {
@@ -645,10 +916,9 @@
   }
 
   function sync() {
-    if (!host.isConnected) document.documentElement.appendChild(host)
     updateVideoId(readVideoId())
-    if (!videoId) return
-    bindVideoElement(findVideoElement())
+    if (videoId) bindVideoElement(findVideoElement())
+    mountHost()
   }
 
   async function start() {
@@ -656,14 +926,19 @@
       const stored = await chrome.storage.local.get({
         codeyunBaseUrl: DEFAULT_BASE_URL,
         codeyunPanelWidth: null,
+        codeyunPanelDock: DOCK_RIGHT,
+        codeyunBottomPanelHeight: null,
       })
       codeyunBaseUrl = normalizeBaseUrl(stored.codeyunBaseUrl)
       panelWidth = normalizeStoredPanelWidth(stored.codeyunPanelWidth)
+      dockMode = normalizeDock(stored.codeyunPanelDock)
+      bottomHeight = normalizeStoredBottomHeight(stored.codeyunBottomPanelHeight)
     } catch {
       codeyunBaseUrl = DEFAULT_BASE_URL
     }
     ensurePageStyle()
     if (panelWidth != null) applyPanelWidth(panelWidth)
+    if (bottomHeight != null) applyBottomHeight(bottomHeight)
     document.documentElement.appendChild(host)
     window.addEventListener('message', onWindowMessage)
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -674,6 +949,12 @@
       }
       if (changes.codeyunPanelWidth) {
         applyPanelWidth(normalizeStoredPanelWidth(changes.codeyunPanelWidth.newValue))
+      }
+      if (changes.codeyunPanelDock) {
+        setDockMode(changes.codeyunPanelDock.newValue, false)
+      }
+      if (changes.codeyunBottomPanelHeight) {
+        applyBottomHeight(normalizeStoredBottomHeight(changes.codeyunBottomPanelHeight.newValue))
       }
     })
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -695,6 +976,10 @@
       if (nativeRightWidth > 0) {
         const fitted = clampNumber(nativeRightWidth, RIGHT_MIN_WIDTH, rightMaxWidth())
         if (fitted !== nativeRightWidth) applyNativeRightWidth(fitted)
+      }
+      if (bottomHeight != null) {
+        const fitted = clampNumber(bottomHeight, BOTTOM_MIN_HEIGHT, bottomMaxHeight())
+        if (fitted !== bottomHeight) applyBottomHeight(fitted)
       }
       syncDock()
     })

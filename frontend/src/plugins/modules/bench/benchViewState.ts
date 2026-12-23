@@ -5,6 +5,7 @@
 export type BenchPaneState =
   | { kind: 'run'; runId: string; from: 'matrix' | 'list' }
   | { kind: 'runs' }
+  | { kind: 'versions' }
   | { kind: 'review' }
   | { kind: 'matrix' }
   | null
@@ -17,9 +18,17 @@ export const EMPTY_RUN_FILTERS: RunFilters = {
   version: '', harness: '', provider: '', model: '', effort: '', status: '',
 }
 
+/** 运行清单默认只看成功记录；用户仍可在列头切回全部。 */
+export const DEFAULT_RUN_FILTERS: RunFilters = { ...EMPTY_RUN_FILTERS, status: 'success' }
+
 export interface BenchRunsViewState {
   filters?: RunFilters
   page?: number
+}
+
+export interface BenchVersionsViewState {
+  from?: number
+  to?: number
 }
 
 export interface BenchTaskViewState {
@@ -28,16 +37,34 @@ export interface BenchTaskViewState {
   filePath?: string
   expanded?: string[]
   runs?: BenchRunsViewState
+  versions?: BenchVersionsViewState
 }
 
-const STORAGE_KEY = 'codeyun.bench.view.v1'
+const STORAGE_KEY = 'codeyun.bench.view.v2'
+const LEGACY_STORAGE_KEY = 'codeyun.bench.view.v1'
+
+function parseRecord(raw: string): Record<string, unknown> {
+  const parsed = JSON.parse(raw || '{}')
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : {}
+}
 
 function readRecord(): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {}
+    const current = localStorage.getItem(STORAGE_KEY)
+    if (current) return parseRecord(current)
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY)
+    if (!legacy) return {}
+    // v1 会自动把“状态=全部”当成默认筛选保存；升级时只保留视图与目录状态，运行筛选回到新默认。
+    const migrated = parseRecord(legacy)
+    for (const [taskId, value] of Object.entries(migrated)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+      const { runs: _runs, ...rest } = value as Record<string, unknown>
+      migrated[taskId] = rest
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated))
+    return migrated
   } catch {
     return {}
   }
@@ -47,7 +74,9 @@ function normalizePane(value: unknown): BenchPaneState | undefined {
   if (value === null) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const pane = value as Record<string, unknown>
-  if (pane.kind === 'runs' || pane.kind === 'review' || pane.kind === 'matrix') return { kind: pane.kind }
+  if (pane.kind === 'runs' || pane.kind === 'versions' || pane.kind === 'review' || pane.kind === 'matrix') {
+    return { kind: pane.kind }
+  }
   if (pane.kind === 'run' && typeof pane.runId === 'string' && pane.runId) {
     return { kind: 'run', runId: pane.runId, from: pane.from === 'matrix' ? 'matrix' : 'list' }
   }
@@ -83,6 +112,16 @@ export function readBenchTaskView(taskId: string): BenchTaskViewState {
       ? Math.floor(runs.page)
       : undefined
     if (filters || page) view.runs = { ...(filters ? { filters } : {}), ...(page ? { page } : {}) }
+  }
+  if (saved.versions && typeof saved.versions === 'object' && !Array.isArray(saved.versions)) {
+    const versions = saved.versions as Record<string, unknown>
+    const from = typeof versions.from === 'number' && Number.isInteger(versions.from) && versions.from > 0
+      ? versions.from
+      : undefined
+    const to = typeof versions.to === 'number' && Number.isInteger(versions.to) && versions.to > 0
+      ? versions.to
+      : undefined
+    if (from || to) view.versions = { ...(from ? { from } : {}), ...(to ? { to } : {}) }
   }
   return view
 }

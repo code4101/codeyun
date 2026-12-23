@@ -11,6 +11,7 @@ import {
   BenchMatrixView, BenchMissingView, BenchResultView, BenchReviewView,
   BenchRunsView, BenchTaskView, runFailureReason,
 } from './BenchPanels'
+import { BenchVersionsView } from './BenchVersionsView'
 import { readBenchTaskView, writeBenchTaskView, type BenchPaneState as BenchPane } from './benchViewState'
 import '@/features/reader/readerTheme.css'
 import './benchWorkspace.css'
@@ -131,6 +132,10 @@ function BenchTaskPanel({ task, tasks, versions, selectedTaskId, onSelectTask, c
   } else if (pane?.kind === 'review') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
       <BenchReviewView task={task} runs={runs} selectedRun={runs.find(run => run.id === selectedRunId)} />
+    </BenchPaneBack>
+  } else if (pane?.kind === 'versions') {
+    detail = <BenchPaneBack onBack={() => onPane(null)}>
+      <BenchVersionsView task={task} />
     </BenchPaneBack>
   } else if (pane?.kind === 'matrix') {
     detail = <BenchPaneBack onBack={() => onPane(null)}>
@@ -291,12 +296,14 @@ export default function BenchWorkspace() {
   }
 
   const menuItems: WorkspaceMenuItem[] = [{ id: 'view', label: '视图', children: [
+    { id: 'open-versions', label: '版本对比' },
     { id: 'open-review', label: '评审说明' },
     { id: 'open-matrix', label: '组合矩阵' },
   ] }]
 
   function selectMenu(id: string) {
-    if (id === 'open-review') setPane({ kind: 'review' })
+    if (id === 'open-versions') setPane({ kind: 'versions' })
+    else if (id === 'open-review') setPane({ kind: 'review' })
     else if (id === 'open-matrix') setPane({ kind: 'matrix' })
   }
 

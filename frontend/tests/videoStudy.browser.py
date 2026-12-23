@@ -68,9 +68,9 @@ class Fixture:
         self.pages_errors = []
         self.legacy_requests = []
         self.notes = {}
-        self.cue_text = SEGMENTS[0]["text"]
+        self.block_text = SEGMENTS[0]["text"]
         self.revision = 1
-        self.cue_attempts = 0
+        self.block_attempts = 0
         self.waiting_refresh = asyncio.Event()
         self.release_refresh = asyncio.Event()
         self.resource_items = [{"id": identity, "title": study(identity)["title"], "duration": 23, "parent": None}
@@ -116,18 +116,18 @@ class Fixture:
                 payload = request.post_data_json
                 assert payload["revision"] == self.revision
                 command = payload["command"]
-                if command["action"] == "set_cue_text":
-                    assert command["cue_id"] == "sentence"
-                    self.cue_attempts += 1
-                    if self.cue_attempts == 1:
-                        return await route.fulfill(status=503, json={"detail": "字幕暂未保存，请重试"})
-                    self.cue_text = command["text"]
-                elif command["action"] == "set_block_text":
+                if command["action"] == "set_block_text":
                     assert command["block_id"] == "paragraph"
-                    self.cue_text = command["text"]
+                    self.block_attempts += 1
+                    if self.block_attempts == 1:
+                        return await route.fulfill(status=503, json={"detail": "字幕暂未保存，请重试"})
+                    self.block_text = command["text"]
                 elif command["action"] == "delete_markdown":
                     assert command["block_id"] == "note"
                     del self.notes[identity]
+                elif command["action"] == "set_markdown":
+                    assert command["block_id"] == "note"
+                    self.notes[identity] = command["text"]
                 else:
                     assert command["action"] == "insert_markdown"
                     assert command["before_block_id"] == "paragraph"
@@ -216,7 +216,7 @@ class Fixture:
         cues = [{"id": "sentence", "start": 0, "end": 19}]
         if identity in self.notes:
             blocks.insert(0, {"id": "note", "kind": "markdown", "cueIds": [], "text": self.notes[identity]})
-        segments = [{**SEGMENTS[0], "text": self.cue_text if identity == FIRST else SEGMENTS[0]["text"]}]
+        segments = [{**SEGMENTS[0], "text": self.block_text if identity == FIRST else SEGMENTS[0]["text"]}]
         if identity == SECOND:
             for index in range(32):
                 start = 19 + index / 10
@@ -277,26 +277,41 @@ async def verify_video(browser, context):
     await transcript.get_by_role("button", name="跟随播放中").click()
     await expect(subtitle_search).to_have_value("")
 
-    await transcript.get_by_text("第一段视频字幕", exact=True).click(button="right")
-    sentence_editor = transcript.get_by_role("textbox", name="编辑此句字幕")
-    await expect(sentence_editor).to_be_focused()
-    await sentence_editor.fill("已修订的视频字幕")
-    await sentence_editor.press("Control+Enter")
-    await expect(transcript.get_by_role("alert")).to_contain_text("字幕暂未保存，请重试")
-    await expect(sentence_editor).to_have_value("已修订的视频字幕")
-    await sentence_editor.press("Control+Enter")
-    await expect(transcript.get_by_text("已修订的视频字幕", exact=True)).to_be_visible()
-    assert fixture.cue_attempts == 2
+    edit_button = transcript.get_by_role("button", name="编辑", exact=True)
+    await expect(edit_button).to_be_visible()
+    await expect(edit_button).to_have_attribute("aria-pressed", "false")
+    await expect(transcript.get_by_role("button", name="在此插入 Markdown", exact=True)).to_have_count(0)
+    await expect(transcript.get_by_role("button", name="在文末插入 Markdown", exact=True)).to_have_count(0)
 
-    await transcript.get_by_text("已修订的视频字幕", exact=True).dblclick()
+    first_sentence = transcript.get_by_text("第一段视频字幕", exact=True)
+    await first_sentence.click(button="right")
+    await expect(transcript.get_by_role("textbox", name="编辑字幕段落")).to_have_count(0)
+    await first_sentence.dblclick()
+    await expect(transcript.get_by_role("textbox", name="编辑字幕段落")).to_have_count(0)
+
+    await edit_button.click()
+    await expect(transcript.get_by_role("button", name="完成编辑", exact=True)).to_have_attribute("aria-pressed", "true")
+    await expect(transcript.get_by_role("button", name="在此插入 Markdown", exact=True)).to_be_visible()
+    await expect(transcript.get_by_role("button", name="在文末插入 Markdown", exact=True)).to_be_visible()
+
+    await transcript.get_by_text("第一段视频字幕", exact=True).dblclick()
     block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
     await expect(block_editor).to_be_focused()
-    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as saved:
+    assert await block_editor.evaluate("el => el.tagName") == "TEXTAREA"
+    assert await block_editor.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
+    assert await block_editor.evaluate("el => getComputedStyle(el).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
+    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as failed:
         await block_editor.fill("按段落修订的字幕")
-    assert (await saved.value).ok and fixture.cue_text == "按段落修订的字幕"
+    assert (await failed.value).status == 503
+    await expect(transcript.get_by_role("alert")).to_contain_text("字幕暂未保存，请重试")
+    await expect(block_editor).to_have_value("按段落修订的字幕")
+    assert fixture.block_attempts == 1
+    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as saved:
+        await page.locator(".study-player h1").click()
+    assert (await saved.value).ok and fixture.block_text == "按段落修订的字幕"
+    assert fixture.block_attempts == 2
     await expect(transcript.get_by_text("已保存", exact=False)).to_be_visible()
-    await expect(block_editor).to_be_focused()
-    await page.locator(".study-player h1").click()
+    await expect(block_editor).to_have_count(0)
     await expect(transcript.get_by_text("按段落修订的字幕", exact=True)).to_be_visible()
 
     await page.get_by_role("button", name="在此插入 Markdown", exact=True).click()
@@ -309,7 +324,16 @@ async def verify_video(browser, context):
     await page.get_by_role("button", name="完成", exact=True).click()
     await expect(page.locator(".markdown-cell").get_by_text("study fixture note", exact=True)).to_be_visible()
     assert fixture.notes[FIRST].strip() == "study fixture note"
+
+    await transcript.get_by_role("button", name="完成编辑", exact=True).click()
+    await expect(edit_button).to_have_attribute("aria-pressed", "false")
+    await expect(transcript.get_by_role("button", name="在此插入 Markdown", exact=True)).to_have_count(0)
     note = transcript.locator(".markdown-cell").get_by_text("study fixture note", exact=True)
+    await note.dblclick()
+    await expect(transcript.get_by_role("button", name="删除", exact=True)).to_have_count(0)
+
+    await edit_button.click()
+    await expect(transcript.get_by_role("button", name="完成编辑", exact=True)).to_have_attribute("aria-pressed", "true")
     await note.dblclick()
     await transcript.get_by_role("button", name="删除", exact=True).click()
     dialog = page.get_by_role("dialog", name="删除 Markdown", exact=True)
@@ -320,6 +344,8 @@ async def verify_video(browser, context):
     await dialog.get_by_role("button", name="确定", exact=True).click()
     await expect(note).to_have_count(0)
     assert FIRST not in fixture.notes
+    await transcript.get_by_role("button", name="完成编辑", exact=True).click()
+    await expect(edit_button).to_have_attribute("aria-pressed", "false")
 
     await page.get_by_role("button", name="评论", exact=True).click()
     await expect(page.get_by_text("测试观众")).to_be_visible()

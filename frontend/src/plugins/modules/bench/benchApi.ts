@@ -60,6 +60,50 @@ export interface BenchTaskInfo {
   version: BenchTaskVersion
 }
 
+export interface BenchTaskVersionEntry {
+  versionNumber: number
+  versionLabel: string
+  date: string
+}
+
+export interface BenchTaskVersionHistory {
+  taskId: string
+  current: {
+    versionNumber: number
+    versionLabel: string
+    dirty: boolean
+    dirtyFiles: string[]
+  }
+  versions: BenchTaskVersionEntry[]
+}
+
+export type BenchTaskDiffStatus = 'added' | 'modified' | 'deleted' | 'renamed'
+
+export interface BenchTaskDiffFile {
+  path: string
+  oldPath: string
+  status: BenchTaskDiffStatus
+  additions: number
+  deletions: number
+  binary: boolean
+  patch: string
+  truncated: boolean
+}
+
+export interface BenchTaskDiff {
+  taskId: string
+  from: BenchTaskVersionEntry
+  to: BenchTaskVersionEntry
+  summary: {
+    files: number
+    additions: number
+    deletions: number
+    binary: number
+  }
+  files: BenchTaskDiffFile[]
+  truncated: boolean
+}
+
 /** 题目清单：每题带自己的顺序版本，标题来自 task.yaml。 */
 export interface BenchTaskSummary {
   id: string
@@ -91,6 +135,25 @@ export async function fetchBenchTasks(signal?: AbortSignal): Promise<BenchTaskSu
 
 export async function fetchBenchTask(taskId: string, signal?: AbortSignal): Promise<BenchTaskInfo> {
   const response = await api.get('/bench/task', { params: { task: taskId }, signal, timeout: 30_000 })
+  return response.data
+}
+
+export async function fetchBenchTaskVersions(taskId: string, signal?: AbortSignal): Promise<BenchTaskVersionHistory> {
+  const response = await api.get('/bench/task/versions', { params: { task: taskId }, signal, timeout: 30_000 })
+  return response.data
+}
+
+export async function fetchBenchTaskDiff(
+  taskId: string,
+  fromVersion: string,
+  toVersion: string,
+  signal?: AbortSignal,
+): Promise<BenchTaskDiff> {
+  const response = await api.get('/bench/task/diff', {
+    params: { task: taskId, from: fromVersion, to: toVersion },
+    signal,
+    timeout: 60_000,
+  })
   return response.data
 }
 

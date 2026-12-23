@@ -41,6 +41,7 @@ function ResumeTimeline({ content }: { content: ResumeContent }) {
   const [entries, setEntries] = useState(content)
   const [view, setView] = useState<'both' | Lane>('both')
   const [order, setOrder] = useState<ResumeOrder>('asc')
+  const [currentEntry, setCurrentEntry] = useState('')
   const timelineRoot = useRef<HTMLDivElement>(null)
   const scrollTarget = useRef<string | null>(null)
   const lanes = useMemo<ResumeLane[]>(() => [
@@ -62,6 +63,43 @@ function ResumeTimeline({ content }: { content: ResumeContent }) {
     document.getElementById(scrollTarget.current)?.scrollIntoView({ block: 'nearest' })
     scrollTarget.current = null
   }, [entries])
+
+  useLayoutEffect(() => {
+    const root = timelineRoot.current
+    if (!root) return
+    const scroller = root.closest<HTMLElement>('.pane-body')
+    let frame = 0
+    function update() {
+      frame = 0
+      const bounds = scroller?.getBoundingClientRect()
+      const focusY = bounds ? bounds.top + Math.min(bounds.height * .32, 240) : window.innerHeight * .32
+      let bestId = ''
+      let bestDistance = Number.POSITIVE_INFINITY
+      for (const element of root!.querySelectorAll<HTMLElement>('.timeline-item')) {
+        const entry = element.querySelector<HTMLElement>('.entry')
+        const anchor = element.querySelector<HTMLElement>('.axis-date')
+        if (!entry?.id || !anchor) continue
+        const rect = element.getBoundingClientRect()
+        let distance = Math.abs(anchor.getBoundingClientRect().top - focusY)
+        if (rect.top <= focusY && rect.bottom >= focusY) distance *= .35
+        if (distance < bestDistance) { bestDistance = distance; bestId = entry.id }
+      }
+      setCurrentEntry(current => current === bestId ? current : bestId)
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
+    update()
+    const observer = new ResizeObserver(schedule)
+    observer.observe(root)
+    if (scroller) observer.observe(scroller)
+    scroller?.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      observer.disconnect()
+      scroller?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [timeline, view, order])
 
   const updateEntry = useCallback((lane: Lane, entry: ResumeEntry, previous: ResumeEntry) => {
     if (previous.startDate !== entry.startDate || previous.endDate !== entry.endDate) scrollTarget.current = cardId(lane, entry.id)
@@ -93,11 +131,15 @@ function ResumeTimeline({ content }: { content: ResumeContent }) {
         </header>
         <ResumeScrollRail />
         <div id="resume-timeline" ref={timelineRoot} className="resume-timeline" style={{ '--date-tracks': rowTracks } as CSSProperties}>
+          <div className="timeline-lanes" aria-hidden="true">
+            {enabled('experience') && <i className="timeline-lane experience" />}
+            {enabled('thought') && <i className="timeline-lane thought" />}
+          </div>
           {timeline.items.map(item => <ResumeCard key={`${item.lane}:${item.entry.id}`} entry={item.entry} lane={item.lane}
             entryId={cardId(item.lane, item.entry.id)} reverse={item.firstDate !== item.entry.startDate} onSaved={updateEntry}
-            className={`timeline-item ${item.lane}${item.lastDate ? ' has-range' : ''}`}
+            className={`timeline-item ${item.lane}${item.lastDate ? ' has-range' : ''}${currentEntry === cardId(item.lane, item.entry.id) ? ' is-current' : ''}`}
             style={{ gridRow: `${dateTrack(item.top)} / ${dateTrack(item.bottom) + 1}`, '--slot': item.slot, '--slots': item.slots,
-              '--range-space': `${item.rangeSpace}px` } as CSSProperties} />)}
+              '--range-space': `${item.rangeSpace}px`, '--bar-height': `${item.barHeight}px` } as CSSProperties} />)}
         </div>
       </div>
     </div>

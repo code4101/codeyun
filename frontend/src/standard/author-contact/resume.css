@@ -28,9 +28,9 @@
 :where(.author-page) button:focus-visible { outline: 2px solid #356d98; outline-offset: 3px; }
 :where(.author-page) .experience { --lane-color: var(--experience-color); }
 :where(.author-page) .thought { --lane-color: var(--thought-color); }
-:where(.author-page) .resume-layout { --lane-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
-:where(.author-page) .resume-layout.view-experience { --lane-columns: minmax(0, 1fr) 24px 0px; }
-:where(.author-page) .resume-layout.view-thought { --lane-columns: 0px 24px minmax(0, 1fr); }
+:where(.author-page) .resume-layout { --lane-columns: minmax(0, 1fr) 44px minmax(0, 1fr); }
+:where(.author-page) .resume-layout.view-experience { --lane-columns: minmax(0, 1fr) 44px 0px; }
+:where(.author-page) .resume-layout.view-thought { --lane-columns: 0px 44px minmax(0, 1fr); }
 :where(.author-page) .lane-headings {
   position: sticky;
   top: 0;
@@ -58,10 +58,34 @@
 }
 :where(.author-page) .lane-headings .timeline-order:hover { background: #eaf0f6; }
 :where(.author-page) .timeline-order svg { width: 19px; height: 19px; }
-:where(.author-page) .resume-timeline { display: grid; grid-template-columns: var(--lane-columns); grid-template-rows: var(--date-tracks); scroll-margin-top: 64px; overflow-anchor: none; }
+:where(.author-page) .resume-timeline {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--lane-columns);
+  grid-template-rows: var(--date-tracks);
+  scroll-margin-top: 64px;
+  overflow-anchor: none;
+}
+:where(.author-page) .timeline-lanes {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  z-index: 0;
+  pointer-events: none;
+}
+:where(.author-page) .timeline-lane {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  border-left: 1px dashed color-mix(in srgb, var(--lane-color) 46%, var(--resume-background));
+  opacity: .6;
+}
+:where(.author-page) .timeline-lane.experience { left: 4px; }
+:where(.author-page) .timeline-lane.thought { right: 4px; }
 :where(.author-page) .timeline-item {
   --slot-width: calc(100% / var(--slots));
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-rows: auto auto;
   align-self: start;
@@ -71,17 +95,38 @@
 }
 :where(.author-page) .timeline-item.has-range { align-self: stretch; grid-template-rows: auto 1fr auto; }
 :where(.author-page) .timeline-item.has-range > .entry { align-self: center; min-width: 0; }
-/* Each stroke belongs to one item, including single-date entries. */
+/* 条目节点沿用分支拓扑的时长条：时长取局部对数，单日条目保留最小节点高度。 */
 :where(.author-page) .timeline-item::before {
   content: '';
   position: absolute;
-  inset-block: 8px;
-  width: 1px;
-  background: color-mix(in srgb, var(--lane-color) 48%, var(--resume-background));
+  top: 4px;
+  width: 7px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--lane-color) 62%, #fff);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lane-color) 26%, #fff);
+  opacity: .74;
   pointer-events: none;
+  z-index: 1;
+  transition: opacity .12s ease, transform .12s ease, background-color .12s ease, border-color .12s ease, box-shadow .12s ease;
 }
-:where(.author-page) .timeline-item.experience::before { inset-inline-end: 0; }
-:where(.author-page) .timeline-item.thought::before { inset-inline-start: 0; }
+:where(.author-page) .timeline-item.has-range::before { height: var(--bar-height, 24px); }
+:where(.author-page) .timeline-item.experience::before { inset-inline-end: -14px; }
+:where(.author-page) .timeline-item.thought::before { inset-inline-start: -14px; }
+/* 分支连接线从节点接向卡片。 */
+:where(.author-page) .timeline-item::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  width: 11px;
+  height: 1px;
+  background: color-mix(in srgb, var(--lane-color) 42%, var(--resume-background));
+  pointer-events: none;
+  z-index: 0;
+}
+:where(.author-page) .timeline-item.experience::after { inset-inline-end: -11px; }
+:where(.author-page) .timeline-item.thought::after { inset-inline-start: -11px; }
 :where(.author-page) .timeline-item.experience {
   grid-column: 1;
   justify-self: end;
@@ -101,13 +146,58 @@
   color: var(--lane-color);
   font-size: 12px;
   line-height: 18px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+:where(.author-page) .timeline-item:hover::before,
+:where(.author-page) .timeline-item:focus-within::before {
+  opacity: 1;
+  background: color-mix(in srgb, var(--lane-color) 48%, #fff);
+  border-color: var(--lane-color);
+}
+:where(.author-page) .timeline-item.is-current::before {
+  opacity: 1;
+  border-color: #fff;
+  background: var(--lane-color);
+  box-shadow: 0 0 0 1.5px var(--lane-color), 0 0 0 3.5px color-mix(in srgb, var(--lane-color) 18%, transparent);
+}
+:where(.author-page) .timeline-item.is-current .axis-date { color: var(--lane-color); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  :where(.author-page) .timeline-item::before { transition: none; }
 }
 @media (max-width: 760px) {
   .author-page { padding-inline: 16px; }
-  :where(.author-page) .resume-timeline { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 12px; }
+  :where(.author-page) .resume-timeline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 12px;
+    padding-inline-start: 20px;
+  }
+  :where(.author-page) .timeline-lanes {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 0 auto;
+    width: 10px;
+    grid-column: auto;
+    grid-row: auto;
+  }
+  :where(.author-page) .timeline-lane { display: none; }
+  :where(.author-page) .timeline-lanes::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 4px;
+    border-left: 1px dashed #cfd9e6;
+  }
   :where(.author-page) .timeline-item.experience, :where(.author-page) .timeline-item.thought {
-    grid-column: 1; grid-row: auto !important; width: 100%; margin: 0;
+    grid-column: 1; grid-row: auto !important; align-self: start; width: 100%; margin: 0; padding-inline: 0; text-align: start;
+  }
+  :where(.author-page) .timeline-item.experience::before, :where(.author-page) .timeline-item.thought::before {
+    inset-inline: auto; left: -19px; top: 4px;
+  }
+  :where(.author-page) .timeline-item.experience::after, :where(.author-page) .timeline-item.thought::after {
+    inset-inline: auto; left: -12px; top: 9px; width: 12px;
   }
   :where(.author-page) .timeline-item.has-range { min-height: calc(36px + var(--resume-line-height) + var(--range-space)); }
 }
@@ -137,20 +227,20 @@
   content: '';
   position: absolute;
   inset-block: 0;
-  left: calc(50% - 1px);
-  width: 2px;
+  left: calc(50% - .5px);
+  width: 1px;
   border-radius: 4px;
-  background: #e0e7ef;
+  background: #d8e1eb;
 }
 :where(.author-page) .rail-thumb {
   position: absolute;
-  inset-inline: 3px;
-  border-radius: 6px;
-  background: #77879a;
+  inset-inline: 4px;
+  border-radius: 4px;
+  background: #aab7c7;
   cursor: grab;
 }
-:where(.author-page) .rail-track:hover .rail-thumb, :where(.author-page) .rail-track:focus-visible .rail-thumb { background: #50647e; }
-:where(.author-page) .rail-track.dragging, :where(.author-page) .dragging .rail-thumb { cursor: grabbing; }
+:where(.author-page) .rail-track:hover .rail-thumb, :where(.author-page) .rail-track:focus-visible .rail-thumb { background: #7d8ea3; }
+:where(.author-page) .rail-track.dragging, :where(.author-page) .dragging .rail-thumb { background: #50647e; cursor: grabbing; }
 :where(.author-page) .rail-track:focus-visible { outline: none; }
 :where(.author-page) .rail-track:focus-visible .rail-thumb { background: #233449; }
 @media (forced-colors: active) {
