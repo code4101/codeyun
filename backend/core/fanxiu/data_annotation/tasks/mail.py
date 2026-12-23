@@ -1473,21 +1473,29 @@ class MailTaskMixin:
         wait_result = yield from self._wait_mail_list_or_reopen_from_world_after_action(
             context,
             detail_view,
-            timeout=18.0,
+            timeout=self._MAIL_DETAIL_READY_TIMEOUT_SECONDS,
             label="邮件_选择性领取：返回邮件 #121",
         )
-        confirmed_list_results = {"list", "reopened", "list_after_reward", "reopened_after_reward"}
-        if delete_after_reward and wait_result in confirmed_list_results:
-            image121 = (context.ctx.get("images") or {}).get(121)
-            if not isinstance(image121, dict):
-                raise RuntimeError("缺少 #121 邮件帧标注，无法在领取返回后执行一键删除")
-            yield from self._delete_read_mail_once(context, View(image121), reason="领取返回 #121 后")
+        confirmed_list_results = {
+            "list",
+            "reopened",
+            "list_after_reward",
+            "reopened_after_reward",
+            "list_after_detail_back",
+        }
         if wait_result == "detail_still_open":
             self._log("info", f"邮件_选择性领取：{action_title}后未自动回列表，点击详情页返回")
             yield from context.wait_click_then_scene(
                 detail_view.id, "空白-返回", 121, timeout=12.0,
                 label="邮件_选择性领取：详情页返回邮件 #121",
             )
+            wait_result = "list_after_detail_back"
+            self._log("success", "邮件_选择性领取：详情页已返回邮件 #121，继续核验 MailMgr 领取状态")
+        if delete_after_reward and wait_result in confirmed_list_results:
+            image121 = (context.ctx.get("images") or {}).get(121)
+            if not isinstance(image121, dict):
+                raise RuntimeError("缺少 #121 邮件帧标注，无法在领取返回后执行一键删除")
+            yield from self._delete_read_mail_once(context, View(image121), reason="领取返回 #121 后")
         return _RuntimeMailActionOutcome(
             actual_policy,
             wait_result,
@@ -1791,9 +1799,6 @@ class MailTaskMixin:
                         self._status.update({"current_scene": 121, "updated_at": time.time()})
                     self._log("success", f"{label}：已到达 #121 {score:.0f}%，邮件标识 {marker_score:.0f}%")
                     return "list_after_reward" if saw_reward_transition else "list"
-            if detail_scene_id is not None and scene_id == detail_scene_id and elapsed >= 5.0:
-                self._log("info", f"{label}：领取后仍停留 #{detail_scene_id} {score:.0f}%，提前走详情页返回")
-                return "detail_still_open"
             now = time.monotonic()
             if scene_id == 34 or now - last_ocr_at >= 1.2:
                 last_ocr_at = now
@@ -1819,6 +1824,9 @@ class MailTaskMixin:
                     }
                 )
             if elapsed >= timeout:
+                if detail_scene_id is not None and scene_id == detail_scene_id:
+                    self._log("info", f"{label}：领取后仍停留 #{detail_scene_id} {score:.0f}%，走详情页返回")
+                    return "detail_still_open"
                 scene_text = f"#{last_scene_id}" if last_scene_id is not None else "unknown"
                 self._log("info", f"{label}：等待列表或世界页超时，最后 {scene_text} {last_score:.0f}%，邮件标识 {last_marker_score:.0f}% OCR={last_text}")
                 return "timeout"

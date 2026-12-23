@@ -39,6 +39,7 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
   const scroll = useScrollTail('y')
   const menu = useRef<HTMLDivElement>(null)
   const lastFollowRequest = useRef(view.followRequest)
+  const blockSelection = useRef<{ id: string; text: string; start: number; end: number } | null>(null)
 
   useLayoutEffect(() => {
     const rows = scroll.frame.current
@@ -61,10 +62,20 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
 
   useLayoutEffect(() => {
     if (!view.focus) return
+    blockSelection.current = null
     const input = scroll.frame.current?.querySelector<HTMLTextAreaElement>('.block-editor')
     input?.focus()
     input?.setSelectionRange(view.focus.position, view.focus.position)
   }, [scroll.frame, view.focus])
+
+  useLayoutEffect(() => {
+    const saved = blockSelection.current
+    if (!saved || saved.id !== view.editingBlock || saved.text !== view.blockDraft) return
+    const input = scroll.frame.current?.querySelector<HTMLTextAreaElement>('.block-editor')
+    if (!input || input.ownerDocument.activeElement !== input) return
+    if (input.selectionStart === saved.start && input.selectionEnd === saved.end) return
+    input.setSelectionRange(saved.start, saved.end)
+  }, [scroll.frame, view.blockDraft, view.editingBlock])
 
   useLayoutEffect(() => {
     const node = menu.current
@@ -139,7 +150,11 @@ function TranscriptView({ controller, props }: { controller: TranscriptControlle
             } : undefined}>
               {view.editingBlock === cell.id ? <textarea className="block-editor" value={view.blockDraft} rows={1} aria-label="编辑字幕段落"
                 onDoubleClick={event => event.stopPropagation()}
-                onChange={event => controller.onBlockInput(event.currentTarget.value)} onBlur={() => void controller.finishBlockEdit(cell.id)}
+                onChange={event => {
+                  const input = event.currentTarget
+                  blockSelection.current = { id: cell.id, text: input.value, start: input.selectionStart, end: input.selectionEnd }
+                  controller.onBlockInput(input.value)
+                }} onBlur={() => void controller.finishBlockEdit(cell.id)}
                 onKeyDown={event => { if (!event.nativeEvent.isComposing) void controller.blockKeydown(event) }} /> : <>
                 {cell.parts.map((part, position) => <Fragment key={part.cueId}>
                   <span className="sentence" data-sentence={part.index}>

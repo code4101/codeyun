@@ -337,6 +337,8 @@ def test_structured_subtitle_arbitrary_block_edits_preserve_cue_timeline():
     for text in [
         '甲乙改写丁戊己',
         '完全重写：new text with spaces  123',
+        '甲\n乙丙丁戊己',
+        '第一行\n第二行\n第三行',
         '短',
         '',
         '甲乙丙丁戊己新增到整段末尾的更长内容',
@@ -360,6 +362,30 @@ def test_structured_subtitle_arbitrary_block_edits_preserve_cue_timeline():
     assert [block['cueIds'] for block in document['blocks'][1:]] == [
         ['cue-0001', 'cue-0002'], ['cue-0003'],
     ]
+    assert [(cue['id'], cue['start'], cue['end']) for cue in document['cues']] == outline
+
+
+def test_structured_subtitle_line_breaks_stay_in_one_block_until_split():
+    from backend.core.video.subtitle_document import apply_command, new_document
+    document = new_document(_structured_source())
+    block_id = document['blocks'][0]['id']
+    outline = [(cue['id'], cue['start'], cue['end']) for cue in document['cues']]
+    text = '甲\n乙丙丁戊己'
+
+    document = apply_command(document, {
+        'action': 'set_block_text', 'block_id': block_id, 'text': text,
+    })
+    assert [block['cueIds'] for block in document['blocks']] == [['cue-0001', 'cue-0002', 'cue-0003']]
+    assert ''.join(cue['text'] for cue in document['cues']) == text
+    assert [(cue['id'], cue['start'], cue['end']) for cue in document['cues']] == outline
+
+    document = apply_command(document, {
+        'action': 'split_block', 'block_id': block_id, 'cue_id': 'cue-0003', 'text': text,
+    })
+    assert [block['cueIds'] for block in document['blocks']] == [
+        ['cue-0001', 'cue-0002'], ['cue-0003'],
+    ]
+    assert ''.join(cue['text'] for cue in document['cues']) == text
     assert [(cue['id'], cue['start'], cue['end']) for cue in document['cues']] == outline
 
 

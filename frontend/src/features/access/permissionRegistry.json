@@ -499,7 +499,7 @@
     },
     {
       "key": "pbz.health",
-      "title": "生命回复",
+      "title": "修改项",
       "node_type": "feature",
       "parent_key": "pbz",
       "sort_order": 10,

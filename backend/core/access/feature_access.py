@@ -113,6 +113,10 @@ def _read_feature_access_registry_payload() -> dict[str, Any]:
 
         merged_nodes.extend(plugin_nodes)
 
+    from backend.core.plugins.external import external_navigation_nodes
+
+    merged_nodes.extend(external_navigation_nodes(get_settings()))
+
     layout = _read_directory_layout()
     merged_nodes = [
         {**node, 'can_have_children': True}
@@ -131,9 +135,13 @@ def _read_feature_access_registry_payload() -> dict[str, Any]:
 
 
 def _get_feature_access_registry_signature() -> tuple[tuple[str, int, int], ...]:
+    from backend.core.plugins.external import external_manifest_paths
+
     files = (FEATURE_ACCESS_REGISTRY_PATH, *iter_plugin_permission_registry_files())
     signatures: list[tuple[str, int, int]] = []
-    for file_path in files:
+    for file_path in (*files, *external_manifest_paths(get_settings())):
+        if not file_path.exists():
+            continue
         stat = file_path.stat()
         signatures.append((str(file_path), stat.st_mtime_ns, stat.st_size))
     layout_path = _directory_layout_path()

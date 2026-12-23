@@ -71,6 +71,7 @@ class Fixture:
         self.block_text = SEGMENTS[0]["text"]
         self.revision = 1
         self.block_attempts = 0
+        self.fail_block_once = False
         self.waiting_refresh = asyncio.Event()
         self.release_refresh = asyncio.Event()
         self.command_actions = []
@@ -128,7 +129,8 @@ class Fixture:
                 if command["action"] == "set_block_text":
                     assert command["block_id"] == "paragraph"
                     self.block_attempts += 1
-                    if self.block_attempts == 1:
+                    if self.fail_block_once:
+                        self.fail_block_once = False
                         return await route.fulfill(status=503, json={"detail": "字幕暂未保存，请重试"})
                     self.replace_block_text(command["block_id"], command["text"])
                 elif command["action"] == "split_block":
@@ -361,19 +363,23 @@ async def verify_video(browser, context):
     assert await block_editor.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
     assert await block_editor.evaluate("el => getComputedStyle(el).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
 
-    await block_editor.evaluate("el => { el.focus(); el.setSelectionRange(3, 3) }")
+    boundary = len("第一段视频字幕")
+    await block_editor.evaluate(f"el => {{ el.focus(); el.setSelectionRange({boundary}, {boundary}) }}")
     await block_editor.press("Enter")
     await page.wait_for_timeout(100)
     assert "split_block" not in fixture.command_actions
     await expect(transcript.locator(".subtitle-row")).to_have_count(1)
-    await expect(block_editor).to_have_value(entire_block)
+    await expect(block_editor).to_have_value("第一段视频字幕\n第二句字幕结尾")
 
-    boundary = len("第一段视频字幕")
-    await block_editor.evaluate(f"el => {{ el.focus(); el.setSelectionRange({boundary}, {boundary}) }}")
     async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")
                                     and response.request.method == "POST") as split:
         await block_editor.press("Enter")
     assert (await split.value).ok
+    assert fixture.command_actions[-1] == "split_block", (
+        fixture.command_actions, fixture.block_text, fixture.split_count,
+        await block_editor.input_value(),
+        await block_editor.evaluate("el => [el.selectionStart, el.selectionEnd]"),
+    )
     await expect(transcript.locator(".subtitle-row")).to_have_count(2)
     block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
     await expect(block_editor).to_be_focused()
@@ -391,16 +397,47 @@ async def verify_video(browser, context):
     await expect(block_editor).to_have_value(entire_block)
     assert await block_editor.evaluate("el => el.selectionStart") == len(entire_block)
 
+    await block_editor.evaluate("el => { el.focus(); el.setSelectionRange(3, 3) }")
+    await block_editor.press("Enter")
+    await page.wait_for_timeout(100)
+    await expect(transcript.locator(".subtitle-row")).to_have_count(1)
+    soft_break_text = "第一段\n视频字幕第二句字幕结尾"
+    await expect(block_editor).to_have_value(soft_break_text)
+    assert fixture.split_count == 1
+
+    await block_editor.press("Enter")
+    await page.wait_for_timeout(100)
+    await expect(block_editor).to_have_value(soft_break_text)
+    assert fixture.split_count == 1
+
+    soft_attempts = fixture.block_attempts
+    async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")
+                                    and response.request.method == "POST") as soft_saved:
+        await page.locator(".study-player h1").click()
+    assert (await soft_saved.value).ok and fixture.block_text == soft_break_text
+    assert fixture.block_attempts == soft_attempts + 1
+    await expect(block_editor).to_have_count(0)
+    paragraph_text = transcript.locator(".subtitle-row .paragraph-text")
+    assert await paragraph_text.evaluate("el => el.textContent") == soft_break_text
+    assert await paragraph_text.evaluate("el => getComputedStyle(el).whiteSpace") == "pre-wrap"
+    await expect(transcript.locator(".subtitle-row")).to_have_count(1)
+
+    await paragraph_text.click()
+    block_editor = transcript.get_by_role("textbox", name="编辑字幕段落")
+    await expect(block_editor).to_be_focused()
+    await expect(block_editor).to_have_value(soft_break_text)
+    fixture.fail_block_once = True
+    attempts = fixture.block_attempts
     async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as failed:
         await block_editor.fill("按段落修订的字幕")
     assert (await failed.value).status == 503
     await expect(transcript.get_by_role("alert")).to_contain_text("字幕暂未保存，请重试")
     await expect(block_editor).to_have_value("按段落修订的字幕")
-    assert fixture.block_attempts == 1
+    assert fixture.block_attempts == attempts + 1
     async with page.expect_response(lambda response: response.url.endswith("/my-subtitles/commands")) as saved:
         await page.locator(".study-player h1").click()
     assert (await saved.value).ok and fixture.block_text == "按段落修订的字幕"
-    assert fixture.block_attempts == 2
+    assert fixture.block_attempts == attempts + 2
     await expect(block_editor).to_have_count(0)
     await expect(transcript.get_by_text("按段落修订的字幕", exact=True)).to_be_visible()
 

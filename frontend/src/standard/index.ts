@@ -568,7 +568,6 @@ export const standardPageRegistry: AppPageDefinition[] = [
   {
     routeName: 'InterfacePatterns',
     pageLayout: 'workspace',
-    defaultUi: 1,
     canonicalPath: '/tools/interface-patterns',
     react: () => import('./tools/interface-patterns/route'),
     permissionKey: 'tools.interface-patterns',

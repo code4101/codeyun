@@ -40,7 +40,7 @@ function normalizePluginPage(page: AppPageDefinition): AppPageDefinition {
     ...page,
     requiresAuth: page.requiresAuth ?? true,
     requiresAdmin: page.requiresAdmin ?? false,
-    menuPath: page.menuPath ?? page.canonicalPath,
+    menuPath: page.menuPath === undefined ? page.canonicalPath : page.menuPath,
   }
 }
 

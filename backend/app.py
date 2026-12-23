@@ -34,6 +34,7 @@ from backend.core.runtime.management import (
     warm_execution_status_caches_on_startup,
 )
 from backend.plugins import register_plugin_modules
+from backend.core.plugins.external import register_external_plugin_host
 from backend.core.settings import get_settings
 from backend.core.library.pdf_outline_sync import start_outline_sync, stop_outline_sync
 from backend.core.library.pdf_ocr_jobs import start_book_ocr_worker, stop_book_ocr_worker
@@ -192,6 +193,7 @@ app.include_router(agent_tasks_router, prefix="/api/agent-tasks", tags=["agent-t
 app.include_router(fanxiu_game_sharing_router)
 register_standard_modules(app)
 register_plugin_modules(app)
+register_external_plugin_host(app)
 
 # Mount static files
 if not settings.is_test:

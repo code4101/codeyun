@@ -14,6 +14,7 @@ from .memory import (
     compute_regen_health,
     find_game_process,
     launch_game,
+    pick_protagonist,
     process_is_alive,
     read_object,
     read_snapshot,
@@ -114,9 +115,11 @@ class PbzService:
                         self._enabled = False
                         self._last_error = "原目标已失效，已停止生命回复"
                         stop_event = self._stop_event
-            elif not self._enabled and len(candidates) == 1:
-                self._target_address = parse_address(candidates[0]["address"])
-                self._target_snapshot = candidates[0]
+            elif not self._enabled:
+                protagonist = pick_protagonist(candidates)
+                if protagonist is not None:
+                    self._target_address = parse_address(protagonist["address"])
+                    self._target_snapshot = protagonist
         if stop_event is not None:
             stop_event.set()
         return self.status()
@@ -159,23 +162,44 @@ class PbzService:
             if target is not None:
                 self._target_address = target
             target_address = self._target_address
-        if target_address is None:
-            with self._lock:
-                candidates = list(self._candidates)
-            if len(candidates) == 1:
-                target_address = parse_address(candidates[0]["address"])
-            else:
-                raise ValueError("请先扫描并选择要回复生命的角色")
         with ProcessMemory(process["pid"], writable=True) as mem:
             if not mem.writable:
                 raise MemoryAccessError("无法写入游戏进程，请检查权限")
+            if target_address is None:
+                with self._lock:
+                    candidates = list(self._candidates)
+                if not candidates:
+                    candidates = scan_candidates(mem)
+                    with self._lock:
+                        self._candidates = candidates
+                        self._last_scan_at = time.time()
+                protagonist = pick_protagonist(candidates)
+                if protagonist is None:
+                    raise ValueError("未找到主角属性，请进入游戏场景后重试")
+                target_address = parse_address(protagonist["address"])
             parsed = read_object(mem, target_address)
-        if parsed is None:
-            with self._lock:
-                if self._target_address == target_address:
-                    self._target_address = None
-                    self._target_snapshot = None
-            raise ValueError("目标已失效，请重新扫描")
+            if parsed is None and target is None:
+                # Cached target may have expired after a scene change; retarget once.
+                with self._lock:
+                    if self._target_address == target_address:
+                        self._target_address = None
+                        self._target_snapshot = None
+                candidates = scan_candidates(mem)
+                with self._lock:
+                    self._candidates = candidates
+                    self._last_scan_at = time.time()
+                protagonist = pick_protagonist(candidates)
+                if protagonist is not None:
+                    target_address = parse_address(protagonist["address"])
+                    parsed = read_object(mem, target_address)
+                    if parsed is None:
+                        target_address = None
+            if parsed is None:
+                with self._lock:
+                    if self._target_address == target_address:
+                        self._target_address = None
+                        self._target_snapshot = None
+                raise ValueError("未找到主角属性，请进入游戏场景后重试")
         with self._lock:
             if percent is not None:
                 self._percent = float(percent)
@@ -264,7 +288,7 @@ class PbzService:
                     percent = self._percent
                     interval = max(0.01, self._interval_ms / 1000.0)
                 if address is None:
-                    self._fail(stop, "未选择角色")
+                    self._fail(stop, "未找到主角属性")
                     break
                 if not process_is_alive(pid, create_time):
                     self._fail(stop, "游戏已退出")

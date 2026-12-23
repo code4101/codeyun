@@ -102,6 +102,27 @@ class LingquanTaskMixin:
         except (TypeError, ValueError):
             return None
 
+    def _click_lingquan_enter_question(
+        self,
+        context: Any,
+        *,
+        deadline: datetime,
+        transition_timeout: float,
+    ):
+        # #388's pre-question page keeps a countdown until 20:33; the
+        # "前往回答" button (shape 进入问答) can legitimately appear later than
+        # the generic 20s wait_click shape budget. Share the windowed pre-click
+        # timeout with the shape wait instead of letting wait_click_then_scene
+        # fall back to its default while the post-click wait is already extended.
+        timeout = self._lingquan_question_page_timeout(deadline, transition_timeout)
+        yield from context.wait_click(388, "进入问答", timeout=timeout)
+        yield from context.wait_action_settle(1.0)
+        yield from context.wait_scene_exact(
+            [389],
+            timeout=self._lingquan_timeout(deadline, transition_timeout),
+            label="日常_灵泉：进入问答后等待 #389",
+        )
+
     def _enter_lingquan(self, context: Any, *, transition_timeout: float, deadline: datetime):
         activity_scenes = [LINGQUAN_DEW_DIALOGUE, LINGQUAN_DEW_CONFIRM, 389, 388, 387, 386]
         entry_scenes = [*activity_scenes, 66, 34, 52, 53]
@@ -144,8 +165,11 @@ class LingquanTaskMixin:
             yield from context.wait_click_then_scene(LINGQUAN_DEW_CONFIRM, "品尝", 388, timeout=timeout)
             scene_id = 388
         if scene_id == 388:
-            timeout = self._lingquan_question_page_timeout(deadline, transition_timeout)
-            yield from context.wait_click_then_scene(388, "进入问答", 389, timeout=timeout)
+            yield from self._click_lingquan_enter_question(
+                context,
+                deadline=deadline,
+                transition_timeout=transition_timeout,
+            )
             return
         if scene_id == 34:
             self._log("info", "日常_灵泉：未识别到 #386，使用 #34 → #66[前往] 活动入口")
@@ -184,8 +208,11 @@ class LingquanTaskMixin:
         if scene_id == 389:
             return
         if scene_id == 388:
-            timeout = self._lingquan_question_page_timeout(deadline, transition_timeout)
-            yield from context.wait_click_then_scene(388, "进入问答", 389, timeout=timeout)
+            yield from self._click_lingquan_enter_question(
+                context,
+                deadline=deadline,
+                transition_timeout=transition_timeout,
+            )
             return
         if scene_id != 387:
             raise RuntimeError(f"日常_灵泉：过渡结束后落点无效：{scene_id!r}")
@@ -194,8 +221,11 @@ class LingquanTaskMixin:
         yield from context.advance_dialogue(303, "对话", label="日常_灵泉：推进管事对话")
         timeout = self._lingquan_timeout(deadline, transition_timeout)
         yield from context.wait_scene([388], wait=timeout, label="日常_灵泉：等待准备页 #388")
-        timeout = self._lingquan_question_page_timeout(deadline, transition_timeout)
-        yield from context.wait_click_then_scene(388, "进入问答", 389, timeout=timeout)
+        yield from self._click_lingquan_enter_question(
+            context,
+            deadline=deadline,
+            transition_timeout=transition_timeout,
+        )
 
     def _ensure_lingquan_question_scene(
         self,

@@ -149,6 +149,37 @@ def test_service_worker_regenerates_and_stops(monkeypatch) -> None:
         svc.shutdown()
 
 
+def test_pick_protagonist_selects_highest_health_max() -> None:
+    candidates = [
+        {"address": "0x2000", "health_max": 120.0, "level": 10.0},
+        {"address": "0x1000", "health_max": 360.0, "level": 4.0},
+        {"address": "0x3000", "health_max": 120.0, "level": 10.0},
+    ]
+    chosen = memory.pick_protagonist(candidates)
+    assert chosen is not None and chosen["address"] == "0x1000"
+    assert memory.pick_protagonist([]) is None
+
+
+def test_service_scans_and_targets_protagonist_automatically(monkeypatch) -> None:
+    fake = _FakeMemory(bytearray(_make_object(health=100.0, health_max=200.0)))
+    process = {"pid": 4242, "name": "PBZ.exe", "exe": "PBZ.exe", "create_time": 1.0, "memory_mb": 100}
+    snapshot = memory.read_snapshot(fake, BASE_ADDRESS)
+    assert snapshot is not None
+    monkeypatch.setattr(service_module, "find_game_process", lambda: process)
+    monkeypatch.setattr(service_module, "process_is_alive", lambda *_args: True)
+    monkeypatch.setattr(service_module, "ProcessMemory", fake)
+    monkeypatch.setattr(service_module, "scan_candidates", lambda _mem: [snapshot])
+
+    svc = PbzService()
+    try:
+        status = svc.set_regen(True, percent=1.0, interval_ms=10)
+        assert status["enabled"] is True
+        assert status["target"] == hex(BASE_ADDRESS)
+    finally:
+        svc.disable()
+        svc.shutdown()
+
+
 def _admin() -> User:
     return User(id=1, username="admin", hashed_password="x", is_active=True, is_superuser=True)
 

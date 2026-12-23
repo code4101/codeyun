@@ -75,9 +75,10 @@ DEFAULT_FIXED_DPI = "320"
 DEFAULT_MUMU_MAIN_WIDTH_AT_150_DPI = 607
 DEFAULT_MUMU_MAIN_HEIGHT_AT_150_DPI = 1111
 # MuMu main window outer rect on codepc_mf's three-display layout, calibrated
-# on the left portrait display. Keep this as a fixed physical xywh; do not
-# derive it from DPI.
-DEFAULT_MUMU_MAIN_WINDOW_RECT = (-647, 43, 629, 1155)
+# on the left portrait display at half size (353x646, down from 706x1293) to
+# reduce desktop footprint. ADB-based automation is independent of window size.
+# Keep this as a fixed physical xywh; do not derive it from DPI.
+DEFAULT_MUMU_MAIN_WINDOW_RECT = (-702, 0, 353, 646)
 MUMU_MAIN_WINDOW_RECT_ENV = "CODEYUN_FANXIU_MUMU_WINDOW_RECT"
 SCREENSHOT_FRAME_DIRNAME = "截图"
 MATCH_FRAME_DIRNAME = "匹配"

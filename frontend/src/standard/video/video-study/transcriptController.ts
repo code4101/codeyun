@@ -250,6 +250,15 @@ export function createTranscriptController(initial: TranscriptProps) {
     }
     return boundaries
   }
+  function boundaryNearCaret(boundaries: CueBoundary[], value: string, caret: number) {
+    let best: CueBoundary | undefined
+    for (const boundary of boundaries) {
+      const start = Math.min(boundary.offset, caret), end = Math.max(boundary.offset, caret)
+      if (!/^[ \t\r\n]*$/.test(value.slice(start, end))) continue
+      if (!best || Math.abs(boundary.offset - caret) < Math.abs(best.offset - caret)) best = boundary
+    }
+    return best
+  }
   async function startBlockEdit(id: string, caret?: number) {
     if (!editMode.value || !props.value.editable || !loaded.value) return
     if (editingBlock.value === id) return
@@ -293,7 +302,7 @@ export function createTranscriptController(initial: TranscriptProps) {
     const id = editingBlock.value
     blockSaveTimer = setTimeout(() => { void flushBlockEdit(id) }, 900)
   }
-  async function blockKeydown(event: { key: string; shiftKey: boolean; currentTarget: HTMLTextAreaElement; preventDefault(): void }) {
+  async function blockKeydown(event: { key: string; currentTarget: HTMLTextAreaElement; preventDefault(): void }) {
     const id = editingBlock.value
     const block = id ? blockById(id) : undefined
     if (!id || !block) return
@@ -304,17 +313,20 @@ export function createTranscriptController(initial: TranscriptProps) {
     }
     const input = event.currentTarget
     if (event.key === 'Enter') {
+      if (input.selectionStart !== input.selectionEnd) return
+      const caret = input.selectionStart
+      const beforeBreak = input.value.slice(0, caret).match(/\n[ \t\r]*$/)
+      const afterBreak = input.value.slice(caret).match(/^[ \t\r]*\n/)
+      if (!beforeBreak && !afterBreak) return
       event.preventDefault()
-      if (input.selectionStart !== input.selectionEnd || input.selectionStart <= 0
-        || input.selectionStart >= blockDraft.value.length) {
-        status.value = '请把光标放在完整句子的交界处再换行'
-        return
-      }
-      const boundary = blockBoundaries.find(row => row.offset === input.selectionStart)
-      if (!boundary) { status.value = '请把光标移到句子交界处再拆段'; return }
+      const boundary = boundaryNearCaret(blockBoundaries, input.value, caret)
+      if (!boundary) { status.value = '只能在完整句子的交界处用空行分段'; return }
+      const start = beforeBreak ? caret - beforeBreak[0].length : caret
+      const end = afterBreak ? caret + afterBreak[0].length : caret
+      const text = input.value.slice(0, start) + input.value.slice(end)
       if (blockSaveTimer) { clearTimeout(blockSaveTimer); blockSaveTimer = undefined }
       try {
-        const data = await enqueue({ action: 'split_block', block_id: id, cue_id: boundary.cueId, text: blockDraft.value })
+        const data = await enqueue({ action: 'split_block', block_id: id, cue_id: boundary.cueId, text })
         editingBlock.value = ''; blockDraft.value = ''; blockBoundaries = []; focus.value = null
         const blocks = (data as { document?: { blocks?: (Block | MarkdownBlock)[] } }).document?.blocks ?? []
         const next = blocks.find((candidate): candidate is Block => candidate.kind !== 'markdown'

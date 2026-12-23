@@ -309,7 +309,7 @@ def test_capture_mumu_window_frame_defaults_to_real_mumu_window_and_auto_mode(mo
 def test_target_mumu_main_window_rect_defaults_to_recorded_desktop_geometry(monkeypatch):
     monkeypatch.delenv(mumu.MUMU_MAIN_WINDOW_RECT_ENV, raising=False)
 
-    assert mumu.DEFAULT_MUMU_MAIN_WINDOW_RECT == (-647, 43, 629, 1155)
+    assert mumu.DEFAULT_MUMU_MAIN_WINDOW_RECT == (-702, 0, 353, 646)
     assert mumu._target_mumu_main_window_rect() == mumu.DEFAULT_MUMU_MAIN_WINDOW_RECT
 
 

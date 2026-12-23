@@ -87,6 +87,7 @@ test('all registered pages resolve through React with explicit permission covera
   }
   for (const [path, defaultUi, supportsContentOnly] of [
     ['/tools/globe', undefined, undefined],
+    ['/tools/interface-patterns', undefined, undefined],
     ['/kq5034/sheet/6?view=lookup', 0, true],
     ['/kq5034/workbook/3?sheet=6', 0, true],
     ['/sheet/6', 1, true],

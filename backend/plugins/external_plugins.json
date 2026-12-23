@@ -1,0 +1,42 @@
+{
+  "plugins": [
+    {
+      "id": "user-auth",
+      "title": "用户认证",
+      "enabled": true,
+      "optional": true,
+      "package": "@code4101/user-auth",
+      "sibling": "user-auth",
+      "entry": "src/node/server.ts",
+      "args": ["--port", "0"],
+      "api_prefixes": ["/api/user-auth"],
+      "navigation": {
+        "parent_key": "admin-tools",
+        "path": "/external-plugins/user-auth",
+        "sort_order": 90,
+        "icon": "admin"
+      }
+    },
+    {
+      "id": "passwords",
+      "title": "密码数据",
+      "enabled": true,
+      "optional": true,
+      "package": "@code4101/passwords",
+      "sibling": "vault-plugin",
+      "entry": "src/node/server.ts",
+      "args": ["--port", "0"],
+      "api_prefixes": ["/api/vault"],
+      "depends_on": ["user-auth"],
+      "env": {
+        "CODEYUN_USER_AUTH_URL": "$PLUGIN_URL:user-auth"
+      },
+      "navigation": {
+        "parent_key": "tools",
+        "path": "/external-plugins/passwords",
+        "sort_order": 90,
+        "icon": "tools"
+      }
+    }
+  ]
+}

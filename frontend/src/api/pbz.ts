@@ -55,17 +55,7 @@ export async function launchPbz(signal?: AbortSignal): Promise<PbzLaunchResult> 
   return response.data
 }
 
-export async function scanPbz(signal?: AbortSignal): Promise<PbzStatus> {
-  const response = await api.post('/pbz/scan', undefined, { signal, timeout: 180_000 })
-  return response.data
-}
-
-export async function selectPbzTarget(address: string, signal?: AbortSignal): Promise<PbzStatus> {
-  const response = await api.post('/pbz/target', { address }, { signal })
-  return response.data
-}
-
-export async function setPbzRegen(enabled: boolean, address?: string, signal?: AbortSignal): Promise<PbzStatus> {
-  const response = await api.post('/pbz/regen', { enabled, address }, { signal })
+export async function setPbzRegen(enabled: boolean, signal?: AbortSignal): Promise<PbzStatus> {
+  const response = await api.post('/pbz/regen', { enabled }, { signal, timeout: 180_000 })
   return response.data
 }

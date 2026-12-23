@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -87,7 +88,36 @@ def _default_data_instance_name() -> str:
     return f"codepc_{hostname_name}"
 
 
+def default_home_dir() -> Path | None:
+    """显式 CODEYUN_HOME 存在时启用统一 Home；未设置时沿用内部 CodeYun 历史目录。"""
+    explicit = os.getenv("CODEYUN_HOME")
+    if explicit and explicit.strip():
+        path = Path(explicit.strip()).expanduser()
+        if path.is_absolute():
+            return path.resolve(strict=False)
+        return (ROOT_DIR / path).resolve(strict=False)
+    return None
+
+
+def default_plugin_home_dir() -> Path:
+    """插件共享的标准 Home；未显式设置 CODEYUN_HOME 时按平台约定定位。"""
+    explicit = default_home_dir()
+    if explicit is not None:
+        return explicit
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(os.getenv("LOCALAPPDATA", "").strip() or (home / "AppData" / "Local"))
+        return (base / "CodeYun").resolve(strict=False)
+    if sys.platform == "darwin":
+        return (home / "Library" / "Application Support" / "CodeYun").resolve(strict=False)
+    base = Path(os.getenv("XDG_DATA_HOME", "").strip() or (home / ".local" / "share"))
+    return (base / "codeyun").resolve(strict=False)
+
+
 def default_data_dir() -> Path:
+    home = default_home_dir()
+    if home is not None:
+        return home / "data"
     return _default_data_workspace_dir() / _default_data_instance_name()
 
 
@@ -116,6 +146,8 @@ def _load_project_dotenv() -> None:
 
 @dataclass(frozen=True)
 class Settings:
+    home_dir: Path | None
+    config_dir: Path
     data_dir: Path
     environment: str
     debug: bool
@@ -156,6 +188,25 @@ class Settings:
     def attachments_dir(self) -> Path:
         return self.data_dir / "attachments"
 
+    def plugin_data_dir(self, plugin_id: str) -> Path:
+        """插件数据目录：<plugin-home>/data/plugins/<plugin-id>。"""
+        return self.plugin_data_root / _sanitize_path_segment(plugin_id, "plugin")
+
+    def plugin_config_dir(self, plugin_id: str) -> Path:
+        """插件配置目录：<plugin-home>/config/plugins/<plugin-id>。"""
+        return self.plugin_config_root / _sanitize_path_segment(plugin_id, "plugin")
+
+    def plugin_home_dir(self) -> Path:
+        return self.home_dir or default_plugin_home_dir()
+
+    @property
+    def plugin_data_root(self) -> Path:
+        return self.plugin_home_dir() / "data" / "plugins"
+
+    @property
+    def plugin_config_root(self) -> Path:
+        return self.plugin_home_dir() / "config" / "plugins"
+
     @property
     def data_workspace_dir(self) -> Path:
         if self.data_dir.name.lower().startswith("codepc_"):
@@ -183,7 +234,10 @@ class Settings:
 def load_settings() -> Settings:
     _load_project_dotenv()
     environment = _normalize_environment(os.getenv("CODEYUN_ENV") or os.getenv("ENVIRONMENT"))
+    home_dir = default_home_dir()
     data_dir = _resolve_path(os.getenv("CODEYUN_DATA_DIR"), default_data_dir())
+    default_config_dir = (home_dir / "config") if home_dir is not None else (data_dir / "config")
+    config_dir = _resolve_path(os.getenv("CODEYUN_CONFIG_DIR"), default_config_dir)
     default_db_file = data_dir / "codeyun.db"
 
     debug = _env_flag("CODEYUN_DEBUG", environment == "development")
@@ -257,6 +311,8 @@ def load_settings() -> Settings:
         service_request_max_image_bytes = 20 * 1024 * 1024
 
     return Settings(
+        home_dir=home_dir,
+        config_dir=config_dir,
         data_dir=data_dir,
         environment=environment,
         debug=debug,

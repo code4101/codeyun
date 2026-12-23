@@ -544,6 +544,25 @@ def _scan_block(block_address: int, data: bytes) -> list[int]:
     return [block_address + 8 * int(index) for index in indices]
 
 
+def pick_protagonist(candidates: list[dict]) -> dict | None:
+    """Pick the player character among scanned BasicAttributeSet objects.
+
+    The game has no character naming/selection, so the protagonist is chosen
+    automatically: the player has the highest maximum health and level in the
+    active scene; address breaks ties deterministically.
+    """
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda item: (
+            float(item.get("health_max", 0.0)),
+            float(item.get("level", 0.0)),
+            -int(str(item.get("address", "0")), 16),
+        ),
+    )
+
+
 def scan_candidates(mem: ProcessMemory) -> list[dict]:
     """Scan committed private RW memory for BasicAttributeSet-like objects."""
     found: dict[int, dict] = {}
